@@ -473,6 +473,64 @@
     .feature-card h3 { margin: 0 0 8px; font-size: 18px; letter-spacing: -0.01em; }
     .feature-card p { margin: 0; font-size: 14px; color: var(--ink-muted); }
 
+    /* Android Driving Mode Banner */
+    .drive-banner {
+      background: linear-gradient(135deg, #17171b 0%, #232228 100%);
+      color: #f4f4f5;
+      border-radius: 22px;
+      padding: 36px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: var(--shadow);
+    }
+    .drive-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 20px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+    .drive-header h2 { color: #fff; margin: 0 0 10px; }
+    .drive-header p { color: #a1a1aa; margin: 0; max-width: 680px; font-size: 15px; }
+    .drive-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(185, 28, 28, 0.22);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      color: #fecaca;
+      white-space: nowrap;
+    }
+    .drive-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .drive-card {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 14px;
+      padding: 18px 20px;
+    }
+    .drive-card .drive-kicker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: #fca5a5;
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+    .drive-card h3 { margin: 0 0 6px; font-size: 16px; color: #fff; }
+    .drive-card p { margin: 0; font-size: 13px; color: #a1a1aa; line-height: 1.55; }
+    .drive-note {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 12px;
+      color: #a1a1aa;
+    }
+
     /* Architecture & Security */
     .split-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
     .panel {
@@ -535,7 +593,7 @@
     body.ko [data-lang="ko"] { display: initial; }
 
     @media (max-width: 880px) {
-      .hero-grid, .shorts-grid, .preview-body, .features-grid, .split-grid, .runtime-cards {
+      .hero-grid, .shorts-grid, .preview-body, .features-grid, .drive-grid, .split-grid, .runtime-cards {
         grid-template-columns: 1fr;
       }
       .nav-links { display: none; }
@@ -555,6 +613,7 @@
         <a href="#demos"><span data-lang="en">Demos &amp; Shorts</span><span data-lang="ko">시연 쇼츠</span></a>
         <a href="#preview"><span data-lang="en">Workspace</span><span data-lang="ko">화면 보기</span></a>
         <a href="#features"><span data-lang="en">Features</span><span data-lang="ko">핵심 기능</span></a>
+        <a href="#android"><span data-lang="en">Driving Mode</span><span data-lang="ko">드라이빙 모드</span></a>
         <a href="#architecture"><span data-lang="en">Security</span><span data-lang="ko">구조 · 보안</span></a>
         <a href="#install"><span data-lang="en">Install</span><span data-lang="ko">설치</span></a>
       </nav>
@@ -610,7 +669,7 @@
             </div>
             <div>
               <strong>Cross-Platform</strong>
-              <span>macOS · Windows · Linux + Electron shell</span>
+              <span>macOS · Windows · Linux + Android Companion</span>
             </div>
           </div>
         </div>
@@ -837,6 +896,68 @@
           <article class="feature-card"><div class="feature-num">06 · SIDE BROWSER</div><h3>Live Preview &amp; Element Annotations</h3><p>Spin up local dev servers inside a side-by-side managed Chrome session, inspect exact DOM elements and computed styles, and send annotated fix notes straight to the agent.</p></article>
           <article class="feature-card"><div class="feature-num">07 · HANDOFFS &amp; SCHEDULES</div><h3>Cross-Chat Delegation &amp; Persistent Cron</h3><p>Send notes or delegate live tasks to other conversations, spawn fresh project sessions, and schedule one-shot or recurring prompts that survive restarts.</p></article>
           <article class="feature-card"><div class="feature-num">08 · LOCAL ECOSYSTEM</div><h3>Voice, Stream Deck, Mailbox &amp; Themes</h3><p>Optional local dictation/TTS (<code>whisper.cpp</code> on CPU or Apple Silicon), Mirabox / Stream Deck plugin, Cloudflare Workers external mailbox, custom themes, and full EN/KO UI.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section id="android">
+      <div class="container">
+        <div class="drive-banner">
+          <div class="drive-header">
+            <div>
+              <div class="eyebrow" style="color:#fca5a5;">Android Companion · Hands-Free Driving Mode</div>
+              <h2>
+                <span data-lang="en">Steer your AI coding agents hands-free while driving</span>
+                <span data-lang="ko">운전 중에도 말로 지휘하는 안드로이드 드라이빙 모드</span>
+              </h2>
+              <p>
+                <span data-lang="en">Alongside the open-source desktop &amp; web hub, naru pairs with a native Android companion app featuring a dedicated <strong>Hands-Free Driving Mode</strong>. Listen to finished runs, approve actions, and dispatch new coding tasks over car Bluetooth — without ever taking your eyes off the road.</span>
+                <span data-lang="ko">오픈소스 웹·데스크톱 허브와 함께, 전용 <strong>안드로이드 컴패니언 앱 · 드라이빙 모드</strong>로 이동 중에도 작업을 이어갑니다. 차 블루투스로 완료 보고를 듣고, 승인하거나 새 코딩 작업을 말로 바로 맡길 수 있습니다.</span>
+              </p>
+            </div>
+            <span class="drive-badge">SEPARATE ANDROID APP · PREVIEW</span>
+          </div>
+
+          <div class="drive-grid">
+            <div class="drive-card">
+              <div class="drive-kicker">01 · WAKE &amp; DISPATCH</div>
+              <h3>
+                <span data-lang="en">Voice-First Over Car Bluetooth</span>
+                <span data-lang="ko">“헤이 나루” 핸즈프리 음성 지시</span>
+              </h3>
+              <p>
+                <span data-lang="en">Trigger naru hands-free with wake words tuned for cabin noise, pick or start any project session by voice, and send follow-up instructions to your Mac or Windows hub over Tailscale.</span>
+                <span data-lang="ko">차 안 소음에 맞춰 튜닝된 호출어로 손을 대지 않고 프로젝트를 고르거나 새 작업을 열고, Tailscale로 연결된 집·회사 컴퓨터에 바로 일을 시킵니다.</span>
+              </p>
+            </div>
+            <div class="drive-card">
+              <div class="drive-kicker">02 · SPOKEN RECAPS</div>
+              <h3>
+                <span data-lang="en">Turn Summaries &amp; Morning Briefings</span>
+                <span data-lang="ko">작업 결과 낭독 · 아침 정리 듣기</span>
+              </h3>
+              <p>
+                <span data-lang="en">Hear concise spoken summaries of completed turns, pending approvals, and overnight scheduled jobs while commuting — with natural pause/resume and follow-up turns.</span>
+                <span data-lang="ko">출퇴근길에 끝난 작업 요약, 승인 대기 항목, 밤사이 끝난 예약 작업과 아침 브리핑을 자연스러운 음성으로 듣고 바로 이어 답할 수 있습니다.</span>
+              </p>
+            </div>
+            <div class="drive-card">
+              <div class="drive-kicker">03 · DUAL-MODE MOBILE</div>
+              <h3>
+                <span data-lang="en">Messenger View + Navigation Overlay</span>
+                <span data-lang="ko">메신저 화면 + 내비 위 오버레이</span>
+              </h3>
+              <p>
+                <span data-lang="en">Switch effortlessly between a full mobile workspace at rest and a distraction-free sumuk overlay over navigation apps that pauses media only while speaking and resumes automatically.</span>
+                <span data-lang="ko">평소엔 메신저처럼 편하게 쓰고, 운전할 땐 내비게이션 위로 뜨는 수묵 드라이빙 카드로 전환됩니다. 말할 때만 음악을 잠시 멈췄다가 끝나면 자동으로 다시 재생합니다.</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="drive-note">
+            <span data-lang="en">Architecture note: The Android companion app connects strictly over HTTP/WebSocket APIs to your private naru server and is maintained in a separate repository (not bundled inside the AGPL-3.0 <code>naru-oss</code> server package).</span>
+            <span data-lang="ko">구조 안내: 안드로이드 컴패니언 앱은 개인 naru 서버와 HTTP/WebSocket API로만 통신하는 별도 저장소 프로젝트이며, 오픈소스 <code>naru-oss</code> 서버 패키지와 독립적으로 운영됩니다.</span>
+          </div>
         </div>
       </div>
     </section>
