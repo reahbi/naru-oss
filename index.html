@@ -1,0 +1,948 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>naru — Multi-AI Coding Workspace Across Every Computer</title>
+  <meta name="description" content="Open-source multi-AI workspace for Claude Code, OpenAI Codex, and Gemini across Mac, Windows, and Linux over private Tailscale. Watch live demos and shorts." />
+  <meta property="og:title" content="naru — Multi-AI Coding Workspace Across Every Computer" />
+  <meta property="og:description" content="Run Claude Code, OpenAI Codex, and Gemini natively across all your Mac, Windows, and Linux machines from one local-first screen." />
+  <meta property="og:image" content="https://reahbi.github.io/naru-oss/assets/brand-landscape.webp" />
+  <meta property="og:url" content="https://reahbi.github.io/naru-oss/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --paper: #f4f0e8;
+      --paper-soft: #faf7f1;
+      --paper-card: #fffdf9;
+      --ink: #18181b;
+      --ink-muted: #52525b;
+      --ink-subtle: #71717a;
+      --border: rgba(24, 24, 27, 0.12);
+      --border-strong: rgba(24, 24, 27, 0.22);
+      --seal: #b91c1c;
+      --seal-soft: rgba(185, 28, 28, 0.08);
+      --emerald: #047857;
+      --radius: 16px;
+      --shadow: 0 18px 48px -24px rgba(24, 24, 27, 0.22);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(14px);
+      background: rgba(244, 240, 232, 0.86);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .brand .tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--seal-soft);
+      color: var(--seal);
+      letter-spacing: 0.02em;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+    .nav-links a:hover { color: var(--ink); }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .lang-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--paper-card);
+      color: var(--ink);
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .lang-btn:hover { background: var(--ink); color: var(--paper-card); }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      transition: transform 0.15s ease, background 0.15s ease;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary {
+      background: var(--ink);
+      color: #fff;
+      box-shadow: 0 8px 20px -10px rgba(24, 24, 27, 0.55);
+    }
+    .btn-primary:hover { background: #27272a; }
+    .btn-secondary {
+      background: var(--paper-card);
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+    .btn-secondary:hover { background: #fff; border-color: var(--ink); }
+
+    /* Hero */
+    .hero { padding: 56px 0 36px; }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 36px;
+      align-items: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--paper-card);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-bottom: 18px;
+    }
+    .pill .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--emerald);
+    }
+    h1 {
+      margin: 0 0 18px;
+      font-family: 'Instrument Serif', Georgia, serif;
+      font-size: clamp(42px, 5.4vw, 64px);
+      line-height: 1.04;
+      font-weight: 400;
+      letter-spacing: -0.02em;
+    }
+    h1 em { font-style: italic; color: var(--seal); }
+    .lead {
+      font-size: 17px;
+      color: var(--ink-muted);
+      margin: 0 0 26px;
+      max-width: 580px;
+    }
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 26px;
+    }
+    .hero-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+    .hero-stats strong {
+      display: block;
+      font-size: 17px;
+      color: var(--ink);
+      font-weight: 700;
+    }
+    .hero-art {
+      border-radius: 22px;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      background: var(--paper-card);
+      box-shadow: var(--shadow);
+    }
+    .hero-art img { display: block; width: 100%; height: auto; object-fit: cover; }
+    .hero-art-caption {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 16px;
+      background: var(--paper-card);
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+    .hero-art-caption code {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--ink);
+      background: var(--paper);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    /* Sections */
+    section { padding: 52px 0; }
+    .section-head { max-width: 700px; margin-bottom: 30px; }
+    .eyebrow {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--seal);
+      margin-bottom: 8px;
+    }
+    h2 {
+      margin: 0 0 10px;
+      font-family: 'Instrument Serif', Georgia, serif;
+      font-size: clamp(32px, 4vw, 44px);
+      font-weight: 400;
+      line-height: 1.1;
+      letter-spacing: -0.015em;
+    }
+    .section-head p { margin: 0; color: var(--ink-muted); font-size: 16px; }
+
+    /* Video Showcase */
+    .video-wide-card {
+      background: var(--paper-card);
+      border: 1px solid var(--border-strong);
+      border-radius: 22px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      margin-bottom: 24px;
+    }
+    .video-wide-wrap {
+      position: relative;
+      background: #141417;
+      aspect-ratio: 16 / 9;
+    }
+    .video-wide-wrap video {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+    }
+    .video-wide-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 24px;
+      flex-wrap: wrap;
+    }
+    .video-wide-meta h3 { margin: 0 0 4px; font-size: 18px; }
+    .video-wide-meta p { margin: 0; font-size: 14px; color: var(--ink-muted); }
+    .dur-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      white-space: nowrap;
+    }
+
+    .shorts-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+    .short-card {
+      background: var(--paper-card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 14px 36px -24px rgba(24, 24, 27, 0.25);
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .short-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--border-strong);
+    }
+    .short-video-wrap {
+      background: #141417;
+      aspect-ratio: 9 / 16;
+      max-height: 540px;
+      width: 100%;
+      overflow: hidden;
+    }
+    .short-video-wrap video {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+    }
+    .short-meta {
+      padding: 18px 20px 20px;
+      flex: 1;
+    }
+    .short-meta-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .short-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--seal);
+    }
+    .short-meta h3 {
+      margin: 0 0 6px;
+      font-size: 16px;
+      line-height: 1.3;
+    }
+    .short-meta p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    /* Interactive Workspace Preview */
+    .preview-shell {
+      background: #141417;
+      color: #f4f4f5;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 30px 70px -30px rgba(24, 24, 27, 0.65);
+      overflow: hidden;
+    }
+    .preview-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 18px;
+      background: #1c1c21;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .window-dots { display: flex; align-items: center; gap: 7px; }
+    .window-dots span { width: 11px; height: 11px; border-radius: 50%; background: #3f3f46; }
+    .window-dots span:first-child { background: #ef4444; }
+    .window-dots span:nth-child(2) { background: #f59e0b; }
+    .window-dots span:nth-child(3) { background: #10b981; }
+    .preview-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .preview-tab {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #a1a1aa;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .preview-tab.active { background: #f4f0e8; color: #18181b; border-color: #f4f0e8; }
+    .preview-body { display: grid; grid-template-columns: 230px 1fr; min-height: 350px; }
+    .preview-rail {
+      background: #18181c;
+      border-right: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 16px;
+      font-size: 13px;
+    }
+    .rail-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #71717a;
+      margin: 0 0 10px;
+    }
+    .host-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 10px;
+      margin-bottom: 6px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .host-item.online .status-dot { background: #10b981; }
+    .status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; background: #71717a; }
+    .host-meta { font-size: 11px; color: #a1a1aa; font-family: 'JetBrains Mono', monospace; }
+    .preview-stage { padding: 24px 28px; display: none; }
+    .preview-stage.active { display: block; }
+    .stage-title { font-size: 18px; font-weight: 700; margin: 0 0 6px; }
+    .stage-sub { font-size: 13px; color: #a1a1aa; margin: 0 0 20px; }
+    .runtime-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .runtime-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .runtime-card h4 { margin: 0 0 4px; font-size: 14px; display: flex; align-items: center; justify-content: space-between; }
+    .badge-mini {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+    }
+    .runtime-card p { margin: 8px 0 0; font-size: 12px; color: #a1a1aa; line-height: 1.5; }
+    .quota-row {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 12px;
+      padding: 13px 16px;
+      margin-bottom: 10px;
+    }
+    .quota-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 8px; }
+    .bar-bg { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #10b981, #34d399); }
+    .bar-fill.warn { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+    .flow-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 13px 16px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      margin-bottom: 10px;
+      font-size: 13px;
+    }
+    .flow-actions { display: flex; gap: 8px; flex-shrink: 0; }
+    .chip-action { padding: 5px 11px; border-radius: 8px; font-size: 11px; font-weight: 600; background: #f4f0e8; color: #18181b; }
+    .chip-action.ghost { background: rgba(255, 255, 255, 0.08); color: #e4e4e7; }
+
+    /* Feature grid */
+    .features-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+    .feature-card {
+      background: var(--paper-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+    .feature-card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .feature-num { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--seal); font-weight: 600; margin-bottom: 8px; }
+    .feature-card h3 { margin: 0 0 8px; font-size: 18px; letter-spacing: -0.01em; }
+    .feature-card p { margin: 0; font-size: 14px; color: var(--ink-muted); }
+
+    /* Architecture & Security */
+    .split-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .panel {
+      background: var(--paper-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 26px;
+    }
+    .panel h3 { margin: 0 0 12px; font-size: 19px; }
+    .panel ul { margin: 0; padding-left: 18px; color: var(--ink-muted); font-size: 14px; }
+    .panel li { margin-bottom: 8px; }
+    .panel code { font-family: 'JetBrains Mono', monospace; font-size: 12px; background: var(--paper); padding: 2px 6px; border-radius: 5px; color: var(--ink); }
+
+    /* Install Box */
+    .install-box {
+      background: var(--ink);
+      color: #f4f4f5;
+      border-radius: 22px;
+      padding: 36px;
+      box-shadow: var(--shadow);
+    }
+    .install-box h2 { color: #fff; margin-bottom: 10px; }
+    .install-box p { color: #a1a1aa; margin: 0 0 22px; max-width: 680px; }
+    .prompt-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      padding: 16px 18px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      color: #faf7f1;
+    }
+    .copy-btn {
+      flex-shrink: 0;
+      background: #f4f0e8;
+      color: #18181b;
+      border: none;
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: #fff; }
+    .manual-cmd { margin-top: 16px; font-size: 13px; color: #a1a1aa; }
+    .manual-cmd code { font-family: 'JetBrains Mono', monospace; color: #e4e4e7; }
+
+    /* Footer */
+    footer { border-top: 1px solid var(--border); padding: 34px 0 48px; font-size: 13px; color: var(--ink-subtle); }
+    .footer-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: center; }
+    .footer-links { display: flex; gap: 18px; flex-wrap: wrap; }
+    .footer-links a:hover { color: var(--ink); }
+
+    [data-lang="ko"] { display: none; }
+    body.ko [data-lang="en"] { display: none; }
+    body.ko [data-lang="ko"] { display: initial; }
+
+    @media (max-width: 880px) {
+      .hero-grid, .shorts-grid, .preview-body, .features-grid, .split-grid, .runtime-cards {
+        grid-template-columns: 1fr;
+      }
+      .nav-links { display: none; }
+      .prompt-bar { flex-direction: column; align-items: stretch; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a href="#top" class="brand">
+        <img src="./assets/logo-256.png" alt="naru logo" />
+        <span>naru</span>
+        <span class="tag">AGPL-3.0</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#demos"><span data-lang="en">Demos &amp; Shorts</span><span data-lang="ko">시연 쇼츠</span></a>
+        <a href="#preview"><span data-lang="en">Workspace</span><span data-lang="ko">화면 보기</span></a>
+        <a href="#features"><span data-lang="en">Features</span><span data-lang="ko">핵심 기능</span></a>
+        <a href="#architecture"><span data-lang="en">Security</span><span data-lang="ko">구조 · 보안</span></a>
+        <a href="#install"><span data-lang="en">Install</span><span data-lang="ko">설치</span></a>
+      </nav>
+      <div class="nav-actions">
+        <button class="lang-btn" id="langToggle" type="button">한국어</button>
+        <a class="btn btn-primary" href="https://github.com/reahbi/naru-oss" target="_blank" rel="noopener">
+          GitHub ↗
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="pill">
+            <span class="dot"></span>
+            <span data-lang="en">Open Source · Mac, Windows &amp; Linux · Local-First</span>
+            <span data-lang="ko">오픈소스 · Mac · Windows · Linux · 로컬 퍼스트</span>
+          </div>
+          <h1>
+            <span data-lang="en">One workspace for <em>every AI agent</em> across all your computers.</span>
+            <span data-lang="ko">내 컴퓨터들의 <em>모든 AI 에이전트</em>를 한 화면에서.</span>
+          </h1>
+          <p class="lead">
+            <span data-lang="en">naru unifies <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>, and <strong>Gemini</strong> into a single local-first desktop and web control plane. Tie your Mac, Windows, and Linux machines privately over Tailscale — with multi-account auto-rotation, Git worktree chats, inline approvals, and side-by-side browser previews.</span>
+            <span data-lang="ko">나루는 <strong>Claude Code · OpenAI Codex · Gemini</strong>를 하나의 로컬 퍼스트 데스크톱·웹 화면으로 묶어 줍니다. Mac · Windows · Linux를 Tailscale로 안전하게 연결하고, 다중 계정 자동 로테이션, Git 워크트리 대화, 흐름 인라인 승인, 옆 화면 브라우저까지 한 번에 다룹니다.</span>
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#demos">
+              <span data-lang="en">▶ Watch Demos &amp; Shorts</span>
+              <span data-lang="ko">▶ 시연 쇼츠 보기</span>
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/reahbi/naru-oss" target="_blank" rel="noopener">
+              <span data-lang="en">Source on GitHub ↗</span>
+              <span data-lang="ko">GitHub 저장소 ↗</span>
+            </a>
+            <a class="btn btn-secondary" href="#install">
+              <span data-lang="en">One-Line AI Install</span>
+              <span data-lang="ko">AI 한 줄 설치</span>
+            </a>
+          </div>
+          <div class="hero-stats">
+            <div>
+              <strong>3 Native Runtimes</strong>
+              <span>Claude SDK · Codex app-server · Gemini ACP</span>
+            </div>
+            <div>
+              <strong>Zero Port Forwarding</strong>
+              <span data-lang="en">Loopback by default, private Tailscale hub</span>
+              <span data-lang="ko">기본 로컬 전용, 필요 시 Tailscale 허브</span>
+            </div>
+            <div>
+              <strong>Cross-Platform</strong>
+              <span>macOS · Windows · Linux + Electron shell</span>
+            </div>
+          </div>
+        </div>
+        <div class="hero-art">
+          <img src="./assets/brand-landscape.webp" alt="naru sumuk paper boat illustration" />
+          <div class="hero-art-caption">
+            <span>
+              <span data-lang="en">naru (나루) — a ferry landing where every machine meets</span>
+              <span data-lang="ko">나루 — 여러 컴퓨터의 작업이 모이는 나루터</span>
+            </span>
+            <code>reahbi/naru-oss</code>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="demos">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">Video Demos &amp; Feature Shorts</div>
+          <h2>
+            <span data-lang="en">See naru in action in under a minute</span>
+            <span data-lang="ko">1분 안에 보는 나루 핵심 시연 쇼츠</span>
+          </h2>
+          <p>
+            <span data-lang="en">Four motion explainers showcasing one-line AI setup, parallel multi-AI execution, live side-browser element annotations, custom themes, and local-first privacy.</span>
+            <span data-lang="ko">AI 한 줄 설치부터 멀티 AI 동시 실행, 옆 화면 브라우저 요소 메모, 사진 한 장 테마 변경, 로컬 프라이버시까지 영상으로 바로 확인하세요.</span>
+          </p>
+        </div>
+
+        <article class="video-wide-card">
+          <div class="video-wide-wrap">
+            <video controls playsinline preload="metadata" poster="./assets/videos/poster-tutorial.jpg">
+              <source src="./assets/videos/naru-tutorial.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <div class="video-wide-meta">
+            <div>
+              <h3>
+                <span data-lang="en">One-Line AI Install &amp; Setup Walkthrough</span>
+                <span data-lang="ko">AI에게 한 줄로 설치하기 (전체 흐름)</span>
+              </h3>
+              <p>
+                <span data-lang="en">Paste one line into your coding agent — naru installs git, Node 22, AI CLIs, the local server, desktop app, and side browser automatically.</span>
+                <span data-lang="ko">AI에게 한 줄만 보내면 git · Node 22 · AI CLI · 서버 · 데스크톱 앱 · 사이드 브라우저까지 자동으로 설치됩니다.</span>
+              </p>
+            </div>
+            <span class="dur-badge">16:9 · 1:01</span>
+          </div>
+        </article>
+
+        <div class="shorts-grid">
+          <article class="short-card">
+            <div class="short-video-wrap">
+              <video controls playsinline preload="metadata" poster="./assets/videos/poster-multi-ai.jpg">
+                <source src="./assets/videos/naru-shorts-multi-ai.mp4" type="video/mp4" />
+              </video>
+            </div>
+            <div class="short-meta">
+              <div class="short-meta-top">
+                <span class="short-tag">SHORT 01 · MULTI-AI</span>
+                <span class="dur-badge">0:46</span>
+              </div>
+              <h3>
+                <span data-lang="en">3 AIs Working in Parallel &amp; Persistent Schedules</span>
+                <span data-lang="ko">AI 셋이 동시에 일한다 · 한 줄 예약</span>
+              </h3>
+              <p>
+                <span data-lang="en">Run Claude Code, Codex, and Gemini simultaneously across Mac, Windows, and laptops, plus recurring scheduled tasks that survive restarts.</span>
+                <span data-lang="ko">집 Mac · 회사 Windows · 노트북에서 Claude · Codex · Gemini가 동시에 작업하고, 껐다 켜도 살아 있는 예약 실행까지 처리합니다.</span>
+              </p>
+            </div>
+          </article>
+
+          <article class="short-card">
+            <div class="short-video-wrap">
+              <video controls playsinline preload="metadata" poster="./assets/videos/poster-side-browser.jpg">
+                <source src="./assets/videos/naru-shorts-side-browser.mp4" type="video/mp4" />
+              </video>
+            </div>
+            <div class="short-meta">
+              <div class="short-meta-top">
+                <span class="short-tag">SHORT 02 · SIDE BROWSER</span>
+                <span class="dur-badge">0:47</span>
+              </div>
+              <h3>
+                <span data-lang="en">Live Side Browser Annotations &amp; One-Photo Themes</span>
+                <span data-lang="ko">옆 화면 메모 찍기 · 사진 한 장 테마</span>
+              </h3>
+              <p>
+                <span data-lang="en">Pin notes directly onto live DOM elements beside your chat so AI edits the exact component, and restyle the whole app from a single photo.</span>
+                <span data-lang="ko">작업 중인 웹 화면을 옆에서 콕 찍어 메모로 바로 고치고, 사진 한 장과 말 한마디로 앱 색상·일러스트·아이콘까지 바꿉니다.</span>
+              </p>
+            </div>
+          </article>
+
+          <article class="short-card">
+            <div class="short-video-wrap">
+              <video controls playsinline preload="metadata" poster="./assets/videos/poster-overview.jpg">
+                <source src="./assets/videos/naru-shorts-overview.mp4" type="video/mp4" />
+              </video>
+            </div>
+            <div class="short-meta">
+              <div class="short-meta-top">
+                <span class="short-tag">SHORT 03 · OVERVIEW</span>
+                <span class="dur-badge">0:22</span>
+              </div>
+              <h3>
+                <span data-lang="en">100% Local &amp; Private AI Workspace (22s Explainer)</span>
+                <span data-lang="ko">중간 서버 없는 100% 로컬 AI 작업실</span>
+              </h3>
+              <p>
+                <span data-lang="en">A 22-second paper-cut explainer: bring scattered AI sessions across all your devices into one private hub with zero third-party cloud servers.</span>
+                <span data-lang="ko">컴퓨터마다 흩어진 AI 작업을 중간 서버 없이 내 기기끼리만 안전하게 묶어 주는 22초 페이퍼컷 요약입니다.</span>
+              </p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="preview">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">Interactive Architecture Preview</div>
+          <h2>
+            <span data-lang="en">Under the hood of the workspace</span>
+            <span data-lang="ko">나루 워크스페이스 핵심 구조</span>
+          </h2>
+        </div>
+        <div class="preview-shell">
+          <div class="preview-topbar">
+            <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="preview-tabs" role="tablist">
+              <button class="preview-tab active" data-tab="runtimes" type="button">Multi-AI Runtimes</button>
+              <button class="preview-tab" data-tab="accounts" type="button">Account Pool &amp; Rotation</button>
+              <button class="preview-tab" data-tab="flow" type="button">Flow &amp; Inline Approvals</button>
+            </div>
+            <div style="font-size:12px;color:#a1a1aa;font-family:'JetBrains Mono',monospace;">127.0.0.1:3001 · tailnet hub</div>
+          </div>
+          <div class="preview-body">
+            <aside class="preview-rail">
+              <p class="rail-label">Connected Machines</p>
+              <div class="host-item online"><div><span class="status-dot"></span>Mac Studio</div><span class="host-meta">hub</span></div>
+              <div class="host-item online"><div><span class="status-dot"></span>Windows Rig</div><span class="host-meta">win32</span></div>
+              <div class="host-item online"><div><span class="status-dot"></span>Linux VM</div><span class="host-meta">systemd</span></div>
+              <p class="rail-label" style="margin-top:18px;">Active Workspaces</p>
+              <div class="host-item"><div>main-app</div><span class="host-meta">worktree</span></div>
+              <div class="host-item"><div>api-worker</div><span class="host-meta">codex</span></div>
+              <div class="host-item"><div>design-kit</div><span class="host-meta">gemini</span></div>
+            </aside>
+            <div>
+              <div class="preview-stage active" id="tab-runtimes">
+                <h3 class="stage-title">Native Protocol Integration — Not Thin CLI Wrappers</h3>
+                <p class="stage-sub">Every provider speaks its native agent protocol, mapped into one consistent transcript, approval card, question card, and slash-command palette.</p>
+                <div class="runtime-cards">
+                  <div class="runtime-card">
+                    <h4>Claude Code <span class="badge-mini">Agent SDK</span></h4>
+                    <p>Full SDK session streaming, native <code>/</code> commands, effort levels, interactive tool approvals, message editing, and session forking.</p>
+                  </div>
+                  <div class="runtime-card">
+                    <h4>OpenAI Codex <span class="badge-mini">app-server</span></h4>
+                    <p>Direct <code>codex app-server</code> protocol for real <code>/goal</code>, <code>/compact</code>, <code>/review</code>, mid-turn steering, and approval cards.</p>
+                  </div>
+                  <div class="runtime-card">
+                    <h4>Gemini <span class="badge-mini">agy acp</span></h4>
+                    <p>Native ACP protocol with per-session MCP bridges, real context window tracking, interactive choice cards (<code>elicitation/create</code>), and native slash commands.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="preview-stage" id="tab-accounts">
+                <h3 class="stage-title">Encrypted Multi-Account Pool &amp; Rate-Limit Auto-Rotation</h3>
+                <p class="stage-sub">Credentials stay encrypted locally (AES-256-GCM). Live 5-hour &amp; weekly quotas probe in parallel, switch automatically on limit walls, and auto-resume at the earliest reset.</p>
+                <div class="quota-row">
+                  <div class="quota-head"><strong>Gemini · Account A (Active)</strong><span style="color:#6ee7b7;font-family:'JetBrains Mono',monospace;">82% left · resets 04:00</span></div>
+                  <div class="bar-bg"><div class="bar-fill" style="width:82%"></div></div>
+                </div>
+                <div class="quota-row">
+                  <div class="quota-head"><strong>Claude · Account B (Standby)</strong><span style="color:#fbbf24;font-family:'JetBrains Mono',monospace;">18% left · auto-swap ready</span></div>
+                  <div class="bar-bg"><div class="bar-fill warn" style="width:18%"></div></div>
+                </div>
+                <div class="quota-row">
+                  <div class="quota-head"><strong>Per-Session Rotation Policy</strong><span style="color:#a1a1aa;font-family:'JetBrains Mono',monospace;">shared_active / per_new_session_rotate</span></div>
+                  <div style="font-size:12px;color:#a1a1aa;">Protects active turns with deferred swap and schedules automatic continuation when all accounts cool down.</div>
+                </div>
+              </div>
+              <div class="preview-stage" id="tab-flow">
+                <h3 class="stage-title">Flow View: Manage Parallel Work Without Context Switching</h3>
+                <p class="stage-sub">Watch running turns, approve permissions, answer agent questions, merge Git worktrees, and read your automated Yesterday summary from one feed.</p>
+                <div class="flow-item">
+                  <div><strong>auth-refactor (worktree · Claude)</strong><div style="font-size:12px;color:#a1a1aa;">Waiting for approval: run integration suite on isolated branch</div></div>
+                  <div class="flow-actions"><span class="chip-action">Approve</span><span class="chip-action ghost">Deny</span></div>
+                </div>
+                <div class="flow-item">
+                  <div><strong>web-preview (Side Browser · Gemini)</strong><div style="font-size:12px;color:#a1a1aa;">Completed 3m ago · 24 tests passed · ready to merge into main</div></div>
+                  <div class="flow-actions"><span class="chip-action">Merge Worktree</span></div>
+                </div>
+                <div class="flow-item">
+                  <div><strong>Yesterday Summary (All 3 Machines)</strong><div style="font-size:12px;color:#a1a1aa;">4 projects updated · 2 overnight scheduled tasks finished cleanly</div></div>
+                  <div class="flow-actions"><span class="chip-action ghost">Listen / Details</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">Built for Daily Multi-Agent Shipping</div>
+          <h2>
+            <span data-lang="en">Everything needed to run real AI engineering workflows</span>
+            <span data-lang="ko">실전 AI 개발 워크플로우를 위한 핵심 기능</span>
+          </h2>
+        </div>
+        <div class="features-grid">
+          <article class="feature-card"><div class="feature-num">01 · MULTI-AI NATIVES</div><h3>Claude Code, OpenAI Codex &amp; Gemini</h3><p>Unified session history, streaming thoughts, tool diffs, native slash commands, interactive choice cards, and automatic turn recovery if the server restarts.</p></article>
+          <article class="feature-card"><div class="feature-num">02 · MULTI-ACCOUNT POOL</div><h3>Quota Tracking &amp; Automatic Rotation</h3><p>Manage multiple Claude and Gemini accounts in an AES-256-GCM local vault with live 5-hour/weekly quota bars, automatic failover on limit walls, and earliest-reset resume.</p></article>
+          <article class="feature-card"><div class="feature-num">03 · MULTI-MACHINE HUB</div><h3>Fleet Control Over Private Tailscale</h3><p>Connect your Mac, Windows, and Linux machines without opening router ports. One sidebar merges all projects, and Settings › Update keeps every server and Electron app in sync.</p></article>
+          <article class="feature-card"><div class="feature-num">04 · FLOW &amp; BRIEFING</div><h3>Inline Approvals &amp; Yesterday Summary</h3><p>Review active runs, waiting approvals, and recent completions across machines. Approve tool calls, answer questions, or merge branches inline without losing focus.</p></article>
+          <article class="feature-card"><div class="feature-num">05 · GIT WORKTREES</div><h3>Isolated Parallel Agent Sessions</h3><p>Launch isolated Git worktree chats on any provider so parallel agents never trample your working tree, then merge completed branches back directly from the UI.</p></article>
+          <article class="feature-card"><div class="feature-num">06 · SIDE BROWSER</div><h3>Live Preview &amp; Element Annotations</h3><p>Spin up local dev servers inside a side-by-side managed Chrome session, inspect exact DOM elements and computed styles, and send annotated fix notes straight to the agent.</p></article>
+          <article class="feature-card"><div class="feature-num">07 · HANDOFFS &amp; SCHEDULES</div><h3>Cross-Chat Delegation &amp; Persistent Cron</h3><p>Send notes or delegate live tasks to other conversations, spawn fresh project sessions, and schedule one-shot or recurring prompts that survive restarts.</p></article>
+          <article class="feature-card"><div class="feature-num">08 · LOCAL ECOSYSTEM</div><h3>Voice, Stream Deck, Mailbox &amp; Themes</h3><p>Optional local dictation/TTS (<code>whisper.cpp</code> on CPU or Apple Silicon), Mirabox / Stream Deck plugin, Cloudflare Workers external mailbox, custom themes, and full EN/KO UI.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">Architecture &amp; Security</div>
+          <h2>Local-first by design, zero cloud lock-in</h2>
+          <p>Your code, CLI credentials, and session transcripts stay on your own machines.</p>
+        </div>
+        <div class="split-grid">
+          <div class="panel">
+            <h3>Repository Structure</h3>
+            <ul>
+              <li><code>apps/web</code> — Express + WebSocket server, React + Vite UI, and thin Electron desktop wrapper (modified fork of CloudCLI UI).</li>
+              <li><code>apps/deck</code> — Optional Mirabox / Elgato Stream Deck hardware deck integration.</li>
+              <li><code>apps/post</code> — Optional Cloudflare Workers + D1 mailbox for routing external user reviews or inquiries into project sessions.</li>
+              <li><code>scripts</code> — Cross-platform launchd/Task Scheduler/systemd installers, health doctor, daily backups, fleet updater, and local voice servers.</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>Security Boundaries</h3>
+            <ul>
+              <li><strong>Loopback only by default:</strong> binds strictly to <code>127.0.0.1:3001</code>; never exposes to LAN or public internet.</li>
+              <li><strong>Passwordless localhost + optional lock:</strong> instant local start with optional password lock (on open, after reboot, on idle, or manual) in <em>Settings › Security</em>.</li>
+              <li><strong>Safe defaults for new installs:</strong> new Claude, Codex, and Gemini sessions default to interactive permission prompts (<code>default</code>).</li>
+              <li><strong>Private Tailscale only:</strong> owner verification via <code>NARU_OWNER_LOGINS</code>; <code>0.0.0.0</code> and <code>tailscale funnel</code> are explicitly blocked/discouraged.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="container">
+        <div class="install-box">
+          <div class="eyebrow" style="color:#fca5a5;">Get Started in 60 Seconds</div>
+          <h2>Install with one line to any coding AI</h2>
+          <p>Paste this single prompt into Claude Code, Codex, or your terminal coding agent. It reads <code>INSTALL.md</code>, checks prerequisites (git, Node 22, AI CLI), builds naru, registers the local background service, and opens the workspace.</p>
+          <div class="prompt-bar">
+            <span id="installPrompt">Clone https://github.com/reahbi/naru-oss into ~/naru and install naru on this computer following INSTALL.md inside it.</span>
+            <button class="copy-btn" id="copyBtn" type="button">Copy prompt</button>
+          </div>
+          <p class="manual-cmd">
+            Prefer manual setup? <code>git clone https://github.com/reahbi/naru-oss.git ~/naru &amp;&amp; cd ~/naru/apps/web &amp;&amp; npm ci &amp;&amp; npm run build:client</code>
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <div>
+        <strong>naru</strong> · Licensed under <a href="https://github.com/reahbi/naru-oss/blob/main/LICENSE" target="_blank" rel="noopener" style="text-decoration:underline;">AGPL-3.0-or-later</a>.
+        Modified fork of <a href="https://github.com/siteboon/claudecodeui" target="_blank" rel="noopener" style="text-decoration:underline;">CloudCLI UI</a>. Independent project, not affiliated with Anthropic, OpenAI, Google, or Siteboon AI B.V.
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/reahbi/naru-oss" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/reahbi/naru-oss/blob/main/INSTALL.md" target="_blank" rel="noopener">Install Guide</a>
+        <a href="https://github.com/reahbi/naru-oss/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="https://github.com/reahbi/naru-oss/blob/main/README.ko.md" target="_blank" rel="noopener">한국어 README</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Only play one video at a time
+    const vids = [...document.querySelectorAll('video')];
+    vids.forEach((v) => {
+      v.addEventListener('play', () => {
+        vids.forEach((other) => { if (other !== v && !other.paused) other.pause(); });
+      });
+    });
+
+    // Preview tabs
+    document.querySelectorAll('.preview-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.preview-tab').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.preview-stage').forEach((s) => s.classList.remove('active'));
+        btn.classList.add('active');
+        const target = document.getElementById('tab-' + btn.dataset.tab);
+        if (target) target.classList.add('active');
+      });
+    });
+
+    // Language toggle
+    const langBtn = document.getElementById('langToggle');
+    langBtn.addEventListener('click', () => {
+      const isKo = document.body.classList.toggle('ko');
+      langBtn.textContent = isKo ? 'English' : '한국어';
+    });
+
+    // Copy one-line prompt
+    const copyBtn = document.getElementById('copyBtn');
+    copyBtn.addEventListener('click', async () => {
+      const text = document.getElementById('installPrompt').textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => (copyBtn.textContent = 'Copy prompt'), 1800);
+      } catch {
+        copyBtn.textContent = 'Select & copy';
+      }
+    });
+  </script>
+</body>
+</html>
