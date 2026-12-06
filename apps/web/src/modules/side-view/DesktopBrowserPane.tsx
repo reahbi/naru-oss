@@ -1,0 +1,518 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ArrowLeft, ArrowRight, Code2, Globe, Loader2, MessageSquarePlus, Monitor, Play, Plus, RotateCw, SendHorizontal, Smartphone, Tablet, X } from 'lucide-react';
+
+import { Button } from '@/shared/ui';
+import { cn } from '@/shared/utils';
+import { sendFromComposer } from '@/shared/composerExtras';
+import { addToComposer } from '@/shared/composerEvents';
+import { addTrayMemo, onTrayRemoved, onTraySent, useTrayMemos } from '@/modules/side-view/memoTray';
+import {
+  displayUrl,
+  failureText,
+  overlayCovers,
+  readRecent,
+  rememberRecent,
+  serverDown,
+  startServerRequest,
+  tunnelPathFor,
+  type BrowserPaneBridge,
+  type PaneState,
+  type PaneTab,
+  type Viewport,
+} from '@/modules/side-view/desktopBrowser';
+
+/**
+ * naru (M17, docs/specs/side-view.md §15.4): the side view's real browser in the desktop
+ * app. This component draws the tab strip, the address bar and an empty box; the app
+ * lays the real page over the box (electron/naru/browser-pane.js) and keeps it there
+ * while the box moves. The page's localhost is the conversation's computer's.
+ */
+
+type Props = {
+  bridge: BrowserPaneBridge;
+  sessionId: string;
+  computerId: string | null;
+  computerName: string | null;
+  /** The panel's own buttons (new tab is ours; wide and close are the panel's). */
+  panelTools: ReactNode;
+  onToggleSide: () => void;
+  onToggleWide: () => void;
+  /** Header content of the panel shared with the other views (the source switcher). */
+  switcher: ReactNode;
+};
+
+const VIEWPORTS: Array<{ mode: Viewport; labelKey: string; icon: typeof Monitor }> = [
+  { mode: 'desktop', labelKey: 'naruSideView.pane.viewportDesktop', icon: Monitor },
+  { mode: 'tablet', labelKey: 'naruSideView.pane.viewportTablet', icon: Tablet },
+  { mode: 'phone', labelKey: 'naruSideView.pane.viewportPhone', icon: Smartphone },
+];
+
+const tabLabel = (tab: PaneTab, fallback: string) => {
+  if (tab.title) return tab.title;
+  try {
+    const url = new URL(tab.url);
+    return url.host || fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+export default function DesktopBrowserPane({ bridge, sessionId, computerId, computerName, panelTools, onToggleSide, onToggleWide, switcher }: Props) {
+  const { t } = useTranslation('chat');
+  const [state, setState] = useState<PaneState | null>(null);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [address, setAddress] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [still, setStill] = useState<string | null>(null);
+  const [recent, setRecent] = useState<string[]>(() => readRecent());
+  // [서버 켜고 여기 띄우기] was pressed: the request is with the AI until a page shows.
+  const [asked, setAsked] = useState(false);
+  // The memos waiting to go with the next message (also shown as a chip above the composer).
+  const memos = useTrayMemos(sessionId);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const addressRef = useRef<HTMLInputElement | null>(null);
+  const coveredRef = useRef(false);
+  // The last place sent to the app: the chat streams many DOM changes, most of which move nothing.
+  const sentRef = useRef<string>('');
+  const sendRect = useCallback((rect: { x: number; y: number; width: number; height: number } | null) => {
+    const key = rect ? `${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.width)},${Math.round(rect.height)}` : 'none';
+    if (key === sentRef.current) return;
+    sentRef.current = key;
+    bridge.setRect(sessionId, rect);
+  }, [bridge, sessionId]);
+
+  // Attach this conversation's pane; the app keeps its tabs while the app runs.
+  useEffect(() => {
+    let live = true;
+    setState(null);
+    setAttachError(null);
+    setAsked(false);
+    const offState = bridge.onState((next) => {
+      if (next.sessionId === sessionId && live) setState(next);
+    });
+    bridge.attach({ sessionId, tunnelPath: tunnelPathFor(computerId) })
+      .then((next) => { if (live) setState(next); })
+      .catch((reason: Error) => { if (live) setAttachError(reason.message); });
+    return () => {
+      live = false;
+      offState();
+      sentRef.current = '';
+      bridge.setRect(sessionId, null);
+      void bridge.detach(sessionId).catch(() => undefined);
+    };
+  }, [bridge, sessionId, computerId]);
+
+  const active = state?.tabs.find((tab) => tab.id === state.activeId) ?? null;
+  // A new tab with nothing in it yet shows the start page (the app's view steps aside).
+  const blank = Boolean(active && !active.error && !active.loading && (!active.url || active.url === 'about:blank'));
+  const showPage = Boolean(active && !active.error && !blank);
+
+  // For beginners: one button asks this conversation's AI to start the project's dev server
+  // and open it here. It goes as the person's own message (queued during a turn, like Enter).
+  const askToStartServer = (failedUrl?: string) => {
+    addToComposer({ sessionId, text: startServerRequest(failedUrl) });
+    sendFromComposer(sessionId);
+    setAsked(true);
+  };
+  useEffect(() => {
+    if (showPage) setAsked(false);
+  }, [showPage]);
+
+  // Keep the app's page exactly over the stage box (or hidden while a naru menu covers it).
+  const place = useCallback(() => {
+    const stage = stageRef.current;
+    if (!stage || !showPage) {
+      sendRect(null);
+      return;
+    }
+    const box = stage.getBoundingClientRect();
+    const rect = { x: box.left, y: box.top, width: box.width, height: box.height };
+    const covered = overlayCovers(rect, document, panelRef.current);
+    if (covered !== coveredRef.current) {
+      coveredRef.current = covered;
+      if (covered) {
+        // Take the still first, then step aside: no blank flash under the menu.
+        void bridge.capture(sessionId).then((image) => {
+          if (!coveredRef.current) return;
+          setStill(image);
+          sendRect(null);
+        });
+        return;
+      }
+      setStill(null);
+    }
+    if (!covered) sendRect(rect);
+  }, [bridge, sessionId, showPage, sendRect]);
+
+  useLayoutEffect(() => {
+    place();
+  });
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return undefined;
+    const resize = new ResizeObserver(() => place());
+    resize.observe(stage);
+    resize.observe(document.body);
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(place);
+    };
+    const mutations = new MutationObserver(later);
+    mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-state', 'style', 'class'] });
+    window.addEventListener('resize', later);
+    window.addEventListener('scroll', later, true);
+    return () => {
+      resize.disconnect();
+      mutations.disconnect();
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', later);
+      window.removeEventListener('scroll', later, true);
+    };
+  }, [place]);
+
+  // Keys pressed inside the page that belong to naru.
+  useEffect(() => bridge.onCommand((command) => {
+    if (command.sessionId !== sessionId) return;
+    if (command.name === 'focus-address') {
+      addressRef.current?.focus();
+      addressRef.current?.select();
+    } else if (command.name === 'toggle-side') {
+      onToggleSide();
+    } else if (command.name === 'toggle-wide') {
+      onToggleWide();
+    } else if (command.name === 'memo') {
+      addTrayMemo(sessionId, command.memo);
+    }
+  }), [bridge, sessionId, onToggleSide, onToggleWide]);
+
+  // Pins follow the batch: a sent batch clears them (the next memo is 1 again), a memo
+  // dropped from the chip loses its own. Older desktop apps lack these and keep their pins.
+  useEffect(() => {
+    const offSent = onTraySent((id) => {
+      if (id === sessionId) void bridge.clearMemos?.(sessionId).catch(() => undefined);
+    });
+    const offRemoved = onTrayRemoved((id, memo) => {
+      if (id === sessionId) void bridge.removeMemo?.(sessionId, memo.number).catch(() => undefined);
+    });
+    return () => { offSent(); offRemoved(); };
+  }, [bridge, sessionId]);
+
+  // Remember addresses that loaded, for the start page.
+  const lastUrl = active && !active.error && !active.loading ? active.url : '';
+  useEffect(() => {
+    if (lastUrl) setRecent(rememberRecent(lastUrl));
+  }, [lastUrl]);
+
+  const go = async (event?: FormEvent) => {
+    event?.preventDefault();
+    const value = address.trim();
+    setEditing(false);
+    addressRef.current?.blur();
+    if (!value) return;
+    if (active) await bridge.nav(sessionId, active.id, 'url', value);
+    else await bridge.open(sessionId, value);
+    void bridge.focus(sessionId);
+  };
+  const openAddress = (url: string) => {
+    void bridge.open(sessionId, url, { newTab: !active || Boolean(active.url && active.url !== 'about:blank') }).then(() => bridge.focus(sessionId));
+  };
+  const newTab = () => {
+    void bridge.open(sessionId, 'about:blank').then(() => {
+      setAddress('');
+      setEditing(true);
+      addressRef.current?.focus();
+    });
+  };
+
+  const shown = editing ? address : displayUrl(active?.url ?? '');
+  const tabs = state?.tabs ?? [];
+  const where = state && !state.local && computerName ? computerName : null;
+
+  return (
+    <div ref={panelRef} className="flex min-h-0 flex-1 flex-col" data-naru="side-view-real">
+      <header className="flex min-w-0 items-center gap-1 border-b border-border px-2 pt-1.5">
+        <div className="flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto" role="tablist" aria-label={t('naruSideView.pane.tabsAria')}>
+          {tabs.map((tab) => (
+            <div
+              key={tab.id}
+              role="tab"
+              aria-selected={tab.id === state?.activeId}
+              tabIndex={0}
+              onClick={() => void bridge.select(sessionId, tab.id)}
+              onKeyDown={(event) => { if (event.key === 'Enter') void bridge.select(sessionId, tab.id); }}
+              onAuxClick={(event) => { if (event.button === 1) void bridge.close(sessionId, tab.id); }}
+              className={cn(
+                'group flex h-8 min-w-0 max-w-44 shrink cursor-default items-center gap-1.5 rounded-t-md border border-b-0 px-2 text-xs',
+                tab.id === state?.activeId ? 'border-border bg-background text-foreground' : 'border-transparent text-muted-foreground hover:bg-muted/60',
+              )}
+              title={tab.url}
+              data-naru="side-view-real-tab"
+            >
+              {tab.loading ? (
+                <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+              ) : tab.favicon ? (
+                <img src={tab.favicon} alt="" className="h-3.5 w-3.5 shrink-0 rounded-sm" />
+              ) : (
+                <Globe className="h-3 w-3 shrink-0" />
+              )}
+              <span className="truncate">{tabLabel(tab, t('naruSideView.pane.newTab'))}</span>
+              <button
+                type="button"
+                className="ml-0.5 rounded p-0.5 opacity-60 hover:bg-muted hover:opacity-100"
+                onClick={(event) => { event.stopPropagation(); void bridge.close(sessionId, tab.id); }}
+                aria-label={t('naruSideView.pane.closeTab')}
+                title={t('naruSideView.pane.closeTabHint')}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+          <Button type="button" size="sm" variant="ghost" className="mb-0.5 h-7 w-7 shrink-0 p-0" onClick={newTab} aria-label={t('naruSideView.pane.newTab')} title={t('naruSideView.pane.newTabHint')} data-naru="side-view-real-new">
+            <Plus className="h-4 w-4" />
+          </Button>
+        </div>
+        {state?.agent && (
+          <span className="mb-1 inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-700 dark:text-emerald-300" data-naru="side-view-real-agent">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />{t('naruSideView.pane.agentWorking')}
+          </span>
+        )}
+        {switcher}
+        <div className="mb-0.5 flex shrink-0 items-center">{panelTools}</div>
+      </header>
+
+      <div className="flex min-w-0 items-center gap-0.5 px-2 py-1.5">
+        <Button type="button" size="sm" variant="ghost" className="h-7 w-7 shrink-0 p-0" onClick={() => void bridge.nav(sessionId, active?.id ?? null, 'back')} disabled={!active?.canGoBack} aria-label={t('naruSideView.back')} title={t('naruSideView.pane.backHint')}>
+          <ArrowLeft className="h-3.5 w-3.5" />
+        </Button>
+        <Button type="button" size="sm" variant="ghost" className="h-7 w-7 shrink-0 p-0" onClick={() => void bridge.nav(sessionId, active?.id ?? null, 'forward')} disabled={!active?.canGoForward} aria-label={t('naruSideView.forward')} title={t('naruSideView.pane.forwardHint')}>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-7 w-7 shrink-0 p-0"
+          onClick={() => void bridge.nav(sessionId, active?.id ?? null, active?.loading ? 'stop' : 'reload')}
+          disabled={!active}
+          aria-label={active?.loading ? t('naruSideView.stop') : t('naruSideView.reload')}
+          title={active?.loading ? t('naruSideView.stop') : t('naruSideView.pane.reloadHint')}
+        >
+          {active?.loading ? <X className="h-3.5 w-3.5" /> : <RotateCw className="h-3.5 w-3.5" />}
+        </Button>
+        <form className="min-w-0 flex-1" onSubmit={go}>
+          <input
+            ref={addressRef}
+            value={shown}
+            onFocus={(event) => { setAddress(displayUrl(active?.url ?? '')); setEditing(true); event.currentTarget.select(); }}
+            onBlur={() => setEditing(false)}
+            onChange={(event) => setAddress(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') { setEditing(false); event.currentTarget.blur(); void bridge.focus(sessionId); }
+            }}
+            placeholder={t('naruSideView.pane.addressPlaceholder')}
+            spellCheck={false}
+            className="h-7 w-full min-w-0 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus:bg-background focus:ring-1 focus:ring-primary"
+            data-naru="side-view-real-url"
+            title={active?.url}
+          />
+        </form>
+        <div className="ml-1 hidden shrink-0 items-center rounded-md bg-muted p-0.5 sm:flex" role="group" aria-label={t('naruSideView.pane.viewportAria')}>
+          {VIEWPORTS.map(({ mode, labelKey, icon: Icon }) => {
+            const label = t(labelKey);
+            return (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => void bridge.viewport(sessionId, mode)}
+                className={cn('rounded p-1', state?.viewport === mode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+                aria-label={label}
+                aria-pressed={state?.viewport === mode}
+                title={label}
+                data-naru={`side-view-real-viewport-${mode}`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+              </button>
+            );
+          })}
+        </div>
+        {bridge.annotate && (
+          <Button
+            type="button"
+            size="sm"
+            variant={state?.memo ? 'default' : 'ghost'}
+            className="ml-1 h-7 shrink-0 gap-1 px-2 text-xs"
+            onClick={() => void bridge.annotate?.(sessionId, !state?.memo)}
+            disabled={!showPage}
+            aria-pressed={Boolean(state?.memo)}
+            title={state?.memo ? t('naruSideView.pane.memoStopTitle') : t('naruSideView.pane.memoStartTitle')}
+            data-naru="side-view-real-memo"
+          >
+            <MessageSquarePlus className="h-3.5 w-3.5" />{t('naruSideView.pane.memo')}
+            {memos.length > 0 && (
+              <span className="ml-0.5 rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground" data-naru="side-view-real-memo-count">
+                {memos.length}
+              </span>
+            )}
+          </Button>
+        )}
+        <Button type="button" size="sm" variant="ghost" className="h-7 w-7 shrink-0 p-0" onClick={() => void bridge.devtools(sessionId)} disabled={!active} aria-label={t('naruSideView.pane.devtools')} title={t('naruSideView.pane.devtoolsHint')}>
+          <Code2 className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+      {active?.loading && <div className="mx-2 h-0.5 overflow-hidden rounded bg-muted"><div className="h-full w-1/3 animate-pulse bg-primary/60" /></div>}
+
+      <div
+        ref={stageRef}
+        className={cn(
+          'relative mx-2 mb-2 mt-1 min-h-0 flex-1 overflow-hidden rounded-md border',
+          state?.agent ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-border',
+          showPage ? 'bg-background' : 'bg-muted/30',
+        )}
+        data-naru="side-view-real-stage"
+      >
+        {still && showPage ? <img src={still} alt="" className="absolute inset-0 h-full w-full object-contain object-top" /> : null}
+        {!state && !attachError ? (
+          <div className="flex h-full items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+        ) : attachError ? (
+          <div className="flex h-full items-center justify-center p-6 text-center text-sm text-destructive">{t('naruSideView.pane.attachError', { message: attachError })}</div>
+        ) : active?.error ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center" data-naru="side-view-real-error">
+            <p className="max-w-sm text-sm text-foreground">{failureText(active.error, computerName)}</p>
+            <p className="max-w-sm break-all text-xs text-muted-foreground">{active.error.url}</p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {serverDown(active.error) && (
+                <StartServerButton asked={asked} onAsk={() => askToStartServer(active.error?.url)} />
+              )}
+              <Button type="button" size="sm" variant="secondary" className="gap-1.5" onClick={() => void bridge.nav(sessionId, active.id, 'reload')}>
+                <RotateCw className="h-3.5 w-3.5" />{t('naruSideView.pane.retry')}
+              </Button>
+            </div>
+            {serverDown(active.error) && <AskedNote asked={asked} />}
+          </div>
+        ) : !active || blank ? (
+          <StartPage recent={recent} computerName={where} onOpen={openAddress} asked={asked} onAsk={() => askToStartServer()} focusInput={!active} />
+        ) : null}
+      </div>
+
+      <footer className="flex h-9 min-w-0 shrink-0 items-center gap-2 border-t border-border px-3 text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate" data-naru="side-view-real-where">
+          {state?.memo
+            ? memos.length
+              ? t('naruSideView.pane.memoModeCount', { count: memos.length })
+              : t('naruSideView.pane.memoModeEmpty')
+            : memos.length
+              ? t('naruSideView.pane.memoQueued', { count: memos.length })
+              : state?.agent
+                ? t('naruSideView.pane.agentUsingTab')
+                : where
+                  ? t('naruSideView.pane.directWithHost', { computer: where })
+                  : t('naruSideView.pane.direct')}
+        </span>
+        {memos.length > 0 && (
+          <Button
+            type="button"
+            size="sm"
+            className="h-6 shrink-0 gap-1 px-2 text-xs"
+            onClick={() => {
+              void bridge.annotate?.(sessionId, false);
+              sendFromComposer(sessionId);
+            }}
+            title={t('naruSideView.pane.sendAllTitle')}
+            data-naru="side-view-real-memo-send"
+          >
+            <SendHorizontal className="h-3 w-3" />{t('naruSideView.pane.sendAll')}
+          </Button>
+        )}
+        {active && active.zoom !== 0 && (
+          <button type="button" className="rounded px-1.5 hover:bg-muted" onClick={() => void bridge.zoom(sessionId, 0)} title={t('naruSideView.pane.resetZoom')}>
+            {Math.round(Math.pow(1.2, active.zoom) * 100)}%
+          </button>
+        )}
+      </footer>
+    </div>
+  );
+}
+
+function StartServerButton({ asked, onAsk }: { asked: boolean; onAsk: () => void }) {
+  const { t } = useTranslation('chat');
+  return (
+    <Button
+      type="button"
+      size="sm"
+      className="gap-1.5"
+      onClick={onAsk}
+      disabled={asked}
+      title={t('naruSideView.pane.startServerTitle')}
+      data-naru="side-view-real-start-server"
+    >
+      {asked ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+      {asked ? t('naruSideView.pane.startServerAsked') : t('naruSideView.pane.startServer')}
+    </Button>
+  );
+}
+
+function AskedNote({ asked }: { asked: boolean }) {
+  const { t } = useTranslation('chat');
+  return (
+    <p className="max-w-sm text-xs text-muted-foreground" data-naru="side-view-real-start-server-note">
+      {asked ? t('naruSideView.pane.startServerAskedNote') : t('naruSideView.pane.startServerNote')}
+    </p>
+  );
+}
+
+function StartPage({ recent, computerName, onOpen, asked, onAsk, focusInput }: {
+  recent: string[];
+  focusInput: boolean;
+  computerName: string | null;
+  onOpen: (url: string) => void;
+  asked: boolean;
+  onAsk: () => void;
+}) {
+  const { t } = useTranslation('chat');
+  const [value, setValue] = useState('');
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-4 p-6" data-naru="side-view-real-start">
+      <div className="flex w-full max-w-sm flex-col items-center gap-1.5 text-center">
+        <StartServerButton asked={asked} onAsk={onAsk} />
+        <AskedNote asked={asked} />
+      </div>
+      <div className="flex w-full max-w-sm items-center gap-2 text-[11px] text-muted-foreground">
+        <span className="h-px flex-1 bg-border" />{t('naruSideView.pane.orOpenAddress')}<span className="h-px flex-1 bg-border" />
+      </div>
+      <form
+        className="flex w-full max-w-sm flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (value.trim()) onOpen(value.trim());
+        }}
+      >
+        <p className="text-center text-sm text-muted-foreground">
+          {computerName ? t('naruSideView.pane.localhostOn', { computer: computerName }) : t('naruSideView.pane.enterAddress')}
+        </p>
+        <input
+          autoFocus={focusInput}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          placeholder={t('naruSideView.addressPlaceholder')}
+          spellCheck={false}
+          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+          data-naru="side-view-real-start-address"
+        />
+      </form>
+      {recent.length > 0 && (
+        <div className="flex w-full max-w-sm flex-col gap-1">
+          <span className="text-xs text-muted-foreground">{t('naruSideView.pane.recentSites')}</span>
+          {recent.map((url) => (
+            <button key={url} type="button" onClick={() => onOpen(url)} className="truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted" title={url}>
+              {url.replace(/^https?:\/\//, '')}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

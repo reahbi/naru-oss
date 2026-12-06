@@ -1,0 +1,6 @@
+{
+  "name": "naru-theme",
+  "version": "1.0.0",
+  "description": "naru theme board: turn a photo or a few words into a naru theme (colours, layout scenes, pictures, character, app icon, wording) through the theme tools.",
+  "author": { "name": "naru" }
+}

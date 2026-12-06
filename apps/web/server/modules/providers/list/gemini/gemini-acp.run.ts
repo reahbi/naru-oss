@@ -1,0 +1,305 @@
+import type { ChildProcess } from 'node:child_process';
+import readline from 'node:readline';
+
+import crossSpawn from 'cross-spawn';
+
+type AnyRecord = Record<string, any>;
+
+/**
+ * naru (docs/specs/native-commands.md 단계 C, 2026-12-01): one Gemini run through
+ * agy's own Agent Client Protocol server (`agy acp`) — the way ACP clients such
+ * as Zed and T3 Code drive it — instead of `agy --print`.
+ *
+ * A run is one `agy acp` process for one user message (like a print run was):
+ * `initialize`, `session/new` or `session/resume` (with this run's MCP servers
+ * and naru's instructions in agy's system-prompt slot), the mode and model, then
+ * `session/prompt`. agy's `session/update`s go to the caller as they come; its
+ * `session/request_permission`s are answered by the caller (naru's approval
+ * card). A second prompt sent while one runs joins it — agy ends the first and
+ * carries on under the new one (measured) — so the run lasts until the latest
+ * prompt ends.
+ */
+
+export type AcpMcpServer = { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> };
+
+export type AcpPermissionRequest = {
+  toolCall: AnyRecord;
+  options: Array<{ optionId: string; name?: string; kind?: string }>;
+};
+
+export type AcpElicitationRequest = {
+  sessionId?: string;
+  toolCallId?: string;
+  mode?: string;
+  message?: string;
+  requestedSchema?: AnyRecord;
+};
+
+export type AcpElicitationResponse =
+  | { action: 'accept'; content: Record<string, unknown> }
+  | { action: 'decline' }
+  | { action: 'cancel' };
+
+export type AcpRunOptions = {
+  cliPath: string;
+  env: NodeJS.ProcessEnv;
+  cwd: string;
+  /** Resume this agy conversation, or start one when null. */
+  resumeId: string | null;
+  mcpServers: AcpMcpServer[];
+  /** Added to agy's system prompt for this conversation (naru's instructions). */
+  systemAppend: string | null;
+  additionalDirectories?: string[];
+  modeId: string | null;
+  /** Model ids to try in order (agy names a model with its effort); empty keeps agy's own. */
+  modelIds: string[];
+  prompt: AnyRecord[];
+  onUpdate(update: AnyRecord): void;
+  /** The chosen option id, or null to cancel the call. */
+  onPermission(request: AcpPermissionRequest): Promise<string | null>;
+  /** Answers an `elicitation/create` form request (agy's `ask_question`), or null to cancel. */
+  onElicitation?: (request: AcpElicitationRequest) => Promise<AcpElicitationResponse | null>;
+  spawnServer?: () => ChildProcess;
+};
+
+export type AcpRunResult = { stopReason: string; usage: AnyRecord | null };
+
+export type AcpRun = {
+  readonly sessionId: string;
+  /** Settles when the latest prompt ends. */
+  done: Promise<AcpRunResult>;
+  /** Adds a message to the work in progress (a second `session/prompt`); false when the run has ended. */
+  steer(prompt: AnyRecord[]): Promise<boolean>;
+  /** `session/cancel`, then the process ends. */
+  cancel(): Promise<void>;
+  close(): void;
+};
+
+const REQUEST_TIMEOUT_MS = 60_000;
+
+export async function startAcpRun(options: AcpRunOptions): Promise<AcpRun> {
+  const child = options.spawnServer
+    ? options.spawnServer()
+    : crossSpawn(options.cliPath, ['acp'], { cwd: options.cwd, env: options.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+
+  let stderr = '';
+  child.stderr?.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-4000); });
+  child.stderr?.on('error', () => {});
+
+  let nextId = 1;
+  const pending = new Map<number, (message: AnyRecord) => void>();
+  let exitReason: string | null = null;
+  let closed = false;
+  const write = (message: AnyRecord) => {
+    if (exitReason) return;
+    try {
+      child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+    } catch {
+      // The exit handler reports a dead process.
+    }
+  };
+  const lastStderrLine = () => stderr.trim().split('\n').filter(Boolean).slice(-1)[0] ?? '';
+  const call = (method: string, params: unknown, timeoutMs: number | null = REQUEST_TIMEOUT_MS): Promise<AnyRecord> =>
+    new Promise((resolve, reject) => {
+      if (exitReason) {
+        reject(new Error(`Antigravity CLI is not running: ${exitReason}${lastStderrLine() ? ` — ${lastStderrLine()}` : ''}`));
+        return;
+      }
+      const id = nextId++;
+      const timer = timeoutMs
+        ? setTimeout(() => {
+          pending.delete(id);
+          reject(new Error(`Antigravity CLI did not answer "${method}" in time.`));
+        }, timeoutMs)
+        : null;
+      timer?.unref?.();
+      pending.set(id, (message) => {
+        if (timer) clearTimeout(timer);
+        if (message.error) reject(new Error(String(message.error.message || `Antigravity CLI refused "${method}".`)));
+        else resolve((message.result ?? {}) as AnyRecord);
+      });
+      write({ id, method, params });
+    });
+
+  const onRequest = async (id: number | string, method: string, params: AnyRecord) => {
+    if (method === 'session/request_permission') {
+      try {
+        const optionId = await options.onPermission({
+          toolCall: (params?.toolCall ?? {}) as AnyRecord,
+          options: Array.isArray(params?.options) ? params.options : [],
+        });
+        write({ id, result: { outcome: optionId ? { outcome: 'selected', optionId } : { outcome: 'cancelled' } } });
+      } catch {
+        write({ id, result: { outcome: { outcome: 'cancelled' } } });
+      }
+      return;
+    }
+    if (method === 'elicitation/create' && options.onElicitation) {
+      try {
+        const response = await options.onElicitation({
+          sessionId: typeof params?.sessionId === 'string' ? params.sessionId : undefined,
+          toolCallId: typeof params?.toolCallId === 'string' ? params.toolCallId : undefined,
+          mode: typeof params?.mode === 'string' ? params.mode : undefined,
+          message: typeof params?.message === 'string' ? params.message : undefined,
+          requestedSchema: (params?.requestedSchema ?? undefined) as AnyRecord | undefined,
+        });
+        write({ id, result: response ?? { action: 'cancel' } });
+      } catch {
+        write({ id, result: { action: 'cancel' } });
+      }
+      return;
+    }
+    // naru told agy it has no file system or terminal of its own to lend.
+    write({ id, error: { code: -32601, message: `naru does not handle ${method}` } });
+  };
+
+  const reader = readline.createInterface({ input: child.stdout! });
+  reader.on('line', (line) => {
+    if (!line.trim()) return;
+    let message: AnyRecord;
+    try {
+      message = JSON.parse(line) as AnyRecord;
+    } catch {
+      return;
+    }
+    if (message.method && message.id !== undefined) {
+      void onRequest(message.id, message.method, message.params ?? {});
+      return;
+    }
+    if (message.method === 'session/update') {
+      try {
+        options.onUpdate((message.params?.update ?? {}) as AnyRecord);
+      } catch (error) {
+        console.warn('[gemini-acp] update handler failed:', (error as Error)?.message || error);
+      }
+      return;
+    }
+    if (typeof message.id === 'number' && !message.method) {
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+    }
+  });
+
+  // ---- the latest prompt decides when the run ends ----
+  let settleDone: (result: AcpRunResult) => void = () => {};
+  let failDone: (error: Error) => void = () => {};
+  const done = new Promise<AcpRunResult>((resolve, reject) => {
+    settleDone = resolve;
+    failDone = reject;
+  });
+  done.catch(() => {});
+  let generation = 0;
+  let finished = false;
+  const sendPrompt = (prompt: AnyRecord[], sessionId: string) => {
+    const mine = ++generation;
+    call('session/prompt', { sessionId, prompt }, null).then(
+      (result) => {
+        if (mine !== generation || finished) return;
+        finished = true;
+        settleDone({ stopReason: String(result?.stopReason ?? 'end_turn'), usage: (result?.usage ?? null) as AnyRecord | null });
+      },
+      (error: Error) => {
+        if (mine !== generation || finished) return;
+        finished = true;
+        failDone(error);
+      },
+    );
+  };
+
+  const onExit = (reason: string) => {
+    if (exitReason) return;
+    exitReason = reason;
+    for (const resolve of pending.values()) resolve({ error: { message: `Antigravity CLI stopped (${reason})${lastStderrLine() ? `: ${lastStderrLine()}` : ''}` } });
+    pending.clear();
+    if (!finished) {
+      finished = true;
+      failDone(new Error(closed ? 'cancelled' : `Antigravity CLI stopped unexpectedly (${reason})${lastStderrLine() ? `: ${lastStderrLine()}` : ''}`));
+    }
+  };
+  child.on('error', (error) => onExit(error.message));
+  child.on('exit', (code, signal) => onExit(`code ${code ?? 'null'}, signal ${signal ?? 'null'}`));
+  child.stdin?.on('error', (error) => onExit(error.message));
+  child.stdout?.on('error', (error) => onExit(error.message));
+
+  const close = () => {
+    closed = true;
+    reader.close();
+    if (!exitReason) {
+      try {
+        child.kill();
+      } catch {
+        // Already gone.
+      }
+    }
+  };
+
+  let sessionId = '';
+  try {
+    await call('initialize', {
+      protocolVersion: 1,
+      clientCapabilities: {
+        fs: { readTextFile: false, writeTextFile: false },
+        terminal: false,
+        ...(options.onElicitation ? { elicitation: { form: {} } } : {}),
+      },
+      clientInfo: { name: 'naru', version: '1' },
+    });
+    const sessionParams: AnyRecord = {
+      cwd: options.cwd,
+      mcpServers: options.mcpServers,
+      ...(options.additionalDirectories?.length ? { additionalDirectories: options.additionalDirectories } : {}),
+      ...(options.systemAppend ? { _meta: { antigravity: { systemPrompt: { append: options.systemAppend } } } } : {}),
+    };
+    if (options.resumeId) {
+      await call('session/resume', { sessionId: options.resumeId, ...sessionParams });
+      sessionId = options.resumeId;
+    } else {
+      const created = await call('session/new', sessionParams);
+      sessionId = String(created?.sessionId ?? '');
+      if (!sessionId) throw new Error('Antigravity CLI did not open a conversation.');
+    }
+    // A mode or model this account cannot use leaves agy's own; the run goes on.
+    if (options.modeId) await call('session/set_mode', { sessionId, modeId: options.modeId }).catch(() => null);
+    for (const modelId of options.modelIds) {
+      if (await call('session/set_model', { sessionId, modelId }).then(() => true, () => false)) break;
+    }
+    sendPrompt(options.prompt, sessionId);
+  } catch (error) {
+    close();
+    throw error;
+  }
+
+  return {
+    get sessionId() { return sessionId; },
+    done,
+    async steer(prompt: AnyRecord[]): Promise<boolean> {
+      if (finished || exitReason) return false;
+      sendPrompt(prompt, sessionId);
+      return true;
+    },
+    async cancel(): Promise<void> {
+      if (!exitReason) {
+        write({ method: 'session/cancel', params: { sessionId } });
+        await Promise.race([done.catch(() => null), new Promise((resolve) => setTimeout(resolve, 3000).unref?.())]);
+      }
+      if (!finished) {
+        finished = true;
+        settleDone({ stopReason: 'cancelled', usage: null });
+      }
+      close();
+    },
+    close,
+  };
+}
+
+/** A tool call's output as text: agy puts it in `rawOutput` (a string or `{output}`) and in `content`. */
+export function acpToolOutputText(update: AnyRecord): string {
+  const raw = update?.rawOutput;
+  if (typeof raw === 'string') return raw;
+  if (raw && typeof raw === 'object' && typeof raw.output === 'string') return raw.output;
+  const parts = (Array.isArray(update?.content) ? update.content : [])
+    .map((entry: AnyRecord) => entry?.content?.text ?? entry?.text)
+    .filter((text: unknown): text is string => typeof text === 'string');
+  if (parts.length) return parts.join('\n');
+  return raw === undefined || raw === null ? '' : JSON.stringify(raw);
+}

@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+import {
+  closeConnection,
+  initializeDatabase,
+  sessionsDb,
+} from '@/modules/database/index.js';
+
+import {
+  buildNotificationPayload,
+} from '../services/notification-orchestrator.service.js';
+
+async function withIsolatedDatabase(runTest: () => void | Promise<void>): Promise<void> {
+  const previousDatabasePath = process.env.DATABASE_PATH;
+  const temporaryDirectory = await mkdtemp(path.join(tmpdir(), 'notification-orchestrator-'));
+  const databasePath = path.join(temporaryDirectory, 'auth.db');
+
+  closeConnection();
+  process.env.DATABASE_PATH = databasePath;
+  await initializeDatabase();
+
+  try {
+    await runTest();
+  } finally {
+    closeConnection();
+    if (previousDatabasePath === undefined) {
+      delete process.env.DATABASE_PATH;
+    } else {
+      process.env.DATABASE_PATH = previousDatabasePath;
+    }
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
+}
+
+test('notification payload uses the app session id for a provider session id', async () => {
+  await withIsolatedDatabase(() => {
+    sessionsDb.createAppSession('app-session-1', 'claude', '/workspace/demo');
+    sessionsDb.assignProviderSessionId('app-session-1', 'claude-native-1');
+
+    const payload = buildNotificationPayload({
+      provider: 'claude',
+      sessionId: 'claude-native-1',
+      kind: 'stop',
+      code: 'run.stopped',
+      meta: { stopReason: 'completed' },
+    });
+
+    assert.equal(payload.data.sessionId, 'app-session-1');
+    assert.match(payload.data.tag, /app-session-1/);
+  });
+});
+
+// naru (2026-11-25): the hub sends another computer's notifications on to the
+// phone app (desktop channel, android only); desktop apps get them directly.
+test('a relayed notification reaches android devices only, and a second finished turn is not swallowed', async () => {
+  await withIsolatedDatabase(async () => {
+    const { userDb, notificationPreferencesDb } = await import('@/modules/database/index.js');
+    const { registerDesktopNotificationClient, unregisterDesktopNotificationClient } = await import('../services/desktop-notification-clients.service.js');
+    const { resendNotificationPayload, notifyRunStopped } = await import('../services/notification-orchestrator.service.js');
+
+    const user = userDb.createUser('owner', 'hash');
+    const userId = Number(user.id);
+    notificationPreferencesDb.updatePreferences(userId, {
+      channels: { inApp: false, webPush: false, desktop: true, sound: false },
+      events: { actionRequired: true, stop: true, error: true, review: true, resumeFailed: true },
+    });
+    const fakeSocket = () => {
+      const messages: unknown[] = [];
+      return { OPEN: 1, readyState: 1, messages, send: (text: string) => messages.push(JSON.parse(text)), close: () => {} };
+    };
+    const phone = fakeSocket();
+    const desktop = fakeSocket();
+    registerDesktopNotificationClient({ userId, deviceId: 'phone-1', platform: 'android', ws: phone as never });
+    registerDesktopNotificationClient({ userId, deviceId: 'desk-1', platform: 'win32', ws: desktop as never });
+
+    try {
+      resendNotificationPayload(userId, { title: 'RM · demo', body: 'Claude: done', data: { sessionId: 's1', code: 'run.stopped', tag: 'rm:s1' } }, { channels: ['webPush', 'desktop'], desktopPlatforms: ['android'] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(phone.messages.length, 1);
+      assert.equal(desktop.messages.length, 0);
+
+      // Two turns of one conversation, the second ending 3.2 s after the first.
+      notifyRunStopped({ userId, provider: 'claude', sessionId: 'local-1', stopReason: 'completed' });
+      notifyRunStopped({ userId, provider: 'claude', sessionId: 'local-1', stopReason: 'completed' });
+      await new Promise((resolve) => setTimeout(resolve, 3200));
+      notifyRunStopped({ userId, provider: 'claude', sessionId: 'local-1', stopReason: 'completed' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(desktop.messages.length, 2, 'the same turn twice is one notification; the next turn is its own');
+    } finally {
+      unregisterDesktopNotificationClient(phone as never);
+      unregisterDesktopNotificationClient(desktop as never);
+    }
+  });
+});

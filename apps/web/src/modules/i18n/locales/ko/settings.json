@@ -1,0 +1,1715 @@
+{
+  "title": "설정",
+  "tabs": {
+    "account": "계정·모델",
+    "permissions": "권한",
+    "mcpServers": "MCP 서버",
+    "skills": "스킬",
+    "appearance": "외관"
+  },
+  "account": {
+    "title": "계정",
+    "language": "언어",
+    "languageLabel": "표시 언어",
+    "languageDescription": "인터페이스에 사용할 언어를 선택하세요",
+    "username": "사용자명",
+    "email": "이메일",
+    "profile": "프로필",
+    "changePassword": "비밀번호 변경"
+  },
+  "mcp": {
+    "title": "MCP 서버",
+    "addServer": "서버 추가",
+    "editServer": "서버 편집",
+    "deleteServer": "서버 삭제",
+    "serverName": "서버 이름",
+    "serverType": "서버 유형",
+    "config": "설정",
+    "testConnection": "연결 테스트",
+    "status": "상태",
+    "connected": "연결됨",
+    "disconnected": "연결 끊김",
+    "scope": {
+      "label": "범위",
+      "user": "사용자",
+      "project": "프로젝트"
+    }
+  },
+  "appearance": {
+    "title": "외관",
+    "theme": "테마",
+    "codeEditor": "코드 에디터",
+    "editorTheme": "에디터 테마",
+    "wordWrap": "자동 줄바꿈",
+    "showMinimap": "미니맵 표시",
+    "lineNumbers": "줄 번호",
+    "fontSize": "글꼴 크기"
+  },
+  "actions": {
+    "saveChanges": "변경사항 저장",
+    "resetToDefaults": "기본값으로 초기화",
+    "cancelChanges": "변경 취소"
+  },
+  "voiceSettings": {
+    "title": "음성",
+    "description": "OpenAI 호환 오디오 백엔드를 통한 음성-텍스트 입력 및 소리 내어 읽기 기능입니다.",
+    "enable": "음성 활성화",
+    "enableDescription": "메시지에 마이크 버튼을 표시하고, 답을 읽어 주는 음성 엔진이 있으면 소리 내어 읽기 버튼도 표시합니다.",
+    "backendTitle": "백엔드",
+    "backendDescription": "OpenAI, Groq 또는 로컬 서버(LocalAI, Speaches, Kokoro-FastAPI)를 지정하세요. 비워두면 서버 기본값을 사용합니다.",
+    "baseUrl": "기본 URL",
+    "apiKey": "API 키",
+    "sttModel": "음성-텍스트 변환 모델",
+    "ttsModel": "텍스트-음성 변환 모델",
+    "voice": "음성",
+    "format": "오디오 형식",
+    "note": "사용자 지정 기본 URL은 브라우저에서 직접 호출되므로 브라우저 CORS 요청을 허용해야 합니다. 비워두면 서버에 설정된 백엔드를 사용합니다.",
+    "speechGuide": {
+      "title": "답 듣기 목소리",
+      "description": "데스크톱에서는 말로 입력(받아쓰기)만 씁니다. 답을 소리로 듣는 것은 휴대폰 앱과 음성 비서의 몫입니다. 이 컴퓨터에서 목소리를 만들고 싶다면 아래 모델을 쓸 수 있고, 그중 둘은 그래픽카드 없이 돕니다.",
+      "descriptionDesktop": "데스크톱에서는 말로 입력(받아쓰기)을 주로 씁니다. 이 컴퓨터에서 답을 소리로 듣고 싶다면 아래 모델을 쓸 수 있고, 그중 둘은 그래픽카드 없이 돕니다.",
+      "macDefault": "Mac 나루 기본",
+      "noGpu": "그래픽카드 없이",
+      "qwen3": "나루의 기본 목소리입니다. Apple 칩 Mac에서는 음성 설치에 들어 있습니다. 다른 컴퓨터에서는 NVIDIA 그래픽카드가 있어야 빠르고, 없으면 답 하나 읽는 데 오래 걸립니다.",
+      "supertonic": "약 1억 개 매개변수의 가벼운 모델입니다. 그래픽카드 없이 CPU로 빠르게 돌고, 한국어를 포함해 31개 언어를 읽습니다. 모델 라이선스는 OpenRAIL-M입니다.",
+      "melo": "한국어 전용 모델입니다. CPU에서 실시간으로 읽고, MIT 라이선스입니다.",
+      "hub": "여러 컴퓨터를 묶었다면 다른 컴퓨터는 허브 Mac의 목소리를 그대로 빌려 씁니다."
+    }
+  },
+  "quickSettings": {
+    "title": "빠른 설정",
+    "sections": {
+      "appearance": "외관",
+      "toolDisplay": "도구 표시",
+      "inputSettings": "입력 설정"
+    },
+    "darkMode": "다크 모드",
+    "showRawParameters": "Raw 파라미터 표시",
+    "showThinking": "생각 과정 표시",
+    "sendByCtrlEnter": "Ctrl+Enter로 전송",
+    "voiceEnabled": "음성 (마이크 + 소리 내어 읽기)",
+    "sendByCtrlEnterDescription": "활성화하면 Enter 대신 Ctrl+Enter로 메시지를 전송합니다. IME 사용자가 실수로 전송하는 것을 방지하는 데 유용합니다.",
+    "dragHandle": {
+      "dragging": "드래그 핸들",
+      "closePanel": "설정 패널 닫기",
+      "openPanel": "설정 패널 열기",
+      "draggingStatus": "드래그 중...",
+      "toggleAndMove": "클릭하여 토글, 드래그하여 이동"
+    },
+    "tabs": {
+      "settings": "설정",
+      "commands": "명령어"
+    },
+    "pin": "패널 고정",
+    "unpin": "패널 고정 해제",
+    "close": "패널 닫기",
+    "commands": {
+      "searchPlaceholder": "명령어 검색…",
+      "noProject": "프로젝트를 선택하면 명령어가 표시됩니다.",
+      "loading": "명령어 불러오는 중…",
+      "empty": "이 프로젝트에서 사용할 수 있는 명령어가 없습니다.",
+      "noMatches": "검색과 일치하는 명령어가 없습니다.",
+      "loadError": "명령어를 불러올 수 없습니다.",
+      "groups": {
+        "builtIn": "기본 제공",
+        "custom": "사용자 정의",
+        "skills": "스킬"
+      },
+      "insertTitle": "{{command}}을(를) 채팅에 삽입"
+    },
+    "allSettings": "전체 설정"
+  },
+  "terminalShortcuts": {
+    "title": "터미널 단축키",
+    "sectionKeys": "키",
+    "sectionNavigation": "탐색",
+    "escape": "Escape",
+    "tab": "Tab",
+    "shiftTab": "Shift+Tab",
+    "arrowUp": "위쪽 화살표",
+    "arrowDown": "아래쪽 화살표",
+    "scrollDown": "아래로 스크롤",
+    "handle": {
+      "closePanel": "단축키 패널 닫기",
+      "openPanel": "단축키 패널 열기"
+    }
+  },
+  "mainTabs": {
+    "label": "설정",
+    "agents": "모델·에이전트",
+    "appearance": "화면",
+    "git": "Git·토큰",
+    "apiTokens": "API & 토큰",
+    "voice": "음성",
+    "tasks": "태스크 마스터",
+    "browser": "브라우저",
+    "notifications": "알림",
+    "plugins": "추가 기능",
+    "about": "정보",
+    "computer": "컴퓨터",
+    "connections": "컴퓨터 연결",
+    "work": "작업",
+    "shortcuts": "단축키",
+    "update": "업데이트",
+    "security": "보안",
+    "flow": "흐름",
+    "chat": "대화",
+    "theme": "테마"
+  },
+  "notifications": {
+    "title": "알림",
+    "description": "수신할 알림 이벤트를 설정합니다.",
+    "webPush": {
+      "title": "웹 푸시 알림",
+      "enable": "푸시 알림 활성화",
+      "disable": "푸시 알림 비활성화",
+      "enabled": "푸시 알림이 활성화되었습니다",
+      "loading": "업데이트 중...",
+      "unsupported": "이 브라우저에서는 푸시 알림이 지원되지 않습니다.",
+      "denied": "푸시 알림이 차단되었습니다. 브라우저 설정에서 허용해 주세요."
+    },
+    "desktop": {
+      "title": "데스크톱 앱 알림",
+      "enable": "알림 활성화",
+      "disable": "알림 비활성화",
+      "enabled": "이 데스크톱 앱에 대한 알림이 활성화되었습니다",
+      "unsupported": "이 시스템에서는 데스크톱 알림이 지원되지 않습니다."
+    },
+    "sound": {
+      "title": "소리",
+      "description": "채팅 실행이 완료되면 짧은 알림음을 재생합니다.",
+      "enabled": "사용",
+      "choose": "완료 알림음",
+      "chooseHint": "고르면 바로 들려줍니다. 선택을 바꾸지 않고 들어보려면 재생 버튼을 누르세요.",
+      "preview": "{{name}} 들어보기",
+      "options": {
+        "chime": "차임 (기본)"
+      },
+      "chooseHintShort": "고르면 바로 들려줍니다. ▶로 다시 들을 수 있습니다."
+    },
+    "events": {
+      "title": "이벤트 유형",
+      "actionRequired": "작업 필요",
+      "stop": "실행 중지",
+      "error": "실행 실패",
+      "review": "검토 필요 (작업 카드를 확인할 차례)",
+      "resumeFailed": "한도 재개 실패 (한도 뒤 자동으로 이어 가지 못함)"
+    }
+  },
+  "appearanceSettings": {
+    "darkMode": {
+      "label": "다크 모드",
+      "description": "라이트/다크 테마 전환"
+    },
+    "theme": {
+      "label": "낮·밤",
+      "description": "밝게 · 어둡게 중에 고르거나 운영체제 설정을 따릅니다",
+      "light": "밝게",
+      "dark": "어둡게",
+      "system": "시스템 설정 따르기"
+    },
+    "projectSorting": {
+      "label": "프로젝트 정렬",
+      "description": "사이드바에서 프로젝트 정렬 방식",
+      "alphabetical": "알파벳순",
+      "recentActivity": "최근 활동순"
+    },
+    "chat": {
+      "title": "대화 화면",
+      "width": {
+        "label": "대화 폭",
+        "description": "메시지와 입력창의 폭입니다. 좁게 할수록 좌우 여백이 넓어집니다.",
+        "options": {
+          "narrow": "좁게",
+          "default": "기본",
+          "wide": "넓게",
+          "wider": "아주 넓게",
+          "full": "화면 가득"
+        }
+      },
+      "fontSize": {
+        "label": "글씨 크기",
+        "description": "메시지 글씨의 크기입니다. 대화 화면의 나머지 글씨도 같이 커지고 작아집니다."
+      },
+      "narration": {
+        "label": "중간 진행 말",
+        "description": "Claude가 도구 사이에 하는 말(\"이어서 … 찾겠습니다\")입니다. 접으면 한 턴에 턴 줄과 마지막 답만 보이고, 줄을 누르면 나머지가 펼쳐집니다.",
+        "fold": "접기(기본)",
+        "show": "다 보이기"
+      }
+    },
+    "codeEditor": {
+      "title": "코드 에디터",
+      "theme": {
+        "label": "에디터 테마",
+        "description": "코드 에디터의 기본 테마"
+      },
+      "wordWrap": {
+        "label": "자동 줄바꿈",
+        "description": "에디터에서 기본적으로 자동 줄바꿈 활성화"
+      },
+      "showMinimap": {
+        "label": "미니맵 표시",
+        "description": "Diff 보기에서 쉬운 탐색을 위한 미니맵 표시"
+      },
+      "lineNumbers": {
+        "label": "줄 번호 표시",
+        "description": "에디터에 줄 번호 표시"
+      },
+      "fontSize": {
+        "label": "글꼴 크기",
+        "description": "에디터 글꼴 크기 (픽셀)"
+      }
+    },
+    "keepProjectsExpanded": {
+      "section": "사이드바",
+      "label": "프로젝트 펼친 상태 유지",
+      "description": "여러 프로젝트를 함께 펼쳐 두고 새로고침한 뒤에도 기억합니다."
+    },
+    "uiStyle": {
+      "label": "화면 스타일",
+      "description": "수묵(처음 설정), 따뜻한 화면, 단순한 화면 중에서 고릅니다. 색과 글꼴만 바뀌고 바로 적용되니 오가며 비교할 수 있습니다.",
+      "options": {
+        "warm": "따뜻한 화면",
+        "classic": "단순한 화면",
+        "sumuk": "수묵"
+      }
+    },
+    "lookSection": "모양·언어",
+    "projectRail": {
+      "label": "왼쪽 프로젝트 줄",
+      "description": "사이드바 왼쪽의 프로젝트 줄 모양입니다. 도장은 좁고 글자만, 이름은 넓고 프로젝트 이름이 다 보입니다.",
+      "seals": "도장 (좁게)",
+      "names": "이름 (넓게)"
+    },
+    "developer": {
+      "section": "개발자 기능",
+      "label": "개발자 기능 보기",
+      "description": "셸 · 파일 · 소스 관리 탭과 입력창 아래 토큰 표시 · 명령어 목록을 보여 줘요. 처음 설치하면 꺼져 있어요."
+    }
+  },
+  "mcpForm": {
+    "title": {
+      "add": "MCP 서버 추가",
+      "edit": "MCP 서버 편집"
+    },
+    "importMode": {
+      "form": "폼 입력",
+      "json": "JSON 가져오기"
+    },
+    "scope": {
+      "label": "범위",
+      "userGlobal": "사용자 (전역)",
+      "projectLocal": "프로젝트 (로컬)",
+      "userDescription": "사용자 범위: 모든 프로젝트에서 사용 가능",
+      "projectDescription": "로컬 범위: 선택한 프로젝트에서만 사용 가능",
+      "cannotChange": "기존 서버를 편집할 때는 범위를 변경할 수 없습니다"
+    },
+    "fields": {
+      "serverName": "서버 이름",
+      "transportType": "전송 유형",
+      "command": "명령어",
+      "arguments": "인수 (한 줄에 하나씩)",
+      "jsonConfig": "JSON 설정",
+      "url": "URL",
+      "envVars": "환경 변수 (KEY=value, 한 줄에 하나씩)",
+      "headers": "헤더 (KEY=value, 한 줄에 하나씩)",
+      "selectProject": "프로젝트 선택..."
+    },
+    "placeholders": {
+      "serverName": "my-server"
+    },
+    "validation": {
+      "missingType": "필수 항목 누락: type",
+      "stdioRequiresCommand": "stdio 유형은 command 필드가 필요합니다",
+      "httpRequiresUrl": "{{type}} 유형은 url 필드가 필요합니다",
+      "invalidJson": "잘못된 JSON 형식",
+      "jsonHelp": "MCP 서버 설정을 JSON 형식으로 붙여넣으세요. 예시:",
+      "jsonExampleStdio": "• stdio: {\"type\":\"stdio\",\"command\":\"npx\",\"args\":[\"@upstash/context7-mcp\"]}",
+      "jsonExampleHttp": "• http/sse: {\"type\":\"http\",\"url\":\"https://api.example.com/mcp\"}"
+    },
+    "configDetails": "설정 상세 ({{configFile}}에서)",
+    "projectPath": "경로: {{path}}",
+    "actions": {
+      "cancel": "취소",
+      "saving": "저장 중...",
+      "addServer": "서버 추가",
+      "updateServer": "서버 업데이트"
+    },
+    "scopes": {
+      "userGlobal": "사용자 (전역)",
+      "userAllProviders": "사용자 (모든 프로바이더)",
+      "local": "Claude 로컬",
+      "project": "프로젝트",
+      "projectAllProviders": "프로젝트 (모든 프로바이더)",
+      "userGlobalDesc": "이 컴퓨터의 모든 프로젝트에서 사용 가능",
+      "userAllProvidersDesc": "각 프로바이더의 사용자 설정에 기록되며 이 컴퓨터의 모든 프로젝트에서 사용 가능",
+      "localDesc": "선택한 프로젝트용으로 Claude 사용자 설정에 저장",
+      "projectDesc": "선택한 프로젝트 워크스페이스에 저장",
+      "projectAllProvidersDesc": "모든 프로바이더용으로 선택한 프로젝트 워크스페이스에 기록"
+    },
+    "unsupportedTransport": "MCP 서버 추가는 모든 프로바이더 공통으로 stdio와 http만 지원합니다. {{transport}}은(는) 지원하지 않습니다.",
+    "addToProvider": "{{provider}}에 {{action}}",
+    "workingDirectory": "작업 디렉터리",
+    "envVarNames": "환경 변수 이름",
+    "bearerTokenEnvVar": "Bearer 토큰 환경 변수"
+  },
+  "saveStatus": {
+    "success": "설정이 저장되었습니다!",
+    "error": "설정 저장 실패",
+    "saving": "저장 중..."
+  },
+  "security": {
+    "title": "비밀번호 잠금",
+    "description": "기본은 비밀번호 없이 이 컴퓨터에서 바로 열립니다. 공용 컴퓨터이거나 잠금이 필요할 때만 켜세요.",
+    "loading": "보안 설정 불러오는 중…",
+    "lockNow": "지금 잠그기",
+    "whenLabel": "언제 잠글까요?",
+    "status": {
+      "unlocked": "비밀번호 없이 바로 열려요",
+      "unlockedDesc": "이 컴퓨터에서는 바로 시작되고, 다른 기기에서는 내 Tailscale 계정으로만 접속할 수 있어요.",
+      "locked": "비밀번호 잠금이 켜져 있어요",
+      "lockedDesc": "설정한 시점에 비밀번호를 입력해야 열립니다."
+    },
+    "modes": {
+      "none": {
+        "title": "사용 안 함 (기본)",
+        "desc": "이 컴퓨터에서 아이디·비밀번호 없이 바로 열려요."
+      },
+      "onOpen": {
+        "title": "앱·창을 새로 열 때",
+        "desc": "브라우저나 데스크톱 앱을 껐다 다시 열면 비밀번호를 물어요."
+      },
+      "onBoot": {
+        "title": "컴퓨터·서버를 다시 켤 때",
+        "desc": "컴퓨터를 재부팅하거나 서버가 다시 켜진 뒤 첫 실행 때 한 번만 물어요."
+      },
+      "idle": {
+        "title": "일정 시간 자리 비울 때",
+        "desc": "정한 시간 동안 움직임이 없으면 자동으로 잠겨요."
+      },
+      "manual": {
+        "title": "로그아웃·새 기기에서만",
+        "desc": "이 브라우저는 유지되고, 로그아웃하거나 새 브라우저에서 들어올 때 물어요."
+      }
+    },
+    "idleMinutesLabel": "자동 잠금 시간",
+    "idleMinutesDesc": "이 시간 동안 활동이 없으면 잠깁니다.",
+    "minutesOption": "{{count}}분",
+    "tailscaleBypassLabel": "내 Tailscale 기기는 잠금 건너뛰기",
+    "tailscaleBypassDesc": "휴대폰이나 다른 내 컴퓨터에서 Tailscale로 들어올 때는 비밀번호를 다시 묻지 않아요.",
+    "changePassword": "비밀번호 바꾸기",
+    "cancelChangePassword": "비밀번호 변경 취소",
+    "currentPassword": "현재 비밀번호",
+    "currentPasswordPlaceholder": "현재 비밀번호 입력",
+    "newPassword": "새 비밀번호",
+    "newPasswordPlaceholder": "4자 이상",
+    "confirmPassword": "비밀번호 확인",
+    "confirmPasswordPlaceholder": "같은 비밀번호 한 번 더",
+    "save": "저장",
+    "saved": "보안 설정이 저장되었습니다.",
+    "localNoteTitle": "이 컴퓨터의 접속 안전",
+    "localNoteBody": "비밀번호는 이 컴퓨터 안에만 저장되며 외부 서버로 보내지 않습니다. 나루는 기본적으로 이 컴퓨터 안에서만 열리고, 원격 접속은 내 Tailscale 계정 기기만 허용합니다.",
+    "errors": {
+      "currentPasswordRequired": "현재 비밀번호를 입력해 주세요.",
+      "passwordTooShort": "비밀번호는 4자 이상이어야 해요.",
+      "passwordMismatch": "새 비밀번호가 서로 달라요.",
+      "saveFailed": "보안 설정을 저장하지 못했어요."
+    }
+  },
+  "footerActions": {
+    "save": "설정 저장",
+    "cancel": "취소"
+  },
+  "git": {
+    "title": "Git 설정",
+    "description": "커밋을 위한 Git 정보를 설정합니다. 이 설정은 git config --global로 전역 적용됩니다",
+    "name": {
+      "label": "Git 이름",
+      "help": "Git 커밋에 사용될 이름"
+    },
+    "email": {
+      "label": "Git 이메일",
+      "help": "Git 커밋에 사용될 이메일"
+    },
+    "actions": {
+      "save": "설정 저장",
+      "saving": "저장 중..."
+    },
+    "status": {
+      "success": "저장 완료"
+    }
+  },
+  "apiKeys": {
+    "title": "API 키",
+    "description": "다른 애플리케이션에서 외부 API에 접근하기 위한 API 키를 생성합니다.",
+    "newKey": {
+      "alertTitle": "⚠️ API 키를 저장하세요",
+      "alertMessage": "이 키는 지금만 볼 수 있습니다. 안전하게 보관하세요.",
+      "iveSavedIt": "저장했습니다"
+    },
+    "form": {
+      "placeholder": "API 키 이름 (예: Production Server)",
+      "createButton": "생성",
+      "cancelButton": "취소"
+    },
+    "newButton": "새 API 키",
+    "empty": "생성된 API 키가 없습니다.",
+    "list": {
+      "created": "생성일:",
+      "lastUsed": "마지막 사용:"
+    },
+    "confirmDelete": "이 API 키를 삭제하시겠습니까?",
+    "status": {
+      "active": "활성",
+      "inactive": "비활성"
+    },
+    "github": {
+      "title": "GitHub 토큰",
+      "description": "외부 API를 통해 비공개 저장소를 clone하기 위한 GitHub Personal Access Token을 추가합니다.",
+      "descriptionAlt": "비공개 저장소를 clone하기 위한 GitHub Personal Access Token을 추가합니다. 저장하지 않고 API 요청에 직접 토큰을 전달할 수도 있습니다.",
+      "addButton": "토큰 추가",
+      "form": {
+        "namePlaceholder": "토큰 이름 (예: Personal Repos)",
+        "tokenPlaceholder": "GitHub 개인 액세스 토큰 (ghp_...)",
+        "descriptionPlaceholder": "설명 (선택사항)",
+        "addButton": "토큰 추가",
+        "cancelButton": "취소",
+        "howToCreate": "GitHub Personal Access Token 생성 방법 →"
+      },
+      "empty": "추가된 GitHub 토큰이 없습니다.",
+      "added": "추가일:",
+      "confirmDelete": "이 GitHub 토큰을 삭제하시겠습니까?"
+    },
+    "apiDocsLink": "API 문서",
+    "documentation": {
+      "title": "외부 API 문서",
+      "description": "외부 API를 사용하여 애플리케이션에서 Claude/Cursor 세션을 트리거하는 방법을 알아보세요.",
+      "viewLink": "API 문서 보기 →"
+    },
+    "loading": "로딩 중...",
+    "version": {
+      "updateAvailable": "업데이트 가능: v{{version}}"
+    }
+  },
+  "tasks": {
+    "checking": "TaskMaster 설치 확인 중...",
+    "notInstalled": {
+      "title": "TaskMaster AI CLI가 설치되지 않았습니다",
+      "description": "작업 관리 기능을 사용하려면 TaskMaster CLI가 필요합니다. 시작하려면 설치하세요:",
+      "installCommand": "npm install -g task-master-ai",
+      "viewOnGitHub": "GitHub에서 보기",
+      "afterInstallation": "설치 후:",
+      "steps": {
+        "restart": "이 애플리케이션을 재시작하세요",
+        "autoAvailable": "TaskMaster 기능이 자동으로 활성화됩니다",
+        "initCommand": "프로젝트 디렉토리에서 task-master init을 사용하세요"
+      },
+      "howTo": "설치 방법 보기"
+    },
+    "settings": {
+      "enableLabel": "TaskMaster 통합 활성화",
+      "enableDescription": "인터페이스 전체에 TaskMaster 작업, 배너 및 사이드바 표시"
+    }
+  },
+  "agents": {
+    "authStatus": {
+      "checking": "확인 중...",
+      "connected": "연결됨",
+      "notConnected": "연결되지 않음",
+      "disconnected": "연결 끊김",
+      "checkingAuth": "인증 상태 확인 중...",
+      "loggedInAs": "{{email}}(으)로 로그인됨",
+      "authenticatedUser": "인증된 사용자"
+    },
+    "account": {
+      "claude": {
+        "description": "Anthropic Claude AI 어시스턴트"
+      },
+      "cursor": {
+        "description": "Cursor AI 기반 코드 에디터"
+      },
+      "codex": {
+        "description": "OpenAI Codex AI 어시스턴트"
+      },
+      "opencode": {
+        "description": "OpenCode CLI 어시스턴트"
+      },
+      "gemini": {
+        "description": "Google Antigravity CLI (agy) 어시스턴트"
+      }
+    },
+    "connectionStatus": "연결 상태",
+    "subscriptionOverride": {
+      "title": "구독 로그인이 사용되지 않고 있습니다",
+      "description": "{{source}}에 {{variable}}이(가) 설정되어 있어 Claude Code가 구독 로그인 대신 모든 요청을 그 키의 종량제 API 사용량으로 청구합니다.",
+      "descriptionWithEmail": "{{source}}에 {{variable}}이(가) 설정되어 있어 Claude Code가 구독 로그인({{email}}) 대신 모든 요청을 그 키의 종량제 API 사용량으로 청구합니다.",
+      "source": {
+        "process_env": "서버 환경",
+        "settings_file": "~/.claude/settings.json"
+      },
+      "fix": {
+        "process_env": "구독을 사용하려면 서버를 시작하는 곳(.env, 셸 프로필, 서비스 유닛)에서 {{variable}}을(를) 제거하고 서버를 다시 시작하세요.",
+        "settings_file": "구독을 사용하려면 ~/.claude/settings.json의 \"env\" 블록에서 {{variable}}을(를) 제거하세요."
+      }
+    },
+    "login": {
+      "title": "로그인",
+      "reAuthenticate": "재인증",
+      "description": "AI 기능을 활성화하려면 {{agent}} 계정에 로그인하세요",
+      "reAuthDescription": "다른 계정으로 로그인하거나 자격 증명을 새로고침하세요",
+      "button": "로그인",
+      "reLoginButton": "재로그인"
+    },
+    "error": "오류: {{error}}"
+  },
+  "permissions": {
+    "title": "권한 설정",
+    "skipPermissions": {
+      "label": "권한 확인 건너뛰기 (주의해서 사용)",
+      "claudeDescription": "--dangerously-skip-permissions 플래그와 동일",
+      "cursorDescription": "Cursor CLI의 -f 플래그와 동일"
+    },
+    "allowedTools": {
+      "title": "허용된 도구",
+      "description": "권한 확인 없이 자동으로 허용되는 도구",
+      "placeholder": "예: \"Bash(git log:*)\" 또는 \"Write\"",
+      "quickAdd": "자주 쓰는 도구 빠른 추가:",
+      "empty": "설정된 허용 도구 없음"
+    },
+    "blockedTools": {
+      "title": "차단된 도구",
+      "description": "권한 확인 없이 자동으로 차단되는 도구",
+      "placeholder": "예: \"Bash(rm:*)\"",
+      "empty": "설정된 차단 도구 없음"
+    },
+    "settingsFiles": {
+      "title": "Claude 설정 파일의 규칙",
+      "description": "Claude CLI는 위 목록에 더해 이 규칙들도 적용합니다. 거부 규칙은 어디에 설정되어 있든 우선하지만, 허용된 도구에서 이미 허용한 도구에는 확인 규칙이 있어도 확인을 요청하지 않습니다. 여기서는 읽기 전용이며, 파일에서 직접 편집하세요.",
+      "sources": {
+        "user": "사용자 설정",
+        "managed": "관리형 설정(관리자)"
+      },
+      "groups": {
+        "allow": "허용",
+        "ask": "확인",
+        "deny": "거부"
+      },
+      "missing": "파일이 없으므로 추가되는 규칙이 없습니다.",
+      "invalid": "이 파일을 읽을 수 없습니다. 올바른 JSON인지 확인하세요.",
+      "empty": "이 파일에는 권한 규칙이 없습니다.",
+      "loading": "규칙을 불러오는 중…",
+      "loadFailed": "Claude 설정 파일의 규칙을 불러오지 못했습니다.",
+      "projectNote": "프로젝트의 .claude/settings.json 및 .claude/settings.local.json도 해당 프로젝트의 채팅에 적용됩니다. 단, 폴더를 신뢰하기 전까지 Claude CLI는 .claude/settings.json의 허용 규칙을 무시합니다. 해당 폴더에서 Claude Code를 대화형으로 한 번 실행하고 신뢰 대화상자를 수락하세요."
+    },
+    "allowedCommands": {
+      "title": "허용된 Shell 명령어",
+      "description": "권한 확인 없이 자동으로 허용되는 Shell 명령어",
+      "placeholder": "예: \"Shell(ls)\" 또는 \"Shell(git status)\"",
+      "quickAdd": "자주 쓰는 명령어 빠른 추가:",
+      "empty": "설정된 허용 명령어 없음"
+    },
+    "blockedCommands": {
+      "title": "차단된 Shell 명령어",
+      "description": "자동으로 차단되는 Shell 명령어",
+      "placeholder": "예: \"Shell(rm -rf)\" 또는 \"Shell(sudo)\"",
+      "empty": "설정된 차단 명령어 없음"
+    },
+    "toolExamples": {
+      "title": "도구 패턴 예시:",
+      "bashGitLog": "- 모든 git log 명령어 허용",
+      "bashGitDiff": "- 모든 git diff 명령어 허용",
+      "write": "- 모든 Write 도구 사용 허용",
+      "bashRm": "- 모든 rm 명령어 차단 (위험)"
+    },
+    "shellExamples": {
+      "title": "Shell 명령어 예시:",
+      "ls": "- ls 명령어 허용",
+      "gitStatus": "- git status 허용",
+      "npmInstall": "- npm install 허용",
+      "rmRf": "- 재귀 삭제 차단"
+    },
+    "codex": {
+      "permissionMode": "권한 모드",
+      "description": "Codex가 파일 수정 및 명령어 실행을 처리하는 방식을 제어합니다",
+      "modes": {
+        "default": {
+          "title": "기본",
+          "description": "작업 공간 샌드박스에서 명령을 실행합니다. Codex가 승인 필요 여부를 결정하며, 이 비대화형 통합에서는 요청을 승인할 수 없습니다."
+        },
+        "acceptEdits": {
+          "title": "편집 허용",
+          "description": "워크스페이스 내에서 모든 명령어가 자동 실행됩니다. 샌드박스 내 완전 자동 모드."
+        },
+        "bypassPermissions": {
+          "title": "권한 우회",
+          "description": "제한 없는 전체 시스템 접근. 모든 명령어가 전체 디스크 및 네트워크 접근 권한으로 자동 실행됩니다. 주의해서 사용하세요."
+        }
+      },
+      "technicalDetails": "기술 상세",
+      "technicalInfo": {
+        "default": "sandboxMode=workspace-write, approvalPolicy=on-request. 작업 공간 샌드박스에서 명령을 실행합니다. Codex가 승인 필요 여부를 결정하며, 이 비대화형 통합에서는 요청을 승인할 수 없습니다.",
+        "acceptEdits": "sandboxMode=workspace-write, approvalPolicy=never. 프로젝트 디렉토리 내에서 모든 명령어 자동 실행.",
+        "bypassPermissions": "sandboxMode=danger-full-access, approvalPolicy=never. 전체 시스템 접근, 신뢰할 수 있는 환경에서만 사용하세요.",
+        "overrideNote": "채팅 인터페이스의 모드 버튼을 사용하여 세션별로 재정의할 수 있습니다."
+      }
+    },
+    "actions": {
+      "add": "추가"
+    }
+  },
+  "mcpServers": {
+    "title": "MCP 서버",
+    "description": {
+      "claude": "Model Context Protocol 서버는 Claude에 추가 도구와 데이터 소스를 제공합니다",
+      "cursor": "Model Context Protocol 서버는 Cursor에 추가 도구와 데이터 소스를 제공합니다",
+      "codex": "Model Context Protocol 서버는 Codex에 추가 도구와 데이터 소스를 제공합니다",
+      "opencode": "Model Context Protocol 서버는 OpenCode에 추가 도구와 데이터 소스를 제공합니다",
+      "gemini": "Model Context Protocol 서버는 Gemini에 추가 도구와 데이터 소스를 제공합니다"
+    },
+    "addButton": "MCP 서버 추가",
+    "empty": "설정된 MCP 서버 없음",
+    "serverType": "유형",
+    "scope": {
+      "local": "로컬",
+      "user": "사용자"
+    },
+    "config": {
+      "command": "명령어",
+      "url": "URL",
+      "args": "인수",
+      "environment": "환경"
+    },
+    "tools": {
+      "title": "도구",
+      "count": "({{count}}):",
+      "more": "+{{count}}개 더"
+    },
+    "actions": {
+      "edit": "서버 편집",
+      "delete": "서버 삭제"
+    },
+    "managed": {
+      "badge": "관리됨",
+      "hint": "naru가 관리합니다."
+    },
+    "help": {
+      "title": "Codex MCP 정보",
+      "description": "Codex는 stdio 기반 MCP 서버를 지원합니다. 추가 도구와 리소스로 Codex의 기능을 확장하는 서버를 추가할 수 있습니다."
+    }
+  },
+  "pluginSettings": {
+    "title": "플러그인",
+    "description": "커스텀 플러그인으로 인터페이스를 확장하세요. git에서 설치하거나 ~/.claude-code-ui/plugins/ 폴더에 직접 추가할 수 있습니다.",
+    "installPlaceholder": "https://github.com/user/my-plugin",
+    "installButton": "설치",
+    "installing": "설치 중…",
+    "securityWarning": "소스 코드를 검토했거나 신뢰할 수 있는 작성자의 플러그인만 설치하세요.",
+    "scanningPlugins": "플러그인 스캔 중…",
+    "noPluginsInstalled": "설치된 플러그인이 없습니다",
+    "pullLatest": "git에서 최신 버전 가져오기",
+    "noGitRemote": "git 리모트가 없음 — 업데이트 불가",
+    "uninstallPlugin": "플러그인 삭제",
+    "confirmUninstall": "다시 클릭하여 확인",
+    "confirmUninstallMessage": "{{name}} 플러그인을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+    "cancel": "취소",
+    "remove": "삭제",
+    "updateFailed": "업데이트 실패",
+    "installFailed": "설치 실패",
+    "uninstallFailed": "삭제 실패",
+    "toggleFailed": "토글 실패",
+    "starterPluginLabel": "스타터 플러그인",
+    "starter": "스타터",
+    "docs": "문서",
+    "sections": {
+      "officialTitle": "공식 플러그인",
+      "officialDescription": "플러그인 API를 만든 쪽이 올린 것으로, 바로 설치할 수 있습니다.",
+      "unofficialTitle": "기타 플러그인",
+      "unofficialDescription": "다른 사용자가 만든 비공식 플러그인과 통합입니다. 설치 전에 소스 코드를 검토하세요."
+    },
+    "starterPlugin": {
+      "name": "프로젝트 통계",
+      "badge": "스타터",
+      "description": "프로젝트의 파일 수, 코드 라인 수, 파일 유형별 분석 및 최근 활동을 확인합니다.",
+      "install": "설치"
+    },
+    "terminalPlugin": {
+      "name": "터미널",
+      "badge": "공식",
+      "description": "인터페이스 내에서 전체 셸 접근 권한을 가진 통합 터미널입니다.",
+      "install": "설치"
+    },
+    "scheduledPromptPlugin": {
+      "name": "예약 프롬프트",
+      "badge": "비공식",
+      "description": "워크스페이스 프롬프트를 예약하고, 실행 기록을 확인하고, 반복되는 로컬 작업을 관리합니다.",
+      "install": "설치"
+    },
+    "prism": {
+      "name": "PRISM",
+      "badge": "비공식",
+      "description": "Claude Code 세션 인텔리전스. 브라우저에서 세션이 토큰을 어디에 쓰는지 본다.",
+      "install": "설치"
+    },
+    "sessionManagerPlugin": {
+      "name": "세션",
+      "badge": "비공식",
+      "description": "활성 Claude Code 세션을 보고, 관리하고, 종료합니다.",
+      "install": "설치"
+    },
+    "tokenCostCalculatorPlugin": {
+      "name": "토큰 비용 계산기",
+      "badge": "비공식",
+      "description": "모델 가격과 토큰 사용량으로 API 비용을 계산합니다. 사전 설정된 모델 가격을 지원합니다.",
+      "install": "설치"
+    },
+    "taskQueuePlugin": {
+      "name": "작업 큐",
+      "badge": "비공식",
+      "description": "에이전트 작업을 보고, 필터링하고, 실행할 수 있는 작업 큐 대시보드입니다.",
+      "install": "설치"
+    },
+    "githubIssuesBoardPlugin": {
+      "name": "GitHub 이슈 보드",
+      "badge": "비공식",
+      "description": "양방향 TaskMaster 동기화와 /github-task CLI 스킬 자동 설치를 지원하는 GitHub 이슈용 칸반 보드입니다.",
+      "install": "설치"
+    },
+    "claudeUsagePlugin": {
+      "name": "Claude Usage",
+      "badge": "비공식",
+      "description": "Claude Code 요금제 한도를 실시간으로 확인하고 30일간의 토큰·비용 기록을 살펴봅니다.",
+      "install": "설치"
+    },
+    "codexUsagePlugin": {
+      "name": "Codex Usage",
+      "badge": "비공식",
+      "description": "Codex 요금제 한도, 초기화 시점, 30일간의 계정 토큰 사용 내역을 실시간으로 확인합니다.",
+      "install": "설치"
+    },
+    "glmUsagePlugin": {
+      "name": "GLM Usage",
+      "badge": "비공식",
+      "description": "GLM/Zhipu 코딩 요금제 할당량과 30일간의 토큰 기록을 실시간으로 확인합니다.",
+      "install": "설치"
+    },
+    "agentMonitorPlugin": {
+      "name": "Agent Monitor",
+      "badge": "비공식",
+      "description": "채팅이 끝난 뒤에도 계속 실행되는 백그라운드 서브에이전트와 셸을 보고 중지합니다.",
+      "install": "설치"
+    },
+    "morePlugins": "더 보기",
+    "enable": "활성화",
+    "disable": "비활성화",
+    "installAriaLabel": "플러그인 git 저장소 URL",
+    "tab": "탭",
+    "runningStatus": "실행 중"
+  },
+  "skillsPage": {
+    "description": "로컬 파일, 전체 폴더, 프로젝트 위치의 {{provider}} 스킬을 관리합니다.",
+    "searchPlaceholder": "스킬 검색...",
+    "searchAriaLabel": "스킬 검색",
+    "clearSearch": "스킬 검색 지우기",
+    "addSkill": "스킬 추가",
+    "refresh": "새로고침",
+    "scanningProjectSkills": "프로젝트 스킬 검색 중...",
+    "addDialogTitle": "{{provider}} 스킬 추가",
+    "addDialogDescription": "SKILL.md 파일이나 스킬 폴더 전체를 업로드하세요.",
+    "closeDialog": "스킬 추가 창 닫기",
+    "savedSuccessfully": "스킬을 저장했습니다.",
+    "footerHint": "폴더를 업로드하면 선택한 폴더 이름을 그대로 쓰고, 단일 파일은 `SKILL.md`의 `name`을 씁니다.",
+    "installWithCount_other": "스킬 {{count}}개 설치",
+    "installPlain": "스킬 설치",
+    "loading": "{{provider}} 스킬 불러오는 중…",
+    "emptyTitle": "아직 발견된 스킬이 없습니다",
+    "emptyDescription": "위에서 전역 스킬을 추가하거나 워크스페이스에 프로젝트별 스킬 폴더를 만드세요.",
+    "noMatchTitle": "일치하는 스킬 없음",
+    "noMatchDescription": "다른 명령, 이름, 범위, 프로젝트, 소스 경로로 검색해 보세요.",
+    "count_other": "스킬 {{count}}개",
+    "noDescription": "스킬 front matter에 설명이 없습니다.",
+    "pluginBadge": "플러그인: {{name}}",
+    "projectBadge": "프로젝트: {{name}}",
+    "source": "소스",
+    "upload": {
+      "dropTitle": "스킬 폴더나 SKILL.md를 끌어다 놓으세요",
+      "dropHint": "폴더에는 스크립트, 참고 자료, 에셋을 포함할 수 있습니다.",
+      "chooseFiles": "파일 선택",
+      "chooseFolder": "폴더 선택",
+      "readyToInstall": "설치 준비됨",
+      "filesCount_other": "파일 {{count}}개",
+      "markdownFile": "마크다운 파일",
+      "removeFile": "{{name}} 제거",
+      "hideInstallLocation": "설치 위치 숨기기",
+      "whereToInstall": "어디에 설치되나요?"
+    },
+    "errors": {
+      "tooManyFiles": "스킬 폴더에는 파일을 최대 {{max}}개까지 넣을 수 있습니다.",
+      "tooLarge": "선택한 스킬 폴더의 전체 크기는 30 MB보다 작아야 합니다.",
+      "noSkillMd": "선택한 폴더에 SKILL.md 파일이 없습니다.",
+      "couldNotReadSkillMd": "{{folder}}에서 SKILL.md를 읽을 수 없습니다.",
+      "readFailed": "스킬 폴더를 읽지 못했습니다",
+      "dropMarkdown": "마크다운 파일 하나 이상이나 SKILL.md가 들어 있는 폴더를 끌어다 놓으세요.",
+      "addFirst": "먼저 마크다운 파일을 하나 이상 추가하세요.",
+      "importFailed": "스킬을 가져오지 못했습니다"
+    },
+    "scopes": {
+      "user": "사용자",
+      "plugin": "플러그인",
+      "repo": "저장소",
+      "project": "프로젝트",
+      "admin": "관리자",
+      "system": "시스템"
+    }
+  },
+  "browserUse": {
+    "title": "브라우저",
+    "subtitle": "AI 에이전트가 연 브라우저 세션을 모니터링합니다.",
+    "openSettings": "브라우저 설정 열기",
+    "refreshSessions": "브라우저 세션 새로고침",
+    "runtimeDisabled": "비활성화됨",
+    "runtimeReady": "준비됨",
+    "runtimeInstalling": "설치 중",
+    "runtimeSetupRequired": "설정 필요",
+    "loadFailed": "브라우저를 불러오지 못했습니다",
+    "actionFailed": "브라우저 작업 실패",
+    "inputPlaceholder": "글자를 적고 Enter를 누르면 페이지로 보내요",
+    "inputSend": "보내기",
+    "inputEnter": "Enter",
+    "inputTab": "Tab",
+    "inputBackspace": "지우기",
+    "inputHint": "화면을 누르면 페이지의 그 자리를 눌러요. 화면에 초점을 두고 화살표(Shift로 크게)로 옮긴 뒤 Enter나 Space로 눌러도 돼요.",
+    "surfaceAriaLabel": "브라우저 화면. 화살표로 위치를 옮기고 Enter나 Space로 눌러요.",
+    "requestFailed": "요청 실패 ({{status}})",
+    "never": "없음",
+    "unknown": "알 수 없음",
+    "justNow": "방금 전",
+    "secondsAgo": "{{n}}초 전",
+    "minutesAgo": "{{n}}분 전",
+    "hoursAgo": "{{n}}시간 전",
+    "daysAgo": "{{n}}일 전",
+    "noPageLoaded": "불러온 페이지 없음",
+    "waitingAction": "대기 중",
+    "emptyTitleEnabled": "아직 브라우저 세션이 없습니다",
+    "emptyTitleDisabled": "브라우저가 비활성화되어 있습니다",
+    "emptyDescEnabled": "AI 작업이 브라우저를 사용하는 동안 에이전트 브라우저 세션이 여기에 표시됩니다.",
+    "emptyDescDisabled": "에이전트가 모니터링되는 브라우저 세션을 열 수 있도록 설정에서 브라우저를 활성화하세요.",
+    "runtimeSetupTitle": "런타임 설정 필요",
+    "installing": "설치 중...",
+    "installRuntime": "런타임 설치",
+    "promptLabel": "프롬프트",
+    "prompt1": "브라우저로 결제 흐름을 살펴보고 깨진 UI 상태가 있으면 알려줘.",
+    "prompt2": "브라우저로 <url>을 열고 페이지를 조작하면서 각 단계 후에 무엇이 바뀌었는지 요약해줘.",
+    "screenshotAlt": "브라우저 세션 스크린샷",
+    "waitingScreenshot": "스크린샷 기다리는 중",
+    "waitingScreenshotHint": "다음 에이전트 브라우저 스냅샷이 여기에 표시됩니다.",
+    "activeCount": "{{n}}개 활성",
+    "totalCount": "전체 {{n}}개",
+    "updated": "{{time}} 업데이트됨",
+    "statusEmpty": "비어 있음",
+    "fullScreen": "전체 화면",
+    "stopSession": "세션 중지",
+    "deleteSession": "세션 삭제",
+    "sessions": "세션",
+    "noSessions": "에이전트 브라우저 세션이 없습니다.",
+    "selected": "선택됨",
+    "statusLabel": "상태",
+    "none": "없음",
+    "lastAction": "마지막 작업",
+    "profileLabel": "프로필",
+    "temporaryProfile": "임시",
+    "stop": "중지",
+    "delete": "삭제",
+    "sessionFallback": "브라우저 세션",
+    "close": "닫기",
+    "statusReadySession": "준비됨",
+    "statusStoppedSession": "중지됨",
+    "statusUnavailableSession": "사용 불가",
+    "installFailed": "브라우저 런타임을 설치하지 못했습니다"
+  },
+  "browserUseSettings": {
+    "sectionTitle": "브라우저",
+    "sectionDescription": "Claude가 이 컴퓨터의 naru 전용 Chrome으로 웹 페이지를 열고 누르고 입력해요. 로그인은 그 Chrome 프로필에 남아서 다음에도 이어져요.",
+    "enableLabel": "브라우저 활성화",
+    "enableDescription": "켜면 naru 대화에서만 브라우저 도구가 생겨요(터미널이나 다른 앱의 Claude에는 생기지 않아요). Chrome 창은 작게 내려 둔 채로 열리고, 로그인이 필요하면 naru에서 그 탭을 직접 열어 대신 할 수 있어요.",
+    "enableAriaLabel": "브라우저 활성화",
+    "playwrightLabel": "Playwright",
+    "chromiumLabel": "Chrome",
+    "statusPrefix": "상태",
+    "checking": "확인 중...",
+    "installed": "설치됨",
+    "missing": "없음",
+    "ready": "준비됨",
+    "setupRequired": "설정 필요",
+    "disabled": "비활성화됨",
+    "runtimeRequiredTitle": "브라우저 런타임 필요",
+    "runtimeRequiredFallback": "Claude가 브라우저를 쓰려면 먼저 브라우저 런타임(Playwright)을 설치해 주세요. 이 컴퓨터에 Chrome이 있으면 그 Chrome을 써요.",
+    "installing": "설치 중...",
+    "installRuntime": "런타임 설치",
+    "loadSettingsFailed": "브라우저 설정을 불러오지 못했습니다",
+    "loadStatusFailed": "브라우저 상태를 불러오지 못했습니다",
+    "saveFailed": "브라우저 설정을 저장하지 못했습니다",
+    "installFailed": "브라우저 런타임을 설치하지 못했습니다"
+  },
+  "mcpServersAdd": {
+    "menuLabel": "MCP 서버 추가",
+    "globalButtonLabel": "전역 MCP 서버 추가",
+    "providerButtonLabel": "{{provider}} MCP 서버 추가",
+    "globalAddDescription": "전역 MCP 서버 추가는 공통 stdio 또는 HTTP 서버 하나를 Claude, Cursor, Codex, OpenCode에 모두 기록합니다.",
+    "providerAddDescription": "{{button}}은(는) {{provider}}만 변경합니다.",
+    "globalModalDescription": "이 MCP 서버를 모든 프로바이더(Claude, Cursor, Codex, OpenCode)에 추가합니다. 같은 설정이 모든 프로바이더에서 동작해야 하므로 stdio와 HTTP 전송만 지원합니다.",
+    "refreshingScopes": "프로젝트 범위 새로고침 중...",
+    "loadingServers": "MCP 서버 불러오는 중...",
+    "configCwd": "Cwd",
+    "configEnvVars": "환경 변수"
+  },
+  "mcpServersAddErrors": {
+    "loadFailedProvider": "{{provider}} MCP 서버를 불러오지 못했습니다",
+    "deleteFailed": "MCP 서버를 삭제하지 못했습니다",
+    "saveFailed": "MCP 서버를 저장하지 못했습니다",
+    "saveGlobalFailed": "MCP 서버를 모든 프로바이더에 저장하지 못했습니다",
+    "selectProjectRequired": "프로젝트 범위 MCP 서버를 쓰려면 프로젝트를 선택하세요",
+    "globalScopeUnsupported": "MCP 서버 추가는 모든 프로바이더 공통으로 사용자 또는 프로젝트 범위만 지원합니다.",
+    "globalAddFailed": "MCP 서버를 모든 프로바이더에 추가하지 못했습니다. {{details}}",
+    "deleteConfirm": "이 MCP 서버를 삭제하시겠습니까?",
+    "unknownError": "알 수 없는 오류"
+  },
+  "about": {
+    "tagline": "내 모든 컴퓨터의 AI 작업을 어디서나 한 화면에서",
+    "docs": "문서",
+    "sourceCode": "naru 공개 소스 코드 (GitHub)",
+    "learnMore": "원본 CloudCLI UI",
+    "basedOn": "naru는 코딩 에이전트용 웹 UI인 CloudCLI UI를 고쳐 만들었습니다.",
+    "baseVersion": "기반 {{version}}",
+    "licensed": "AGPL-3.0-or-later 라이선스",
+    "notAffiliated": "독립 프로젝트이며 Anthropic · OpenAI · Google · CloudCLI와 공식 관계가 없습니다.",
+    "tourHint": "처음 설치했을 때 본 나루 둘러보기를 다시 볼 수 있어요.",
+    "openTour": "나루 둘러보기 다시 보기"
+  },
+  "naru": {
+    "save": "저장",
+    "computer": {
+      "title": "이 컴퓨터",
+      "description": "이 화면이 연결된 naru 서버입니다.",
+      "name": "이름",
+      "nameHint": "다른 컴퓨터, 데스크톱 앱, 이 컴퓨터의 프로젝트 옆에 보입니다.",
+      "saved": "저장했습니다.",
+      "saveFailed": "이름을 저장하지 못했습니다.",
+      "platform": "시스템",
+      "version": "naru 버전",
+      "address": "Tailnet 주소",
+      "addressHint": "다른 컴퓨터와 휴대폰이 이 주소로 접속합니다.",
+      "noAddress": "설정 안 됨 (NARU_TS_HOST)",
+      "id": "컴퓨터 ID",
+      "baseVersion": "기반 버전"
+    },
+    "connections": {
+      "title": "연결된 컴퓨터",
+      "description": "이 컴퓨터(허브)의 목록이 모든 컴퓨터의 목록이에요. 여기 있는 컴퓨터의 프로젝트와 대화가 허브 화면과 모든 앱의 컴퓨터 단추에 함께 나와요.",
+      "empty": "아직 연결된 컴퓨터가 없습니다.",
+      "connected": "연결됨",
+      "offline": "연결 안 됨",
+      "remove": "{{name}} 제거",
+      "confirmRemove": "제거",
+      "addTitle": "컴퓨터 추가",
+      "addDescription": "다른 컴퓨터의 tailnet 이름을 입력하세요. 그 컴퓨터에서 naru가 실행 중이어야 합니다.",
+      "add": "추가",
+      "adding": "추가하는 중…",
+      "addFailed": "그 컴퓨터를 추가하지 못했습니다.",
+      "checking": "확인 중…",
+      "accessOnly": "접속만",
+      "accessOnlyFor": "{{name}}: 접속만",
+      "accessOnlyHelp": "켜면 이 컴퓨터는 다른 컴퓨터에 붙어 쓰기만 해요. 허브 화면과 컴퓨터 단추에는 나오지 않고 업데이트만 받아요.",
+      "accessOnlyNote": "업데이트만 받아요",
+      "roleFailed": "{{name}}의 역할을 바꾸지 못했어요. 그 컴퓨터가 켜져 있는지 확인해 주세요."
+    },
+    "connect": {
+      "title": "다른 기기 연결",
+      "description": "휴대폰이나 다른 컴퓨터에서 이 컴퓨터의 나루를 쓰는 길입니다. Tailscale로 내 기기끼리만 이어지고, 연결하기 전에는 이 컴퓨터에서만 열려요. 나루에게 \"다른 컴퓨터랑 연결해 줘\"라고 말해도 돼요.",
+      "checking": "확인하는 중…",
+      "statusFailed": "이 컴퓨터의 연결 상태를 읽지 못했어요.",
+      "recheck": "다시 확인",
+      "install": "이 컴퓨터에 Tailscale이 없어요.",
+      "installHint": "Tailscale은 내 기기끼리만 안전하게 잇는 무료 앱이에요. 설치하고 로그인한 뒤 [다시 확인]을 눌러 주세요.",
+      "installButton": "Tailscale 설치하기",
+      "loginAppClosed": "Tailscale 앱이 꺼져 있어요. Tailscale 앱을 열고 로그인해 주세요.",
+      "login": "Tailscale 앱에서 로그인해 주세요.",
+      "loginStopped": "Tailscale 앱에서 연결을 켜 주세요.",
+      "loginHint": "휴대폰과 다른 컴퓨터도 같은 Tailscale 계정으로 로그인해야 서로 보여요.",
+      "funnel": "Tailscale Funnel이 켜져 있어요. 이 컴퓨터가 인터넷 전체에 열려 있을 수 있어요.",
+      "funnelHint": "Tailscale에서 Funnel을 꺼 주세요. 나루는 Funnel을 쓰지 않아요.",
+      "open": "이 컴퓨터는 아직 다른 기기에서 열 수 없어요.",
+      "openHint": "내 Tailscale 계정({{login}})으로 로그인한 기기만 들어올 수 있어요. 인터넷에는 열리지 않아요. 누르면 나루가 잠깐 다시 켜져요.",
+      "openHttpsHint": "처음 한 번은 Tailscale이 이 컴퓨터의 HTTPS 사용을 허용해 달라고 할 수 있어요.",
+      "openButton": "이 컴퓨터를 내 기기에 열기",
+      "opening": "여는 중…",
+      "problems": {
+        "platform-mode": "이 설치는 로그인이 꺼진 모드라 다른 기기에 열 수 없어요.",
+        "no-account": "먼저 이 컴퓨터에서 나루 로그인 계정을 만들어 주세요.",
+        "not-loopback": "이 컴퓨터의 나루가 집 네트워크 전체에 열려 있어요. 설정 파일의 HOST를 127.0.0.1로 바꾼 뒤 다시 해 주세요.",
+        "serve-root-taken": "이 컴퓨터의 Tailscale이 이미 다른 프로그램({{target}})을 내 기기에 열어 두었어요. 그 설정을 덮지 않으려고 멈췄어요.",
+        "ts-host-mismatch": "설정 파일에 적힌 주소({{file}})가 이 컴퓨터의 Tailscale 이름({{dns}})과 달라요. 설정 파일의 NARU_TS_HOST 줄을 지운 뒤 다시 눌러 주세요."
+      },
+      "openErrors": {
+        "failed": "이 컴퓨터를 열지 못했어요. 잠시 뒤 다시 해 보세요.",
+        "serve-failed": "Tailscale이 이 컴퓨터를 열지 못했어요.",
+        "install-tailscale": "이 컴퓨터에 Tailscale이 없어요.",
+        "login-tailscale": "Tailscale에 먼저 로그인해 주세요.",
+        "funnel-on": "Tailscale Funnel이 켜져 있어 멈췄어요. Funnel을 꺼 주세요.",
+        "platform-mode": "이 설치는 로그인이 꺼진 모드라 다른 기기에 열 수 없어요.",
+        "no-account": "먼저 이 컴퓨터에서 나루 로그인 계정을 만들어 주세요.",
+        "not-loopback": "이 컴퓨터의 나루가 집 네트워크 전체에 열려 있어 멈췄어요.",
+        "serve-root-taken": "이 컴퓨터의 Tailscale이 이미 다른 프로그램을 열어 두어서 멈췄어요.",
+        "ts-host-mismatch": "설정 파일의 주소가 이 컴퓨터의 Tailscale 이름과 달라서 멈췄어요."
+      },
+      "approve": "Tailscale에서 이 컴퓨터의 HTTPS 사용을 한 번 허용해 주세요.",
+      "approveHint": "Tailscale 페이지에서 허용을 누른 뒤 [허용했어요]를 눌러 주세요.",
+      "approveButton": "Tailscale에서 허용하기",
+      "approveDone": "허용했어요",
+      "restartNeeded": "거의 다 됐어요. 나루를 한 번 다시 켜면 다른 기기에서 열 수 있어요.",
+      "restartNeededHint": "실행 중인 대화는 다시 켠 뒤 이어집니다.",
+      "restartManualHint": "이 컴퓨터를 다시 시작하거나 나루를 껐다 켜 주세요.",
+      "restartButton": "나루 다시 켜기",
+      "restarting": "나루를 다시 켜는 중이에요…",
+      "restartingHint": "10초쯤 걸려요. 다 켜지면 이 칸이 저절로 바뀝니다.",
+      "ready": "다른 기기에서 쓸 준비가 됐어요.",
+      "readyHint": "휴대폰이나 다른 컴퓨터에서 같은 Tailscale 계정으로 로그인한 뒤 이 주소를 여세요.",
+      "copy": "복사",
+      "copied": "복사했어요",
+      "addDescription": "다른 컴퓨터에서 먼저 '이 컴퓨터를 내 기기에 열기'를 해 두면 여기서 찾아 추가할 수 있어요.",
+      "discover": "내 tailnet에서 나루 찾기",
+      "searching": "찾는 중…",
+      "checkedCount_one": "기기 {{count}}대를 확인했어요",
+      "checkedCount_other": "기기 {{count}}대를 확인했어요",
+      "discoverFailed": "찾지 못했어요. 잠시 뒤 다시 해 보세요.",
+      "discoverUnavailable": "이 컴퓨터의 Tailscale부터 준비해 주세요. 위 '다른 기기 연결'을 보세요.",
+      "discoverNone": "나루가 답하는 다른 기기를 찾지 못했어요. 그 컴퓨터가 켜져 있고 '이 컴퓨터를 내 기기에 열기'를 했는지 봐 주세요.",
+      "unfinished": "나루가 있지만 아직 '이 컴퓨터를 내 기기에 열기'를 마치지 않았어요.",
+      "alreadyAdded": "추가됨",
+      "manual": "직접 입력",
+      "errors": {
+        "bad-address": "다른 컴퓨터의 tailnet 이름을 넣어 주세요. 예: desktop-xyz.tail1234.ts.net",
+        "unreachable": "그 컴퓨터에 나루가 없거나 아직 '이 컴퓨터를 내 기기에 열기'를 하지 않았어요. 그 컴퓨터가 켜져 있고 Tailscale에 로그인했는지도 봐 주세요.",
+        "not-opened": "그 컴퓨터의 나루가 아직 열기를 마치지 않았어요. 그 컴퓨터의 설정 › 컴퓨터에서 '이 컴퓨터를 내 기기에 열기'를 눌러 주세요.",
+        "not-naru": "그 주소에서 답한 것이 나루가 아니에요. 이름을 다시 확인해 주세요.",
+        "identity-refused": "그 컴퓨터의 나루가 이 컴퓨터를 아직 모릅니다. 그 컴퓨터의 설정 › 컴퓨터에서 '이 컴퓨터를 내 기기에 열기'를 눌러 주세요.",
+        "not-owner": "그 컴퓨터의 나루가 이 컴퓨터를 아직 모릅니다. 두 컴퓨터가 같은 Tailscale 계정으로 로그인했는지 확인해 주세요.",
+        "no-account": "그 컴퓨터의 나루에 아직 로그인 계정이 없어요. 그 컴퓨터에서 나루를 열어 계정을 먼저 만들어 주세요.",
+        "failed": "그 컴퓨터를 추가하지 못했어요. 잠시 뒤 다시 해 보세요."
+      }
+    },
+    "work": {
+      "finishedTitle": "완료됨",
+      "finishedDescription": "턴이 끝났는데 아직 열어 보지 않은 세션입니다. 사이드바의 작업 중 아래에 보입니다.",
+      "unreadCount_one": "안 읽은 세션 {{count}}개",
+      "unreadCount_other": "안 읽은 세션 {{count}}개",
+      "finishedRules": "세션을 열면 읽음이 되고, 그 세션을 보고 있는 동안 끝나도 읽음이 됩니다. 실패하거나 중단된 턴도 보입니다. 내 답을 기다리는 턴은 작업 중에 남습니다.",
+      "markAllRead": "모두 읽음으로 표시",
+      "newChatProviderTitle": "새 대화 기본 AI",
+      "newChatProviderDescription": "새 대화가 이 AI로 시작합니다. 다른 AI의 대화를 열어 봐도 바뀌지 않고, 새 대화 화면에서 고르면 그 대화에만 적용됩니다.",
+      "defaultModelTitle": "새 대화 시작값",
+      "defaultModelDescription": "새 대화가 시작할 AI와 모델입니다. 이 컴퓨터의 naru에 저장되어 데스크톱 앱과 브라우저가 같은 값을 씁니다. 대화 안에서 바꾼 모델은 그 대화에만 적용됩니다.",
+      "defaultModelNone": "고를 모델이 없습니다",
+      "defaultModelFor": "{{provider}} 기본 모델",
+      "automaticTitle": "naru가 알아서 하는 일",
+      "automaticDescription": "모든 컴퓨터에서 동작합니다. 주간 한도 뒤 재개만 켜고 끌 수 있습니다.",
+      "alwaysOn": "항상 켜짐",
+      "automatic": {
+        "limitResume": {
+          "label": "5시간 한도 뒤 자동 재개",
+          "description": "5시간 사용량 한도로 멈춘 턴은 한도가 풀리는 시각에 스스로 이어집니다."
+        },
+        "weeklyResume": {
+          "label": "주간 한도 뒤에도 자동 재개",
+          "description": "끄면 주간 한도로 멈춘 턴은 멈춘 채로 둡니다. 며칠 전 작업이 주간 한도가 풀릴 때 갑자기 다시 시작되지 않습니다. 컴퓨터마다 따로 정합니다.",
+          "failed": "설정을 저장하지 못했습니다."
+        },
+        "turnRecovery": {
+          "label": "재시작 뒤 이어 하기",
+          "description": "서버 재시작으로 끊긴 턴은 서버가 다시 켜지면 이어서 진행합니다."
+        },
+        "sessionLock": {
+          "label": "세션당 앱 하나",
+          "description": "다른 브릿지에서 돌고 있는 세션은 naru에서 동시에 돌리지 않고, 반대도 마찬가지입니다."
+        }
+      },
+      "quickAskTitle": "빠른 입력 (Alt+Space)",
+      "quickAskDescription": "데스크톱 앱에서 어느 앱을 쓰다가든 Alt+Space(Mac은 Option+Space)를 누르면 검색창이 열리고, 쓴 글을 여기서 고른 프로젝트의 새 세션으로 바로 보냅니다. 다른 프로젝트가 열려 있으면 그 프로젝트로 보내는 줄이 바로 아래에 나옵니다.",
+      "quickAskProject": "보낼 프로젝트",
+      "quickAskProjectHint": "데스크톱 앱은 늘 허브(Mac) 화면에서 열리므로, 허브 화면에서 고른 값이 쓰입니다.",
+      "quickAskDefault": "search (기본)",
+      "quickAskDefaultMissing": "기본: search 프로젝트 (없으면 열린 프로젝트)",
+      "idleArchiveTitle": "조용한 세션 숨기기",
+      "idleArchiveDescription": "이 기간 동안 새 메시지가 없는 세션은 알아서 보관합니다. 프로젝트 목록에는 지금 하고 있는 작업만 남습니다.",
+      "idleArchiveLabel": "보관 기준",
+      "idleArchiveHint": "보관하면 프로젝트 목록과 대화 탭에서 사라집니다. 보관함 탭에는 그대로 남아 대화 내용으로 검색할 수 있고, Claude 자체 기록도 지우지 않습니다. 실행 중인 세션은 숨기지 않습니다.",
+      "idleArchiveOff": "안 함",
+      "idleArchiveDays_one": "{{count}}일",
+      "idleArchiveDays_other": "{{count}}일",
+      "sidebarTitle": "사이드바 정리"
+    },
+    "shortcuts": {
+      "title": "단축키",
+      "description": "키가 적힌 칸을 누르고 새 키를 누르면 바뀝니다. 바꾼 키는 이 컴퓨터의 naru에 저장되고, Mac과 Windows는 따로 기억합니다.",
+      "resetAll": "모두 기본값으로",
+      "none": "없음",
+      "press": "새 키를 누르세요",
+      "cancel": "취소",
+      "change": "키 바꾸기",
+      "clear": "키 없애기",
+      "reset": "기본값으로",
+      "modified": "바꿈",
+      "groups": {
+        "move": "세션 이동",
+        "chat": "대화",
+        "screen": "화면",
+        "fixed": "바꿀 수 없는 키"
+      },
+      "actions": {
+        "nextFinished": "다음 완료 세션 열기",
+        "nextNeedsYou": "내 차례인 세션으로",
+        "previousSession": "이전 세션",
+        "nextSession": "다음 세션",
+        "sessionBack": "방금 있던 세션으로 (뒤로)",
+        "sessionForward": "앞으로",
+        "goHome": "첫 화면으로",
+        "newChat": "새 대화",
+        "focusComposer": "입력칸으로 커서",
+        "voiceInput": "음성 입력 시작·중지",
+        "commandPalette": "검색·빠른 전환",
+        "findInChat": "이 대화에서 찾기",
+        "nextTab": "다음 탭",
+        "previousTab": "이전 탭",
+        "toggleSidebar": "사이드바 접기·펴기",
+        "openSettings": "설정 열기·닫기",
+        "shortcutsHelp": "단축키 보기 (이 화면)"
+      },
+      "hints": {
+        "nextFinished": "\"완료됨\" 맨 위부터. 열면 읽음이 됩니다.",
+        "nextNeedsYou": "질문이나 승인을 기다리는 세션을 차례로.",
+        "previousSession": "사이드바에 보이는 순서로.",
+        "nextSession": "사이드바에 보이는 순서로.",
+        "newChat": "지금 프로젝트에서. 첫 화면에서는 빠른 입력 프로젝트에서.",
+        "voiceInput": "말하는 중 Enter는 바로 전송, Esc는 취소. 다른 탭에 있어도 바로 시작합니다.",
+        "nextTab": "채팅 · 셸 · 파일 · 소스 관리 · 흐름.",
+        "shortcutsHelp": "글자를 입력하는 중에는 동작하지 않습니다."
+      },
+      "notes": {
+        "browser": "브라우저에서는 브라우저가 이 키를 씁니다. 데스크톱 앱에서 됩니다.",
+        "terminal": "셸 탭에 커서가 있을 때는 터미널이 이 키를 씁니다."
+      },
+      "errors": {
+        "needs-modifier": "{{mods}} 중 하나와 함께 눌러 주세요.",
+        "reserved": "{{keys}}는 복사·붙여넣기나 앱 메뉴가 쓰는 키라 쓸 수 없습니다.",
+        "conflict": "{{keys}}는 \"{{name}}\"에서 이미 씁니다."
+      },
+      "fixed": {
+        "stop": "진행 중인 작업 중단",
+        "wheel": "이전·다음 프로젝트",
+        "wheelHint": "사이드바 순서로, 그 프로젝트의 맨 위 세션을 엽니다.",
+        "finishedWheel": "최근에 끝난 세션 순으로",
+        "finishedWheelHint": "읽었는지와 상관없이 턴이 끝난 시각 순서입니다. 아래로 굴리면 더 전에 끝난 세션, 위로 굴리면 더 최근에 끝난 세션.",
+        "wheelWith": "{{key}} + 마우스 휠",
+        "quickAsk": "어느 앱에서든 빠른 입력",
+        "quickVoiceAsk": "어느 앱에서든 말로 빠른 입력",
+        "computers": "컴퓨터 전환",
+        "desktopOnly": "데스크톱 앱"
+      }
+    },
+    "update": {
+      "title": "naru 업데이트",
+      "description": "naru 버전은 각 컴퓨터가 실행 중인 git 커밋입니다. 허브(다른 컴퓨터를 함께 보여 주는 Mac)가 GitHub에서 최신 코드를 받아, 각 컴퓨터에 빠진 커밋만 보냅니다.",
+      "latest": "최신:",
+      "noTarget": "이 저장소에 아직 origin/main이 없습니다.",
+      "oldServer": "이 서버는 이 화면이 생기기 전 naru입니다. 한 번은 직접 업데이트해야 합니다.",
+      "check": "확인",
+      "updateAll_one": "{{count}}대 업데이트",
+      "updateAll_other": "{{count}}대 업데이트",
+      "updateAll_zero": "모두 최신",
+      "update": "업데이트",
+      "thisComputer": "이 컴퓨터",
+      "fetchFailed": "GitHub에 연결하지 못했습니다: {{error}}",
+      "notHub": "이 컴퓨터는 허브에서 업데이트를 받습니다. 허브의 설정 > 업데이트에서 업데이트하세요.",
+      "upToDate": "최신",
+      "behind_one": "새 커밋 {{count}}개",
+      "behind_other": "새 커밋 {{count}}개",
+      "restartNeeded": "재시작하면 적용",
+      "ahead_one": "origin보다 {{count}}개 앞섬",
+      "ahead_other": "origin보다 {{count}}개 앞섬",
+      "updating": "업데이트 중 · {{step}}",
+      "failed": "업데이트 실패",
+      "checking": "확인 중",
+      "checkingHint": "상태를 확인하는 중입니다…",
+      "refreshOne": "다시 확인",
+      "refreshComputer": "{{name}} 상태 다시 확인",
+      "offline": "연결 안 됨",
+      "offlineFollow": "꺼져 있거나 잠들어 있습니다. 켜지면 허브가 알아서 같은 버전으로 올립니다.",
+      "unsupported": "예전 naru — 한 번은 직접 업데이트",
+      "howItWorks": "업데이트하면 그 컴퓨터의 저장소를 앞으로 당기고, package-lock.json이 바뀐 경우에만 패키지를 다시 설치합니다. 진행 중인 대화와 승인 대기가 모두 끝나면 화면을 다시 빌드하고 서버를 재시작합니다(대화는 끊지 않고 끝날 때까지 기다립니다). 한 번 누르면 그때 꺼져 있던 컴퓨터도 켜지는 대로 허브가 같은 버전으로 올립니다. 이 컴퓨터를 업데이트하면 이 페이지가 새로 고쳐집니다.",
+      "steps": {
+        "start": "시작",
+        "code": "코드 받는 중",
+        "deps": "패키지 설치 중",
+        "build": "화면 빌드 중",
+        "waiting": "대화가 끝나면 재시작",
+        "restart": "재시작 중",
+        "done": "완료"
+      },
+      "gitError": "저장소를 읽지 못함",
+      "unsupportedHint": "설정 > 업데이트가 생기기 전 naru입니다. 한 번만 직접 최신 커밋으로 올려 주면(허브의 git 번들) 그다음부터 이 버튼으로 됩니다."
+    },
+    "deck": {
+      "title": "덱",
+      "description": "이 컴퓨터에 꽂힌 Mirabox 덱의 모양과 자리 정하기입니다. 바꾸면 덱이 몇 초 안에 따라옵니다.",
+      "status": "덱",
+      "connected": "연결됨",
+      "notConnected": "플러그인은 있지만 지금은 연결 안 됨",
+      "notConnectedNoPlugin": "지금은 연결 안 됨",
+      "look": "모양",
+      "looks": {
+        "plain": "일반",
+        "hanji": "한지",
+        "gungseo": "한지 궁서",
+        "ink": "먹"
+      },
+      "lookHints": {
+        "plain": "그림·낙관 없이 어두운 바탕에 글자만.",
+        "hanji": "한지 바탕에 산수화, 제목은 기존 글씨.",
+        "gungseo": "한지 바탕에 산수화, 제목은 궁서.",
+        "ink": "먹 바탕에 산수화. 밤에 눈이 편합니다."
+      },
+      "nightInk": "밤에는 먹",
+      "nightInkHint": "23시부터 7시까지 먹 바탕으로 바꿉니다.",
+      "stripJoined": "띠를 한 장으로",
+      "stripJoinedHint": "띠 네 칸을 이어 한 줄로 읽습니다(상태 · 한 일 · 다음). 고친 DeckBridge가 필요합니다 — 원래 DeckBridge면 끄세요.",
+      "idleStrip": "쉴 때 띠",
+      "idleStripHint": "아무 키도 누르지 않았을 때 아래 띠에 보이는 것.",
+      "idle": {
+        "landscape": "산수화 (2시간마다 바뀜)",
+        "count": "개수만",
+        "clock": "시계"
+      },
+      "finishSummary": "끝나면 바로 요약",
+      "finishSummaryHint": "작업이 끝나면 조용해지기를 기다리지 않고 20초 뒤 요약합니다. 모든 컴퓨터에 적용됩니다.",
+      "finishBanner": "끝나면 띠에 알림",
+      "finishBannerHint": "작업이 끝나거나 나를 기다리면 띠에 8초 동안 크게 알립니다.",
+      "noteStay": "확인할 때까지 쪽지로 남김",
+      "noteStayHint": "크게 알린 뒤 띠 왼쪽에 쪽지로 남겨 두고, 띠를 누르거나 노브 3을 누르면 치웁니다. 끝난 일은 30분 뒤 그림 위 작은 표식으로 접힙니다. 끄면 8초 뒤 사라집니다.",
+      "hidden": "덱에서 숨긴 세션",
+      "hiddenHint": "세션 키를 누른 뒤 오른쪽 위 키(HIDE)로 숨깁니다. naru에는 그대로 있고, 새 일이 생기면 덱에 다시 뜹니다. 오른쪽 아래 키(ARCHIVE)는 naru 보관함으로 보냅니다.",
+      "hiddenCount_one": "{{count}}개",
+      "hiddenCount_other": "{{count}}개",
+      "unhideAll": "모두 다시 보이기",
+      "keepSeats": "자리 유지",
+      "keepSeatsHint": "세션이 한 번 앉은 키에서 움직이지 않습니다. 새 세션은 빈 키나 가장 덜 급한 키로 갑니다.",
+      "scope": "보이는 세션",
+      "scopes": {
+        "all": "모든 컴퓨터",
+        "local": "이 컴퓨터만"
+      },
+      "seenHours": "본 세션 남기기",
+      "seenHoursHint": "확인한 세션이 키에 남아 있는 시간.",
+      "hours_one": "{{count}}시간",
+      "hours_other": "{{count}}시간",
+      "sideBottom": "오른쪽 아래 키",
+      "sideBottomHint": "DeckBridge 오른쪽 아래 키에 보이는 것.",
+      "side": {
+        "usage": "남은 사용량",
+        "clock": "시계",
+        "running": "하는 중 개수",
+        "blank": "비움"
+      }
+    },
+    "prefSync": {
+      "title": "설정 함께 쓰기",
+      "sharedDescription": "화면·대화·단축키 같은 설정은 모든 컴퓨터가 허브(맥)에 있는 한 벌을 같이 씁니다. 어느 컴퓨터에서 어느 컴퓨터를 열고 바꿔도 다른 곳에 그대로 따라갑니다.",
+      "separateLabel": "이 앱만 따로 설정",
+      "separateOffHint": "켜면 이 앱({{name}})은 지금 설정에서 출발해 따로 바꿉니다. 이 앱에서는 어느 컴퓨터를 열어도 같은 따로 설정을 씁니다.",
+      "separateOnHint": "이 앱({{name}})은 따로 설정을 쓰고 있습니다. 끄면 다시 모든 컴퓨터와 같은 설정으로 돌아갑니다. 따로 바꾼 값은 지워집니다.",
+      "browserHint": "이 브라우저는 함께 쓰는 설정을 씁니다. 따로 쓰기는 데스크톱 앱에서만 켤 수 있습니다.",
+      "offline": "허브(맥)에 닿지 않아 마지막으로 받은 설정을 보여 줍니다. 여기서 바꾼 것은 허브가 다시 답하면 올라갑니다.",
+      "notHere": "기본 모델 · 자동 보관 · 흐름 요약처럼 각 컴퓨터가 돌리는 설정도 허브를 따라요(아래 '이 컴퓨터만 다르게'). 컴퓨터 이름, 업데이트, 그 컴퓨터에 깔린 프로그램과 계정처럼 컴퓨터 자체의 것은 컴퓨터마다 따로입니다.",
+      "failed": "바꾸지 못했습니다: {{message}}",
+      "oldServer": "이 컴퓨터의 naru가 아직 설정 함께 쓰기를 모릅니다. 업데이트하면 켜집니다."
+    },
+    "computerOnly": {
+      "title": "이 컴퓨터만 다르게",
+      "description": "아래 설정은 모든 컴퓨터가 허브(맥)의 값을 같이 써요. 이 컴퓨터만 다르게 쓰고 싶은 것만 켜세요. 켜면 이 컴퓨터에서 바꾼 값은 이 컴퓨터에만 적용돼요.",
+      "hubDescription": "이 컴퓨터가 허브예요. 여기서 바꾼 기본 모델 · 자동 보관 · 한도 이어 하기 · 흐름 요약 · 브라우저 사용이 모든 컴퓨터의 기본이 돼요. 다른 컴퓨터만 다르게 하려면 그 컴퓨터를 열고 이 칸에서 켜세요.",
+      "onHint": "이 컴퓨터만 따로 써요. 끄면 다시 허브 값을 따라요(따로 바꾼 값은 지워져요).",
+      "offline": "허브(맥)에 닿지 않아 지금은 바꿀 수 없어요. 설정은 마지막으로 받은 값으로 계속 돌아요.",
+      "toggleFor": "{{name}}: 이 컴퓨터만 다르게",
+      "badge": "이 컴퓨터만 다름",
+      "badgeHint": "이 설정은 이 컴퓨터만 따로 써요. 설정 › 컴퓨터 › 이 컴퓨터만 다르게에서 되돌릴 수 있어요.",
+      "groups": {
+        "default-model": {
+          "label": "기본 모델",
+          "where": "새 대화를 시작할 모델 (모델·에이전트)"
+        },
+        "auto-archive": {
+          "label": "자동 보관",
+          "where": "오래 쉰 대화를 숨기는 날수 (흐름 › 사이드바)"
+        },
+        "limit-resume": {
+          "label": "주간 한도 풀리면 이어 하기",
+          "where": "주간 한도로 멈춘 일을 풀릴 때 다시 시작 (정보 › 알아서 하는 일)"
+        },
+        "flow-summary": {
+          "label": "흐름 요약",
+          "where": "대화가 쉬면 한 줄로 정리 (흐름)"
+        },
+        "browser-use": {
+          "label": "브라우저 사용",
+          "where": "AI가 쓰는 브라우저 켜기 (추가 기능)"
+        }
+      }
+    }
+  },
+  "tabGroups": {
+    "computers": "naru",
+    "work": "작업",
+    "screen": "화면·입력",
+    "more": "연동·정보"
+  },
+  "chatSettings": {
+    "displayTitle": "표시·입력",
+    "showThinkingHint": "Claude가 답하기 전에 생각한 내용을 대화에 보여 줍니다.",
+    "showRawParametersHint": "도구를 부를 때 넘긴 원래 값을 그대로 보여 줍니다."
+  },
+  "themeSettings": {
+    "current": "지금 테마",
+    "currentDescription": "테마에 따라 색 · 그림 · 캐릭터 · 문구가 바뀝니다. '나루'라는 이름과 메뉴는 그대로입니다. 모든 컴퓨터가 같은 테마를 씁니다.",
+    "undo": "{{name}}(으)로 되돌리기",
+    "builtin": "기본 테마",
+    "mine": "내가 만든 테마",
+    "none": "아직 만든 테마가 없습니다.",
+    "problems": "읽지 못한 테마 폴더 {{count}}개",
+    "history": "바꾼 기록",
+    "wornUntil": "{{when}}까지",
+    "wearAgain": "다시 입기",
+    "basedOn": "{{name}} 바탕",
+    "builtinNote": {
+      "sumuk": "한지와 먹, 강 지도",
+      "warm": "따뜻한 종이와 주홍",
+      "classic": "CloudCLI 원래 모습"
+    },
+    "shippedNote": {
+      "kitty-coding": "파스텔 색감과 코딩 냥이",
+      "deep-sea": "어두운 밤바다와 맑은 파랑"
+    },
+    "lookRow": {
+      "label": "테마",
+      "description": "지금: {{name}}. 색 · 그림 · 문구는 테마 탭에서 고릅니다.",
+      "open": "테마 탭 열기"
+    },
+    "chatBackdrop": {
+      "section": "대화 화면",
+      "label": "대화 화면 배경",
+      "description": "테마의 첫 화면 그림을 대화 뒤에 연하게 깝니다. 글이 읽기 어려우면 끄세요.",
+      "own": "테마의 대화 배경 그림을 대화 뒤에 흐리고 연하게 깝니다. 글이 읽기 어려우면 끄세요.",
+      "none": "이 테마는 대화 배경을 비워 두었어요.",
+      "noPicture": "이 테마에는 첫 화면 그림이 없어서 깔 그림이 없어요.",
+      "off": "끔",
+      "faint": "아주 연하게",
+      "soft": "연하게"
+    },
+    "new": "새 테마 만들기",
+    "fonts": "글씨체",
+    "edit": "고치기",
+    "newBannerTitleLine1": "가장 소중한 것으로",
+    "newBannerTitleLine2": "나루를 꾸며 보세요",
+    "newBannerBody": "사진이든 말 한 줄이든, 테마 보드에서 바로 입혀 봐요.",
+    "newButton": "새 테마 만들기",
+    "fontFollowTheme": "테마 따르기",
+    "fontLoading": "받는 중…",
+    "fontDownloadError": "글씨체를 받지 못했어요: {{message}}",
+    "fontDownloadTooltip": "고르면 이 컴퓨터가 한 번 받아 둬요",
+    "fontOverrideHint": "모든 테마보다 먼저 이 글씨로 보여요",
+    "fontLicenseNote": "글씨체는 모두 무료(SIL Open Font License)이고, 처음 고를 때 그 컴퓨터가 한 번 받아 둬요. 나루와 메뉴의 글자 크기는 바뀌지 않아요.",
+    "draftBadge": "초안",
+    "draftEditing": " ('{{name}}' 고치는 중)",
+    "draftResume": "이어서 고치기",
+    "draftDelete": "초안 지우기",
+    "fontRoles": {
+      "body": {
+        "label": "본문",
+        "where": "대화 · 목록 · 메뉴 글씨"
+      },
+      "heading": {
+        "label": "제목 · 이름",
+        "where": "사이드바 프로젝트 이름 · 화면 제목"
+      },
+      "brush": {
+        "label": "로고 · 글귀",
+        "where": "사이드바 '나루' 글자 · 첫 화면 글귀"
+      }
+    }
+  },
+  "themeBoard": {
+    "backToNaru": "나루",
+    "backToNaruFull": "나루로 돌아가기",
+    "themeNameAria": "테마 이름",
+    "newTheme": "새 테마",
+    "origin": {
+      "editing": "'{{name}}' 고치는 중",
+      "builtinCopy": "기본 테마를 복사해 고치는 중",
+      "startedFrom": "새 테마 · '{{name}}'에서 시작",
+      "fresh": "새 테마"
+    },
+    "undo": "되돌리기",
+    "openChat": "대화 열기",
+    "closeChat": "대화 닫기",
+    "tryOn": "입어 보고 일하기",
+    "tryOnTitle": "이 테마를 입은 채로 나루에서 일해요. AI는 계속 만들고, 바뀌는 대로 보여요",
+    "leave": "나가기",
+    "leaveTitle": "고친 것은 저절로 저장돼요. 설정 › 테마에서 다시 열 수 있어요",
+    "apply": "이대로 바꾸기",
+    "appliedTitle": "테마를 바꿨어요",
+    "appliedBody": "모든 컴퓨터가 곧 같은 테마로 바뀌어요. 되돌리기는 설정 › 테마에서 할 수 있어요.",
+    "emptyHint": "사진을 넣거나 원하는 느낌을 적어 주세요. 사진을 넣으면 그 색으로 칸이 채워지고, 'AI로 채우기'를 누르면 AI가 그림과 말투까지 만들어요.",
+    "addPhoto": "사진 넣기",
+    "changePhoto": "사진 바꾸기",
+    "removePhoto": "빼기",
+    "conceptLabel": "컨셉",
+    "conceptPlaceholder": "예: 비 오는 밤의 네온 거리 · 봄 산수화 · 우리 고양이 사진 느낌",
+    "makerLabel": "만드는 AI",
+    "makerNone": "AI 없이 직접 고르기",
+    "makerSwitchNote": "바꾸면 다음 말부터 새 AI가 이어 받아요",
+    "fillWithAi": "AI로 채우기",
+    "refill": "이걸로 다시 채우기",
+    "footerNote": "칸을 누르면 바로 입혀 보고, 누른 칸은 저절로 고정돼요. '나루'라는 이름과 메뉴는 바뀌지 않아요.",
+    "preview": {
+      "home": "첫 화면",
+      "chat": "대화",
+      "day": "낮",
+      "night": "밤",
+      "note": "미리 보기 — 고르기 전까지 나루는 지금 테마 그대로",
+      "iframeTitle": "테마 미리 보기"
+    },
+    "slots": {
+      "concept": {
+        "title": "컨셉 · 색",
+        "hint": "색 · 글씨 · 화면 배치"
+      },
+      "landscape": {
+        "title": "첫 화면 그림",
+        "hint": "첫 화면 · 로그인"
+      },
+      "chat": {
+        "title": "대화 배경",
+        "hint": "대화 뒤에 흐리게 (설정 › 테마에서 세기)"
+      },
+      "character": {
+        "title": "캐릭터",
+        "hint": "나루 글자 옆 · 아이콘"
+      },
+      "icon": {
+        "title": "앱 아이콘",
+        "hint": "Mac 독 · Windows 작업 표시줄 · 바탕화면"
+      },
+      "words": {
+        "title": "말투",
+        "hint": "글귀 · 목록 이름 · 빈 화면"
+      }
+    },
+    "pin": "고정",
+    "pinned": "고정됨",
+    "moreOptions": "다른 안 더",
+    "moreOptionsDisabled": "만드는 AI를 고르면 쓸 수 있어요",
+    "askPlaceholder": "이 칸만 말로 고치기 (예: 더 차분하게)",
+    "askPlaceholderDisabled": "만드는 AI를 고르면 말로 고칠 수 있어요",
+    "askButton": "AI에게",
+    "variantsTitle": "이 색의 다른 안",
+    "option": {
+      "noPicture": "그림 없음",
+      "blurLandscape": "첫 화면 그림을 흐리게",
+      "empty": "비움",
+      "defaultWords": "나루 기본 글귀 · 문구 그대로",
+      "listPrefix": "목록: {{value}}",
+      "newChatPrefix": "새 대화: {{value}}",
+      "sampleGlyph": "가나 Aa",
+      "sampleShort": "가"
+    },
+    "fonts": {
+      "title": "글씨체",
+      "hint": "고르면 아래 견본과 위 미리 보기에 바로 보여요",
+      "defaultOf": "기본 ({{name}})",
+      "sameAsBody": "본문과 같게",
+      "overrideNotice": "설정 › 테마 › 글씨체에서 고른 {{list}}이(가) 테마보다 먼저 보여요. 이 테마의 글씨로 쓰려면 그곳을 '테마 따르기'로 두세요.",
+      "specimenWordmark": "나루",
+      "specimenRunning": "작업 중",
+      "specimenProject1": "내 프로젝트",
+      "specimenProject2": "사진 정리",
+      "specimenList": "최근 대화",
+      "specimenBody": "이어 갈 일을 고르거나, 왼쪽에서 새 일을 여세요. 1234 ABC",
+      "specimenVerse1": "흐르는 물은",
+      "specimenVerse2": "앞을 다투지 않는다"
+    },
+    "hand": {
+      "prefix": "직접",
+      "pickColours": "색 직접 고르기",
+      "myPhoto": "내 사진 넣기",
+      "myImage": "내 그림 넣기",
+      "noPicture": "그림 없이",
+      "editWords": "직접 고치기",
+      "ownColoursName": "내가 고친 색",
+      "ownWordsName": "내가 고친 말투",
+      "sealPlaceholder": "한두 글자",
+      "sealAria": "도장 글자",
+      "sealButton": "도장",
+      "tileLabel": "바탕",
+      "tileGround": "테마 바탕색",
+      "tileGroundName": "아이콘 · 바탕색 타일",
+      "tilePrimary": "테마 주색",
+      "tilePrimaryName": "아이콘 · 주색 타일",
+      "tileCustomAria": "타일 색 고르기",
+      "tileCustomName": "아이콘 · 고른 색 타일",
+      "tileApply": "이 색",
+      "colourFields": {
+        "ground": "바탕",
+        "ink": "글자",
+        "primary": "주색",
+        "accent": "강조"
+      },
+      "firstMode": "먼저",
+      "modeLight": "낮",
+      "modeDark": "밤",
+      "corners": "모서리",
+      "cornerSquare": "각지게",
+      "cornerSoft": "조금 둥글게",
+      "cornerRound": "둥글게",
+      "surface": "막대",
+      "surfacePaper": "종이",
+      "surfaceGlass": "유리",
+      "saveColours": "이 색으로",
+      "coloursHint": "글이 읽히도록 서버가 대비를 맞춰요. 낮과 밤 둘 다 만들어져요.",
+      "versesLabel": "글귀 (한 줄에 하나, 윗줄 / 아랫줄 · 한 줄 16자까지, 여섯 개까지)",
+      "versesPlaceholder": "흐르는 물은 / 앞을 다투지 않는다",
+      "wordPlaceholder": "비우면 나루 기본 문구",
+      "wordQuietCountPlaceholder": "예: 쉬는 배 {{count}}",
+      "saveWords": "이 말로",
+      "wordFields": {
+        "emptyDescription": "첫 화면 안내",
+        "listLabel": "최근 목록 이름",
+        "quiet": "할 일이 없을 때",
+        "chatEmptyTitle": "새 대화 제목",
+        "flowOnRiver": "흐름 화면: 지금 도는 일 제목",
+        "flowJournal": "흐름 화면: 날짜 옆 이름",
+        "flowQuiet": "흐름 화면: 쉴 때 한마디",
+        "flowQuietCount": "흐름 지도: 쉬는 대화 묶음"
+      }
+    },
+    "chat": {
+      "title": "테마 대화",
+      "close": "닫기",
+      "emptyReady": "보드 단추나 아래 입력으로 AI에게 말해요. 보드에서 고른 것은 다음 말에 함께 전해져요.",
+      "emptyNoAi": "만드는 AI를 고르면 여기서 대화할 수 있어요.",
+      "working": "AI가 보드를 채우는 중…",
+      "placeholder": "이 테마에 대해 말하기",
+      "send": "보내기"
+    },
+    "tryBar": {
+      "tryingAndWorking": " 입어 보는 중 · AI가 만드는 중",
+      "finished": " 다 채웠어요 · 보드에서 골라 보세요",
+      "trying": " 입어 보는 중",
+      "openBoard": "보드 열기",
+      "apply": "이대로 바꾸기",
+      "applyDisabled": "AI가 다 만들면 누를 수 있어요",
+      "takeOff": "벗기",
+      "takeOffTitle": "원래 테마로"
+    }
+  },
+  "multiAccount": {
+    "sectionTitle": "{{provider}} 다중 계정 풀 & 초기화 시각",
+    "sectionDescription": "여러 계정의 토큰을 암호화해 보관하고, 전 계정의 5시간·주간 잔여량과 초기화 시각을 한눈에 보며 자동·수동 전환합니다.",
+    "registeredCount": "등록된 계정 {{count}}개",
+    "switchGuardBadge": "자동 전환 안전 가드 · {{time}} 해제",
+    "refreshAll": "전 계정 새로고침",
+    "refreshAllCooldown": "전 계정 새로고침 ({{seconds}}초)",
+    "captureCurrent": "현재 로그인 저장",
+    "saving": "저장 중…",
+    "addAnother": "다른 계정 추가",
+    "preparingLogin": "로그인 준비 중…",
+    "loading": "계정 목록을 불러오는 중입니다…",
+    "emptyTitle": "아직 등록된 다중 계정이 없습니다.",
+    "emptyBodyPrefix": "먼저",
+    "emptyBodyMiddle": "으로 지금 사용 중인 계정을 금고에 넣은 뒤,",
+    "emptyBodySuffix": "로 두 번째 계정에 로그인하면 자동 전환과 전 계정 초기화 시각 조회가 활성화됩니다.",
+    "aliasAria": "계정 별칭",
+    "activeBadge": "사용 중",
+    "pendingSwitchBadge": "턴 종료 후 전환 예약",
+    "cooldownBadge": "쿨다운",
+    "cooldownUntilBadge": "쿨다운 · {{time}} 복귀",
+    "authExpiredBadge": "재로그인 필요",
+    "switchTo": "이 계정으로 전환",
+    "switching": "전환 중…",
+    "editAlias": "별칭 수정",
+    "removeAccount": "계정 삭제",
+    "noUsageYet": "아직 조회된 사용량 기록이 없습니다. 상단 새로고침으로 초기화 시각을 확인하세요.",
+    "leftPct": "{{pct}}% 남음",
+    "plentyLeft": "여유 있음",
+    "includeInRotation": "자동 로테이션 후보 포함",
+    "includeInRotationAria": "{{alias}} 자동 로테이션 포함",
+    "policyTitle": "로테이션 및 여러 세션 정책",
+    "policyDescription": "한도 도달 시 자동 전환 방식과 여러 세션을 동시에 열 때 계정을 배정하는 규칙을 정합니다.",
+    "autoRotateLabel": "한도 도달 시 자동 계정 전환",
+    "autoRotateDesc": "사용 중인 계정이 한도에 걸리면 쿨다운 벽을 세우고 여유 있는 예비 계정으로 자동 전환해 작업을 이어갑니다.",
+    "multiSessionLabel": "여러 세션 로테이션 방식",
+    "multiSessionDesc": "새 대화를 여러 개 열 때 한 계정을 공유할지, 새 세션마다 여유 계정으로 자동 배정할지 고릅니다.",
+    "multiSessionShared": "모든 세션이 활성 계정 공유 (기본)",
+    "multiSessionRotate": "새 세션마다 여유 계정 자동 배정",
+    "strategyLabel": "전환 전략",
+    "strategyDesc": "Sticky는 프롬프트 캐시 효율을 유지하며 한도 시에만 전환하고, 라운드로빈은 턴마다 계정을 순환합니다.",
+    "strategySticky": "Sticky (한도 시 전환 · 권장)",
+    "strategyRoundRobin": "라운드로빈 (균등 분산)",
+    "priorityLabel": "예비 계정 선택 우선순위",
+    "priorityDesc": "여러 예비 계정 중 어떤 계정을 먼저 고를지 정합니다.",
+    "priorityMostRemaining": "남은 한도가 가장 많은 계정 우선",
+    "priorityOrder": "등록 순서대로 순차 전환",
+    "prioritySoonestReset": "초기화가 가장 임박한 계정 우선",
+    "thresholdLabel": "선제 전환 기준",
+    "thresholdDesc": "5시간 잔여 한도가 지정 비율 이하로 내려가면 한도 오류 전에 미리 예비 계정으로 전환합니다.",
+    "threshold0": "100% 한도 도달 시에만 전환 (기본)",
+    "threshold5": "5시간 잔여 5% 이하 시 선제 전환",
+    "threshold10": "5시간 잔여 10% 이하 시 선제 전환",
+    "resumeShortestLabel": "전체 소진 시 최단 초기화 계정 자동 재개",
+    "resumeShortestDesc": "모든 계정이 소진되면 가장 먼저 초기화되는 계정의 초기화 시각 + 1분에 자동 전환 후 '이어서'를 실행합니다.",
+    "minIntervalLabel": "자동 전환 최소 간격 (안전 가드)",
+    "minIntervalDesc": "자동 전환이 한 번 일어난 뒤 지정된 시간 안에는 다시 급전환하지 않아 짧은 시간 내 반복 전환으로 인한 계정 제한 위험을 줄입니다. 수동 전환은 언제든 가능합니다.",
+    "offUnlimited": "끄기 (제한 없음)",
+    "minutesCount": "{{count}}분",
+    "minutesRecommended": "{{count}}분 (권장)",
+    "secondsCount": "{{count}}초",
+    "refreshCooldownLabel": "전 계정 새로고침 쿨다운 (안전 가드)",
+    "refreshCooldownDesc": "[전 계정 새로고침] 버튼을 짧은 시간에 연타해 여러 계정의 API를 한꺼번에 반복 호출하는 것을 막습니다.",
+    "addModalTitle": "{{provider}} 새 계정 추가 로그인",
+    "addModalConfirm": "로그인 완료 · 계정 저장",
+    "addModalBackedUpPrefix": "기존 계정(",
+    "addModalBackedUpSuffix": ")은 금고에 안전하게 백업했고, 토큰 폐기(로그아웃) 없이 로컬 연결만 잠시 분리했습니다. ",
+    "addModalGuidePrefix": "아래 화면에서 새 계정 로그인을 마친 뒤 오른쪽 위",
+    "addModalGuideSuffix": "을 누르세요. 로그인하지 않고 닫으면 기존 계정이 자동 복원됩니다.",
+    "currentLoginFallback": "현재 로그인",
+    "errors": {
+      "capture": "현재 로그인 계정을 저장하지 못했습니다.",
+      "prepareAdd": "새 계정 로그인 준비에 실패했습니다.",
+      "finishAdd": "새 계정 저장을 마무리하지 못했습니다.",
+      "switch": "계정 전환에 실패했습니다.",
+      "update": "계정 정보를 수정하지 못했습니다.",
+      "remove": "계정을 삭제하지 못했습니다.",
+      "policy": "로테이션 정책을 저장하지 못했습니다.",
+      "refresh": "사용량을 새로고침하지 못했습니다."
+    },
+    "notices": {
+      "capturedNew": "'{{label}}' 계정을 새로 추가했어요.",
+      "capturedUpdated": "'{{label}}' 계정 토큰을 최신으로 갱신했어요. 다른 계정을 추가하려면 먼저 [다른 계정 추가]로 새 계정에 로그인해 주세요.",
+      "switchQueued": "진행 중인 턴이 끝나면 '{{alias}}' 계정으로 자동 전환됩니다.",
+      "switched": "'{{alias}}' 계정으로 전환했어요.",
+      "removed": "계정을 목록에서 삭제했어요.",
+      "refreshThrottled": "안전 가드: {{seconds}}초 뒤에 다시 새로고침할 수 있어요.",
+      "refreshed": "모든 계정의 사용량과 초기화 시각을 갱신했어요.",
+      "addAdded": "'{{label}}' 계정을 새로 추가하고 저장했어요.",
+      "addUpdated": "'{{label}}' 계정 토큰을 최신으로 갱신했어요.",
+      "addRestored": "새 로그인을 취소해 기존 계정('{{label}}')을 그대로 복원했어요."
+    }
+  }
+}

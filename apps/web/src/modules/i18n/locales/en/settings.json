@@ -1,0 +1,1718 @@
+{
+  "title": "Settings",
+  "tabs": {
+    "account": "Account & model",
+    "permissions": "Permissions",
+    "mcpServers": "MCP Servers",
+    "skills": "Skills",
+    "appearance": "Appearance"
+  },
+  "account": {
+    "title": "Account",
+    "language": "Language",
+    "languageLabel": "Display Language",
+    "languageDescription": "Choose your preferred language for the interface",
+    "username": "Username",
+    "email": "Email",
+    "profile": "Profile",
+    "changePassword": "Change Password"
+  },
+  "mcp": {
+    "title": "MCP Servers",
+    "addServer": "Add Server",
+    "editServer": "Edit Server",
+    "deleteServer": "Delete Server",
+    "serverName": "Server Name",
+    "serverType": "Server Type",
+    "config": "Configuration",
+    "testConnection": "Test Connection",
+    "status": "Status",
+    "connected": "Connected",
+    "disconnected": "Disconnected",
+    "scope": {
+      "label": "Scope",
+      "user": "User",
+      "project": "Project"
+    }
+  },
+  "appearance": {
+    "title": "Appearance",
+    "theme": "Theme",
+    "codeEditor": "Code Editor",
+    "editorTheme": "Editor Theme",
+    "wordWrap": "Word Wrap",
+    "showMinimap": "Show Minimap",
+    "lineNumbers": "Line Numbers",
+    "fontSize": "Font Size"
+  },
+  "actions": {
+    "saveChanges": "Save Changes",
+    "resetToDefaults": "Reset to Defaults",
+    "cancelChanges": "Cancel Changes"
+  },
+  "voiceSettings": {
+    "title": "Voice",
+    "description": "Speech-to-text input and read-aloud, via an OpenAI-compatible audio backend.",
+    "enable": "Enable voice",
+    "enableDescription": "Show the mic button on messages, and the read-aloud button when the voice engine can read aloud.",
+    "backendTitle": "Backend",
+    "backendDescription": "Point at OpenAI, Groq, or a local server (LocalAI, Speaches, Kokoro-FastAPI). Leave blank to use the server default.",
+    "baseUrl": "Base URL",
+    "apiKey": "API key",
+    "sttModel": "Speech-to-text model",
+    "ttsModel": "Text-to-speech model",
+    "voice": "Voice",
+    "format": "Audio format",
+    "note": "A custom base URL is called directly by your browser and must allow browser CORS requests. Leave it blank to use the server-configured backend.",
+    "speechGuide": {
+      "title": "Voices for listening to answers",
+      "description": "On the desktop you only speak to type (dictation). Answers are read aloud in the phone app and by the voice secretary. To make a voice on this computer, these models work — two of them without a graphics card.",
+      "descriptionDesktop": "On the desktop you mostly speak to type (dictation). To hear answers read aloud on this computer, these voice models work — two of them without a graphics card.",
+      "macDefault": "naru default on Mac",
+      "noGpu": "No graphics card needed",
+      "qwen3": "naru's default voice, installed with voice on Apple-silicon Macs. On other computers it needs an NVIDIA graphics card to be fast; without one a single answer takes a long time.",
+      "supertonic": "A light model (about 99M parameters). Runs fast on the CPU with no graphics card and reads 31 languages, Korean included. Model license: OpenRAIL-M.",
+      "melo": "Korean only. Reads in real time on the CPU. MIT license.",
+      "hub": "With several computers joined, the others borrow the hub Mac's voice."
+    }
+  },
+  "quickSettings": {
+    "title": "Quick Settings",
+    "sections": {
+      "appearance": "Appearance",
+      "toolDisplay": "Tool Display",
+      "inputSettings": "Input Settings"
+    },
+    "darkMode": "Dark Mode",
+    "showRawParameters": "Show raw parameters",
+    "showThinking": "Show thinking",
+    "sendByCtrlEnter": "Send by Ctrl+Enter",
+    "voiceEnabled": "Voice (mic + read aloud)",
+    "sendByCtrlEnterDescription": "When enabled, pressing Ctrl+Enter will send the message instead of just Enter. This is useful for IME users to avoid accidental sends.",
+    "dragHandle": {
+      "dragging": "Dragging handle",
+      "closePanel": "Close settings panel",
+      "openPanel": "Open settings panel",
+      "draggingStatus": "Dragging...",
+      "toggleAndMove": "Click to toggle, drag to move"
+    },
+    "tabs": {
+      "settings": "Settings",
+      "commands": "Commands"
+    },
+    "pin": "Pin panel open",
+    "unpin": "Unpin panel",
+    "close": "Close panel",
+    "commands": {
+      "searchPlaceholder": "Search commands…",
+      "noProject": "Select a project to see its commands.",
+      "loading": "Loading commands…",
+      "empty": "No commands available for this project.",
+      "noMatches": "No commands match your search.",
+      "loadError": "Commands could not be loaded.",
+      "groups": {
+        "builtIn": "Built-in",
+        "custom": "Custom",
+        "skills": "Skills"
+      },
+      "insertTitle": "Insert {{command}} into the chat"
+    },
+    "allSettings": "All settings"
+  },
+  "terminalShortcuts": {
+    "title": "Terminal Shortcuts",
+    "sectionKeys": "Keys",
+    "sectionNavigation": "Navigation",
+    "escape": "Escape",
+    "tab": "Tab",
+    "shiftTab": "Shift+Tab",
+    "arrowUp": "Arrow Up",
+    "arrowDown": "Arrow Down",
+    "scrollDown": "Scroll Down",
+    "handle": {
+      "closePanel": "Close shortcuts panel",
+      "openPanel": "Open shortcuts panel"
+    }
+  },
+  "mainTabs": {
+    "label": "Settings",
+    "agents": "Models & agents",
+    "appearance": "Screen",
+    "git": "Git & tokens",
+    "apiTokens": "API & Tokens",
+    "voice": "Voice",
+    "tasks": "Tasks",
+    "browser": "Browser",
+    "notifications": "Notifications",
+    "plugins": "Add-ons",
+    "about": "About",
+    "computer": "Computers",
+    "connections": "Computers",
+    "work": "Work",
+    "shortcuts": "Shortcuts",
+    "update": "Update",
+    "security": "Security",
+    "flow": "Flow",
+    "chat": "Chat",
+    "theme": "Theme"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "description": "Control which notification events you receive.",
+    "webPush": {
+      "title": "Notify this browser",
+      "enable": "Enable notifications",
+      "disable": "Disable notifications",
+      "enabled": "Notifications are enabled for this browser",
+      "loading": "Updating...",
+      "unsupported": "Push notifications are not supported in this browser.",
+      "denied": "Push notifications are blocked. Please allow them in your browser settings."
+    },
+    "desktop": {
+      "title": "Notify this desktop app",
+      "enable": "Enable notifications",
+      "disable": "Disable notifications",
+      "enabled": "Notifications are enabled for this desktop app",
+      "unsupported": "Desktop notifications are not supported on this system."
+    },
+    "sound": {
+      "title": "Sound",
+      "description": "Play a short tone when a chat run finishes or needs tool approval.",
+      "enabled": "Enabled",
+      "choose": "Completion sound",
+      "chooseHint": "Pick one to hear it, or press play to listen without changing your choice.",
+      "preview": "Play {{name}}",
+      "options": {
+        "chime": "Chime (built-in)"
+      },
+      "chooseHintShort": "Picking one plays it; ▶ plays it again."
+    },
+    "events": {
+      "title": "Event Types",
+      "actionRequired": "Action required",
+      "stop": "Run stopped",
+      "error": "Run failed",
+      "review": "Needs your review (a work card is ready for you to check)",
+      "resumeFailed": "Limit resume failed (naru could not continue after a plan limit)"
+    }
+  },
+  "appearanceSettings": {
+    "darkMode": {
+      "label": "Dark Mode",
+      "description": "Toggle between light and dark themes"
+    },
+    "theme": {
+      "label": "Light or dark",
+      "description": "Choose a light or dark appearance, or follow your operating system",
+      "light": "Light",
+      "dark": "Dark",
+      "system": "Follow the system appearance"
+    },
+    "projectSorting": {
+      "label": "Project Sorting",
+      "description": "How projects are ordered in the sidebar",
+      "alphabetical": "Alphabetical",
+      "recentActivity": "Recent Activity"
+    },
+    "chat": {
+      "title": "Chat column",
+      "width": {
+        "label": "Chat width",
+        "description": "How wide the messages and the composer are. A narrower column leaves more margin at the sides.",
+        "options": {
+          "narrow": "Narrow",
+          "default": "Default",
+          "wide": "Wide",
+          "wider": "Wider",
+          "full": "Full width"
+        }
+      },
+      "fontSize": {
+        "label": "Chat font size",
+        "description": "Size of the message text. Everything else in the transcript scales with it."
+      },
+      "narration": {
+        "label": "In-between messages",
+        "description": "What Claude says between tool calls (\"Next, I'll look at…\"). Folded, a turn shows only its last answer under the turn line; open the line to read the rest.",
+        "fold": "Fold (default)",
+        "show": "Show all"
+      }
+    },
+    "codeEditor": {
+      "title": "Code Editor",
+      "theme": {
+        "label": "Editor Theme",
+        "description": "Default theme for the code editor"
+      },
+      "wordWrap": {
+        "label": "Word Wrap",
+        "description": "Enable word wrapping by default in the editor"
+      },
+      "showMinimap": {
+        "label": "Show Minimap",
+        "description": "Display a minimap for easier navigation in diff view"
+      },
+      "lineNumbers": {
+        "label": "Show Line Numbers",
+        "description": "Display line numbers in the editor"
+      },
+      "fontSize": {
+        "label": "Font Size",
+        "description": "Editor font size in pixels"
+      }
+    },
+    "keepProjectsExpanded": {
+      "section": "Sidebar",
+      "label": "Keep projects expanded",
+      "description": "Open several projects together and remember them after reloading."
+    },
+    "uiStyle": {
+      "label": "UI style",
+      "description": "Ink wash (the default), warm, or plain. Only colours and fonts change; it applies at once, so you can flip between them to compare.",
+      "options": {
+        "warm": "Warm",
+        "classic": "Plain",
+        "sumuk": "Ink wash"
+      }
+    },
+    "lookSection": "Look & language",
+    "projectRail": {
+      "label": "Project rail",
+      "description": "The column of projects at the left of the sidebar: narrow seals with initials, or a wider column with full names.",
+      "seals": "Seals (narrow)",
+      "names": "Names (wide)"
+    },
+    "developer": {
+      "section": "Developer features",
+      "label": "Show developer features",
+      "description": "Shell, Files and Source control tabs, plus the token meter and command list under the message box. Off on a new install."
+    }
+  },
+  "mcpForm": {
+    "title": {
+      "add": "Add MCP Server",
+      "edit": "Edit MCP Server"
+    },
+    "importMode": {
+      "form": "Form Input",
+      "json": "JSON Import"
+    },
+    "scope": {
+      "label": "Scope",
+      "userGlobal": "User (Global)",
+      "projectLocal": "Project (Local)",
+      "userDescription": "User scope: Available across all projects on your machine",
+      "projectDescription": "Local scope: Only available in the selected project",
+      "cannotChange": "Scope cannot be changed when editing an existing server"
+    },
+    "fields": {
+      "serverName": "Server Name",
+      "transportType": "Transport Type",
+      "command": "Command",
+      "arguments": "Arguments (one per line)",
+      "jsonConfig": "JSON Configuration",
+      "url": "URL",
+      "envVars": "Environment Variables (KEY=value, one per line)",
+      "headers": "Headers (KEY=value, one per line)",
+      "selectProject": "Select a project..."
+    },
+    "placeholders": {
+      "serverName": "my-server"
+    },
+    "validation": {
+      "missingType": "Missing required field: type",
+      "stdioRequiresCommand": "stdio type requires a command field",
+      "httpRequiresUrl": "{{type}} type requires a url field",
+      "invalidJson": "Invalid JSON format",
+      "jsonHelp": "Paste your MCP server configuration in JSON format. Example formats:",
+      "jsonExampleStdio": "• stdio: {\"type\":\"stdio\",\"command\":\"npx\",\"args\":[\"@upstash/context7-mcp\"]}",
+      "jsonExampleHttp": "• http/sse: {\"type\":\"http\",\"url\":\"https://api.example.com/mcp\"}"
+    },
+    "configDetails": "Configuration Details (from {{configFile}})",
+    "projectPath": "Path: {{path}}",
+    "actions": {
+      "cancel": "Cancel",
+      "saving": "Saving...",
+      "addServer": "Add Server",
+      "updateServer": "Update Server"
+    },
+    "scopes": {
+      "userGlobal": "User (Global)",
+      "userAllProviders": "User (All Providers)",
+      "local": "Claude Local",
+      "project": "Project",
+      "projectAllProviders": "Project (All Providers)",
+      "userGlobalDesc": "Available across all projects on your machine",
+      "userAllProvidersDesc": "Writes to each provider user config and is available across projects on this machine",
+      "localDesc": "Stored in Claude user settings for the selected project",
+      "projectDesc": "Stored in the selected project workspace",
+      "projectAllProvidersDesc": "Writes to the selected project workspace for every provider"
+    },
+    "unsupportedTransport": "Add MCP Server supports only stdio and http across all providers, not {{transport}}.",
+    "addToProvider": "{{action}} to {{provider}}",
+    "workingDirectory": "Working Directory",
+    "envVarNames": "Environment Variable Names",
+    "bearerTokenEnvVar": "Bearer Token Environment Variable"
+  },
+  "saveStatus": {
+    "success": "Settings saved successfully!",
+    "error": "Failed to save settings",
+    "saving": "Saving..."
+  },
+  "security": {
+    "title": "Password lock",
+    "description": "By default naru opens straight away on this computer with no password. Turn lock on only if you want an extra gate.",
+    "loading": "Loading security settings…",
+    "lockNow": "Lock now",
+    "whenLabel": "When to lock",
+    "status": {
+      "unlocked": "Opens without a password",
+      "unlockedDesc": "Starts right away on this computer; remote access is limited to your own Tailscale account.",
+      "locked": "Password lock is on",
+      "lockedDesc": "Asks for your password based on the schedule below."
+    },
+    "modes": {
+      "none": {
+        "title": "Off (default)",
+        "desc": "Open naru on this computer with no username or password."
+      },
+      "onOpen": {
+        "title": "When opening the app or window",
+        "desc": "Ask for the password each time you close and reopen the browser or desktop app."
+      },
+      "onBoot": {
+        "title": "First launch after reboot",
+        "desc": "Ask once after this computer or naru server restarts."
+      },
+      "idle": {
+        "title": "After being away",
+        "desc": "Lock automatically after a period of inactivity."
+      },
+      "manual": {
+        "title": "On sign-out or new browser",
+        "desc": "Stay unlocked here; ask when signed out or from a new browser."
+      }
+    },
+    "idleMinutesLabel": "Auto-lock after",
+    "idleMinutesDesc": "Lock when there is no activity for this long.",
+    "minutesOption": "{{count}} min",
+    "tailscaleBypassLabel": "Skip lock on my Tailscale devices",
+    "tailscaleBypassDesc": "Do not ask for the password when opening naru over Tailscale from your phone or other computers.",
+    "changePassword": "Change password",
+    "cancelChangePassword": "Cancel password change",
+    "currentPassword": "Current password",
+    "currentPasswordPlaceholder": "Enter current password",
+    "newPassword": "New password",
+    "newPasswordPlaceholder": "4 characters or more",
+    "confirmPassword": "Confirm password",
+    "confirmPasswordPlaceholder": "Enter the same password again",
+    "save": "Save",
+    "saved": "Security settings saved.",
+    "localNoteTitle": "How access stays local",
+    "localNoteBody": "Your password is stored only on this computer and never sent to any external server. naru listens only on this computer and allows remote access exclusively from your own Tailscale account.",
+    "errors": {
+      "currentPasswordRequired": "Please enter your current password.",
+      "passwordTooShort": "Password must be at least 4 characters.",
+      "passwordMismatch": "New passwords do not match.",
+      "saveFailed": "Could not save security settings."
+    }
+  },
+  "footerActions": {
+    "save": "Save Settings",
+    "cancel": "Cancel"
+  },
+  "git": {
+    "title": "Git Configuration",
+    "description": "Configure your git identity for commits. These settings will be applied globally via git config --global",
+    "name": {
+      "label": "Git Name",
+      "help": "Your name for git commits"
+    },
+    "email": {
+      "label": "Git Email",
+      "help": "Your email for git commits"
+    },
+    "actions": {
+      "save": "Save Configuration",
+      "saving": "Saving..."
+    },
+    "status": {
+      "success": "Saved successfully"
+    }
+  },
+  "apiKeys": {
+    "title": "API Keys",
+    "description": "Generate API keys to access the external API from other applications.",
+    "newKey": {
+      "alertTitle": "⚠️ Save Your API Key",
+      "alertMessage": "This is the only time you'll see this key. Store it securely.",
+      "iveSavedIt": "I've saved it"
+    },
+    "form": {
+      "placeholder": "API Key Name (e.g., Production Server)",
+      "createButton": "Create",
+      "cancelButton": "Cancel"
+    },
+    "newButton": "New API Key",
+    "empty": "No API keys created yet.",
+    "list": {
+      "created": "Created:",
+      "lastUsed": "Last used:"
+    },
+    "confirmDelete": "Are you sure you want to delete this API key?",
+    "status": {
+      "active": "Active",
+      "inactive": "Inactive"
+    },
+    "github": {
+      "title": "GitHub Tokens",
+      "description": "Add GitHub Personal Access Tokens to clone private repositories via the external API.",
+      "descriptionAlt": "Add GitHub Personal Access Tokens to clone private repositories. You can also pass tokens directly in API requests without storing them.",
+      "addButton": "Add Token",
+      "form": {
+        "namePlaceholder": "Token Name (e.g., Personal Repos)",
+        "tokenPlaceholder": "GitHub Personal Access Token (ghp_...)",
+        "descriptionPlaceholder": "Description (optional)",
+        "addButton": "Add Token",
+        "cancelButton": "Cancel",
+        "howToCreate": "How to create a GitHub Personal Access Token →"
+      },
+      "empty": "No GitHub tokens added yet.",
+      "added": "Added:",
+      "confirmDelete": "Are you sure you want to delete this GitHub token?"
+    },
+    "apiDocsLink": "API Documentation",
+    "documentation": {
+      "title": "External API Documentation",
+      "description": "Learn how to use the external API to trigger Claude/Cursor sessions from your applications.",
+      "viewLink": "View API Documentation →"
+    },
+    "loading": "Loading...",
+    "version": {
+      "updateAvailable": "Update available: v{{version}}"
+    }
+  },
+  "tasks": {
+    "checking": "Checking TaskMaster installation...",
+    "notInstalled": {
+      "title": "TaskMaster AI CLI Not Installed",
+      "description": "TaskMaster CLI is required to use task management features. Install it to get started:",
+      "installCommand": "npm install -g task-master-ai",
+      "viewOnGitHub": "View on GitHub",
+      "afterInstallation": "After installation:",
+      "steps": {
+        "restart": "Restart this application",
+        "autoAvailable": "TaskMaster features will automatically become available",
+        "initCommand": "Use task-master init in your project directory"
+      },
+      "howTo": "How to install"
+    },
+    "settings": {
+      "enableLabel": "Enable TaskMaster Integration",
+      "enableDescription": "Show TaskMaster tasks, banners, and sidebar indicators across the interface"
+    }
+  },
+  "agents": {
+    "authStatus": {
+      "checking": "Checking...",
+      "connected": "Connected",
+      "notConnected": "Not connected",
+      "disconnected": "Disconnected",
+      "checkingAuth": "Checking authentication status...",
+      "loggedInAs": "Logged in as {{email}}",
+      "authenticatedUser": "authenticated user"
+    },
+    "account": {
+      "claude": {
+        "description": "Anthropic Claude AI assistant"
+      },
+      "cursor": {
+        "description": "Cursor AI-powered code editor"
+      },
+      "codex": {
+        "description": "OpenAI Codex AI assistant"
+      },
+      "opencode": {
+        "description": "OpenCode CLI assistant"
+      },
+      "gemini": {
+        "description": "Google Antigravity CLI (agy) assistant"
+      }
+    },
+    "connectionStatus": "Connection Status",
+    "subscriptionOverride": {
+      "title": "Your subscription login is not being used",
+      "description": "{{variable}} is set in {{source}}, so Claude Code bills every request to that key as pay-as-you-go API usage instead of using your subscription login.",
+      "descriptionWithEmail": "{{variable}} is set in {{source}}, so Claude Code bills every request to that key as pay-as-you-go API usage instead of using your subscription login ({{email}}).",
+      "source": {
+        "process_env": "the server environment",
+        "settings_file": "~/.claude/settings.json"
+      },
+      "fix": {
+        "process_env": "To use the subscription, unset {{variable}} where the server is started (.env, shell profile, service unit) and restart the server.",
+        "settings_file": "To use the subscription, remove {{variable}} from the \"env\" block of ~/.claude/settings.json."
+      }
+    },
+    "login": {
+      "title": "Login",
+      "reAuthenticate": "Re-authenticate",
+      "description": "Sign in to your {{agent}} account to enable AI features",
+      "reAuthDescription": "Sign in with a different account or refresh credentials",
+      "button": "Login",
+      "reLoginButton": "Re-login"
+    },
+    "error": "Error: {{error}}"
+  },
+  "permissions": {
+    "title": "Permission Settings",
+    "skipPermissions": {
+      "label": "Skip permission prompts (use with caution)",
+      "claudeDescription": "Equivalent to --dangerously-skip-permissions flag",
+      "cursorDescription": "Equivalent to -f flag in Cursor CLI"
+    },
+    "allowedTools": {
+      "title": "Allowed Tools",
+      "description": "Tools that are automatically allowed without prompting for permission",
+      "placeholder": "e.g., \"Bash(git log:*)\" or \"Write\"",
+      "quickAdd": "Quick add common tools:",
+      "empty": "No allowed tools configured"
+    },
+    "blockedTools": {
+      "title": "Blocked Tools",
+      "description": "Tools that are automatically blocked without prompting for permission",
+      "placeholder": "e.g., \"Bash(rm:*)\"",
+      "empty": "No blocked tools configured"
+    },
+    "settingsFiles": {
+      "title": "Rules from Claude settings files",
+      "description": "The Claude CLI also applies these rules, on top of the lists above. A deny rule wins wherever it is set, but an ask rule does not prompt for a tool that Allowed Tools already allows. The rules are read-only here; edit them in the files.",
+      "sources": {
+        "user": "Your settings",
+        "managed": "Managed settings (administrator)"
+      },
+      "groups": {
+        "allow": "Allow",
+        "ask": "Ask",
+        "deny": "Deny"
+      },
+      "missing": "File not found, so it adds no rules.",
+      "invalid": "This file could not be read. Check that it is valid JSON.",
+      "empty": "No permission rules in this file.",
+      "loading": "Loading rules…",
+      "loadFailed": "Could not load the rules from the Claude settings files.",
+      "projectNote": "A project's own .claude/settings.json and .claude/settings.local.json also apply to chats in that project. The Claude CLI ignores allow rules in .claude/settings.json until the folder is trusted: run Claude Code interactively there once and accept the trust dialog."
+    },
+    "allowedCommands": {
+      "title": "Allowed Shell Commands",
+      "description": "Shell commands that are automatically allowed without prompting",
+      "placeholder": "e.g., \"Shell(ls)\" or \"Shell(git status)\"",
+      "quickAdd": "Quick add common commands:",
+      "empty": "No allowed commands configured"
+    },
+    "blockedCommands": {
+      "title": "Blocked Shell Commands",
+      "description": "Shell commands that are automatically blocked",
+      "placeholder": "e.g., \"Shell(rm -rf)\" or \"Shell(sudo)\"",
+      "empty": "No blocked commands configured"
+    },
+    "toolExamples": {
+      "title": "Tool Pattern Examples:",
+      "bashGitLog": "- Allow all git log commands",
+      "bashGitDiff": "- Allow all git diff commands",
+      "write": "- Allow all Write tool usage",
+      "bashRm": "- Block all rm commands (dangerous)"
+    },
+    "shellExamples": {
+      "title": "Shell Command Examples:",
+      "ls": "- Allow ls command",
+      "gitStatus": "- Allow git status",
+      "npmInstall": "- Allow npm install",
+      "rmRf": "- Block recursive delete"
+    },
+    "codex": {
+      "permissionMode": "Permission Mode",
+      "description": "Controls how Codex handles file modifications and command execution",
+      "modes": {
+        "default": {
+          "title": "Default",
+          "description": "Runs commands within the workspace sandbox. Codex decides when approval is needed; requests cannot be approved in this non-interactive integration."
+        },
+        "acceptEdits": {
+          "title": "Accept Edits",
+          "description": "All commands run automatically within the workspace. Full auto mode with sandboxed execution."
+        },
+        "bypassPermissions": {
+          "title": "Bypass Permissions",
+          "description": "Full system access with no restrictions. All commands run automatically with full disk and network access. Use with caution."
+        }
+      },
+      "technicalDetails": "Technical details",
+      "technicalInfo": {
+        "default": "sandboxMode=workspace-write, approvalPolicy=on-request. Runs commands within the workspace sandbox. Codex decides when approval is needed; requests cannot be approved in this non-interactive integration.",
+        "acceptEdits": "sandboxMode=workspace-write, approvalPolicy=never. All commands auto-execute within project directory.",
+        "bypassPermissions": "sandboxMode=danger-full-access, approvalPolicy=never. Full system access, use only in trusted environments.",
+        "overrideNote": "You can override this per-session using the mode button in the chat interface."
+      }
+    },
+    "actions": {
+      "add": "Add"
+    }
+  },
+  "mcpServers": {
+    "title": "MCP Servers",
+    "description": {
+      "claude": "Model Context Protocol servers provide additional tools and data sources to Claude",
+      "cursor": "Model Context Protocol servers provide additional tools and data sources to Cursor",
+      "codex": "Model Context Protocol servers provide additional tools and data sources to Codex",
+      "opencode": "Model Context Protocol servers provide additional tools and data sources to OpenCode",
+      "gemini": "Model Context Protocol servers provide additional tools and data sources to Gemini"
+    },
+    "addButton": "Add MCP Server",
+    "empty": "No MCP servers configured",
+    "serverType": "Type",
+    "scope": {
+      "local": "local",
+      "user": "user"
+    },
+    "config": {
+      "command": "Command",
+      "url": "URL",
+      "args": "Args",
+      "environment": "Environment"
+    },
+    "tools": {
+      "title": "Tools",
+      "count": "({{count}}):",
+      "more": "+{{count}} more"
+    },
+    "actions": {
+      "edit": "Edit server",
+      "delete": "Delete server"
+    },
+    "managed": {
+      "badge": "Managed",
+      "hint": "Managed by naru."
+    },
+    "help": {
+      "title": "About Codex MCP",
+      "description": "Codex supports stdio-based MCP servers. You can add servers that extend Codex's capabilities with additional tools and resources."
+    }
+  },
+  "pluginSettings": {
+    "title": "Plugins",
+    "description": "Extend the interface with custom plugins. Install from git or drop a folder in ~/.claude-code-ui/plugins/",
+    "installPlaceholder": "https://github.com/user/my-plugin",
+    "installButton": "Install",
+    "installing": "Installing…",
+    "securityWarning": "Only install plugins whose source code you have reviewed or from authors you trust.",
+    "scanningPlugins": "Scanning plugins…",
+    "noPluginsInstalled": "No plugins installed",
+    "pullLatest": "Pull latest from git",
+    "noGitRemote": "No git remote — update not available",
+    "uninstallPlugin": "Uninstall plugin",
+    "confirmUninstall": "Click again to confirm",
+    "confirmUninstallMessage": "Remove {{name}}? This cannot be undone.",
+    "cancel": "Cancel",
+    "remove": "Remove",
+    "updateFailed": "Update failed",
+    "installFailed": "Installation failed",
+    "uninstallFailed": "Uninstall failed",
+    "toggleFailed": "Toggle failed",
+    "starterPluginLabel": "Starter Plugin",
+    "starter": "Starter",
+    "docs": "Docs",
+    "sections": {
+      "officialTitle": "Official Plugins",
+      "officialDescription": "Published by the plugin API authors and ready for direct install.",
+      "unofficialTitle": "Other Plugins",
+      "unofficialDescription": "Unofficial plugins and integrations from other users. Review the source before installing."
+    },
+    "starterPlugin": {
+      "name": "Project Stats",
+      "badge": "starter",
+      "description": "File counts, lines of code, file-type breakdown, and recent activity for your project.",
+      "install": "Install"
+    },
+    "terminalPlugin": {
+      "name": "Terminal",
+      "badge": "official",
+      "description": "Integrated terminal with full shell access directly within the interface.",
+      "install": "Install"
+    },
+    "scheduledPromptPlugin": {
+      "name": "Scheduled Prompts",
+      "badge": "unofficial",
+      "description": "Schedule workspace prompts, review run history, and manage recurring local tasks.",
+      "install": "Install"
+    },
+    "prism": {
+      "name": "PRISM",
+      "badge": "unofficial",
+      "description": "Session intelligence for Claude Code. See why your sessions are burning tokens without leaving the browser.",
+      "install": "Install"
+    },
+    "sessionManagerPlugin": {
+      "name": "Sessions",
+      "badge": "unofficial",
+      "description": "View, manage, and kill active Claude Code sessions.",
+      "install": "Install"
+    },
+    "tokenCostCalculatorPlugin": {
+      "name": "Token Cost Calculator",
+      "badge": "unofficial",
+      "description": "Calculate API costs from model prices and token usage, with preset model pricing support.",
+      "install": "Install"
+    },
+    "taskQueuePlugin": {
+      "name": "Task Queue",
+      "badge": "unofficial",
+      "description": "Task queue dashboard to view, filter, and launch agent tasks.",
+      "install": "Install"
+    },
+    "githubIssuesBoardPlugin": {
+      "name": "GitHub Issues Board",
+      "badge": "unofficial",
+      "description": "Kanban board for GitHub Issues with bidirectional TaskMaster sync and /github-task CLI skill auto-install",
+      "install": "Install"
+    },
+    "claudeUsagePlugin": {
+      "name": "Claude Usage",
+      "badge": "unofficial",
+      "description": "Track live Claude Code plan limits and explore 30-day token and cost history.",
+      "install": "Install"
+    },
+    "codexUsagePlugin": {
+      "name": "Codex Usage",
+      "badge": "unofficial",
+      "description": "Track live Codex plan limits, reset timing, and 30-day account token activity.",
+      "install": "Install"
+    },
+    "glmUsagePlugin": {
+      "name": "GLM Usage",
+      "badge": "unofficial",
+      "description": "Track live GLM/Zhipu coding-plan quotas and 30-day token history.",
+      "install": "Install"
+    },
+    "agentMonitorPlugin": {
+      "name": "Agent Monitor",
+      "badge": "unofficial",
+      "description": "See background subagents and shells that keep running after a chat ends, and stop them.",
+      "install": "Install"
+    },
+    "morePlugins": "More",
+    "enable": "Enable",
+    "disable": "Disable",
+    "installAriaLabel": "Plugin git repository URL",
+    "tab": "tab",
+    "runningStatus": "running"
+  },
+  "skillsPage": {
+    "description": "Manage {{provider}} skills from local files, complete folders, and project-aware locations.",
+    "searchPlaceholder": "Search skills...",
+    "searchAriaLabel": "Search skills",
+    "clearSearch": "Clear skill search",
+    "addSkill": "Add Skill",
+    "refresh": "Refresh",
+    "scanningProjectSkills": "Scanning project skills...",
+    "addDialogTitle": "Add {{provider}} Skill",
+    "addDialogDescription": "Upload a SKILL.md file or a complete skill folder.",
+    "closeDialog": "Close add skill dialog",
+    "savedSuccessfully": "Skills saved successfully.",
+    "footerHint": "Folder uploads keep the selected folder name; standalone files use the `name` in `SKILL.md`.",
+    "installWithCount_one": "Install {{count}} Skill",
+    "installWithCount_other": "Install {{count}} Skills",
+    "installPlain": "Install Skill",
+    "loading": "Loading {{provider}} skills…",
+    "emptyTitle": "No skills discovered yet",
+    "emptyDescription": "Add a global skill above or create project-specific skill folders in your workspace.",
+    "noMatchTitle": "No matching skills",
+    "noMatchDescription": "Try a different command, name, scope, project, or source path.",
+    "count_one": "{{count}} skill",
+    "count_other": "{{count}} skills",
+    "noDescription": "No description provided in the skill front matter.",
+    "pluginBadge": "Plugin: {{name}}",
+    "projectBadge": "Project: {{name}}",
+    "source": "Source",
+    "upload": {
+      "dropTitle": "Drop a skill folder or SKILL.md",
+      "dropHint": "Folders can include scripts, references, and assets.",
+      "chooseFiles": "Choose Files",
+      "chooseFolder": "Choose Folder",
+      "readyToInstall": "Ready to install",
+      "filesCount_one": "{{count}} file",
+      "filesCount_other": "{{count}} files",
+      "markdownFile": "Markdown file",
+      "removeFile": "Remove {{name}}",
+      "hideInstallLocation": "Hide install location",
+      "whereToInstall": "Where will this install?"
+    },
+    "errors": {
+      "tooManyFiles": "A skill folder can contain up to {{max}} files.",
+      "tooLarge": "Selected skill folders must be smaller than 30 MB in total.",
+      "noSkillMd": "The selected folder does not contain a SKILL.md file.",
+      "couldNotReadSkillMd": "Could not read SKILL.md from {{folder}}.",
+      "readFailed": "Failed to read skill folder",
+      "dropMarkdown": "Drop one or more markdown files or a folder containing SKILL.md.",
+      "addFirst": "Add one or more markdown files first.",
+      "importFailed": "Failed to import skills"
+    },
+    "scopes": {
+      "user": "User",
+      "plugin": "Plugin",
+      "repo": "Repo",
+      "project": "Project",
+      "admin": "Admin",
+      "system": "System"
+    }
+  },
+  "browserUse": {
+    "title": "Browser",
+    "subtitle": "Monitor browser sessions opened by AI agents.",
+    "openSettings": "Open Browser settings",
+    "refreshSessions": "Refresh browser sessions",
+    "runtimeDisabled": "Disabled",
+    "runtimeReady": "Ready",
+    "runtimeInstalling": "Installing",
+    "runtimeSetupRequired": "Setup required",
+    "loadFailed": "Failed to load Browser",
+    "actionFailed": "Browser action failed",
+    "inputPlaceholder": "Type text, then press Enter to send it to the page",
+    "inputSend": "Send",
+    "inputEnter": "Enter",
+    "inputTab": "Tab",
+    "inputBackspace": "Backspace",
+    "inputHint": "Click the screenshot to click in the page, or focus it and use the arrow keys (Shift for larger steps) then Enter or Space.",
+    "surfaceAriaLabel": "Browser screenshot. Use arrow keys to move the pointer, Enter or Space to click.",
+    "requestFailed": "Request failed ({{status}})",
+    "never": "Never",
+    "unknown": "Unknown",
+    "justNow": "Just now",
+    "secondsAgo": "{{n}}s ago",
+    "minutesAgo": "{{n}}m ago",
+    "hoursAgo": "{{n}}h ago",
+    "daysAgo": "{{n}}d ago",
+    "noPageLoaded": "No page loaded",
+    "waitingAction": "Waiting",
+    "emptyTitleEnabled": "No browser sessions yet",
+    "emptyTitleDisabled": "Browser is disabled",
+    "emptyDescEnabled": "Agent browser sessions appear here while an AI task is using Browser.",
+    "emptyDescDisabled": "Enable Browser in settings to let agents open monitored browser sessions.",
+    "runtimeSetupTitle": "Runtime setup required",
+    "installing": "Installing...",
+    "installRuntime": "Install Runtime",
+    "promptLabel": "Prompt",
+    "prompt1": "Use Browser to inspect the checkout flow and report any broken UI states.",
+    "prompt2": "Open <url> with Browser, interact with the page, and summarize what changed after each step.",
+    "screenshotAlt": "Browser session screenshot",
+    "waitingScreenshot": "Waiting for screenshot",
+    "waitingScreenshotHint": "The next agent browser snapshot will render here.",
+    "activeCount": "{{n}} active",
+    "totalCount": "{{n}} total",
+    "updated": "Updated {{time}}",
+    "statusEmpty": "empty",
+    "fullScreen": "Full screen",
+    "stopSession": "Stop session",
+    "deleteSession": "Delete session",
+    "sessions": "Sessions",
+    "noSessions": "No agent browser sessions.",
+    "selected": "Selected",
+    "statusLabel": "Status",
+    "none": "None",
+    "lastAction": "Last action",
+    "profileLabel": "Profile",
+    "temporaryProfile": "Temporary",
+    "stop": "Stop",
+    "delete": "Delete",
+    "sessionFallback": "Browser session",
+    "close": "Close",
+    "statusReadySession": "ready",
+    "statusStoppedSession": "stopped",
+    "statusUnavailableSession": "unavailable",
+    "installFailed": "Failed to install browser runtime"
+  },
+  "browserUseSettings": {
+    "sectionTitle": "Browser",
+    "sectionDescription": "Lets Claude open, click and type in web pages with naru's own Chrome on this computer. Logins stay in that Chrome profile for next time.",
+    "enableLabel": "Enable Browser",
+    "enableDescription": "Adds browser tools to naru conversations only (not to Claude in the terminal or other apps). The Chrome window opens minimized; when a login is needed you can open that tab live in naru and do it yourself.",
+    "enableAriaLabel": "Enable Browser",
+    "playwrightLabel": "Playwright",
+    "chromiumLabel": "Chrome",
+    "statusPrefix": "Status",
+    "checking": "checking...",
+    "installed": "installed",
+    "missing": "missing",
+    "ready": "ready",
+    "setupRequired": "setup required",
+    "disabled": "disabled",
+    "runtimeRequiredTitle": "Browser runtime required",
+    "runtimeRequiredFallback": "Install the browser runtime (Playwright) before Claude can use the browser. The Chrome installed on this computer is used when there is one.",
+    "installing": "Installing...",
+    "installRuntime": "Install Runtime",
+    "loadSettingsFailed": "Failed to load Browser settings",
+    "loadStatusFailed": "Failed to load Browser status",
+    "saveFailed": "Failed to save Browser settings",
+    "installFailed": "Failed to install browser runtime"
+  },
+  "mcpServersAdd": {
+    "menuLabel": "Add MCP Server",
+    "globalButtonLabel": "Add Global MCP Server",
+    "providerButtonLabel": "Add {{provider}} MCP Server",
+    "globalAddDescription": "Add Global MCP Server writes one common stdio or HTTP server to Claude, Cursor, Codex, and OpenCode.",
+    "providerAddDescription": "{{button}} only changes {{provider}}.",
+    "globalModalDescription": "Adds this MCP server to every provider: Claude, Cursor, Codex, and OpenCode. Only stdio and HTTP transports are supported because the same config must work across all providers.",
+    "refreshingScopes": "Refreshing project scopes...",
+    "loadingServers": "Loading MCP servers...",
+    "configCwd": "Cwd",
+    "configEnvVars": "Env Vars"
+  },
+  "mcpServersAddErrors": {
+    "loadFailedProvider": "Failed to load {{provider}} MCP servers",
+    "deleteFailed": "Failed to delete MCP server",
+    "saveFailed": "Failed to save MCP server",
+    "saveGlobalFailed": "Failed to save MCP server to all providers",
+    "selectProjectRequired": "Select a project for project-scoped MCP servers",
+    "globalScopeUnsupported": "Add MCP Server supports only user or project scope across all providers.",
+    "globalAddFailed": "Failed to add MCP server to all providers. {{details}}",
+    "deleteConfirm": "Are you sure you want to delete this MCP server?",
+    "unknownError": "Unknown error"
+  },
+  "about": {
+    "tagline": "Your coding AIs across every computer, from anywhere",
+    "docs": "Docs",
+    "sourceCode": "naru source code (GitHub)",
+    "learnMore": "CloudCLI UI (upstream)",
+    "basedOn": "naru is a modified copy of CloudCLI UI, a web UI for coding agents.",
+    "baseVersion": "base {{version}}",
+    "licensed": "Licensed under AGPL-3.0-or-later",
+    "notAffiliated": "Independent project — not affiliated with Anthropic, OpenAI, Google, or CloudCLI.",
+    "tourHint": "See the naru tour from your first setup again.",
+    "openTour": "Show the naru tour again"
+  },
+  "naru": {
+    "save": "Save",
+    "computer": {
+      "title": "This computer",
+      "description": "The naru server this screen is connected to.",
+      "name": "Name",
+      "nameHint": "Shown on your other computers, in the desktop app and next to this computer's projects.",
+      "saved": "Saved.",
+      "saveFailed": "Could not save the name.",
+      "platform": "System",
+      "version": "naru version",
+      "address": "Tailnet address",
+      "addressHint": "Other computers and your phone reach this one at this address.",
+      "noAddress": "Not set (NARU_TS_HOST)",
+      "id": "Computer ID",
+      "baseVersion": "Based on"
+    },
+    "connections": {
+      "title": "Connected computers",
+      "description": "This hub's list is every computer's list. These computers' projects and conversations show on the hub screen and in every app's computer button.",
+      "empty": "No other computers yet.",
+      "connected": "Connected",
+      "offline": "Not reachable",
+      "remove": "Remove {{name}}",
+      "confirmRemove": "Remove",
+      "addTitle": "Add a computer",
+      "addDescription": "Enter the other computer's tailnet name. naru must be running there.",
+      "add": "Add",
+      "adding": "Adding…",
+      "addFailed": "Could not add that computer.",
+      "checking": "Checking…",
+      "accessOnly": "Access only",
+      "accessOnlyFor": "{{name}}: access only",
+      "accessOnlyHelp": "On: this computer only connects to the others. It stays off the hub screen and the computer buttons and only gets updates.",
+      "accessOnlyNote": "Updates only",
+      "roleFailed": "Could not change {{name}}'s role. Is it on?"
+    },
+    "connect": {
+      "title": "Connect other devices",
+      "description": "Use naru on this computer from your phone or another computer. Tailscale links only your own devices; until it is connected, naru opens only on this computer. You can also just tell naru \"connect my other computer\".",
+      "checking": "Checking…",
+      "statusFailed": "Could not read this computer's connection status.",
+      "recheck": "Check again",
+      "install": "Tailscale is not installed on this computer.",
+      "installHint": "Tailscale is a free app that links only your own devices. Install it, sign in, then press Check again.",
+      "installButton": "Install Tailscale",
+      "loginAppClosed": "The Tailscale app is not running. Open it and sign in.",
+      "login": "Sign in in the Tailscale app.",
+      "loginStopped": "Turn the connection on in the Tailscale app.",
+      "loginHint": "Your phone and other computers need to sign in to the same Tailscale account to see each other.",
+      "funnel": "Tailscale Funnel is on. This computer may be open to the whole internet.",
+      "funnelHint": "Turn Funnel off in Tailscale. naru never uses Funnel.",
+      "open": "Other devices cannot open this computer yet.",
+      "openHint": "Only devices signed in to your Tailscale account ({{login}}) can come in. It is not opened to the internet. naru restarts for a moment.",
+      "openHttpsHint": "The first time, Tailscale may ask you to allow HTTPS for this computer.",
+      "openButton": "Open this computer to my devices",
+      "opening": "Opening…",
+      "problems": {
+        "platform-mode": "This install runs with sign-in turned off, so it cannot be opened to other devices.",
+        "no-account": "Create the naru login account on this computer first.",
+        "not-loopback": "naru on this computer is open to the whole local network. Set HOST to 127.0.0.1 in the settings file, then try again.",
+        "serve-root-taken": "Tailscale on this computer already shares another program ({{target}}). Stopped so it is not replaced.",
+        "ts-host-mismatch": "The address in the settings file ({{file}}) is not this computer's Tailscale name ({{dns}}). Remove the NARU_TS_HOST line from the settings file and press again."
+      },
+      "openErrors": {
+        "failed": "Could not open this computer. Try again in a moment.",
+        "serve-failed": "Tailscale could not open this computer.",
+        "install-tailscale": "Tailscale is not installed on this computer.",
+        "login-tailscale": "Sign in to Tailscale first.",
+        "funnel-on": "Stopped because Tailscale Funnel is on. Turn Funnel off.",
+        "platform-mode": "This install runs with sign-in turned off, so it cannot be opened to other devices.",
+        "no-account": "Create the naru login account on this computer first.",
+        "not-loopback": "Stopped because naru on this computer is open to the whole local network.",
+        "serve-root-taken": "Stopped because Tailscale on this computer already shares another program.",
+        "ts-host-mismatch": "Stopped because the address in the settings file is not this computer's Tailscale name."
+      },
+      "approve": "Allow HTTPS for this computer in Tailscale once.",
+      "approveHint": "Press Allow on the Tailscale page, then press Allowed.",
+      "approveButton": "Allow in Tailscale",
+      "approveDone": "Allowed",
+      "restartNeeded": "Almost done. Restart naru once and other devices can open it.",
+      "restartNeededHint": "Running conversations continue after the restart.",
+      "restartManualHint": "Restart this computer, or quit and start naru again.",
+      "restartButton": "Restart naru",
+      "restarting": "Restarting naru…",
+      "restartingHint": "About 10 seconds. This box updates by itself when naru is back.",
+      "ready": "Ready for your other devices.",
+      "readyHint": "On your phone or another computer, sign in to the same Tailscale account and open this address.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "addDescription": "Once the other computer has done \"Open this computer to my devices\", you can find and add it here.",
+      "discover": "Find naru on my tailnet",
+      "searching": "Searching…",
+      "checkedCount_one": "Checked {{count}} device",
+      "checkedCount_other": "Checked {{count}} devices",
+      "discoverFailed": "Could not search. Try again in a moment.",
+      "discoverUnavailable": "Get Tailscale ready on this computer first — see \"Connect other devices\" above.",
+      "discoverNone": "No other device answered as naru. Check that the computer is on and has done \"Open this computer to my devices\".",
+      "unfinished": "naru is there but \"Open this computer to my devices\" is not finished.",
+      "alreadyAdded": "Added",
+      "manual": "Enter a name",
+      "errors": {
+        "bad-address": "Enter the other computer's tailnet name, e.g. desktop-xyz.tail1234.ts.net",
+        "unreachable": "That computer has no naru, or has not done \"Open this computer to my devices\" yet. Also check that it is on and signed in to Tailscale.",
+        "not-opened": "naru on that computer has not finished opening. On that computer, press \"Open this computer to my devices\" in Settings › Computer.",
+        "not-naru": "What answered at that address is not naru. Check the name.",
+        "identity-refused": "naru on that computer does not know this computer yet. On that computer, press \"Open this computer to my devices\" in Settings › Computer.",
+        "not-owner": "naru on that computer does not know this computer yet. Check that both computers are signed in to the same Tailscale account.",
+        "no-account": "naru on that computer has no login account yet. Open naru there and create the account first.",
+        "failed": "Could not add that computer. Try again in a moment."
+      }
+    },
+    "work": {
+      "finishedTitle": "Finished",
+      "finishedDescription": "Sessions whose turn ended and which you have not opened yet. They show under Working now in the sidebar.",
+      "unreadCount_one": "{{count}} unread session",
+      "unreadCount_other": "{{count}} unread sessions",
+      "finishedRules": "Opening a session marks it read, and so does being on it when it finishes. Failed or stopped turns are listed too. A turn waiting on you stays in Working now.",
+      "markAllRead": "Mark all as read",
+      "newChatProviderTitle": "AI new chats start on",
+      "newChatProviderDescription": "A new chat opens with this AI. Opening a chat with another AI does not change it; one picked on the new-chat screen applies to that chat only.",
+      "defaultModelTitle": "What new chats start on",
+      "defaultModelDescription": "The AI and model a new chat opens with. Stored on this computer's naru, so the desktop app and a browser tab use the same ones. A model picked inside a chat stays with that chat.",
+      "defaultModelNone": "No models to choose from",
+      "defaultModelFor": "{{provider}} default model",
+      "automaticTitle": "What naru does on its own",
+      "automaticDescription": "These run on every computer. Only resuming after the weekly limit has a switch.",
+      "alwaysOn": "Always on",
+      "automatic": {
+        "limitResume": {
+          "label": "Resume after the 5-hour limit",
+          "description": "A turn stopped by the 5-hour usage limit continues by itself when the limit resets."
+        },
+        "weeklyResume": {
+          "label": "Resume after the weekly limit too",
+          "description": "Off: a turn stopped by the weekly limit stays stopped, so work from days ago does not start again by itself when the week resets. Set on each computer.",
+          "failed": "Could not save the setting."
+        },
+        "turnRecovery": {
+          "label": "Continue after a restart",
+          "description": "A turn cut off by a server restart is continued when the server is back."
+        },
+        "sessionLock": {
+          "label": "One app per session",
+          "description": "A session running in another bridge is not run from naru at the same time, and the other way round."
+        }
+      },
+      "quickAskTitle": "Quick ask (Alt+Space)",
+      "quickAskDescription": "In the desktop app, Alt+Space (Option+Space on a Mac) from any app opens the search box and sends what you type to a new chat in the project chosen here. When another project is open, a line to send there instead sits right below.",
+      "quickAskProject": "Send to project",
+      "quickAskProjectHint": "The desktop app always opens it on the hub (Mac), so the hub's choice is the one used.",
+      "quickAskDefault": "search (default)",
+      "quickAskDefaultMissing": "Default: the search project (else the open project)",
+      "idleArchiveTitle": "Hide quiet sessions",
+      "idleArchiveDescription": "A session nothing has been written to for this long is archived on its own, so the Projects list keeps only the work you are on.",
+      "idleArchiveLabel": "Archive after",
+      "idleArchiveHint": "Archiving hides a session from Projects and Conversations. It stays in the Archive tab — searchable by what was said in it — and in the provider’s own history. A running session is never hidden.",
+      "idleArchiveOff": "Never",
+      "idleArchiveDays_one": "{{count}} day",
+      "idleArchiveDays_other": "{{count}} days",
+      "sidebarTitle": "Sidebar"
+    },
+    "shortcuts": {
+      "title": "Shortcuts",
+      "description": "Click a key, then press the new one. Changes are saved in this computer's naru, separately for Mac and Windows.",
+      "resetAll": "Reset all",
+      "none": "None",
+      "press": "Press the new key",
+      "cancel": "Cancel",
+      "change": "Change key",
+      "clear": "Remove key",
+      "reset": "Reset to default",
+      "modified": "Changed",
+      "groups": {
+        "move": "Moving between sessions",
+        "chat": "Chat",
+        "screen": "Screen",
+        "fixed": "Fixed keys"
+      },
+      "actions": {
+        "nextFinished": "Open the next finished session",
+        "nextNeedsYou": "Go to a session waiting for you",
+        "previousSession": "Previous session",
+        "nextSession": "Next session",
+        "sessionBack": "Back to the session you were in",
+        "sessionForward": "Forward",
+        "goHome": "First screen",
+        "newChat": "New chat",
+        "focusComposer": "Cursor to the message box",
+        "voiceInput": "Start or stop voice input",
+        "commandPalette": "Search and quick switch",
+        "findInChat": "Find in this conversation",
+        "nextTab": "Next tab",
+        "previousTab": "Previous tab",
+        "toggleSidebar": "Show or hide the sidebar",
+        "openSettings": "Open or close Settings",
+        "shortcutsHelp": "Show shortcuts (this screen)"
+      },
+      "hints": {
+        "nextFinished": "From the top of \"Finished\". Opening one marks it read.",
+        "nextNeedsYou": "Sessions waiting for an answer or an approval, one after another.",
+        "previousSession": "In the order the sidebar shows.",
+        "nextSession": "In the order the sidebar shows.",
+        "newChat": "In the project on screen. From the first screen, in the quick-ask project.",
+        "voiceInput": "While recording, Enter sends right away and Esc cancels. Works from any tab.",
+        "nextTab": "Chat · Shell · Files · Source control · Flow.",
+        "shortcutsHelp": "Does nothing while you are typing."
+      },
+      "notes": {
+        "browser": "In a browser the browser keeps this key. It works in the desktop app.",
+        "terminal": "While the cursor is in the Shell tab, the terminal gets this key."
+      },
+      "errors": {
+        "needs-modifier": "Press it together with {{mods}}.",
+        "reserved": "{{keys}} belongs to copy and paste or the app menu.",
+        "conflict": "{{keys}} is already used by \"{{name}}\"."
+      },
+      "fixed": {
+        "stop": "Stop the running turn",
+        "wheel": "Previous or next project",
+        "wheelHint": "In sidebar order, opening that project's top session.",
+        "finishedWheel": "Sessions by when they last finished",
+        "finishedWheelHint": "By when the last turn ended, read or not. Wheel down for one that finished earlier, up for a more recent one.",
+        "wheelWith": "{{key}} + mouse wheel",
+        "quickAsk": "Quick ask from any app",
+        "quickVoiceAsk": "Voice quick ask from any app",
+        "computers": "Switch computer",
+        "desktopOnly": "Desktop app"
+      }
+    },
+    "update": {
+      "title": "naru update",
+      "description": "naru's version is the git commit each computer runs. The hub (the Mac that shows the other computers) gets the latest from GitHub and sends each computer only the commits it is missing.",
+      "latest": "Latest:",
+      "noTarget": "No origin/main in this clone yet.",
+      "oldServer": "This server runs a naru from before this page. Update it once by hand.",
+      "check": "Check",
+      "updateAll_one": "Update {{count}} computer",
+      "updateAll_other": "Update {{count}} computers",
+      "updateAll_zero": "All up to date",
+      "update": "Update",
+      "thisComputer": "this computer",
+      "fetchFailed": "Could not reach GitHub: {{error}}",
+      "notHub": "This computer gets its updates from the hub. Open Settings > Update on the hub to update it.",
+      "upToDate": "Up to date",
+      "behind_one": "{{count}} new commit",
+      "behind_other": "{{count}} new commits",
+      "restartNeeded": "Restart to apply",
+      "ahead_one": "{{count}} commit ahead of origin",
+      "ahead_other": "{{count}} commits ahead of origin",
+      "updating": "Updating · {{step}}",
+      "failed": "Update failed",
+      "checking": "Checking",
+      "checkingHint": "Checking status…",
+      "refreshOne": "Refresh",
+      "refreshComputer": "Refresh {{name}} status",
+      "offline": "Not reachable",
+      "offlineFollow": "Off or asleep. The hub brings it to the same version when it is back.",
+      "unsupported": "Old naru — update once by hand",
+      "howItWorks": "An update fast-forwards that computer's clone and reinstalls packages only when package-lock.json changed. Once no turn is running and nothing waits for approval, it rebuilds the screen and restarts the server (it never cuts a turn; it waits for it to end). One press also covers computers that are off: the hub brings each to the same version when it is back. Updating this computer reloads this page.",
+      "steps": {
+        "start": "starting",
+        "code": "getting code",
+        "deps": "installing packages",
+        "build": "building the screen",
+        "waiting": "restarts when the running turns end",
+        "restart": "restarting",
+        "done": "done"
+      },
+      "gitError": "Can't read its git clone",
+      "unsupportedHint": "It runs a naru from before Settings > Update. Bring it to the latest commit once by hand (git bundle from the hub); after that this button works."
+    },
+    "deck": {
+      "title": "Deck",
+      "description": "How the Mirabox deck plugged into this computer looks and seats sessions. The deck follows within seconds.",
+      "status": "Deck",
+      "connected": "Connected",
+      "notConnected": "Plugin installed, not connected now",
+      "notConnectedNoPlugin": "Not connected now",
+      "look": "Look",
+      "looks": {
+        "plain": "Plain",
+        "hanji": "Hanji",
+        "gungseo": "Hanji brush",
+        "ink": "Ink"
+      },
+      "lookHints": {
+        "plain": "Text on a dark ground, no pictures or seals.",
+        "hanji": "Hanji paper with landscape art, regular titles.",
+        "gungseo": "Hanji paper with landscape art, brush titles.",
+        "ink": "Ink ground with landscape art. Easy on the eyes at night."
+      },
+      "nightInk": "Ink at night",
+      "nightInkHint": "Switches to the ink ground from 23:00 to 07:00.",
+      "stripJoined": "One-piece strip",
+      "stripJoinedHint": "Reads the four strip zones as one line (status · done · next). Needs the patched DeckBridge; turn off with the stock one.",
+      "idleStrip": "Idle strip",
+      "idleStripHint": "What the strip shows when no key is pressed.",
+      "idle": {
+        "landscape": "Landscape (changes every 2 hours)",
+        "count": "Counts only",
+        "clock": "Clock"
+      },
+      "finishSummary": "Summarize when done",
+      "finishSummaryHint": "Summarize 20 seconds after a turn ends instead of waiting for quiet. Applies to every computer.",
+      "finishBanner": "Announce on the strip",
+      "finishBannerHint": "When a session finishes or waits for you, the strip shows it large for 8 seconds.",
+      "noteStay": "Keep a note until seen",
+      "noteStayHint": "After that, keep a note on the left of the strip until you tap the strip or press knob 3. Finished work folds into a small mark on the painting after 30 minutes. Off: it goes after 8 seconds.",
+      "hidden": "Hidden from the deck",
+      "hiddenHint": "Pick a session key, then the top side key (HIDE). It stays in naru and comes back when it does something new. The bottom side key (ARCHIVE) sends it to naru's archive.",
+      "hiddenCount_one": "{{count}} session",
+      "hiddenCount_other": "{{count}} sessions",
+      "unhideAll": "Show all again",
+      "keepSeats": "Keep seats",
+      "keepSeatsHint": "A session stays on its key. A new one takes an empty key or the least urgent one.",
+      "scope": "Sessions shown",
+      "scopes": {
+        "all": "All computers",
+        "local": "This computer only"
+      },
+      "seenHours": "Keep seen sessions",
+      "seenHoursHint": "How long a session you have looked at stays on a key.",
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours",
+      "sideBottom": "Bottom side key",
+      "sideBottomHint": "What the DeckBridge bottom-right key shows.",
+      "side": {
+        "usage": "Usage left",
+        "clock": "Clock",
+        "running": "Running count",
+        "blank": "Blank"
+      }
+    },
+    "prefSync": {
+      "title": "Shared settings",
+      "sharedDescription": "Settings such as appearance, chat and shortcuts are one set kept on the hub (Mac) and used by every computer. A change made on any computer's screen follows you to all the others.",
+      "separateLabel": "Separate settings for this app",
+      "separateOffHint": "Turn on to let this app ({{name}}) start from the current settings and change them on its own. This app then uses the same separate settings whichever computer it shows.",
+      "separateOnHint": "This app ({{name}}) uses its own settings. Turn off to go back to the settings every computer shares; this app's own changes are dropped.",
+      "browserHint": "This browser uses the shared settings. Only the desktop app can keep separate settings.",
+      "offline": "The hub (Mac) is not answering, so these are the last settings this computer received. Changes made here go up when the hub answers again.",
+      "notHere": "Settings each computer runs on, like the default model, idle archive and flow summary, follow the hub too (see 'Only on this computer' below). Things that belong to the computer itself — its name, updates, installed programs and accounts — stay per computer.",
+      "failed": "Could not change it: {{message}}",
+      "oldServer": "This computer's naru does not know shared settings yet. Update it to turn this on."
+    },
+    "computerOnly": {
+      "title": "Only on this computer",
+      "description": "These settings follow the hub (Mac) on every computer. Turn one on only if this computer should keep its own value; then changes made here stay on this computer.",
+      "hubDescription": "This computer is the hub. The default model, idle archive, limit resume, flow summary and browser use set here are every computer's default. To make one computer differ, open that computer and turn it on in this section.",
+      "onHint": "This computer keeps its own value. Turn off to follow the hub again (its own value is dropped).",
+      "offline": "The hub (Mac) is not answering, so this cannot change now. The settings keep running on the last values.",
+      "toggleFor": "{{name}}: only on this computer",
+      "badge": "Only on this computer",
+      "badgeHint": "This computer keeps its own value for this setting. Undo it in Settings › Computer › Only on this computer.",
+      "groups": {
+        "default-model": {
+          "label": "Default model",
+          "where": "The model new chats start on (Models & agents)"
+        },
+        "auto-archive": {
+          "label": "Idle archive",
+          "where": "Days before quiet chats are hidden (Flow › Sidebar)"
+        },
+        "limit-resume": {
+          "label": "Resume after the weekly limit",
+          "where": "Restart work the weekly limit stopped (About › Automatic)"
+        },
+        "flow-summary": {
+          "label": "Flow summary",
+          "where": "One-line summaries when a chat goes quiet (Flow)"
+        },
+        "browser-use": {
+          "label": "Browser use",
+          "where": "The browser the AI can use (Extensions)"
+        }
+      }
+    }
+  },
+  "tabGroups": {
+    "computers": "naru",
+    "work": "Work",
+    "screen": "Screen & input",
+    "more": "Connections & info"
+  },
+  "chatSettings": {
+    "displayTitle": "Display & input",
+    "showThinkingHint": "Show what Claude thought before answering.",
+    "showRawParametersHint": "Show the raw input each tool call was given."
+  },
+  "themeSettings": {
+    "current": "Theme in use",
+    "currentDescription": "Colours, pictures, character and wording change with the theme; the name naru and the menus stay. Every computer wears the same one.",
+    "undo": "Back to {{name}}",
+    "builtin": "Built-in themes",
+    "mine": "Your themes",
+    "none": "No themes of your own yet.",
+    "problems": "{{count}} theme folder(s) could not be read",
+    "history": "Recently worn",
+    "wornUntil": "until {{when}}",
+    "wearAgain": "Wear again",
+    "basedOn": "On {{name}}",
+    "builtinNote": {
+      "sumuk": "Hanji, ink and the river map",
+      "warm": "Warm paper and terracotta",
+      "classic": "Stock CloudCLI"
+    },
+    "shippedNote": {
+      "kitty-coding": "Pastel tones and coding kitty",
+      "deep-sea": "Deep night sea and clear blue"
+    },
+    "lookRow": {
+      "label": "Theme",
+      "description": "Now: {{name}}. Colours, pictures and wording are picked in the Theme tab.",
+      "open": "Open the Theme tab"
+    },
+    "chatBackdrop": {
+      "section": "In the chat",
+      "label": "Chat background",
+      "description": "Lays the theme's first-screen picture faintly behind the chat. Turn it off if text gets harder to read.",
+      "own": "Lays the theme's own chat picture blurred and faint behind the chat. Turn it off if text gets harder to read.",
+      "none": "This theme leaves the chat background empty.",
+      "noPicture": "This theme has no first-screen picture, so there is nothing to lay behind the chat.",
+      "off": "Off",
+      "faint": "Very faint",
+      "soft": "Faint"
+    },
+    "new": "New theme",
+    "fonts": "Fonts",
+    "edit": "Edit",
+    "newBannerTitleLine1": "Dress naru with",
+    "newBannerTitleLine2": "what matters most to you",
+    "newBannerBody": "Start from a photo or a single line and try it on in the theme board right away.",
+    "newButton": "Create a theme",
+    "fontFollowTheme": "Follow theme",
+    "fontLoading": "Downloading…",
+    "fontDownloadError": "Could not download the font: {{message}}",
+    "fontDownloadTooltip": "Downloaded once on this computer when picked",
+    "fontOverrideHint": "This font overrides every theme",
+    "fontLicenseNote": "All fonts are free (SIL Open Font License) and download once on this computer the first time you pick them. Menu and naru sizes stay unchanged.",
+    "draftBadge": "Draft",
+    "draftEditing": " (editing '{{name}}')",
+    "draftResume": "Continue editing",
+    "draftDelete": "Delete draft",
+    "fontRoles": {
+      "body": {
+        "label": "Body",
+        "where": "Chats, lists, and menus"
+      },
+      "heading": {
+        "label": "Headings & names",
+        "where": "Sidebar project names and titles"
+      },
+      "brush": {
+        "label": "Wordmark & verse",
+        "where": "Sidebar 'Naru' wordmark and first-screen verse"
+      }
+    }
+  },
+  "themeBoard": {
+    "backToNaru": "naru",
+    "backToNaruFull": "Back to naru",
+    "themeNameAria": "Theme name",
+    "newTheme": "New theme",
+    "origin": {
+      "editing": "Editing '{{name}}'",
+      "builtinCopy": "Editing a copy of a built-in theme",
+      "startedFrom": "New theme · started from '{{name}}'",
+      "fresh": "New theme"
+    },
+    "undo": "Undo",
+    "openChat": "Open chat",
+    "closeChat": "Close chat",
+    "tryOn": "Try while working",
+    "tryOnTitle": "Wear this theme while working in naru. The AI keeps updating it live.",
+    "leave": "Leave",
+    "leaveTitle": "Changes save automatically. Reopen anytime from Settings › Theme.",
+    "apply": "Apply theme",
+    "appliedTitle": "Theme applied",
+    "appliedBody": "Every computer will switch to this theme shortly. You can undo from Settings › Theme.",
+    "emptyHint": "Add a photo or describe the mood you want. A photo fills colours right away, and 'Fill with AI' creates artwork and wording too.",
+    "addPhoto": "Add photo",
+    "changePhoto": "Change photo",
+    "removePhoto": "Remove",
+    "conceptLabel": "Concept",
+    "conceptPlaceholder": "e.g., rainy neon street at night · spring ink mountains · my cat's photo palette",
+    "makerLabel": "Maker AI",
+    "makerNone": "Edit by hand (no AI)",
+    "makerSwitchNote": "Switching takes effect on the next message",
+    "fillWithAi": "Fill with AI",
+    "refill": "Refill from this",
+    "footerNote": "Click any card to wear it immediately — picking a slot pins it automatically. The name 'naru' and menus stay the same.",
+    "preview": {
+      "home": "First screen",
+      "chat": "Chat",
+      "day": "Light",
+      "night": "Dark",
+      "note": "Preview — naru keeps your current theme until you apply",
+      "iframeTitle": "Theme preview"
+    },
+    "slots": {
+      "concept": {
+        "title": "Concept & colours",
+        "hint": "Colours, type, and layout"
+      },
+      "landscape": {
+        "title": "First-screen art",
+        "hint": "First screen and login"
+      },
+      "chat": {
+        "title": "Chat backdrop",
+        "hint": "Softly behind chats (strength in Settings › Theme)"
+      },
+      "character": {
+        "title": "Character",
+        "hint": "Next to the wordmark and icon"
+      },
+      "icon": {
+        "title": "App icon",
+        "hint": "Mac Dock, Windows taskbar, and desktop"
+      },
+      "words": {
+        "title": "Voice & wording",
+        "hint": "Verses, list titles, and empty states"
+      }
+    },
+    "pin": "Pin",
+    "pinned": "Pinned",
+    "moreOptions": "More ideas",
+    "moreOptionsDisabled": "Pick a Maker AI first",
+    "askPlaceholder": "Tweak just this slot (e.g., calmer colours)",
+    "askPlaceholderDisabled": "Pick a Maker AI to tweak with words",
+    "askButton": "Ask AI",
+    "variantsTitle": "Other palettes from these colours",
+    "option": {
+      "noPicture": "No picture",
+      "blurLandscape": "Blur first-screen art",
+      "empty": "Empty",
+      "defaultWords": "Keep naru's default verses & wording",
+      "listPrefix": "List: {{value}}",
+      "newChatPrefix": "New chat: {{value}}",
+      "sampleGlyph": "Aa",
+      "sampleShort": "A"
+    },
+    "fonts": {
+      "title": "Fonts",
+      "hint": "Changes show immediately in the specimen below and the preview above",
+      "defaultOf": "Default ({{name}})",
+      "sameAsBody": "Same as body",
+      "overrideNotice": "{{list}} picked in Settings › Theme › Fonts take precedence over this theme. Switch them to 'Follow theme' there to use this theme's fonts.",
+      "specimenWordmark": "Naru",
+      "specimenRunning": "Working",
+      "specimenProject1": "My Project",
+      "specimenProject2": "Photo Organizer",
+      "specimenList": "Recent chats",
+      "specimenBody": "Pick a task to continue, or start a new one from the left. 1234 ABC",
+      "specimenVerse1": "Flowing water",
+      "specimenVerse2": "never races ahead"
+    },
+    "hand": {
+      "prefix": "By hand",
+      "pickColours": "Pick colours",
+      "myPhoto": "Use my photo",
+      "myImage": "Use my image",
+      "noPicture": "No picture",
+      "editWords": "Edit wording",
+      "ownColoursName": "My colours",
+      "ownWordsName": "My wording",
+      "sealPlaceholder": "1-2 chars",
+      "sealAria": "Seal letters",
+      "sealButton": "Seal",
+      "tileLabel": "Tile",
+      "tileGround": "Theme background",
+      "tileGroundName": "Icon · background tile",
+      "tilePrimary": "Theme primary",
+      "tilePrimaryName": "Icon · primary tile",
+      "tileCustomAria": "Pick tile colour",
+      "tileCustomName": "Icon · custom tile",
+      "tileApply": "Use colour",
+      "colourFields": {
+        "ground": "Ground",
+        "ink": "Text",
+        "primary": "Primary",
+        "accent": "Accent"
+      },
+      "firstMode": "Default",
+      "modeLight": "Light",
+      "modeDark": "Dark",
+      "corners": "Corners",
+      "cornerSquare": "Sharp",
+      "cornerSoft": "Slightly rounded",
+      "cornerRound": "Rounded",
+      "surface": "Bars",
+      "surfacePaper": "Paper",
+      "surfaceGlass": "Glass",
+      "saveColours": "Use these colours",
+      "coloursHint": "The server adjusts contrast so text stays readable in both light and dark modes.",
+      "versesLabel": "Verses (one per line, top / bottom · up to 6)",
+      "versesPlaceholder": "Flowing water / never races ahead",
+      "wordPlaceholder": "Leave blank for naru default",
+      "wordQuietCountPlaceholder": "e.g., Quiet boats {{count}}",
+      "saveWords": "Use this wording",
+      "wordFields": {
+        "emptyDescription": "First-screen subtitle",
+        "listLabel": "Recent list title",
+        "quiet": "When nothing is waiting",
+        "chatEmptyTitle": "New chat title",
+        "flowOnRiver": "Flow: running section",
+        "flowJournal": "Flow: next to date",
+        "flowQuiet": "Flow: quiet note",
+        "flowQuietCount": "Flow map: idle group"
+      }
+    },
+    "chat": {
+      "title": "Theme chat",
+      "close": "Close",
+      "emptyReady": "Use the board buttons or write below to talk to the AI. Whatever you pick on the board is shared with your next message.",
+      "emptyNoAi": "Pick a Maker AI to chat here.",
+      "working": "AI is filling the board…",
+      "placeholder": "Talk about this theme",
+      "send": "Send"
+    },
+    "tryBar": {
+      "tryingAndWorking": " trying on · AI is building",
+      "finished": " ready · open board to pick",
+      "trying": " trying on",
+      "openBoard": "Open board",
+      "apply": "Apply theme",
+      "applyDisabled": "Available once the AI finishes",
+      "takeOff": "Take off",
+      "takeOffTitle": "Back to previous theme"
+    }
+  },
+  "multiAccount": {
+    "sectionTitle": "{{provider}} multi-account pool & reset times",
+    "sectionDescription": "Store credentials for multiple accounts encrypted on this computer, monitor 5-hour and weekly quota reset times at a glance, and switch automatically or manually.",
+    "registeredCount": "{{count}} saved accounts",
+    "switchGuardBadge": "Auto-switch safety guard · clears {{time}}",
+    "refreshAll": "Refresh all",
+    "refreshAllCooldown": "Refresh all ({{seconds}}s)",
+    "captureCurrent": "Save current sign-in",
+    "saving": "Saving…",
+    "addAnother": "Add another account",
+    "preparingLogin": "Preparing sign-in…",
+    "loading": "Loading accounts…",
+    "emptyTitle": "No saved accounts yet.",
+    "emptyBodyPrefix": "First click",
+    "emptyBodyMiddle": "to store your active account in the vault, then click",
+    "emptyBodySuffix": "to sign in to a second account and enable automatic switching and quota tracking.",
+    "aliasAria": "Account alias",
+    "activeBadge": "Active",
+    "pendingSwitchBadge": "Switch queued after turn",
+    "cooldownBadge": "Cooldown",
+    "cooldownUntilBadge": "Cooldown · resumes {{time}}",
+    "authExpiredBadge": "Sign in again",
+    "switchTo": "Switch to this account",
+    "switching": "Switching…",
+    "editAlias": "Edit alias",
+    "removeAccount": "Remove account",
+    "noUsageYet": "No usage checked yet. Click Refresh all above to inspect reset times.",
+    "leftPct": "{{pct}}% left",
+    "plentyLeft": "Available",
+    "includeInRotation": "Include in auto-rotation",
+    "includeInRotationAria": "Include {{alias}} in auto-rotation",
+    "policyTitle": "Rotation & multi-session policy",
+    "policyDescription": "Choose how accounts switch when limits are hit and how new chats pick accounts.",
+    "autoRotateLabel": "Auto-switch on quota limit",
+    "autoRotateDesc": "When the active account hits a limit, place it on cooldown and automatically switch to an available backup account to continue.",
+    "multiSessionLabel": "Multi-session rotation",
+    "multiSessionDesc": "Choose whether multiple new chats share the active account or automatically rotate to available accounts.",
+    "multiSessionShared": "All sessions share active account (default)",
+    "multiSessionRotate": "Assign an available account per new session",
+    "strategyLabel": "Switching strategy",
+    "strategyDesc": "Sticky preserves prompt cache efficiency and only switches on limits; round-robin rotates accounts across turns.",
+    "strategySticky": "Sticky (switch on limit · recommended)",
+    "strategyRoundRobin": "Round-robin (even distribution)",
+    "priorityLabel": "Backup account priority",
+    "priorityDesc": "Choose which backup account is picked first when multiple are available.",
+    "priorityMostRemaining": "Most remaining quota first",
+    "priorityOrder": "In saved order",
+    "prioritySoonestReset": "Soonest quota reset first",
+    "thresholdLabel": "Preemptive switch threshold",
+    "thresholdDesc": "Switch to a backup account early when 5-hour remaining quota drops below this threshold.",
+    "threshold0": "Only when 100% limit is reached (default)",
+    "threshold5": "Preemptively at 5% or less remaining (5h)",
+    "threshold10": "Preemptively at 10% or less remaining (5h)",
+    "resumeShortestLabel": "Auto-resume on soonest reset when all exhausted",
+    "resumeShortestDesc": "When every account is exhausted, automatically switch to the earliest-resetting account 1 minute after reset and continue.",
+    "minIntervalLabel": "Minimum auto-switch interval (safety guard)",
+    "minIntervalDesc": "Prevents rapid back-to-back automatic switches within the chosen interval to reduce account-limit risk. Manual switching is always allowed.",
+    "offUnlimited": "Off (unlimited)",
+    "minutesCount": "{{count}} min",
+    "minutesRecommended": "{{count}} min (recommended)",
+    "secondsCount": "{{count}}s",
+    "refreshCooldownLabel": "Refresh-all cooldown (safety guard)",
+    "refreshCooldownDesc": "Prevents rapid repeated clicks on Refresh all from querying every account's API simultaneously.",
+    "addModalTitle": "Add another {{provider}} account",
+    "addModalConfirm": "Finished sign-in · Save account",
+    "addModalBackedUpPrefix": "Your active account (",
+    "addModalBackedUpSuffix": ") is safely backed up in the vault and temporarily detached locally without revoking its token. ",
+    "addModalGuidePrefix": "Complete sign-in for the new account below, then click",
+    "addModalGuideSuffix": "at the top right. Closing without signing in automatically restores your previous account.",
+    "currentLoginFallback": "current sign-in",
+    "errors": {
+      "capture": "Could not save the current account.",
+      "prepareAdd": "Could not prepare sign-in for a new account.",
+      "finishAdd": "Could not finish saving the new account.",
+      "switch": "Could not switch accounts.",
+      "update": "Could not update the account.",
+      "remove": "Could not remove the account.",
+      "policy": "Could not save rotation policy.",
+      "refresh": "Could not refresh usage."
+    },
+    "notices": {
+      "capturedNew": "Added '{{label}}' to the account pool.",
+      "capturedUpdated": "Refreshed token for '{{label}}'. To add a different account, click Add another account.",
+      "switchQueued": "Will automatically switch to '{{alias}}' once the current turn finishes.",
+      "switched": "Switched to '{{alias}}'.",
+      "removed": "Removed account from the pool.",
+      "refreshThrottled": "Safety guard: you can refresh again in {{seconds}}s.",
+      "refreshed": "Updated usage and reset times for all accounts.",
+      "addAdded": "Added and saved '{{label}}'.",
+      "addUpdated": "Updated token for '{{label}}'.",
+      "addRestored": "Sign-in cancelled — restored previous account ('{{label}}')."
+    }
+  }
+}

@@ -1,0 +1,855 @@
+{
+  "buttons": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "create": "Create",
+    "edit": "Edit",
+    "close": "Close",
+    "confirm": "Confirm",
+    "submit": "Submit",
+    "retry": "Retry",
+    "refresh": "Refresh",
+    "search": "Search",
+    "clear": "Clear",
+    "copy": "Copy",
+    "download": "Download",
+    "upload": "Upload",
+    "browse": "Browse"
+  },
+  "tabs": {
+    "chat": "Chat",
+    "shell": "Shell",
+    "files": "Files",
+    "git": "Source Control",
+    "tasks": "Tasks",
+    "browser": "Browser",
+    "computer": "Computer",
+    "flow": "Flow",
+    "mailbox": "Mailbox"
+  },
+  "status": {
+    "loading": "Loading...",
+    "success": "Success",
+    "error": "Error",
+    "failed": "Failed",
+    "pending": "Pending",
+    "completed": "Completed",
+    "inProgress": "In Progress",
+    "reconnecting": "Reconnecting...",
+    "chatConnectionLost": "Chat connection lost. Reconnecting..."
+  },
+  "messages": {
+    "savedSuccessfully": "Saved successfully",
+    "deletedSuccessfully": "Deleted successfully",
+    "updatedSuccessfully": "Updated successfully",
+    "operationFailed": "Operation failed",
+    "networkError": "Network error. Please check your connection.",
+    "unauthorized": "Unauthorized. Please log in.",
+    "notFound": "Not found",
+    "invalidInput": "Invalid input",
+    "requiredField": "This field is required",
+    "unknownError": "An unknown error occurred"
+  },
+  "navigation": {
+    "settings": "Settings",
+    "home": "Home",
+    "back": "Back",
+    "next": "Next",
+    "previous": "Previous",
+    "logout": "Logout"
+  },
+  "common": {
+    "language": "Language",
+    "theme": "Theme",
+    "darkMode": "Dark Mode",
+    "lightMode": "Light Mode",
+    "name": "Name",
+    "description": "Description",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "optional": "Optional",
+    "version": "Version",
+    "select": "Select",
+    "selectAll": "Select All",
+    "deselectAll": "Deselect All"
+  },
+  "time": {
+    "justNow": "Just now",
+    "minutesAgo": "{{count}} mins ago",
+    "hoursAgo": "{{count}} hours ago",
+    "daysAgo": "{{count}} days ago",
+    "yesterday": "Yesterday"
+  },
+  "fileOperations": {
+    "newFile": "New File",
+    "newFolder": "New Folder",
+    "rename": "Rename",
+    "move": "Move",
+    "copyPath": "Copy Path",
+    "openInEditor": "Open in Editor"
+  },
+  "mainContent": {
+    "loading": "Loading naru",
+    "settingUpWorkspace": "Setting up your workspace...",
+    "sumukVerse": {
+      "scholar": "The scholar does not row",
+      "water": "Flowing water does not race ahead"
+    },
+    "sumukDescription": "Pick up what is under way, or open a new crossing from the left.",
+    "recentLabel": "Last 24 hours",
+    "recentMore": "{{count}} more",
+    "recentFewer": "Show fewer",
+    "sumukListLabel": "On the river now",
+    "sumukQuiet": "The river is quiet. Choose a project on the left to set out.",
+    "chooseProject": "Choose Your Project",
+    "selectProjectDescription": "Select a project from the sidebar to start coding with Claude. Each project contains your chat sessions and file history.",
+    "tip": "Tip",
+    "createProjectMobile": "Tap the menu button above to access projects",
+    "createProjectDesktop": "Create a new project by clicking the folder icon in the sidebar",
+    "newSession": "New Session",
+    "untitledSession": "Untitled Session",
+    "projectFiles": "Project Files",
+    "renameSessionHint": "{{title}} (double-click to rename)",
+    "renameSessionLabel": "Session title",
+    "worktreeBadgeHint": "Worktree {{name}} · branch {{branch}}\n{{path}}",
+    "worktreeBadgeGoneHint": "Worktree {{name}} (removed) · branch {{branch}}\n{{path}}",
+    "originalBadge": "Original",
+    "originalBadgeHint": "Working in the original folder · branch {{branch}}\n{{path}}"
+  },
+  "fileTree": {
+    "loading": "Loading files...",
+    "files": "Files",
+    "simpleView": "Simple view",
+    "compactView": "Compact view",
+    "detailedView": "Detailed view",
+    "searchPlaceholder": "Search files and folders...",
+    "clearSearch": "Clear search",
+    "name": "Name",
+    "size": "Size",
+    "modified": "Modified",
+    "permissions": "Permissions",
+    "noFilesFound": "No files found",
+    "checkProjectPath": "Check if the project path is accessible",
+    "loadFailed": "Unable to load files",
+    "noMatchesFound": "No matches found",
+    "tryDifferentSearch": "Try a different search term or clear the search",
+    "justNow": "just now",
+    "minAgo": "{{count}} min ago",
+    "hoursAgo": "{{count}} hours ago",
+    "daysAgo": "{{count}} days ago",
+    "newFile": "New File (Cmd+N)",
+    "newFolder": "New Folder (Cmd+Shift+N)",
+    "refresh": "Refresh",
+    "collapseAll": "Collapse All",
+    "context": {
+      "rename": "Rename",
+      "delete": "Delete",
+      "copyPath": "Copy Path",
+      "download": "Download",
+      "newFile": "New File",
+      "newFolder": "New Folder",
+      "upload": "Upload Files",
+      "refresh": "Refresh",
+      "menuLabel": "File context menu",
+      "loading": "Loading..."
+    }
+  },
+  "projectWizard": {
+    "title": "Pick a folder to work in",
+    "steps": {
+      "type": "Type",
+      "configure": "Folder",
+      "confirm": "Confirm"
+    },
+    "step1": {
+      "question": "Do you already have a workspace, or would you like to create a new one?",
+      "existing": {
+        "title": "Existing Workspace",
+        "description": "I already have a workspace on my server and just need to add it to the project list"
+      },
+      "new": {
+        "title": "New Workspace",
+        "description": "Create a new workspace, optionally clone from a GitHub repository"
+      }
+    },
+    "step2": {
+      "existingPath": "Workspace Path",
+      "newPath": "Folder",
+      "existingPlaceholder": "/path/to/existing/workspace",
+      "newPlaceholder": "/path/to/new/workspace",
+      "existingHelp": "Full path to your existing workspace directory",
+      "newHelp": "The folder naru works in. Pick it with the button on the right or paste its address. A folder that does not exist yet is created.",
+      "githubUrl": "Repository address (GitHub)",
+      "githubPlaceholder": "https://github.com/username/repository",
+      "githubHelp": "Copies the repository into this folder.",
+      "githubAuth": "GitHub Authentication (Optional)",
+      "githubAuthHelp": "Only required for private repositories. Public repos can be cloned without authentication.",
+      "loadingTokens": "Loading stored tokens...",
+      "storedToken": "Stored Token",
+      "newToken": "New Token",
+      "nonePublic": "None (Public)",
+      "selectToken": "Select Token",
+      "selectTokenPlaceholder": "-- Select a token --",
+      "tokenPlaceholder": "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "tokenHelp": "This token will be used only for this operation",
+      "publicRepoInfo": "Public repositories don't require authentication. You can skip providing a token if cloning a public repo.",
+      "noTokensHelp": "No stored tokens available. You can add tokens in Settings → API Keys for easier reuse.",
+      "optionalTokenPublic": "GitHub Token (Optional for Public Repos)",
+      "tokenPublicPlaceholder": "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx (leave empty for public repos)",
+      "pathPlaceholder": "e.g. /Users/me/Documents/budget",
+      "pathPlaceholderWindows": "e.g. C:\\Users\\me\\Documents\\budget",
+      "githubToggle": "Copy a repository from the internet (GitHub, for developers)"
+    },
+    "step3": {
+      "reviewConfig": "Start with this folder?",
+      "existingWorkspace": "Existing Workspace",
+      "newWorkspace": "New Workspace",
+      "path": "Folder:",
+      "cloneFrom": "Clone From:",
+      "authentication": "Authentication:",
+      "usingStoredToken": "Using stored token:",
+      "usingProvidedToken": "Using provided token",
+      "noAuthentication": "No authentication",
+      "sshKey": "SSH Key",
+      "existingInfo": "This folder is added to the list on the left, and you can hand Claude work here.",
+      "newWithClone": "The repository will be cloned from this folder.",
+      "newEmpty": "This folder is added to the list on the left, and you can hand Claude work here.",
+      "cloningRepository": "Cloning repository..."
+    },
+    "buttons": {
+      "cancel": "Cancel",
+      "back": "Back",
+      "next": "Next",
+      "createProject": "Start with this folder",
+      "creating": "Getting ready…",
+      "cloning": "Cloning..."
+    },
+    "errors": {
+      "selectType": "Please select whether you have an existing workspace or want to create a new one",
+      "providePath": "Pick a folder to work in.",
+      "failedToCreate": "Could not add the folder",
+      "failedToCreateFolder": "Failed to create folder",
+      "systemFolder": "That folder belongs to the system, so it cannot be used. Pick one of your own, like Documents or the Desktop.",
+      "cannotCheck": "Could not check that folder. Is the address right? ({{detail}})",
+      "noPermission": "naru is not allowed into that folder. Pick another one."
+    },
+    "discovered": {
+      "title": "Folders Claude worked in recently",
+      "noMatch": "No folder matches the path above.",
+      "sessions_one": "{{count}} session",
+      "sessions_other": "{{count}} sessions",
+      "help": "Pick one to add it, with its earlier chats."
+    }
+  },
+  "notifications": {
+    "genericTool": "a tool",
+    "codes": {
+      "generic": {
+        "info": {
+          "title": "Notification"
+        }
+      },
+      "permission": {
+        "required": {
+          "title": "Action Required",
+          "body": "{{toolName}} is waiting for your decision."
+        }
+      },
+      "run": {
+        "stopped": {
+          "title": "Run Stopped",
+          "body": "Reason: {{reason}}"
+        },
+        "failed": {
+          "title": "Run Failed"
+        }
+      },
+      "agent": {
+        "notification": {
+          "title": "Agent Notification"
+        }
+      }
+    }
+  },
+  "versionUpdate": {
+    "title": "Update Available",
+    "newVersionReady": "A new version is ready",
+    "currentVersion": "Current Version",
+    "latestVersion": "Latest Version",
+    "whatsNew": "What's New:",
+    "viewFullRelease": "View full release",
+    "updateProgress": "Update Progress:",
+    "manualUpgrade": "Manual upgrade:",
+    "npmUpgradeCommand": "git pull && npm install",
+    "manualUpgradeHint": "Or click \"Update Now\" to run the update automatically.",
+    "updateCompleted": "Update completed successfully!",
+    "restartServer": "Please restart the server to apply changes.",
+    "updateFailed": "Update failed",
+    "buttons": {
+      "close": "Close",
+      "later": "Later",
+      "copyCommand": "Copy Command",
+      "updateNow": "Update Now",
+      "updating": "Updating..."
+    },
+    "ariaLabels": {
+      "closeModal": "Close version upgrade modal",
+      "showSidebar": "Show sidebar",
+      "settings": "Settings",
+      "updateAvailable": "Update available",
+      "closeSidebar": "Close sidebar",
+      "resizeSidebar": "Resize sidebar"
+    },
+    "startingUpdate": "Starting update...",
+    "updateStartedRestarting": "Update started. The server appears to be restarting to apply it.",
+    "unexpectedResponse": "The update endpoint returned an unexpected response (HTTP {{status}}). Update manually with the command below.",
+    "connectionInterrupted": "Connection to the server was interrupted — it is likely restarting to apply the update.",
+    "unknownError": "Unknown error",
+    "refreshNow": "Refreshing the window now...",
+    "refreshIn_one": "This will refresh the window in {{count}} second. If the update doesn't apply, RESTART the environment.",
+    "refreshIn_other": "This will refresh the window in {{count}} seconds. If the update doesn't apply, RESTART the environment."
+  },
+  "commandPalette": {
+    "title": "Command palette",
+    "pages": {
+      "actions": "Actions",
+      "files": "Files",
+      "sessions": "Sessions",
+      "commits": "Commits",
+      "branches": "Branches"
+    },
+    "backToAll": "Back to all",
+    "backspaceHint": "Backspace to go back",
+    "searchPage": "Search {{page}}…",
+    "searchAnything": "Type to search anything…",
+    "quickAskPlaceholder": "Ask in a new chat, or search…",
+    "groupQuickAsk": "New chat",
+    "quickAskSend": "Send to a new chat in {{project}}",
+    "noResults": "No results.",
+    "groupActions": "Actions",
+    "groupNavigate": "Navigate",
+    "groupGit": "Git",
+    "groupSettings": "Settings",
+    "groupSessions": "Sessions",
+    "groupFiles": "Files",
+    "groupCommits": "Commits",
+    "groupBranches": "Branches",
+    "startNewChat": "Start new chat",
+    "selectProjectFirst": "Select a project first",
+    "openSettings": "Open settings",
+    "toggleTheme": "Toggle theme",
+    "navChat": "Go to Chat",
+    "navFiles": "Go to Files",
+    "navShell": "Go to Shell",
+    "navGit": "Go to Git",
+    "navTasks": "Go to Tasks",
+    "gitFetch": "Git: Fetch",
+    "gitPull": "Git: Pull",
+    "gitPush": "Git: Push",
+    "settingsItem": "Settings: {{label}}",
+    "browseAllSessions": "Browse all sessions ({{count}})",
+    "browseAllFiles": "Browse all files ({{count}})",
+    "browseAllCommits": "Browse all commits ({{count}})",
+    "browseAllBranches": "Browse all branches ({{count}})",
+    "switchTo": "Switch to: {{name}}",
+    "groupProjects": "Projects",
+    "groupRecentSessions": "Recent sessions"
+  },
+  "folderBrowser": {
+    "title": "Select Folder",
+    "hideHidden": "Hide hidden folders",
+    "showHidden": "Show hidden folders",
+    "createNew": "Create new folder",
+    "newFolderPlaceholder": "New folder name",
+    "create": "Create",
+    "loadFailed": "Failed to load folders",
+    "createFailed": "Failed to create folder",
+    "noSubfolders": "No subfolders found",
+    "select": "Select",
+    "pathLabel": "Path:",
+    "useThisFolder": "Use this folder"
+  },
+  "misc": {
+    "errorTitle": "Something went wrong",
+    "errorDescription": "An error occurred while loading the chat interface.",
+    "errorDetails": "Error Details",
+    "tryAgain": "Try Again",
+    "projectFallback": "Project",
+    "openMenu": "Open menu",
+    "noProjectSelected": "No Project Selected",
+    "projectRequiredForShell": "A project is required to open a shell",
+    "completedBadge": "(Completed)",
+    "close": "Close",
+    "hideToken": "Hide token",
+    "showToken": "Show token",
+    "unknownProvider": "Unknown",
+    "browseFolders": "Browse folders",
+    "closeLoginModal": "Close login modal",
+    "openSignInPage": "Open sign-in page",
+    "signInPageHint": "Sign in in your browser. If a code appears, paste it into the terminal below.",
+    "pluginLoadFailed": "Plugin failed to load: {{error}}"
+  },
+  "workflow": {
+    "title": "Workflow",
+    "status": {
+      "running": "running",
+      "completed": "done",
+      "failed": "failed",
+      "stopped": "no result"
+    },
+    "stoppedHint": "The run ended before this workflow reported back",
+    "phases": "Phases",
+    "agents": "Agents",
+    "agentsFinished_one": "{{finished}} of {{count}} agent finished",
+    "agentsFinished_other": "{{finished}} of {{count}} agents finished",
+    "agentsFailed": "{{count}} failed",
+    "agentsProgress_one": "{{finished}}/{{count}} agent",
+    "agentsProgress_other": "{{finished}}/{{count}} agents",
+    "agentStatus": {
+      "queued": "queued",
+      "running": "running",
+      "completed": "done",
+      "failed": "failed",
+      "stopped": "no result"
+    },
+    "agentTokens": "{{tokens}} tokens",
+    "agentToolCalls_one": "{{count}} tool call",
+    "agentToolCalls_other": "{{count}} tool calls",
+    "agentTimelineLoading": "Reading the agent's steps…",
+    "agentTimelineEmpty": "Nothing recorded yet",
+    "agentTimelineUnavailable": "Steps unavailable: {{reason}}",
+    "usage": "{{toolUses}} tool uses · {{elapsed}}",
+    "currentAgent": "current: {{label}}",
+    "result": "Result",
+    "script": "Script",
+    "backgroundTasks": "Background tasks",
+    "backgroundAgent": "Agent",
+    "backgroundCommand": "Command",
+    "stopTask": "Stop",
+    "taskRowNotLoaded": "Launched earlier in this conversation; click to load it",
+    "taskOfAgent": "Launched by one of this session's agents",
+    "rail": {
+      "title": "Agents",
+      "running_one": "{{count}} agent running",
+      "running_other": "{{count}} agents running",
+      "finished_one": "{{count}} done",
+      "finished_other": "{{count}} done",
+      "allDone_one": "Finished",
+      "allDone_other": "All {{count}} finished",
+      "starting": "Starting…",
+      "tools_one": "{{count}} tool",
+      "tools_other": "{{count}} tools",
+      "tokens": "{{tokens}} tokens",
+      "showDetail": "See the whole work",
+      "closeDetail": "Close",
+      "collapse": "Hide agents",
+      "expand": "Show agents",
+      "taskLabel": "Task",
+      "resultLabel": "Result"
+    }
+  },
+  "cancel": "Cancel",
+  "kanban": {
+    "allProjects": "All projects",
+    "thisProject": "This project",
+    "mineOnly": "Waiting on me",
+    "autoComplete": "Auto-complete",
+    "autoCompleteHint": "Cards Claude closes with evidence go straight to Done in this project",
+    "search": "Search cards",
+    "empty": "Nothing here",
+    "failing": "failing",
+    "columns": {
+      "approval_wait": "Waiting on you",
+      "review": "To review",
+      "limit_wait": "Limit wait",
+      "running": "Running",
+      "idle": "Next step",
+      "done": "Done"
+    },
+    "openChatToAnswer": "Open the chat to answer.",
+    "allow": "Allow once",
+    "deny": "Deny",
+    "replyPlaceholder": "Reply…",
+    "send": "Send",
+    "replySent": "Sent",
+    "locked": "Set by you; Claude will not change it",
+    "byClaude": "Claude",
+    "draft": "draft",
+    "purpose": "Purpose",
+    "doneCriteria": "Done when",
+    "closer": "Closed by",
+    "closerClaude": "Claude (with evidence)",
+    "closerMe": "Me",
+    "closerNone": "Undecided",
+    "save": "Save",
+    "checklist": "Checklist",
+    "summary": "Summary",
+    "next": "Next",
+    "evidence": "Evidence",
+    "decisions": "Decisions",
+    "openChat": "Open chat",
+    "reopen": "Reopen",
+    "markDone": "Done",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "close": "Close",
+    "makeCard": "Make a card",
+    "newSession": "New session"
+  },
+  "flow": {
+    "status": {
+      "mine": "Your turn",
+      "running": "Running",
+      "limit": "Limit wait",
+      "idle": "Waiting",
+      "scheduled": "Scheduled"
+    },
+    "ago": {
+      "now": "now",
+      "minutes": "{{count}}m ago",
+      "hours": "{{count}}h ago",
+      "days": "{{count}}d ago"
+    },
+    "outcome": {
+      "stopped": "stopped",
+      "error": "error",
+      "limit": "limit"
+    },
+    "map": {
+      "counts": "running {{running}} · yours {{mine}}",
+      "projectCounts": "{{count}} sessions · yours {{mine}}",
+      "foldOpen": "+ {{count}} past sessions",
+      "foldClose": "Fold past work",
+      "thisComputer": "This computer",
+      "sessions": "{{count}} sessions"
+    },
+    "strip": {
+      "overall": "Today",
+      "projectToday": "{{name}} today",
+      "counts": "{{projects}} projects · running {{running}} · yours {{mine}}",
+      "where": "Where",
+      "summary": "Summary",
+      "dayOverall": "{{date}}"
+    },
+    "view": {
+      "byProject": "By project",
+      "previousDay": "Previous day",
+      "nextDay": "Next day",
+      "today": "Today",
+      "backToToday": "Today",
+      "yourTurn": "Your turn {{count}}",
+      "overallHint": "Every computer and project, today",
+      "wholeDay": "Whole day",
+      "mode": {
+        "project": "Map",
+        "status": "By status",
+        "time": "By time",
+        "topic": "By topic"
+      },
+      "hidden": "Hidden {{count}}"
+    },
+    "panel": {
+      "building": "Writing the summary…",
+      "noSummary": "No summary yet — the latest replies are shown.",
+      "madeAt": "As of {{time}}",
+      "rebuild": "Summarize again",
+      "computerToday": "{{name}} today",
+      "overview": "Today at a glance",
+      "overviewKicker": "Today",
+      "projects": "Projects · click to open",
+      "running": "running {{count}}",
+      "sessions": "{{count}} sessions",
+      "empty": "No work on this day.",
+      "projectKicker": "Project",
+      "waitingForYou": "Waiting for you",
+      "openChat": "Open chat",
+      "sessionsToday": "Today, by session",
+      "decisions": "Decided today",
+      "outputs": "Results",
+      "ask": "Asked",
+      "loading": "Loading…",
+      "sessionKicker": "Session",
+      "autoTitle": "Back to automatic title",
+      "retitle": "Rename from the work",
+      "next": "Next",
+      "toDecide": "To decide",
+      "flow": "Flow · {{topics}} topics · {{turns}} turns",
+      "untitled": "Untitled",
+      "now": "now",
+      "turnCount": "{{count}} turns",
+      "topicChanged": "Title changed →",
+      "dayOverview": "That day at a glance",
+      "openTurn": "Open this turn in the chat",
+      "back": "Today at a glance",
+      "dayBack": "That day at a glance",
+      "escHint": "Esc goes up one level",
+      "journal": "Ferry log",
+      "lead": "{{sessions}} sessions ran in {{projects}} projects; {{waiting}} of them wait on you.",
+      "leadCalm": "{{sessions}} sessions ran in {{projects}} projects; nothing waits on you.",
+      "leadPast": "{{sessions}} sessions ran in {{projects}} projects that day.",
+      "toDecideSection": "Waiting on you",
+      "onRiver": "On the water",
+      "moving": "Moving now",
+      "byProject": "Each project today",
+      "byProjectHint": "click for its day",
+      "more": "{{count}} more",
+      "less": "Show fewer",
+      "answerInChat": "Answer in the chat",
+      "stateNow": "Now",
+      "flowTitle": "Flow",
+      "flowHint": "click a line to open that turn in the chat",
+      "close": "Close"
+    },
+    "settings": {
+      "title": "Work summaries (flow)",
+      "description": "When a session goes quiet, a small model (Haiku) reads only its work log and writes one-line summaries and a title. Nothing is added to the conversation.",
+      "enabled": "Summarize",
+      "enabledHint": "Off: no model calls; the flow shows the first sentence of each reply and Claude's title.",
+      "quiet": "Wait after a session goes quiet",
+      "quietHint": "Questions, approvals and replies that end by asking you are summarized at once.",
+      "minutes": "{{count}} min",
+      "route": "Summary route",
+      "routeHint": "Subscription uses Claude usage; Kiro uses Kiro credits (Haiku at 0.06x).",
+      "subscription": "Claude subscription",
+      "kiro": "Kiro gateway",
+      "previewDomains": "Preview addresses",
+      "previewDomainsHint": "When a reply names an address on one of these, an \"Open preview\" chip shows under its turn line. Built in: {{defaults}}. Add your own domains here.",
+      "previewDomainsPlaceholder": "e.g. fly.dev",
+      "previewDomainsAdd": "Add",
+      "previewDomainsRemove": "Remove {{domain}}",
+      "previewDomainsInvalid": "That is not a domain"
+    },
+    "briefing": {
+      "title": "Morning briefing",
+      "description": "Every morning the hub puts yesterday, what is waiting for you and today's schedules into a short spoken summary — from what the flow already wrote, with no model call. The phone plays it when you get in the car.",
+      "enabled": "Make the morning briefing",
+      "enabledHint": "Made on the hub (Mac) with the voice replies' voice. The phone can also read the longer version (\"more detail\").",
+      "enabledHintDesktop": "When a voice engine is configured on the hub (Mac), you can listen to Yesterday's summary in the Flow tab.",
+      "time": "Time to make it",
+      "timeHint": "Yesterday's day is closed at 04:00; if the hub was off at this time it catches up the same morning.",
+      "notHub": "This computer is not the hub, so it does not make the briefing — change it in the hub's settings.",
+      "today": "Today's briefing",
+      "madeAt": "Made {{time}}",
+      "none": "Not made yet today.",
+      "cardTitle": "Yesterday, in short",
+      "listen": "Listen",
+      "stop": "Stop",
+      "emptyDay": "Nothing was recorded yesterday.",
+      "overnight": "{{count}} finished overnight",
+      "offline": "{{names}} was off, so it is left out",
+      "schedulesToday": "Scheduled today: {{count}}",
+      "openYesterday": "Yesterday's flow",
+      "loading": "Gathering yesterday…",
+      "andMore": "+{{count}} more",
+      "more": "More",
+      "less": "Less"
+    },
+    "done": {
+      "button": "Done",
+      "panel": "Done · tidy away",
+      "hint": "Mark done and hide it from the flow and sidebar. A new turn brings it back.",
+      "undo": "Show again",
+      "undoHint": "Show it in the flow and sidebar again"
+    },
+    "list": {
+      "newSessions": "Not grouped yet",
+      "topicsBuilding": "Grouping the day by topic…",
+      "topicsNone": "No topics yet.",
+      "kind": {
+        "mine": "Your turn",
+        "decide": "To decide",
+        "running": "Running",
+        "limit": "Limit wait",
+        "scheduled": "Scheduled",
+        "idle": "Waiting"
+      }
+    },
+    "header": {
+      "title": "Today's flow",
+      "titlePast": "That day's flow"
+    },
+    "count": {
+      "mine": "Your turn {{count}}",
+      "decide": "To decide {{count}}",
+      "running": "Running {{count}}",
+      "scheduled": "Scheduled {{count}}",
+      "mineLabel": "Your turn",
+      "decideLabel": "To decide",
+      "runningLabel": "Running",
+      "scheduledLabel": "Scheduled",
+      "quiet": "Quiet",
+      "quietSumuk": "Calm",
+      "quietOpen": "Show the quiet sessions too",
+      "quietFold": "Fold the quiet sessions"
+    },
+    "row": {
+      "mine": "Your turn",
+      "decide": "To decide",
+      "running": "Working",
+      "limit": "Limit wait",
+      "scheduled": "Scheduled",
+      "answer": "Answer",
+      "open": "Open the chat",
+      "openHint": "Double-click to open the chat",
+      "fresh": "Done"
+    },
+    "fold": {
+      "quiet": "Quiet sessions {{count}}",
+      "quietSumuk": "Calm water {{count}}",
+      "close": "Fold the quiet sessions"
+    },
+    "quick": {
+      "inChat": "See it in the chat",
+      "sent": "Sent — the work carries on.",
+      "failed": "Could not send it. Try again, or answer in the chat.",
+      "own": "Or write your own answer",
+      "placeholder": "Write the answer",
+      "send": "Send",
+      "approve": "May it use {{tool}}?",
+      "allow": "Allow",
+      "deny": "Deny",
+      "plan": "Plan",
+      "goAhead": "Go ahead with the plan",
+      "readPlan": "Read it in the chat",
+      "many": "Several questions — answer in the chat"
+    },
+    "origin": {
+      "worktree": "Worktree",
+      "worktreeHint": "Works in the worktree {{name}}",
+      "mailbox": "Mailbox",
+      "mailboxAuto": "Mailbox · started by itself"
+    },
+    "worktree": {
+      "asked": "Asked to merge — Claude reports when it is done."
+    }
+  },
+  "mailbox": {
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "removedChannel": "Removed channel",
+    "all": "All",
+    "pollError": "Could not reach the mailbox",
+    "checkedAt": "Checked {{time}}",
+    "checkNow": "Check now",
+    "unconnected": {
+      "title": "The mailbox is not connected yet",
+      "body": "Ask Claude to open a channel for a project. News from your sites and apps will collect here."
+    },
+    "empty": {
+      "title": "The mailbox is empty",
+      "body": "News that comes through a channel collects here."
+    },
+    "state": {
+      "new": "New",
+      "working": "Claude is on it",
+      "done": "Done"
+    },
+    "openLink": "Open where it came from",
+    "start": "Start a new conversation",
+    "done": "Done",
+    "failed": "That did not work. Try again in a moment.",
+    "reopen": "Reopen",
+    "inProgress": "in progress",
+    "openSession": "Open conversation",
+    "projectBadge": "{{count}} new in the mailbox",
+    "button": {
+      "open": "Open this project in the mailbox",
+      "create": "Open a mailbox channel (Claude will ask what to connect)",
+      "createShort": "Open a channel"
+    },
+    "channels": {
+      "button": "Channels {{count}}",
+      "hint": "Channels are how your sites and apps send news here. To open a new one, hover a project in the sidebar and press its mailbox button.",
+      "none": "No channels yet.",
+      "noNews": "No news yet",
+      "stats": "{{count}} received · {{open}} to do · last {{time}}",
+      "only": "Only this project",
+      "edit": "Ask Claude to change it",
+      "remove": "Remove",
+      "removeConfirm": "Naru stops receiving from this channel. The app keeps sending until its code is removed; ask Claude to tidy it up.",
+      "removeYes": "Remove channel",
+      "cancel": "Cancel"
+    },
+    "noChannel": {
+      "title": "No channel for {{name}} yet",
+      "body": "Claude looks at the app, asks what should reach you, and connects it."
+    },
+    "noticeDone": "Seen — put away",
+    "rules": {
+      "anyKind": "Any news",
+      "none": "To have Claude start work by itself when news arrives, say so in a conversation (e.g. \"when a correction request comes, collect the notes\"). Rules made that way are switched on here.",
+      "then": "arrives →",
+      "toggle": "Start by itself",
+      "on": "On — starts by itself",
+      "off": "Off — turn on to let Claude start by itself",
+      "remove": "Remove rule"
+    },
+    "auto": {
+      "on": "Automatic work on",
+      "paused": "Automatic work paused",
+      "pauseHint": "Stop every rule at once; news keeps arriving",
+      "resumeHint": "Rules that are switched on start work again",
+      "started": "Started by a rule"
+    },
+    "startFromNotice": "Start a new conversation with this",
+    "editChatTitle": "Edit mailbox channel \"{{name}}\"",
+    "editChatPrompt": "I want to change what mailbox channel \"{{name}}\" ({{id}}) receives. First explain in plain words what this app currently sends and when, then ask what I want to change before editing anything."
+  },
+  "clientUpdate": {
+    "message": "A new naru screen is ready.",
+    "reload": "Reload",
+    "later": "Later"
+  },
+  "welcomeTour": {
+    "skip": "Skip",
+    "previous": "Back",
+    "next": "Next",
+    "start": "Get started",
+    "welcome": {
+      "title": "Welcome to naru",
+      "body": "Tell it what you want done, and an AI on this computer (Claude, Gemini, Codex, etc.) does it for you.\nIt sums up what it did in plain words."
+    },
+    "sideBrowser": {
+      "title": "Web work in the side browser",
+      "body": "Say \"look up tomorrow's weather\" and your AI works the browser next to the chat itself. When a site needs you to sign in, it stops and tells you.\nOpen or close it with the globe button above the chat or {{shortcut}}."
+    },
+    "schedule": {
+      "title": "Later, daily, on its own",
+      "body": "Say \"tomorrow at 8 am\", \"every weekday\" or \"in 30 minutes\" and it schedules the work and does it then.\nSee and turn off what is scheduled under [Scheduled] at the top."
+    },
+    "flow": {
+      "title": "Everything at a glance in Flow",
+      "body": "See what is running, what waits for your answer and what is done, all on the Flow screen. You get a notification when work finishes or needs you."
+    },
+    "voiceAndTheme": {
+      "title": "Speak to it, make it yours",
+      "body": "Press {{voiceShortcut}} to dictate instead of typing (when a voice engine is ready).\nYou can also restyle naru's look and fonts in Settings › Theme, or ask with a photo or a few words."
+    },
+    "devices": {
+      "title": "Together across computers",
+      "body": "Install naru on your other computers too and see them all here.\nUse [Add a computer] in the computer button (top left, or Settings › Computer): ask naru, or do it yourself. Only devices on your own Tailscale account are linked."
+    },
+    "firstStep": {
+      "title": "Your first step",
+      "body": "Pick a folder to work in (a project) with [Pick a folder to work in] on the first screen.\nThen say what you want in a new chat. New to this? Start with \"tell me what is in this folder\"."
+    }
+  },
+  "firstSteps": {
+    "title": "Getting started",
+    "intro": "To hand naru some work, first pick a folder to work in. One in Documents or on the Desktop is fine.",
+    "introChat": "You picked a folder. Click it in the list on the left and say what you want done, like below.",
+    "pickFolder": "Pick a folder to work in",
+    "examplesTitle": "Try saying",
+    "examples": {
+      "files": "Tell me what is in this folder",
+      "web": "Look up tomorrow's weather in Seoul",
+      "schedule": "Every morning at 8, sum up my day"
+    },
+    "steps": {
+      "folder": "Pick a folder to work in",
+      "chat": "Have your first chat",
+      "devices": "Use it from your other computers or phone too (optional)"
+    }
+  }
+}

@@ -1,0 +1,52 @@
+// naru desktop (M17, docs/specs/side-view.md §15): what a computer's naru page may ask
+// of this app — only the real browser pane beside its conversation. The main process
+// checks that the sender is one of its computer views on that computer's origin.
+const { contextBridge, ipcRenderer } = require('electron');
+
+const on = (channel) => (callback) => {
+  const listener = (_event, payload) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
+
+contextBridge.exposeInMainWorld('naruDesktop', {
+  setLanguage: (language) => ipcRenderer.send('naru:language', language),
+  // naru (2026-11-27): the sidebar's computer button — the rail's list, switch, add and right-click menu.
+  computers: {
+    // 2: addAddress — a computer the page's naru added, into the app's list without switching to it.
+    // 3: refresh — follow the hub's list now (one-list: added, removed, renamed, role changed).
+    version: 3,
+    getState: () => ipcRenderer.invoke('naru-computers:get'),
+    onState: on('naru-computers:state'),
+    select: (hostId) => ipcRenderer.invoke('naru-computers:select', hostId),
+    menu: (hostId) => ipcRenderer.invoke('naru-computers:menu', hostId),
+    add: () => ipcRenderer.invoke('naru-computers:add'),
+    addAddress: (address) => ipcRenderer.invoke('naru-computers:add-address', address),
+    refresh: () => ipcRenderer.invoke('naru-computers:refresh'),
+  },
+  browserPane: {
+    // 3: openLink — a link opened as if on the page's computer (a terminal's sign-in link):
+    // the system browser here, its localhost return address carried to that computer.
+    // (2 had openWindow, an app window Google refused to sign in from.)
+    version: 3,
+    ensure: (options) => ipcRenderer.invoke('naru-browser:ensure', options),
+    attach: (options) => ipcRenderer.invoke('naru-browser:attach', options),
+    detach: (sessionId) => ipcRenderer.invoke('naru-browser:detach', sessionId),
+    setRect: (sessionId, rect) => ipcRenderer.send('naru-browser:rect', sessionId, rect),
+    open: (sessionId, url, options) => ipcRenderer.invoke('naru-browser:open', sessionId, url, options),
+    openLink: (options) => ipcRenderer.invoke('naru-browser:open-link', options),
+    nav: (sessionId, tabId, action, url) => ipcRenderer.invoke('naru-browser:nav', sessionId, tabId, action, url),
+    select: (sessionId, tabId) => ipcRenderer.invoke('naru-browser:select', sessionId, tabId),
+    close: (sessionId, tabId) => ipcRenderer.invoke('naru-browser:close', sessionId, tabId),
+    zoom: (sessionId, step) => ipcRenderer.invoke('naru-browser:zoom', sessionId, step),
+    viewport: (sessionId, mode) => ipcRenderer.invoke('naru-browser:viewport', sessionId, mode),
+    devtools: (sessionId) => ipcRenderer.invoke('naru-browser:devtools', sessionId),
+    annotate: (sessionId, on) => ipcRenderer.invoke('naru-browser:annotate', sessionId, on),
+    clearMemos: (sessionId) => ipcRenderer.invoke('naru-browser:clear-memos', sessionId),
+    removeMemo: (sessionId, number) => ipcRenderer.invoke('naru-browser:remove-memo', sessionId, number),
+    focus: (sessionId) => ipcRenderer.invoke('naru-browser:focus', sessionId),
+    capture: (sessionId) => ipcRenderer.invoke('naru-browser:capture', sessionId),
+    onState: on('naru-browser:state'),
+    onCommand: on('naru-browser:command'),
+  },
+});

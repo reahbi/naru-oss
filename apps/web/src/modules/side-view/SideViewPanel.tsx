@@ -1,0 +1,688 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ArrowLeft, Crosshair, Expand, Globe, Hand, Loader2, Maximize2, Minimize2, Plus, RotateCw, X } from 'lucide-react';
+
+import { Button } from '@/shared/ui';
+import { authenticatedFetch } from '@/shared/api';
+import { cn } from '@/shared/utils';
+import { BrowserLiveViewer, controlLabel, LiveStage, useBrowserLive } from '@/modules/browser-live';
+import DesktopBrowserPane from '@/modules/side-view/DesktopBrowserPane';
+import { browserPaneBridge } from '@/modules/side-view/desktopBrowser';
+import { SHORTCUT_LABEL } from '@/modules/side-view/useSideView';
+import {
+  fetchBrowserReadiness,
+  followAgain,
+  lastSceneUrl,
+  loadEntry,
+  navigateBrowser,
+  openBrowser,
+  pickTab,
+  prepareBrowser,
+  setOpen,
+  setWidth,
+  shownTab,
+  type BrowserReadiness,
+  type SideEntry,
+  type SideTab,
+} from '@/modules/side-view/sideViewStore';
+
+/**
+ * naru (M17, docs/specs/side-view.md §5.1): the side view — a column right of the
+ * chat for the session's own browser tabs, live: Aside tabs Claude or the Aside agent
+ * worked in, and naru Chrome tabs (Claude's, or ones the person opened here by typing
+ * an address — Claude reads those with its naru Chrome tools). Aside tabs are watch
+ * only until [내가 조작하기] (Claude's next browser call then waits); a naru Chrome
+ * tab the person opened is theirs to click and type in at once. It follows the tab
+ * last worked on until one is picked by hand.
+ */
+
+export const SIDE_MIN_WIDTH = 380;
+export const SIDE_DEFAULT_WIDTH = 500;
+/** With no width saved yet, the side view takes this share of the workspace (the page is easier to read). */
+const SIDE_DEFAULT_SHARE = 0.45;
+/** The chat keeps at least this much room. */
+const CHAT_MIN_WIDTH = 360;
+
+type Props = {
+  sessionId: string;
+  entry: SideEntry;
+  computerId: string | null;
+  computerName: string | null;
+};
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
+const browserLabel = (browser: string, t: (key: string) => string) => (browser === 'chrome' ? t('naruSideView.browser') : 'Aside');
+const sourceLabel = (browser: string, desktop: boolean, t: (key: string) => string) =>
+  (desktop && browser === 'chrome' ? t('naruSideView.claudeBrowser') : browserLabel(browser, t));
+
+export default function SideViewPanel({ sessionId, entry, computerId, computerName }: Props) {
+  const { t } = useTranslation('chat');
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [maxWidth, setMaxWidth] = useState<number | null>(null);
+  const [wide, setWide] = useState(false);
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  // [+]: a new browser tab is being opened (the start screen over the current tab).
+  const [starting, setStarting] = useState(false);
+
+  // Room left beside the chat.
+  useEffect(() => {
+    const parent = panelRef.current?.parentElement;
+    if (!parent) return undefined;
+    const update = () => setMaxWidth(Math.max(SIDE_MIN_WIDTH, parent.clientWidth - CHAT_MIN_WIDTH));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, []);
+
+  const workspace = maxWidth ? maxWidth + CHAT_MIN_WIDTH : null;
+  const saved = entry.width ?? (workspace ? Math.round(workspace * SIDE_DEFAULT_SHARE) : SIDE_DEFAULT_WIDTH);
+  const wanted = dragWidth ?? (wide && maxWidth ? Math.round((maxWidth + CHAT_MIN_WIDTH) * 0.62) : saved);
+  const width = Math.max(SIDE_MIN_WIDTH, maxWidth ? Math.min(wanted, maxWidth) : wanted);
+
+  const onResizeStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = width;
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    let latest = startWidth;
+    const move = (moveEvent: PointerEvent) => {
+      latest = Math.max(SIDE_MIN_WIDTH, Math.min(maxWidth ?? 4000, startWidth + (startX - moveEvent.clientX)));
+      setDragWidth(latest);
+    };
+    const up = () => {
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
+      setDragWidth(null);
+      setWide(false);
+      setWidth(sessionId, latest);
+    };
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', up);
+  };
+
+  const target = shownTab(entry);
+  const targetRow = entry.tabs.find((tab) => tab.id === target) ?? null;
+  // §15: in the desktop app the side view is a real browser; Claude's and the Aside agent's
+  // tabs (live frames) take over when they start working, and the switcher goes back.
+  const bridge = useMemo(() => browserPaneBridge(), []);
+  // naru Chrome tabs in the desktop app are leftovers (Claude now works in the real pane): only Aside work takes over.
+  const streamedWork = Boolean(targetRow && !targetRow.closed && targetRow.owner !== 'user' && (!bridge || targetRow.browser !== 'chrome'));
+  const [real, setReal] = useState(() => Boolean(bridge) && !streamedWork);
+  const seenTarget = useRef(target);
+  // Claude started working in the real pane: show it, whatever the switcher showed.
+  useEffect(() => bridge?.onState((state) => {
+    if (state.sessionId === sessionId && state.agent) setReal(true);
+  }), [bridge, sessionId]);
+  useEffect(() => {
+    if (seenTarget.current === target) return;
+    seenTarget.current = target;
+    if (bridge && entry.follow && streamedWork) setReal(false);
+  }, [bridge, target, entry.follow, streamedWork]);
+  // A new connection for a new tab browser or a [다시 연결]; tab changes inside one browser go by switchTab.
+  const [nonce, setNonce] = useState(0);
+  const browsers = useMemo(() => [...new Set(entry.tabs.filter((tab) => !tab.closed).map((tab) => tab.browser))], [entry.tabs]);
+  const close = () => setOpen(sessionId, false);
+  const toggleWide = () => setWide((value) => !value);
+  const tools = (
+    <PanelTools
+      wide={wide}
+      onWide={() => setWide((value) => !value)}
+      onNew={bridge ? () => setReal(true) : () => setStarting(true)}
+      onClose={close}
+    />
+  );
+  const showSwitcher = bridge ? browsers.length > 0 : browsers.length > 1 && Boolean(targetRow);
+  const switcher = showSwitcher ? (
+    <div className="inline-flex shrink-0 rounded-md bg-muted p-0.5 text-[11px]" data-naru="side-view-source">
+      {bridge && (
+        <button
+          type="button"
+          className={cn('rounded px-2 py-0.5', real ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground')}
+          onClick={() => setReal(true)}
+          data-naru="side-view-source-real"
+        >
+          {t('naruSideView.browser')}
+        </button>
+      )}
+      {browsers.map((browser) => (
+        <button
+          key={browser}
+          type="button"
+          className={cn('rounded px-2 py-0.5', !real && targetRow?.browser === browser ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground')}
+          onClick={() => {
+            const newest = entry.tabs.find((tab) => tab.browser === browser && !tab.closed);
+            if (newest) pickTab(sessionId, newest.id);
+            setReal(false);
+          }}
+        >
+          {sourceLabel(browser, Boolean(bridge), t)}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
+  let body: ReactNode;
+  if (bridge && (real || !target)) {
+    body = (
+      <DesktopBrowserPane
+        bridge={bridge}
+        sessionId={sessionId}
+        computerId={computerId}
+        computerName={computerName}
+        panelTools={<PanelTools wide={wide} onWide={toggleWide} onClose={close} />}
+        onToggleSide={close}
+        onToggleWide={toggleWide}
+        switcher={switcher}
+      />
+    );
+  } else if (starting || !target) {
+    body = (
+      <BrowserStart
+        sessionId={sessionId}
+        computerName={computerName}
+        tools={tools}
+        onCancel={target ? () => setStarting(false) : null}
+        onOpened={() => {
+          setStarting(false);
+          setNonce((value) => value + 1);
+        }}
+      />
+    );
+  } else if (targetRow?.closed) {
+    body = <ClosedScene sessionId={sessionId} entry={entry} tools={tools} switcher={switcher} onNew={() => setStarting(true)} />;
+  } else {
+    body = (
+      <SideLive
+        key={`${sessionId}:${targetRow?.browser ?? 'aside'}:${nonce}`}
+        sessionId={sessionId}
+        entry={entry}
+        target={target}
+        targetRow={targetRow}
+        computerId={computerId}
+        computerName={computerName}
+        tools={tools}
+        switcher={switcher}
+        onReconnect={() => setNonce((value) => value + 1)}
+      />
+    );
+  }
+
+  return (
+    <aside
+      ref={panelRef}
+      className="relative flex h-full min-h-0 shrink-0 flex-col border-l border-border bg-background"
+      style={{ width }}
+      data-naru="side-view"
+      aria-label={t('naruSideView.title')}
+    >
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t('naruSideView.resize')}
+        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-primary/20"
+        onPointerDown={onResizeStart}
+        onDoubleClick={() => setWide((value) => !value)}
+      />
+      {body}
+    </aside>
+  );
+}
+
+/** The header's right-hand buttons: new browser tab, wide, close. */
+function PanelTools({ wide, onWide, onNew, onClose }: { wide: boolean; onWide: () => void; onNew?: () => void; onClose: () => void }) {
+  const { t } = useTranslation('chat');
+  return (
+    <>
+      {onNew && (
+        <Button type="button" size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={onNew} aria-label={t('naruSideView.newBrowserTab')} title={t('naruSideView.newBrowserTabHint')} data-naru="side-view-new">
+          <Plus className="h-4 w-4" />
+        </Button>
+      )}
+      <Button type="button" size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={onWide} aria-label={wide ? t('naruSideView.normalWidth') : t('naruSideView.wideView')} title={wide ? t('naruSideView.normalWidth') : t('naruSideView.wideView')} data-naru="side-view-wide">
+        {wide ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="h-7 w-7 p-0"
+        onClick={onClose}
+        aria-label={t('naruSideView.close')}
+        title={t('naruSideView.closeHint', { shortcut: SHORTCUT_LABEL })}
+        data-naru="side-view-close"
+      >
+        <X className="h-4 w-4" />
+      </Button>
+    </>
+  );
+}
+
+function Header({ children, tools }: { children: ReactNode; tools: ReactNode }) {
+  return (
+    <header className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2">
+      <Globe className="h-4 w-4 shrink-0 text-muted-foreground" />
+      {children}
+      <span className="flex-1" />
+      {tools}
+    </header>
+  );
+}
+
+/**
+ * Opening a browser by hand: on a computer where naru Chrome is not ready yet, one
+ * button turns it on and installs it; then an address opens a tab this conversation
+ * owns, which Claude can read.
+ */
+function BrowserStart({ sessionId, computerName, tools, onCancel, onOpened }: {
+  sessionId: string;
+  computerName: string | null;
+  tools: ReactNode;
+  onCancel: (() => void) | null;
+  onOpened: () => void;
+}) {
+  const { t } = useTranslation('chat');
+  const [readiness, setReadiness] = useState<BrowserReadiness | null>(null);
+  const [busy, setBusy] = useState<'prepare' | 'open' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [address, setAddress] = useState('');
+
+  useEffect(() => {
+    let live = true;
+    fetchBrowserReadiness(sessionId).then((value) => { if (live) setReadiness(value); }).catch((reason: Error) => { if (live) setError(reason.message); });
+    return () => { live = false; };
+  }, [sessionId]);
+
+  const prepare = async () => {
+    setBusy('prepare');
+    setError(null);
+    try {
+      setReadiness(await prepareBrowser(sessionId));
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const open = async (event?: FormEvent) => {
+    event?.preventDefault();
+    setBusy('open');
+    setError(null);
+    try {
+      await openBrowser(sessionId, address.trim() || null);
+      onOpened();
+    } catch (reason) {
+      setError((reason as Error).message === 'browser_not_ready' ? t('naruSideView.browserNotReady') : (reason as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" data-naru="side-view-start">
+      <Header tools={tools}>
+        <span className="text-sm font-medium">{t('naruSideView.browser')}</span>
+        {onCancel && (
+          <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={onCancel}>{t('naruSideView.backToLive')}</Button>
+        )}
+      </Header>
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+        {!readiness && !error ? (
+          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        ) : readiness && !readiness.ready ? (
+          <>
+            <p className="max-w-xs text-sm text-muted-foreground">
+              {readiness.chromeFound
+                ? (computerName ? t('naruSideView.needPrepareOn', { computer: computerName }) : t('naruSideView.needPrepare'))
+                : (computerName ? t('naruSideView.chromeMissingOn', { computer: computerName }) : t('naruSideView.chromeMissing'))}
+            </p>
+            {readiness.chromeFound && (
+              <Button type="button" onClick={prepare} disabled={busy !== null} className="gap-2" data-naru="side-view-prepare">
+                {busy === 'prepare' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Globe className="h-4 w-4" />}
+                {busy === 'prepare' ? t('naruSideView.preparing') : t('naruSideView.prepareButton')}
+              </Button>
+            )}
+          </>
+        ) : readiness ? (
+          <form onSubmit={open} className="flex w-full max-w-sm flex-col gap-3">
+            <p className="text-sm text-muted-foreground">{t('naruSideView.startPrompt')}</p>
+            <input
+              autoFocus
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+              placeholder={t('naruSideView.addressPlaceholder')}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+              data-naru="side-view-address"
+            />
+            <Button type="submit" disabled={busy !== null} className="gap-2" data-naru="side-view-open">
+              {busy === 'open' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {address.trim() ? t('naruSideView.openAddress') : t('naruSideView.openBlank')}
+            </Button>
+          </form>
+        ) : null}
+        {error && <p className="max-w-xs text-xs text-destructive">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The tab shown is closed (Claude's Aside tabs close when its Aside connection ends):
+ * the last still the server kept, dimmed, with a line saying so.
+ */
+function ClosedScene({ sessionId, entry, tools, switcher, onNew }: { sessionId: string; entry: SideEntry; tools: ReactNode; switcher: ReactNode; onNew: () => void }) {
+  const { t } = useTranslation('chat');
+  const [url, setUrl] = useState<string | null>(null);
+  const sceneAt = entry.lastScene?.at ?? null;
+  useEffect(() => {
+    if (!sceneAt) return undefined;
+    let revoked = false;
+    let objectUrl: string | null = null;
+    void authenticatedFetch(lastSceneUrl(sessionId)).then(async (response) => {
+      if (!response.ok || revoked) return;
+      objectUrl = URL.createObjectURL(await response.blob());
+      if (revoked) URL.revokeObjectURL(objectUrl);
+      else setUrl(objectUrl);
+    }).catch(() => undefined);
+    return () => {
+      revoked = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [sessionId, sceneAt]);
+  const openTabs = entry.tabs.filter((tab) => !tab.closed);
+  const text = openTabs.length > 0
+    ? t('naruSideView.tabClosedMore')
+    : t('naruSideView.workEnded');
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" data-naru="side-view-closed">
+      <Header tools={tools}>
+        <span className="text-sm font-medium">{browserLabel(entry.tabs[0]?.browser ?? 'aside', t)}</span>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground" data-naru="side-view-status" data-status="closed">
+          <span className="h-1.5 w-1.5 rounded-full bg-current" />{t('naruSideView.status.closed')}
+        </span>
+        {switcher}
+      </Header>
+      <div className="relative m-2 flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md border border-border bg-muted/40">
+        {url ? <img src={url} alt="" className="max-h-full max-w-full rounded-md opacity-40" data-naru="side-view-last-scene" /> : null}
+        <div className="absolute inset-0 flex items-center justify-center p-4 text-center">
+          <div className="flex flex-col items-center gap-2 rounded-md bg-background/90 px-3 py-2 text-sm shadow">
+            <span>{text}</span>
+            {url ? <span className="text-xs text-muted-foreground">{t('naruSideView.lastScene')}</span> : null}
+            <Button type="button" size="sm" variant="secondary" className="h-7 gap-1 text-xs" onClick={onNew}>
+              <Plus className="h-3.5 w-3.5" />{t('naruSideView.newBrowserTab')}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type Status = { key: 'claude' | 'agent' | 'mine' | 'other' | 'idle' | 'closed'; labelKey: string };
+
+function statusOf(state: ReturnType<typeof useBrowserLive>['state'], owner: SideTab['owner'] | null, closed: boolean): Status {
+  if (closed) return { key: 'closed', labelKey: 'naruSideView.status.closed' };
+  const label = controlLabel(state.control, state.you);
+  if (label.mine) return { key: 'mine', labelKey: owner === 'user' ? 'naruSideView.status.mineViewing' : 'naruSideView.status.mine' };
+  if (state.control?.holder === 'user') return { key: 'other', labelKey: 'naruSideView.status.other' };
+  if (state.control?.holder === 'agent') return owner === 'agent' ? { key: 'agent', labelKey: 'naruSideView.status.agent' } : { key: 'claude', labelKey: 'naruSideView.status.claude' };
+  return { key: 'idle', labelKey: 'naruSideView.status.idle' };
+}
+
+const STATUS_CLASS: Record<Status['key'], string> = {
+  claude: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+  agent: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+  mine: 'bg-primary/10 text-primary',
+  other: 'bg-muted text-muted-foreground',
+  idle: 'bg-muted text-muted-foreground',
+  closed: 'bg-muted text-muted-foreground',
+};
+
+type LiveProps = {
+  sessionId: string;
+  entry: SideEntry;
+  target: string;
+  targetRow: SideTab | null;
+  computerId: string | null;
+  computerName: string | null;
+  tools: ReactNode;
+  switcher: ReactNode;
+  onReconnect: () => void;
+};
+
+function SideLive({ sessionId, entry, target, targetRow, computerId, computerName, tools, switcher, onReconnect }: LiveProps) {
+  const { t } = useTranslation('chat');
+  const browser = targetRow?.browser === 'chrome' ? 'chrome' : 'aside';
+  const own = targetRow?.owner === 'user';
+  // The tab this connection opened with; later tabs of the same browser are reached by switchTab.
+  const [hint] = useState(target);
+  const { state, send } = useBrowserLive({ open: true, computerId, sessionId, tabHint: hint, browser, side: true, quality: 45 });
+  const label = controlLabel(state.control, state.you);
+  const mine = label.mine;
+
+  // Follow: move the open connection to the tab Claude or the agent worked on.
+  useEffect(() => {
+    if (state.phase !== 'ready' || !state.tab || state.tab.id === target) return;
+    if (state.tabs.some((tab) => tab.id === target)) send({ type: 'switchTab', id: target });
+  }, [state.phase, state.tab, state.tabs, target, send]);
+
+  // A naru Chrome tab the person opened here is theirs to click at once (Claude does not wait for it).
+  useEffect(() => {
+    if (!own || state.phase !== 'ready' || state.tab?.id !== target) return;
+    if (state.control?.holder === 'user') return;
+    send({ type: 'take', soft: true });
+  }, [own, state.phase, state.tab?.id, state.control?.holder, target, send]);
+
+  // The tab this connection showed closed, and another open one exists: reconnect to it.
+  const tabGone = state.error?.code === 'tab_gone' || Boolean(targetRow?.closed);
+  // The computer said the tab is gone (Claude's Aside tab closed with its connection): read the
+  // session's tabs again, which marks it closed, so the panel says so instead of a still frame.
+  useEffect(() => {
+    if (state.error?.code === 'tab_gone') void loadEntry(sessionId);
+  }, [state.error?.code, sessionId]);
+  const openTabs = useMemo(() => entry.tabs.filter((tab) => !tab.closed), [entry.tabs]);
+  const reconnectedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (state.phase !== 'closed') return;
+    if (target !== hint && reconnectedFor.current !== target) {
+      reconnectedFor.current = target;
+      onReconnect();
+    }
+  }, [state.phase, target, hint, onReconnect]);
+
+  // The address bar (naru Chrome): what the page shows unless the person is typing.
+  const [address, setAddress] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [navError, setNavError] = useState<string | null>(null);
+  const shownUrl = state.tab?.url || '';
+  const go = async (action: { url?: string; back?: boolean; reload?: boolean }) => {
+    if (!state.tab) return;
+    setNavError(null);
+    try {
+      await navigateBrowser(sessionId, state.tab.id, action);
+    } catch (reason) {
+      setNavError((reason as Error).message);
+    }
+  };
+
+  // (M17) A naru Chrome tab the person opened lays its page out at the stage's size, so text shows at its real size.
+  const resizeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSize = useRef<{ width: number; height: number } | null>(null);
+  const phaseRef = useRef(state.phase);
+  useEffect(() => {
+    phaseRef.current = state.phase;
+  });
+  const wantedSize = useRef<{ width: number; height: number } | null>(null);
+  const sendSize = () => {
+    if (resizeTimer.current) clearTimeout(resizeTimer.current);
+    resizeTimer.current = setTimeout(() => {
+      resizeTimer.current = null;
+      const next = wantedSize.current;
+      const last = lastSize.current;
+      if (!next || phaseRef.current !== 'ready') return;
+      if (last && Math.abs(last.width - next.width) < 8 && Math.abs(last.height - next.height) < 8) return;
+      lastSize.current = next;
+      send({ type: 'resize', ...next });
+    }, 300);
+  };
+  const fitPage = (width: number, height: number) => {
+    if (!own || browser !== 'chrome') return;
+    wantedSize.current = { width: Math.max(360, Math.min(1920, width - 2)), height: Math.max(300, Math.min(1600, height - 2)) };
+    sendSize();
+  };
+  // A new connection (or the first one) sends its size once it is ready.
+  useEffect(() => {
+    if (state.phase !== 'ready') return;
+    lastSize.current = null;
+    sendSize();
+  }, [state.phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => {
+    if (resizeTimer.current) clearTimeout(resizeTimer.current);
+  }, []);
+  const [big, setBig] = useState(false);
+
+  const status = statusOf(state, targetRow?.owner ?? null, tabGone && state.phase === 'closed');
+  const machine = state.machine || computerName || '';
+  const title = state.tab?.title || (shownUrl ? hostOf(shownUrl) : '');
+  const sessionTabs = state.tabs;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Header tools={tools}>
+        <span className="shrink-0 text-sm font-medium">{browserLabel(browser, t)}</span>
+        {machine && <span className="hidden shrink-0 text-xs text-muted-foreground xl:inline">· {machine}</span>}
+        <span className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px]', STATUS_CLASS[status.key])} data-naru="side-view-status" data-status={status.key}>
+          <span className={cn('h-1.5 w-1.5 rounded-full bg-current', status.key === 'claude' || status.key === 'agent' ? 'animate-pulse' : '')} />
+          {t(status.labelKey)}
+        </span>
+        {switcher}
+        <Button type="button" size="sm" variant="ghost" className="h-7 w-7 shrink-0 p-0" onClick={() => setBig(true)} aria-label={t('naruSideView.expand')} title={t('naruSideView.expandHint')} disabled={state.phase !== 'ready'} data-naru="side-view-big">
+          <Expand className="h-3.5 w-3.5" />
+        </Button>
+      </Header>
+      <BrowserLiveViewer
+        open={big}
+        onClose={() => setBig(false)}
+        computerId={computerId}
+        computerName={computerName}
+        sessionId={sessionId}
+        tabHint={state.tab?.id ?? target}
+        browser={browser}
+        side
+      />
+
+      <div className="flex min-w-0 items-center gap-1 px-2 py-1.5">
+        {browser === 'chrome' ? (
+          <>
+            <Button type="button" size="sm" variant="ghost" className="h-7 w-7 shrink-0 p-0" onClick={() => go({ back: true })} aria-label={t('naruSideView.back')} title={t('naruSideView.back')} disabled={state.phase !== 'ready'}>
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </Button>
+            <Button type="button" size="sm" variant="ghost" className="h-7 w-7 shrink-0 p-0" onClick={() => go({ reload: true })} aria-label={t('naruSideView.reload')} title={t('naruSideView.reload')} disabled={state.phase !== 'ready'}>
+              <RotateCw className="h-3.5 w-3.5" />
+            </Button>
+            <form
+              className="min-w-0 flex-1"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const value = address.trim();
+                setEditing(false);
+                if (value) void go({ url: value });
+                (document.activeElement as HTMLElement | null)?.blur();
+              }}
+            >
+              <input
+                value={editing ? address : shownUrl}
+                onFocus={() => { setAddress(shownUrl); setEditing(true); }}
+                onBlur={() => setEditing(false)}
+                onChange={(event) => setAddress(event.target.value)}
+                placeholder={t('naruSideView.urlPlaceholder')}
+                className="h-7 w-full min-w-0 rounded-full bg-muted px-3 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary"
+                data-naru="side-view-url"
+                title={shownUrl}
+              />
+            </form>
+          </>
+        ) : (
+          <div className="flex h-7 min-w-0 flex-1 items-center rounded-full bg-muted px-3 text-xs text-muted-foreground" title={shownUrl}>
+            <span className="truncate" data-naru="side-view-url">{shownUrl || title || ' '}</span>
+          </div>
+        )}
+        {state.phase === 'closed' && !tabGone && (
+          <Button type="button" size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={onReconnect} aria-label={t('naruSideView.reconnect')} title={t('naruSideView.reconnect')}>
+            <RotateCw className="h-3.5 w-3.5" />
+          </Button>
+        )}
+      </div>
+
+      <LiveStage
+        state={state}
+        send={send}
+        mine={mine}
+        active
+        className={cn('mx-2 mb-2 rounded-md border bg-muted/40', mine && !own ? 'border-primary ring-1 ring-primary' : 'border-border')}
+        overlay={tabGone && state.phase === 'closed' ? (
+          <div className="rounded-md bg-background/90 px-3 py-2 text-sm shadow">
+            {openTabs.length > 0
+              ? t('naruSideView.tabClosedMore')
+              : t('naruSideView.tabClosed')}
+          </div>
+        ) : null}
+        emptyText={tabGone ? t('naruSideView.tabClosed') : null}
+        watchHint={t('naruSideView.watchOnly')}
+        onStageSize={own && browser === 'chrome' ? fitPage : undefined}
+      />
+
+      <footer className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2">
+        {state.phase === 'ready' && !tabGone && !own && (mine ? (
+          <Button type="button" size="sm" className="h-8 gap-1.5" onClick={() => send({ type: 'cede' })} data-naru="side-view-cede">
+            <Hand className="h-3.5 w-3.5" />{t('naruSideView.cede')}
+          </Button>
+        ) : (
+          <Button type="button" size="sm" variant="secondary" className="h-8 gap-1.5" onClick={() => send({ type: 'take' })} disabled={state.control?.holder === 'user'} data-naru="side-view-take">
+            <Hand className="h-3.5 w-3.5" />{t('naruSideView.take')}
+          </Button>
+        ))}
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          {navError
+            ? navError
+            : state.error && state.phase !== 'closed' && state.error.code !== 'tab_gone'
+              ? state.error.message
+              : own
+                ? t('naruSideView.ownHint')
+                : mine
+                  ? t('naruSideView.mineHint')
+                  : t('naruSideView.watchHint')}
+        </span>
+        {!entry.follow && (
+          <Button type="button" size="sm" variant="ghost" className="h-8 gap-1 text-xs" onClick={() => followAgain(sessionId)} data-naru="side-view-follow">
+            <Crosshair className="h-3.5 w-3.5" />{t('naruSideView.follow')}
+          </Button>
+        )}
+        {sessionTabs.length > 1 && (
+          <select
+            className="h-8 max-w-48 truncate rounded-md border border-input bg-background px-2 text-xs"
+            value={state.tab?.id ?? ''}
+            onChange={(event) => pickTab(sessionId, event.target.value)}
+            aria-label={t('naruSideView.tabs')}
+            data-naru="side-view-tabs"
+          >
+            {sessionTabs.map((tab) => (
+              <option key={tab.id} value={tab.id}>{tab.title || hostOf(tab.url) || tab.id}</option>
+            ))}
+          </select>
+        )}
+      </footer>
+    </div>
+  );
+}

@@ -1,0 +1,66 @@
+/* naru desktop rail: CloudCLI's sidebar palette (light/dark). */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f5f1;
+  --border: #e6e3dc;
+  --fg: #1f1f1f;
+  --muted: #8a8780;
+  --button: #ffffff;
+  --primary: #2563eb;
+  --ok: #10b981;
+  --warn: #f59e0b;
+  --danger: #ef4444;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1b1b1a; --border: #2c2b29; --fg: #ececec; --muted: #8f8b84; --button: #262624; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px -apple-system, "Segoe UI", system-ui, sans-serif; }
+#rail { position: fixed; inset: 0 auto 0 0; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0; border-right: 1px solid var(--border); -webkit-app-region: drag; }
+#hosts { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.rail-button { -webkit-app-region: no-drag; position: relative; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--border); background: var(--button); color: var(--fg); font-weight: 600; font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.rail-button:hover { border-color: var(--muted); }
+.rail-button.active { border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 30%, transparent); }
+.rail-button .dot { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--bg); background: var(--muted); }
+.rail-button .dot.online { background: var(--ok); }
+.rail-button .badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--warn); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.rail-button .mode { position: absolute; bottom: 2px; font-size: 8px; font-weight: 600; letter-spacing: .02em; color: var(--warn); }
+.rail-button.local-mode { padding-bottom: 8px; }
+.reconnect { -webkit-app-region: no-drag; width: 48px; padding: 3px 0; border-radius: 8px; border: 1px solid var(--warn); background: transparent; color: var(--warn); font: 600 10px -apple-system, "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+.reconnect[hidden] { display: none; }
+.rail-button.add { margin-top: auto; font-size: 20px; font-weight: 400; color: var(--muted); }
+#add-panel, #rename-panel { position: fixed; inset: 0 0 0 64px; display: flex; align-items: center; justify-content: center; }
+#add-panel[hidden], #rename-panel[hidden] { display: none; }
+#add-form, #rename-form { width: min(420px, 90%); background: var(--button); border: 1px solid var(--border); border-radius: 12px; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,.08); }
+#add-form h1, #rename-form h1 { margin: 0 0 6px; font-size: 16px; }
+#add-form p, #rename-form p { margin: 0 0 12px; color: var(--muted); line-height: 1.45; }
+#add-form input, #rename-form input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; }
+#add-error, #rename-error { color: var(--danger); min-height: 1em; margin-top: 8px !important; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }
+.actions button { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); font: inherit; cursor: pointer; }
+.actions .primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+.actions .secondary { background: transparent; color: var(--fg); }
+
+/* 수묵: each computer is a seal with its name under it. The look is read from the open page (rail.js). */
+@font-face { font-family: "Rail Seal"; src: url("rail-seal.woff2") format("woff2"); font-weight: 700; }
+.rail-button .caption { display: none; }
+:root[data-naru-ui="sumuk"] { color-scheme: light; --bg: #e0d8c6; --border: #d8d0bf; --fg: #1f1d1a; --muted: #665f55; --button: #f3efe5; --primary: #2a2825; --on-primary: #f3efe5; --seal: #3c3833; --seal-line: #a79f90; --seal-off: #8f887a; --ok: #2a7558; --warn: #b08522; --danger: #7e3a30; }
+:root[data-naru-ui="sumuk"].dark { color-scheme: dark; --bg: #0c0b0a; --border: #2f2c27; --fg: #ede6d6; --muted: #a69d8c; --button: #171614; --primary: #d3cbb9; --on-primary: #171614; --seal: #d3cbb9; --seal-line: #6b6457; --seal-off: #6f695e; --ok: #6dbe9a; --warn: #d6a94a; --danger: #d59a8f; }
+:root[data-naru-ui="sumuk"] #rail { gap: 14px; padding: 18px 0 12px; }
+:root[data-naru-ui="sumuk"] #hosts { gap: 14px; }
+:root[data-naru-ui="sumuk"] #hosts .rail-button { width: 60px; height: auto; min-height: 62px; padding: 0; flex-direction: column; justify-content: flex-start; gap: 3px; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--muted); font: 400 11px/16px -apple-system, "Segoe UI", system-ui, sans-serif; }
+:root[data-naru-ui="sumuk"] .rail-button .seal { position: relative; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--seal-line); border-radius: 0; color: var(--seal); font: 700 21px/1 "Rail Seal", "Apple SD Gothic Neo", "Malgun Gothic", serif; }
+:root[data-naru-ui="sumuk"] .rail-button .caption { display: block; max-width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:root[data-naru-ui="sumuk"] .rail-button:hover .seal { border-color: var(--primary); }
+:root[data-naru-ui="sumuk"] .rail-button.offline .seal { border-color: var(--seal-off); color: var(--seal-off); }
+:root[data-naru-ui="sumuk"] .rail-button .dot:not(.online) { background: var(--seal-off); }
+:root[data-naru-ui="sumuk"] .rail-button .dot.online { background: var(--ok); }
+:root[data-naru-ui="sumuk"] .rail-button.active .seal { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+:root[data-naru-ui="sumuk"] .rail-button .dot { right: -4px; bottom: -4px; width: 10px; height: 10px; }
+:root[data-naru-ui="sumuk"] .rail-button .badge { border-radius: 3px; background: var(--primary); color: var(--on-primary); font: 600 11px/18px -apple-system, "Segoe UI", system-ui, sans-serif; }
+:root[data-naru-ui="sumuk"] .rail-button.active .badge { border: 1px solid var(--primary); background: var(--button); color: var(--fg); line-height: 16px; }
+:root[data-naru-ui="sumuk"] .rail-button .mode { bottom: -1px; color: inherit; font: 600 8px/10px -apple-system, "Segoe UI", system-ui, sans-serif; }
+:root[data-naru-ui="sumuk"] .rail-button.local-mode .seal { padding-bottom: 8px; font-size: 17px; }
+:root[data-naru-ui="sumuk"] .rail-button.add { width: 40px; height: 40px; border: 2px solid var(--seal-line); border-radius: 0; background: none; color: var(--muted); }
+:root[data-naru-ui="sumuk"] .rail-button.add:hover { border-color: var(--primary); }
+:root[data-naru-ui="sumuk"] .actions .primary { color: var(--on-primary); }

@@ -1,0 +1,6 @@
+{
+  "name": "naru-preview",
+  "version": "1.0.0",
+  "description": "naru side view: start a project's test server (asking which one when there are several) and show it in the side browser.",
+  "author": { "name": "naru" }
+}

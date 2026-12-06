@@ -1,0 +1,26 @@
+node_modules
+.env
+*.log
+.DS_Store
+# build output (web)
+apps/web/dist/
+apps/web/dist-server/
+apps/web/.desktop-build/
+# pristine upstream clone for diffing (scripts/cloudcli-upstream.sh)
+vendor/
+# local verification screenshots (may contain private session content)
+artifacts/
+# secrets and local databases (never commit)
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+*.db
+*.pem
+*.p12
+*.key
+# Python bytecode (scripts/voice)
+__pycache__/
+*.pyc
+# per-machine Claude Code settings
+.claude/settings.local.json

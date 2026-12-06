@@ -1,0 +1,247 @@
+// naru (M11 W6, docs/specs/everyday-flow.md §5.4): every schedule on every computer —
+// "대기" and "못 보냄(최근 7일)" — opened from the sidebar's "예약 n" or the chat header chip.
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { AlertTriangle, Bot, Clock, Plus, Repeat, User, X } from 'lucide-react';
+
+import { api } from '@/shared/api';
+import type { ScheduledMessage } from '@/shared/types';
+import { Button, Dialog, DialogContent, DialogTitle } from '@/shared/ui';
+import { cn } from '@/shared/utils';
+import ComputerChip from '@/modules/hub/ComputerChip';
+import {
+  formatRepeatLabel,
+  formatScheduleWhen,
+  groupSchedules,
+  scheduleCreator,
+  scheduleTitle,
+} from '@/modules/schedules/scheduleFormat';
+import { announceSchedulesChanged, refreshAllSchedules } from '@/modules/schedules/schedulesStore';
+import ScheduleForm from '@/modules/schedules/ScheduleForm';
+import { useSchedules } from '@/modules/schedules/useSchedules';
+
+type SchedulesPanelProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+/** "나" or "Claude": who set it, as a small mark on the row. */
+export function ScheduleCreatorMark({ message, className }: { message: Pick<ScheduledMessage, 'createdBy'>; className?: string }) {
+  const { t } = useTranslation('chat');
+  const creator = scheduleCreator(message);
+  const label = creator === 'claude'
+    ? t('schedule.by.claude', { defaultValue: 'Claude' })
+    : t('schedule.by.user', { defaultValue: 'Me' });
+  const Icon = creator === 'claude' ? Bot : User;
+  return (
+    <span
+      data-naru="schedule-creator"
+      data-creator={creator}
+      title={creator === 'claude'
+        ? t('schedule.by.claudeTitle', { defaultValue: 'Set by Claude' })
+        : t('schedule.by.userTitle', { defaultValue: 'Set by you' })}
+      className={cn(
+        'inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-px text-[10px] leading-none',
+        creator === 'claude' ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground',
+        className,
+      )}
+    >
+      <Icon className="h-2.5 w-2.5" aria-hidden />
+      {label}
+    </span>
+  );
+}
+
+function ScheduleRow({ message, now, onOpen, onEdit }: { message: ScheduledMessage; now: Date; onOpen: (message: ScheduledMessage) => void; onEdit: (message: ScheduledMessage) => void }) {
+  const { t, i18n } = useTranslation('chat');
+  const [busy, setBusy] = useState(false);
+  const isMissed = message.status === 'missed';
+  const when = formatScheduleWhen(isMissed ? (message.missedAt ?? message.scheduledFor) : message.scheduledFor, now, i18n.language, t);
+  const rule = formatRepeatLabel(message, t);
+  // A repeat that missed its last slot stays pending (it moved on) but says so.
+  const missedLast = !isMissed && message.missedAt
+    ? formatScheduleWhen(message.missedAt, now, i18n.language, t)
+    : null;
+  const sessionTitle = message.sessionTitle || t('schedule.untitledSession', { defaultValue: 'Untitled session' });
+  const cancelLabel = isMissed
+    ? t('schedule.dismissMissed', { defaultValue: 'Dismiss' })
+    : t('schedule.cancelShort', { defaultValue: 'Cancel' });
+
+  const paused = Boolean(message.pausedAt);
+  const canPause = message.status === 'pending' && Boolean(rule);
+  const actionClass = 'shrink-0 rounded-md border border-border/60 px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50';
+
+  const togglePause = async () => {
+    setBusy(true);
+    try {
+      await api.scheduledMessages.setPaused(message.id, !paused);
+    } catch (error) {
+      console.error('Failed to pause a schedule:', error);
+    }
+    announceSchedulesChanged();
+    setBusy(false);
+  };
+
+  const cancel = async () => {
+    setBusy(true);
+    try {
+      // On the hub this reaches the computer that owns the row (hub.aggregate remembers it).
+      await api.scheduledMessages.cancel(message.id);
+    } catch (error) {
+      console.error('Failed to cancel scheduled message:', error);
+    }
+    announceSchedulesChanged();
+    setBusy(false);
+  };
+
+  return (
+    <li
+      data-naru="schedule-row"
+      data-schedule-id={message.id}
+      data-status={message.status}
+      data-paused={paused || undefined}
+      className={cn('flex items-start gap-2 rounded-lg px-2 py-2 hover:bg-accent/40', (isMissed || paused) && 'opacity-75')}
+    >
+      {isMissed
+        ? <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden />
+        : rule
+          ? <Repeat className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          : <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <p className="min-w-0 truncate text-sm font-medium text-foreground" title={message.content} data-naru="schedule-title">{scheduleTitle(message)}</p>
+          <ScheduleCreatorMark message={message} className="ml-auto" />
+        </div>
+        <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="shrink-0 tabular-nums" data-naru="schedule-when">{when}</span>
+          {rule && <span className="truncate" data-naru="schedule-rule">· {rule}</span>}
+          {message.maxRuns ? <span className="shrink-0 tabular-nums">· {t('schedule.runsLeft', { done: message.runCount ?? 0, max: message.maxRuns, defaultValue: '{{done}}/{{max}} runs' })}</span> : null}
+          {paused && <span className="shrink-0 font-medium text-amber-700 dark:text-amber-400" data-naru="schedule-paused">· {t('schedule.paused', { defaultValue: 'Paused' })}</span>}
+        </div>
+        {isMissed && (
+          <p className="text-[11px] text-amber-700 dark:text-amber-400">
+            {t('schedule.missedReason', { defaultValue: 'The computer was off' })}
+          </p>
+        )}
+        {missedLast && (
+          <p className="text-[11px] text-amber-700 dark:text-amber-400">
+            {t('schedule.missedLast', { when: missedLast, defaultValue: 'Missed {{when}} — the computer was off' })}
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={() => onOpen(message)}
+          className="mt-0.5 flex max-w-full items-center gap-1 text-left text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+          data-naru="schedule-open-session"
+        >
+          <ComputerChip name={message.computerName} />
+          <span className="truncate">{sessionTitle}</span>
+          {message.projectName && <span className="shrink-0 truncate opacity-70">· {message.projectName}</span>}
+        </button>
+      </div>
+      {canPause && (
+        <button type="button" onClick={() => void togglePause()} disabled={busy} className={actionClass} data-naru="schedule-pause">
+          {paused ? t('schedule.resume', { defaultValue: 'Resume' }) : t('schedule.pause', { defaultValue: 'Pause' })}
+        </button>
+      )}
+      {message.status === 'pending' && (
+        <button type="button" onClick={() => onEdit(message)} disabled={busy} className={actionClass} data-naru="schedule-edit">
+          {t('schedule.edit', { defaultValue: 'Edit' })}
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => void cancel()}
+        disabled={busy}
+        className={actionClass}
+        data-naru="schedule-cancel"
+      >
+        {busy ? <X className="h-3 w-3 animate-pulse" aria-hidden /> : cancelLabel}
+      </button>
+    </li>
+  );
+}
+
+export default function SchedulesPanel({ open, onOpenChange }: SchedulesPanelProps) {
+  const { t } = useTranslation('chat');
+  const navigate = useNavigate();
+  const { rows, loaded } = useSchedules();
+  const [now, setNow] = useState(() => new Date());
+  // null = the list; 'new' or a row = the form, in the same dialog.
+  const [form, setForm] = useState<'new' | ScheduledMessage | null>(null);
+
+  // Opening it is a moment the user wants it right: re-read then, not at the next poll.
+  useEffect(() => {
+    if (!open) {
+      setForm(null);
+      return;
+    }
+    setNow(new Date());
+    void refreshAllSchedules();
+  }, [open]);
+
+  const { pending, missed } = useMemo(() => groupSchedules(rows, now), [rows, now]);
+
+  const openSession = (message: ScheduledMessage) => {
+    onOpenChange(false);
+    navigate(`/session/${message.sessionId}`);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[80vh] flex-col p-0" aria-describedby="schedules-panel-description" data-naru="schedules-panel">
+        <div className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
+          <DialogTitle className="not-sr-only text-base font-semibold text-foreground">
+            {form === 'new'
+              ? t('schedule.form.newTitle', { defaultValue: 'New schedule' })
+              : form
+                ? t('schedule.form.editTitle', { defaultValue: 'Edit schedule' })
+                : t('schedule.panelTitle', { defaultValue: 'Scheduled' })}
+          </DialogTitle>
+          <p id="schedules-panel-description" className="sr-only">
+            {t('schedule.panelDescription', { defaultValue: 'Messages waiting to be sent on every computer.' })}
+          </p>
+          {!form && (
+            <Button type="button" size="sm" className="ml-auto h-7 gap-1 px-2 text-xs" onClick={() => setForm('new')} data-naru="schedule-new">
+              <Plus className="h-3.5 w-3.5" aria-hidden />
+              {t('schedule.new', { defaultValue: 'New schedule' })}
+            </Button>
+          )}
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            className={cn('rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground', form && 'ml-auto')}
+            aria-label={t('schedule.close', { defaultValue: 'Close' })}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        {form ? <ScheduleForm editing={form === 'new' ? null : form} onDone={() => setForm(null)} /> : <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+          <section data-naru="schedules-pending">
+            <h3 className="px-2 pb-1 pt-1 text-[11px] font-semibold text-muted-foreground">
+              {t('schedule.groupPending', { count: pending.length, defaultValue: 'Waiting · {{count}}' })}
+            </h3>
+            {pending.length === 0 ? (
+              <p className="px-2 pb-2 text-xs text-muted-foreground">
+                {loaded
+                  ? t('schedule.emptyPending', { defaultValue: 'Nothing is scheduled.' })
+                  : t('schedule.loading', { defaultValue: 'Loading…' })}
+              </p>
+            ) : (
+              <ul>{pending.map((message) => <ScheduleRow key={`${message.computerId ?? 'local'}:${message.id}`} message={message} now={now} onOpen={openSession} onEdit={setForm} />)}</ul>
+            )}
+          </section>
+          {missed.length > 0 && (
+            <section data-naru="schedules-missed" className="mt-2 border-t border-border/60 pt-2">
+              <h3 className="px-2 pb-1 pt-1 text-[11px] font-semibold text-muted-foreground">
+                {t('schedule.groupMissed', { count: missed.length, defaultValue: 'Not sent (last 7 days) · {{count}}' })}
+              </h3>
+              <ul>{missed.map((message) => <ScheduleRow key={`${message.computerId ?? 'local'}:${message.id}`} message={message} now={now} onOpen={openSession} onEdit={setForm} />)}</ul>
+            </section>
+          )}
+        </div>}
+      </DialogContent>
+    </Dialog>
+  );
+}

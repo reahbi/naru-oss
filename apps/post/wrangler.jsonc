@@ -1,0 +1,18 @@
+{
+  // naru mailbox (docs/specs/channels.md §2.1). Lives in the user's own
+  // Cloudflare account; the naru hub only ever calls out to it.
+  "name": "naru-post",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Your Cloudflare account: `wrangler login` (or CLOUDFLARE_ACCOUNT_ID).
+  "d1_databases": [
+    { "binding": "DB", "database_name": "naru-post", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  // database_id: put the id that `wrangler d1 create naru-post` prints here, or keep your
+  // real values in wrangler.local.jsonc (git-ignored) and deploy with `npm run deploy:local`.
+  // Delete what naru never picked up after 7 days.
+  "triggers": { "crons": ["17 3 * * *"] }
+  // Secret NARU_KEY (wrangler secret put NARU_KEY): the hub's key for /out, /ack and /admin.
+}

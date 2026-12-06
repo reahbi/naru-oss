@@ -1,0 +1,6 @@
+{
+  "name": "naru-mailbox",
+  "version": "1.0.0",
+  "description": "naru mailbox (우체통): connect a project's site or app so its outside news (reviews, purchases, inquiries, review answers) arrives in naru.",
+  "author": { "name": "naru" }
+}

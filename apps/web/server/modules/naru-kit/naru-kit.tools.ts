@@ -1,0 +1,188 @@
+import path from 'node:path';
+
+import { BROWSER_LOGIN_TOOL, browserLoginInstructions, createRequestBrowserLoginTool, isAsideAvailable, resolveLiveTab } from '@/modules/browser-live/index.js';
+import { PANE_TOOL_INSTRUCTIONS, browserToolInstructions, browserUseService, createBrowserTools, hasPaneLink } from '@/modules/browser-use/index.js';
+import { createDeviceTools, DEVICE_INSTRUCTIONS, DEVICE_READ_TOOL_NAMES } from '@/modules/device-connect/device-connect.tool.js';
+import { PREVIEW_INSTRUCTIONS_CLAUDE, PREVIEW_INSTRUCTIONS_OTHER, PREVIEW_PLUGIN_DIR } from '@/modules/side-view/side-view.skill.js';
+import { createMailboxTools, MAILBOX_INSTRUCTIONS, MAILBOX_PLUGIN_DIR, MAILBOX_TOOL_NAMES } from '@/modules/mailbox/mailbox.tool.js';
+import { createPeerTools, PEER_NOTE_INSTRUCTIONS, PEER_TOOL_INSTRUCTIONS } from '@/modules/peer-notes/index.js';
+import { buildWorktreeInstructions } from '@/modules/providers/list/claude/claude-worktree-instructions.js';
+import { createScheduleTools, SCHEDULE_INSTRUCTIONS, SCHEDULE_INSTRUCTIONS_COMMON, SCHEDULE_TOOL_NAMES } from '@/modules/scheduled-messages/scheduled-messages.tool.js';
+import { createSendFileTool, SEND_FILE_INSTRUCTIONS, SEND_FILE_TOOL } from '@/modules/send-file/index.js';
+// Straight from their files: the theme and user module indexes reach back to the providers (an import cycle).
+// oxlint-disable-next-line boundaries/dependencies
+import { themeDraftForCwd } from '@/modules/theme/theme.chat.js';
+// oxlint-disable-next-line boundaries/dependencies
+import { THEME_CHAT_INSTRUCTIONS, THEME_OPEN_INSTRUCTIONS, THEME_OPEN_TOOL, THEME_PLUGIN_DIR, THEME_TOOL_NAMES, createThemeOpenTool, createThemeTools } from '@/modules/theme/theme.tools.js';
+// oxlint-disable-next-line boundaries/dependencies
+import { hubOrigin } from '@/modules/user/preferences.sync.js';
+// oxlint-disable-next-line boundaries/dependencies
+import { resolveUserLanguage } from '@/modules/user/user-language.js';
+import { getLocaleMeta, type LocaleCode } from '../../../shared/locales.js';
+
+/** One naru tool as the SDK's `tool()` builds it: name, description, zod input shape, handler. */
+export type NaruTool = {
+  name: string;
+  description: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  inputSchema: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  handler: (args: any, extra: unknown) => Promise<any>;
+  annotations?: unknown;
+};
+
+export type NaruKitContext = {
+  /** Claude keeps its own extras (SendMessage notes, the /loop hook, plugins); the others get tools for them. */
+  provider: string;
+  cwd: string | null | undefined;
+  /** Read at call time: a new Claude session learns its id mid-turn. */
+  appSessionId: () => string | null;
+  userId: number | null;
+  runOptions: Record<string, unknown>;
+  /** Aside is reachable in this conversation (Claude: installed here; others: attached to the run). */
+  aside: boolean;
+  /** Active UI language for this run (defaults to the user's saved language). */
+  language?: LocaleCode;
+  /** Claude's voice turn adds `speak` and its instructions here, in this place of the list. */
+  extraTools?: NaruTool[];
+  extraToolNames?: string[];
+  extraInstructions?: string[];
+};
+
+export type NaruKit = {
+  tools: NaruTool[];
+  /** Full `mcp__naru__…` names that run without asking (Claude's allowedTools); the rest ask in modes that ask. */
+  autoAllowNames: string[];
+  instructions: string[];
+  /** The mailbox's 통로 skill as a Claude plugin folder; null off the hub. */
+  mailboxPluginDir: string | null;
+  /** Whether schedule tools were built (Claude's /loop hook needs it). */
+  hasScheduleTools: boolean;
+  /** In a theme draft's folder: the theme skill as a Claude plugin folder (Claude only); null elsewhere. */
+  themePluginDir: string | null;
+  /** While a browser can show it: the test-server skill as a Claude plugin folder (Claude only); null otherwise. */
+  previewPluginDir: string | null;
+};
+
+/**
+ * provider-parity 단계 4: Claude learns Aside from its installed aside-browser
+ * skill; an AI that may not have it is told where the tools are and how to learn them.
+ */
+const ASIDE_INSTRUCTIONS = [
+  'Aside: the aside MCP tools (repl, exec) drive the user\'s own browser, with their logins — use them for web work.',
+  'Use repl yourself; use exec (hand the whole task to Aside\'s agent) only when the user asked for it or for a multi-step job on a site you do not know.',
+  'If you are unsure how, run `aside guide` in the shell once first.',
+].join(' ');
+
+const MAILBOX_SKILL_FILE = path.join(MAILBOX_PLUGIN_DIR, 'skills', 'mailbox-channel', 'SKILL.md');
+
+/**
+ * Tells the AI to follow the user's message language first and fall back to the
+ * active naru UI locale for ambiguous or system-initiated turns.
+ */
+export function languageInstruction(lang: LocaleCode): string {
+  const meta = getLocaleMeta(lang);
+  return [
+    'Response language: always match the language of the user\'s message.',
+    `When the user's language is ambiguous or a turn is system-initiated (such as a scheduled task, auto-resume, or notification summary), reply in ${meta.label} (${meta.code}), which is the user's current naru UI language.`,
+  ].join(' ');
+}
+
+/**
+ * naru-kit (docs/specs/provider-parity.md §3.2, 단계 3): naru's tools and their
+ * instructions for one run, from one place. This is the list Claude's runtime
+ * assembled inline — same factories, same conditions, same order — so Claude
+ * receives exactly what it did, and Codex · Gemini receive the same tools
+ * through the naru-mcp bridge.
+ *
+ * Differences for an AI that is not Claude: notes and hand-offs are tools
+ * (Claude uses its own SendMessage), the schedule text leaves out Claude's own
+ * tool names, and the mailbox's 통로 skill is named by its file (Claude loads
+ * it as a plugin).
+ */
+export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
+  const isClaude = context.provider === 'claude';
+  const { appSessionId, userId, runOptions, cwd } = context;
+  const language: LocaleCode = context.language ?? resolveUserLanguage(userId, {
+    explicit: runOptions?.userLanguage,
+    appId: typeof runOptions?.appId === 'string' ? runOptions.appId : null,
+  });
+  const scheduleTools = (() => {
+    const sessionId = appSessionId();
+    return sessionId && Number.isInteger(userId) ? createScheduleTools({ sessionId, userId: userId as number, runOptions }) : [];
+  })();
+  const worktreeInstructions = await buildWorktreeInstructions(cwd).catch(() => null);
+  // naru (M13, browser-login §6.3): naru Chrome's tools, only while Settings > Browser is on,
+  // or while the desktop app lends this conversation its real browser pane (M17 §15.6).
+  const chromeEnabled = browserUseService.isEnabled() || hasPaneLink(appSessionId());
+  const browserTools = chromeEnabled ? createBrowserTools({ ownerId: appSessionId }) : [];
+  const loginInstructions = browserLoginInstructions({ aside: context.aside, chrome: chromeEnabled });
+  const browserLoginTool = createRequestBrowserLoginTool({
+    sessionId: appSessionId,
+    userId,
+    runOptions,
+    chromeEnabled: () => browserUseService.isEnabled() || hasPaneLink(appSessionId()),
+    asideAvailable: () => context.aside,
+    resolveTab: resolveLiveTab,
+  });
+  // naru (M16): the mailbox tools, only on the computer connected to the mailbox (the hub).
+  const mailboxTools = createMailboxTools({ cwd });
+  const deviceTools = createDeviceTools({ language });
+  const peerTools = isClaude ? [] : createPeerTools({ appSessionId, userId });
+  // naru (theming §3.4 · §6.2): a chat running in a theme draft's folder is that board's own
+  // chat — the theme tools. Every other chat on the hub (where drafts live) can only open a board.
+  const themeDraft = themeDraftForCwd(cwd);
+  const themeTools = themeDraft ? createThemeTools({ cwd, userId }) : [];
+  const themeOpen = !themeDraft && !hubOrigin() ? [createThemeOpenTool({ language })] : [];
+
+  const tools: NaruTool[] = [
+    createSendFileTool(cwd), browserLoginTool, ...browserTools, ...scheduleTools, ...mailboxTools, ...deviceTools,
+    ...themeTools, ...themeOpen, ...peerTools, ...(context.extraTools ?? []),
+  ];
+  const autoAllowNames = [
+    SEND_FILE_TOOL, BROWSER_LOGIN_TOOL,
+    ...(scheduleTools.length ? SCHEDULE_TOOL_NAMES : []),
+    ...(mailboxTools.length ? MAILBOX_TOOL_NAMES : []),
+    ...(deviceTools.length ? DEVICE_READ_TOOL_NAMES : []),
+    ...(themeTools.length ? [...THEME_TOOL_NAMES, 'mcp__naru__theme_board_pick'] : []),
+    ...(themeOpen.length ? [THEME_OPEN_TOOL] : []),
+    ...peerTools.map((peerTool) => `mcp__naru__${peerTool.name}`),
+    ...(context.extraToolNames ?? []),
+  ];
+  const instructions = [
+    SEND_FILE_INSTRUCTIONS,
+    languageInstruction(language),
+    ...(loginInstructions ? [loginInstructions] : []),
+    isClaude ? PEER_NOTE_INSTRUCTIONS : PEER_TOOL_INSTRUCTIONS,
+    ...(chromeEnabled ? [browserToolInstructions({ aside: context.aside })] : []),
+    ...(!isClaude && context.aside ? [ASIDE_INSTRUCTIONS] : []),
+    ...(hasPaneLink(appSessionId()) ? [PANE_TOOL_INSTRUCTIONS] : []),
+    // A test server is worth starting only where a browser shows it (M17 §15.13).
+    ...(chromeEnabled && !themeDraft ? [isClaude ? PREVIEW_INSTRUCTIONS_CLAUDE : PREVIEW_INSTRUCTIONS_OTHER] : []),
+    ...(scheduleTools.length ? [isClaude ? SCHEDULE_INSTRUCTIONS : SCHEDULE_INSTRUCTIONS_COMMON] : []),
+    // native-commands.md: agy has its own schedule tool, but its jobs end with the run.
+    ...(scheduleTools.length && context.provider === 'gemini' ? ['Your own schedule tool stops when this run ends; for anything later or repeating, use naru\'s schedule_message.'] : []),
+    ...(mailboxTools.length
+      ? [isClaude
+        ? MAILBOX_INSTRUCTIONS
+        : MAILBOX_INSTRUCTIONS.replace('use the naru-mailbox:mailbox-channel skill', `read ${MAILBOX_SKILL_FILE} and follow it`)]
+      : []),
+    ...(deviceTools.length ? [DEVICE_INSTRUCTIONS] : []),
+    ...(themeTools.length ? [THEME_CHAT_INSTRUCTIONS] : []),
+    ...(themeOpen.length ? [THEME_OPEN_INSTRUCTIONS] : []),
+    ...(context.extraInstructions ?? []),
+    ...(worktreeInstructions ? [worktreeInstructions] : []),
+  ];
+  return {
+    tools,
+    autoAllowNames,
+    instructions,
+    mailboxPluginDir: isClaude && mailboxTools.length ? MAILBOX_PLUGIN_DIR : null,
+    hasScheduleTools: scheduleTools.length > 0,
+    themePluginDir: isClaude && themeDraft ? THEME_PLUGIN_DIR : null,
+    previewPluginDir: isClaude && chromeEnabled && !themeDraft ? PREVIEW_PLUGIN_DIR : null,
+  };
+}
+
+/** Whether Claude's own Aside is on this computer (naru-kit §4.4). */
+export const asideInstalledHere = () => isAsideAvailable();

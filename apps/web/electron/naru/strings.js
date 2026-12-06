@@ -1,0 +1,127 @@
+// naru desktop (2026-12-03, docs/specs/i18n.md): extensible locale table for Electron
+// menus, notifications, dialogs, browser context menus, and the memo overlay.
+// English (`en`) is the canonical fallback; new languages drop in as another key.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+export const STRINGS = {
+  en: {
+    'menu.view': 'View',
+    'menu.reload': 'Reload',
+    'menu.devTools': 'Developer Tools',
+    'menu.quickAsk': 'Quick Ask',
+    'menu.quickAskTaken': 'Quick Ask (shortcut taken by another app)',
+    'menu.computers': 'Computers',
+    'host.rename': 'Rename',
+    'host.moveUp': 'Move up',
+    'host.moveDown': 'Move down',
+    'host.reload': 'Reload',
+    'host.remove': 'Remove',
+    'host.hubDefault': 'the hub',
+    'host.removeHubUnreachable': 'Could not reach {{hub}}, so this computer was not removed. Check that the hub is turned on.',
+    'notify.quickAskTaken': '{{accelerator}} is used by another app (such as ChatGPT), so the Quick Ask shortcut could not be turned on. Disable that app\'s shortcut and reopen naru.',
+    'pane.openLinkNewTab': 'Open link in new tab',
+    'pane.copyLinkAddress': 'Copy link address',
+    'pane.copyImage': 'Copy image',
+    'pane.copyImageAddress': 'Copy image address',
+    'pane.cut': 'Cut',
+    'pane.copy': 'Copy',
+    'pane.paste': 'Paste',
+    'pane.selectAll': 'Select all',
+    'pane.back': 'Back',
+    'pane.forward': 'Forward',
+    'pane.reload': 'Reload',
+    'pane.copyAddress': 'Copy address',
+    'pane.inspect': 'Inspect',
+    'memo.hint': 'Click an element or drag an area to leave a memo · Esc to finish',
+    'memo.placeholder': 'Describe what to change',
+    'memo.keysHint': 'Enter Save · Shift+Enter New line · Esc Cancel',
+    'memo.save': 'Save',
+  },
+  ko: {
+    'menu.view': '보기',
+    'menu.reload': '새로고침',
+    'menu.devTools': '개발자 도구',
+    'menu.quickAsk': '빠른 입력',
+    'menu.quickAskTaken': '빠른 입력 (다른 앱이 단축키 사용 중)',
+    'menu.computers': '컴퓨터',
+    'host.rename': '이름 바꾸기',
+    'host.moveUp': '위로 옮기기',
+    'host.moveDown': '아래로 옮기기',
+    'host.reload': '새로고침',
+    'host.remove': '지우기',
+    'host.hubDefault': '허브',
+    'host.removeHubUnreachable': '{{hub}}에 닿지 않아 지우지 못했어요. 허브가 켜져 있는지 확인해 주세요.',
+    'notify.quickAskTaken': '{{accelerator}}을(를) 다른 앱(ChatGPT 등)이 쓰고 있어 빠른 입력 단축키를 못 켰어요. 그 앱의 단축키를 끄고 naru를 다시 여세요.',
+    'pane.openLinkNewTab': '새 탭에서 링크 열기',
+    'pane.copyLinkAddress': '링크 주소 복사',
+    'pane.copyImage': '이미지 복사',
+    'pane.copyImageAddress': '이미지 주소 복사',
+    'pane.cut': '잘라내기',
+    'pane.copy': '복사',
+    'pane.paste': '붙여넣기',
+    'pane.selectAll': '모두 선택',
+    'pane.back': '뒤로',
+    'pane.forward': '앞으로',
+    'pane.reload': '새로고침',
+    'pane.copyAddress': '주소 복사',
+    'pane.inspect': '검사',
+    'memo.hint': '요소를 누르거나 영역을 끌어 메모를 남겨요 · Esc로 끝내기',
+    'memo.placeholder': '무엇을 어떻게 바꿀지 적어 주세요',
+    'memo.keysHint': 'Enter 저장 · Shift+Enter 줄바꿈 · Esc 취소',
+    'memo.save': '저장',
+  },
+};
+
+export function normalizeLanguage(tag, fallback = 'en') {
+  if (typeof tag !== 'string') return fallback;
+  const cleaned = tag.trim().replace(/_/g, '-').toLowerCase();
+  if (!cleaned) return fallback;
+  if (STRINGS[cleaned]) return cleaned;
+  const base = cleaned.split('-')[0];
+  if (STRINGS[base]) return base;
+  return fallback;
+}
+
+export function detectLanguage(preferred = [], fallback = 'en') {
+  for (const tag of preferred) {
+    const cleaned = typeof tag === 'string' ? tag.trim().replace(/_/g, '-').toLowerCase() : '';
+    if (!cleaned) continue;
+    if (STRINGS[cleaned]) return cleaned;
+    const base = cleaned.split('-')[0];
+    if (STRINGS[base]) return base;
+  }
+  return fallback;
+}
+
+export function tr(lang, key, vars = {}) {
+  const code = normalizeLanguage(lang);
+  const template = STRINGS[code]?.[key] ?? STRINGS.en[key] ?? key;
+  return String(template).replace(/\{\{(\w+)\}\}/g, (_, name) => (vars[name] !== undefined ? String(vars[name]) : ''));
+}
+
+export function memoUiStrings(lang) {
+  return {
+    hint: tr(lang, 'memo.hint'),
+    placeholder: tr(lang, 'memo.placeholder'),
+    keysHint: tr(lang, 'memo.keysHint'),
+    save: tr(lang, 'memo.save'),
+  };
+}
+
+const langFile = (userData) => path.join(userData, 'language.json');
+
+export async function loadSavedLanguage(userData, systemLanguages = []) {
+  try {
+    const parsed = JSON.parse(await fs.readFile(langFile(userData), 'utf8'));
+    if (parsed && typeof parsed.language === 'string') return normalizeLanguage(parsed.language);
+  } catch { /* first run */ }
+  return detectLanguage(systemLanguages, 'en');
+}
+
+export async function saveLanguage(userData, lang) {
+  const normalized = normalizeLanguage(lang);
+  await fs.mkdir(userData, { recursive: true });
+  await fs.writeFile(langFile(userData), `${JSON.stringify({ language: normalized })}\n`, 'utf8');
+  return normalized;
+}

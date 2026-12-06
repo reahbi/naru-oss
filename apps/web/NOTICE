@@ -1,0 +1,68 @@
+naru
+Modified version of CloudCLI UI (https://github.com/siteboon/claudecodeui, based on commit 80fbeac).
+Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later).
+Source code: https://github.com/reahbi/naru-oss
+
+naru is an independent project and is not affiliated with, endorsed by, or
+sponsored by Anthropic, OpenAI, Google, or Siteboon AI B.V. / CloudCLI.
+
+----------------------------------------------------------------------
+
+CloudCLI UI
+Copyright 2025-2026 Siteboon AI B.V. and contributors
+
+This software is licensed under the GNU Affero General Public License v3.0
+or later (AGPL-3.0-or-later). See the LICENSE file for the full license text,
+including additional terms under Section 7.
+
+Originally developed by Siteboon AI B.V. (https://github.com/siteboon/claudecodeui).
+
+Contributions by Siteboon AI B.V. prior to commit 004135ef were originally
+published under GPL-3.0 and are hereby relicensed to AGPL-3.0-or-later.
+Contributions by other authors prior to that commit remain under GPL-3.0
+and are incorporated into this work as permitted by GPL-3.0 Section 13.
+
+----------------------------------------------------------------------
+
+Notification sounds (public/sounds/)
+
+argon.mp3, krypton.mp3, proxima.mp3, selenium.mp3, tethys.mp3 and
+zirconium.mp3 come from the Android Open Source Project
+(frameworks/base/data/sounds/notifications/ogg, mirrored at
+https://github.com/aosp-mirror/platform_frameworks_base), licensed under
+the Apache License, Version 2.0 — see licenses/Apache-2.0.txt.
+
+Modified for naru: decoded, mixed down to mono, level matched and
+re-encoded as mp3. The file names keep the original sound names.
+
+----------------------------------------------------------------------
+
+UI font (public/fonts/)
+
+PretendardVariable.woff2 is Pretendard v1.3.9 by Kil Hyung-jin
+(https://github.com/orioncactus/pretendard), licensed under the SIL Open
+Font License, Version 1.1 — the full licence is kept next to the font as
+Pretendard-OFL.txt. The file is the project's own unmodified web build.
+
+naru serves it itself and no longer loads Encode Sans or Merriweather from
+Google Fonts: neither has Korean glyphs, so Korean text fell back to each
+operating system's own font and the Mac and Windows screens did not match.
+
+public/fonts/preview/*.svg are pictures of each downloadable font's own name, drawn
+from that font's outlines by apps/web/scripts/font-previews.py so the font picker can
+show a font before it is downloaded. The fonts are the Google Fonts repository's
+(https://github.com/google/fonts, ofl/), each under the SIL Open Font License 1.1
+and © its authors; the full licence comes with each font when naru downloads it.
+
+public/fonts/ChosunGs.subset.woff2 and electron/naru/rail-seal.woff2 are subsets of
+조선궁서체 (ChosunGs) by The Chosun Ilbo, distributed free of charge for personal and
+company use (https://noonnu.cc/en/font_page/798). It is not under the OFL; the font
+remains The Chosun Ilbo's and is not covered by this project's license. naru's owner
+checked the Chosun Ilbo's terms and confirmed it may be shipped with naru (2026-11-23).
+
+----------------------------------------------------------------------
+
+Built-in artwork & illustrations
+
+Built-in sumuk and warm theme illustrations shipped with naru were generated
+with Google Gemini and curated/edited for naru.

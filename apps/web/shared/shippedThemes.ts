@@ -1,0 +1,73 @@
+/**
+ * naru (docs/specs/theming.md §6.4, P1): theme packs that come with naru, so the
+ * Theme tab has a curated set right out of the box (수묵 · 냥이 코딩 · 단순한 화면 · 깊은 바다).
+ * Plain theme.json data (checked by the same validatePack as a user's pack); bundled
+ * pictures live under server/modules/theme/shipped/<id>/ on every computer, so they
+ * are never copied from the hub. A user's pack with the same id wins.
+ */
+export const SHIPPED_PACKS: Record<string, unknown>[] = [
+  {
+    id: 'kitty-coding',
+    name: { ko: '냥이 코딩', en: 'Kitty Coding' },
+    base: 'warm',
+    seed: { ground: '#F5F7FC', ink: '#3A3242', primary: '#6B7FE8', accent: '#EB7D9B', first: 'light', corners: 'round', surface: 'glass' },
+    scenes: { firstScreen: 'landscape', providerLogo: 'colour', tabs: 'pill', wordmark: 'brush' },
+    fonts: { heading: 'jua', brush: 'dongle', body: 'gowun-dodum' },
+    character: { file: 'art/character.png', mode: 'colour', small: 'art/character-small.png' },
+    art: {
+      landscape: { file: 'art/landscape.webp', mode: 'photo', anchor: 'bottom-right' },
+      chat: { file: 'art/chat.webp' },
+      boat: { file: 'art/boat.png' },
+    },
+    icon: { mark: 'character', tile: 'background' },
+    words: {
+      en: {
+        chatEmptyTitle: 'What shall we build today?',
+        emptyDescription: 'Pick a chat or open a project on the left to start.',
+        flowJournal: 'Kitty log',
+        flowOnRiver: 'Typing paws',
+        flowQuiet: 'Napping',
+        flowQuietCount: 'Napping {{count}}',
+        listLabel: 'Paws on keys',
+        quiet: 'All quiet on the desk. Pick a project on the left.',
+        verses: [
+          ['Soft paws tap,', 'sweet code pops'],
+          ['Write a line,', 'then purr along'],
+          ['Fluffy tail up,', 'bugs run away'],
+          ['Little keycaps,', 'big cozy dreams'],
+        ],
+      },
+      ko: {
+        chatEmptyTitle: '오늘 어떤 코딩을 해볼까요',
+        emptyDescription: '이어 갈 일을 고르거나, 왼쪽에서 새 작업을 열어 보세요.',
+        flowJournal: '냥이 일지',
+        flowOnRiver: '꾹꾹이 중',
+        flowQuiet: '낮잠 중',
+        flowQuietCount: '낮잠 자는 냥 {{count}}',
+        listLabel: '지금 냥코딩 중',
+        quiet: '키보드가 조용해요. 왼쪽에서 프로젝트를 고르면 냥이가 달려와요.',
+        verses: [
+          ['키보드 위에서', '오늘도 꾹꾹이 코딩'],
+          ['한 줄 쓰고', '잠깐 골골송 한 곡'],
+          ['말랑한 발바닥으로', '버그를 톡톡 잡아요'],
+          ['꼬리 살랑이며', '천천히 만들어 가요'],
+        ],
+      },
+    },
+    credits: [
+      { file: 'art/landscape.webp', source: 'server', by: null, license: null, url: null, service: null, prompt: null, date: '2026-12-02' },
+      { file: 'art/chat.webp', source: 'server', by: null, license: null, url: null, service: null, prompt: null, date: '2026-12-02' },
+      { file: 'art/character.png', source: 'server', by: null, license: null, url: null, service: null, prompt: null, date: '2026-12-02' },
+      { file: 'art/boat.png', source: 'server', by: null, license: null, url: null, service: null, prompt: null, date: '2026-12-03' },
+    ],
+  },
+  {
+    id: 'deep-sea',
+    name: { ko: '깊은 바다', en: 'Deep sea' },
+    base: 'warm',
+    seed: { ground: '#0b1420', ink: '#e3ecf5', primary: '#5fb3e8', accent: '#7de0c8', first: 'dark', corners: 'round', surface: 'glass' },
+    scenes: { flowMap: 'river' },
+  },
+];
+
+export const isShippedPackId = (id: string): boolean => SHIPPED_PACKS.some((pack) => pack.id === id);

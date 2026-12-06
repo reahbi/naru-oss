@@ -1,0 +1,309 @@
+/**
+ * naru (docs/specs/theming.md §4.3, §6.3 — P2): picture generation the server calls
+ * itself (the key never enters a conversation).
+ *
+ * The path measured on 2026-11-30: Vertex AI `gemini-3.1-flash-image` through the
+ * global endpoint of v1beta1 (v1 and the regional endpoints answer 404 for this
+ * model), authorised with the user's own `gcloud` login. The access token comes
+ * from `gcloud auth print-access-token` and is never logged or returned.
+ *
+ * Prompts are English; the server adds the slot's layout and background (`recipeFor`)
+ * and always ends with the common "no text, no logo …" clause (images.md §3).
+ * Same-figure candidates come as one 2×2 sheet; `splitSheet` cuts it into four
+ * trimmed pictures.
+ */
+import { execFile } from 'node:child_process';
+
+import sharp from 'sharp';
+
+export type ExecLike = (command: string, args: string[]) => Promise<{ stdout: string }>;
+type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+export type GenerateDeps = { exec?: ExecLike; fetchImpl?: FetchLike; env?: NodeJS.ProcessEnv; now?: () => number; sleep?: (ms: number) => Promise<void> };
+
+export const DEFAULT_IMAGE_MODEL = 'gemini-3.1-flash-image';
+export const ASPECT_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'] as const;
+export type AspectRatio = (typeof ASPECT_RATIOS)[number];
+
+/** images.md §3: every prompt ends with this. "single image" is dropped for a sheet. */
+export const NEGATIVE_CLAUSE = 'no text, no letters, no logo, no watermark, no signature, no border, no drop shadow, no ground shadow, no gradient background';
+const SINGLE = 'single image, no collage, no grid';
+const SHEET = 'Four separate figures arranged two by two on the same background, each centred in its own quarter with wide empty space around it; no grid, no panels, no lines, frames, boxes, dividers or numbers anywhere.';
+
+/** What the picture is for (theme_asset `as`) and how it is painted. */
+export type Purpose = { as: 'landscape-photo' | 'landscape-mask' | 'chat-photo' | 'character' | 'boat' | 'mark'; mode?: 'colour' | 'mask' };
+
+const GREEN = 'on a flat, bright pure green (#00ff00) background — the same bright green everywhere, whatever the style or mood; no green and no shadow on the subject';
+const INK = 'black ink only on plain white paper, open line work, no colour, no grey wash in the background, no red seal stamp, no calligraphy';
+/**
+ * images.md §3 as presets (2026-12-01): the model writes what to draw and in what style; the
+ * server adds the layout each slot needs, the background the cutter expects and the rules,
+ * so a prompt cannot forget them (the 2026-12-01 board's first sheet came back with grid lines).
+ */
+export function recipeFor(purpose: Purpose | undefined): string {
+  if (!purpose) return '';
+  const mask = purpose.mode === 'mask';
+  switch (purpose.as) {
+    case 'landscape-photo':
+      return 'Wide scene filling the whole frame edge to edge. Everything sits in the lower right third; the upper-left two thirds is open and quiet within the same scene (plain sky, a bare wall, mist or still water) with no clouds, birds, sun, moon or patterns, and no blank paper, panel or border. Any signs, screens or shop fronts are blank, with no lettering.';
+    case 'landscape-mask':
+      return `Wide scene. Everything sits in the lower right third; the upper-left two thirds is blank paper. ${INK}.`;
+    case 'chat-photo':
+      return 'A calm, soft, low-detail picture that will lie blurred and faint behind chat text: large gentle shapes and soft colour spread evenly across the whole frame edge to edge, no single focal subject, nothing small or sharp, no strong contrast.';
+    case 'character':
+      return `One character, compact pose that fits a square (head and upper body large; no long limbs or thin props), two or three big shapes, thick even outlines, flat colours, centred with empty margin, ${mask ? INK : GREEN}.`;
+    case 'boat':
+      return `One small boat or vehicle seen from the side, two or three big shapes, thick even outlines, flat colours, readable when tiny, centred with empty margin, ${mask ? INK : GREEN}.`;
+    case 'mark':
+      return `One subject, centred with empty margin, two or three big shapes, thick even outlines, flat colours, readable when tiny, ${mask ? INK : GREEN}.`;
+    default:
+      return '';
+  }
+}
+
+/**
+ * The size worth asking for (measured 2026-12-01: 2K is 2752×1536 at 16:9 and 2048 square in
+ * ~15 s). A first-screen picture and a sheet (four figures, each cut out and enlarged) need 2K;
+ * one small figure or mark ends at 1024 anyway, so 1K.
+ */
+const sizeOf = (env: NodeJS.ProcessEnv, request: { sheet?: boolean; purpose?: Purpose }) => {
+  const set = (env.NARU_THEME_IMAGE_SIZE ?? '').trim().toUpperCase();
+  if (set === 'OFF') return null;
+  if (['1K', '2K', '4K'].includes(set)) return set;
+  const small = !request.sheet && request.purpose && request.purpose.as !== 'landscape-photo' && request.purpose.as !== 'landscape-mask';
+  return small ? '1K' : '2K';
+};
+
+// The service answers 429 when several pictures are asked at once (measured: two of four
+// parallel calls refused, free again ~15 s later). Two at a time, and a refused one waits and tries again.
+const MAX_AT_ONCE = 2;
+let running = 0;
+const waiting: (() => void)[] = [];
+async function slot<T>(run: () => Promise<T>): Promise<T> {
+  if (running >= MAX_AT_ONCE) await new Promise<void>((resolve) => waiting.push(resolve));
+  running += 1;
+  try {
+    return await run();
+  } finally {
+    running -= 1;
+    waiting.shift()?.();
+  }
+}
+const RETRY_WAITS = [12_000, 25_000, 45_000];
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const STATUS_TTL = 5 * 60_000;
+const TOKEN_TTL = 30 * 60_000;
+
+const defaultExec: ExecLike = (command, args) => new Promise((resolve, reject) => {
+  // gcloud is a .cmd on Windows, which execFile only starts through a shell; the arguments are fixed strings.
+  const windows = process.platform === 'win32';
+  execFile(windows ? `${command}.cmd` : command, args, { timeout: 30_000, windowsHide: true, shell: windows, encoding: 'utf8' }, (error, stdout) => {
+    if (error) reject(error);
+    else resolve({ stdout: String(stdout) });
+  });
+});
+
+type Credentials = { token: string; project: string; at: number };
+let credentials: Credentials | null = null;
+let status: { at: number; value: GenerationStatus } | null = null;
+
+/** Forgets the cached token and status (tests, or after the user logs in again). */
+export function resetGenerationCache(): void {
+  credentials = null;
+  status = null;
+}
+
+const modelOf = (env: NodeJS.ProcessEnv) => (env.NARU_THEME_IMAGE_MODEL || DEFAULT_IMAGE_MODEL).trim();
+
+/** A failure from gcloud, in plain words, without echoing its output (which could hold a token). */
+function gcloudReason(error: unknown): string {
+  const code = (error as { code?: unknown })?.code;
+  if (code === 'ENOENT') return 'gcloud (Google Cloud CLI) is not installed on this computer';
+  const text = String((error as { stderr?: unknown })?.stderr ?? (error as Error)?.message ?? '');
+  if (/login|credential|auth|reauthenticat/i.test(text)) return 'gcloud is not logged in (run: gcloud auth login)';
+  return 'gcloud could not give an access token';
+}
+
+async function getCredentials(deps: GenerateDeps): Promise<Credentials> {
+  const now = (deps.now ?? Date.now)();
+  if (credentials && now - credentials.at < TOKEN_TTL) return credentials;
+  const exec = deps.exec ?? defaultExec;
+  const env = deps.env ?? process.env;
+  let project = (env.NARU_THEME_VERTEX_PROJECT ?? '').trim();
+  if (!project) {
+    try {
+      project = (await exec('gcloud', ['config', 'get-value', 'project'])).stdout.trim();
+    } catch (error) {
+      throw new Error(gcloudReason(error));
+    }
+  }
+  if (!project || project === '(unset)' || !/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(project)) {
+    throw new Error('no Google Cloud project is set (NARU_THEME_VERTEX_PROJECT, or: gcloud config set project …)');
+  }
+  let token: string;
+  try {
+    token = (await exec('gcloud', ['auth', 'print-access-token'])).stdout.trim();
+  } catch (error) {
+    throw new Error(gcloudReason(error));
+  }
+  if (!token || /\s/.test(token)) throw new Error('gcloud is not logged in (run: gcloud auth login)');
+  credentials = { token, project, at: now };
+  return credentials;
+}
+
+export type GenerationStatus = { available: boolean; service: 'vertex' | null; model: string; why?: string };
+
+/** Whether this computer can generate pictures (cached for five minutes). Does not call the service. */
+export async function generationStatus(deps: GenerateDeps = {}): Promise<GenerationStatus> {
+  const now = (deps.now ?? Date.now)();
+  if (status && now - status.at < STATUS_TTL) return status.value;
+  const model = modelOf(deps.env ?? process.env);
+  let value: GenerationStatus;
+  try {
+    await getCredentials(deps);
+    value = { available: true, service: 'vertex', model };
+  } catch (error) {
+    value = { available: false, service: null, model, why: error instanceof Error ? error.message : String(error) };
+  }
+  status = { at: now, value };
+  return value;
+}
+
+/** The prompt as sent: the request, the sheet layout when asked, and the common negative clause. */
+export function buildPrompt(prompt: string, sheet = false, purpose?: Purpose): string {
+  const body = prompt.trim().replace(/\s+/g, ' ').replace(/[.\s]+$/, '');
+  const recipe = recipeFor(purpose);
+  const head = recipe ? `${body}. ${recipe.replace(/[.\s]+$/, '')}` : body;
+  return sheet ? `${head}. ${SHEET} ${NEGATIVE_CLAUSE}.` : `${head}. ${NEGATIVE_CLAUSE}, ${SINGLE}.`;
+}
+
+export type GenerateRequest = { prompt: string; aspectRatio?: AspectRatio; references?: Buffer[]; sheet?: boolean; purpose?: Purpose };
+export type Generated = { image: Buffer; service: 'vertex'; model: string; prompt: string; date: string };
+
+/**
+ * One picture from the service (PNG, re-encoded without metadata). `references` are
+ * sent as reference images (the chosen character, for poses); `sheet` asks for a
+ * 2×2 sheet of the same figure.
+ */
+export async function generate(request: GenerateRequest, deps: GenerateDeps = {}): Promise<Generated> {
+  const text = (request.prompt ?? '').trim();
+  if (!text) throw new Error('say what to draw');
+  if (text.length > 4000) throw new Error('the prompt is too long (at most 4000 characters)');
+  if (request.aspectRatio && !(ASPECT_RATIOS as readonly string[]).includes(request.aspectRatio)) {
+    throw new Error(`aspect ratio must be one of ${ASPECT_RATIOS.join(', ')}`);
+  }
+  const references = request.references ?? [];
+  if (references.length > 3) throw new Error('at most three reference pictures');
+  const env = deps.env ?? process.env;
+  const model = modelOf(env);
+  if (!/^[a-z0-9][a-z0-9.-]{0,80}$/i.test(model)) throw new Error('NARU_THEME_IMAGE_MODEL is not a model name');
+  const { token, project } = await getCredentials(deps);
+  const prompt = buildPrompt(text, request.sheet, request.purpose);
+
+  const parts: Record<string, unknown>[] = [];
+  for (const reference of references) {
+    const png = await sharp(reference, { limitInputPixels: 60_000_000 }).rotate().resize(1536, 1536, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
+    parts.push({ inlineData: { mimeType: 'image/png', data: png.toString('base64') } });
+  }
+  parts.push({ text: prompt });
+  const generationConfig: Record<string, unknown> = { responseModalities: ['IMAGE'] };
+  const imageSize = sizeOf(env, request);
+  const imageConfig = { ...(request.aspectRatio ? { aspectRatio: request.aspectRatio } : {}), ...(imageSize ? { imageSize } : {}) };
+  if (Object.keys(imageConfig).length) generationConfig.imageConfig = imageConfig;
+
+  const url = `https://aiplatform.googleapis.com/v1beta1/projects/${encodeURIComponent(project)}/locations/global/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const sleep = deps.sleep ?? defaultSleep;
+  const call = () => slot(async () => {
+    try {
+      return await fetchImpl(url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig }),
+        signal: AbortSignal.timeout(180_000),
+      });
+    } catch (error) {
+      throw new Error(`the picture service could not be reached (${error instanceof Error ? error.name : 'error'})`);
+    }
+  });
+  let response = await call();
+  for (const wait of RETRY_WAITS) {
+    if (response.status !== 429 && response.status !== 503) break;
+    await response.body?.cancel().catch(() => undefined);
+    await sleep(wait);
+    response = await call();
+  }
+  const body = await response.json().catch(() => null) as {
+    error?: { message?: string; status?: string };
+    candidates?: { finishReason?: string; content?: { parts?: { text?: string; inlineData?: { mimeType?: string; data?: string }; inline_data?: { mime_type?: string; data?: string } }[] } }[];
+    promptFeedback?: { blockReason?: string };
+  } | null;
+  if (!response.ok) {
+    if (response.status === 401) credentials = null;
+    const message = (body?.error?.message ?? '').replaceAll(token, '[token]').slice(0, 300);
+    throw new Error(`the picture service answered ${response.status}${body?.error?.status ? ` ${body.error.status}` : ''}${message ? `: ${message}` : ''}`);
+  }
+  const candidate = body?.candidates?.[0];
+  const picture = candidate?.content?.parts?.map((part) => part.inlineData?.data ?? part.inline_data?.data).find(Boolean);
+  if (!picture) {
+    const reason = body?.promptFeedback?.blockReason ?? candidate?.finishReason ?? 'no picture in the answer';
+    const said = candidate?.content?.parts?.map((part) => part.text).filter(Boolean).join(' ').slice(0, 200);
+    throw new Error(`the picture service returned no picture (${reason})${said ? `: ${said}` : ''}`);
+  }
+  let image: Buffer;
+  try {
+    image = await sharp(Buffer.from(picture, 'base64'), { limitInputPixels: 60_000_000 }).png().toBuffer();
+  } catch {
+    throw new Error('the picture service returned something that is not a picture');
+  }
+  return { image, service: 'vertex', model, prompt, date: new Date((deps.now ?? Date.now)()).toISOString() };
+}
+
+/**
+ * Cuts a 2×2 sheet into four pictures. The gutters are found where the fewest
+ * pixels differ from the sheet's background (near the middle), so cells that are
+ * not exactly quarters still come apart; each cell is trimmed to its content with
+ * a small margin.
+ */
+export async function splitSheet(image: Buffer): Promise<Buffer[]> {
+  const { data, info } = await sharp(image, { limitInputPixels: 60_000_000 }).rotate().removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const w = info.width, h = info.height, c = info.channels;
+  const at = (x: number, y: number) => (y * w + x) * c;
+  const corners = [[1, 1], [w - 2, 1], [1, h - 2], [w - 2, h - 2]].map(([x, y]) => at(x, y));
+  const bg = [0, 1, 2].map((k) => corners.map((i) => data[i + k]).sort((a, b) => a - b)[1]);
+  const busy = (x: number, y: number) => {
+    const i = at(x, y);
+    return Math.max(Math.abs(data[i] - bg[0]), Math.abs(data[i + 1] - bg[1]), Math.abs(data[i + 2] - bg[2])) > 28;
+  };
+  /** The quietest line between 30 % and 70 % of `length`, preferring the middle. */
+  const gutter = (length: number, count: (t: number) => number) => {
+    let best = Math.round(length / 2), bestScore = Infinity;
+    for (let t = Math.round(length * 0.3); t <= Math.round(length * 0.7); t++) {
+      const score = count(t) + Math.abs(t - length / 2) / length;
+      if (score < bestScore) { bestScore = score; best = t; }
+    }
+    return best;
+  };
+  const splitX = gutter(w, (x) => { let n = 0; for (let y = 0; y < h; y += 2) if (busy(x, y)) n++; return n; });
+  const halves: [number, number][] = [[0, splitX], [splitX, w]];
+  const cells: { left: number; top: number; width: number; height: number }[] = [];
+  for (const [x0, x1] of halves) {
+    const splitY = gutter(h, (y) => { let n = 0; for (let x = x0; x < x1; x += 2) if (busy(x, y)) n++; return n; });
+    cells.push({ left: x0, top: 0, width: x1 - x0, height: splitY }, { left: x0, top: splitY, width: x1 - x0, height: h - splitY });
+  }
+  // Reading order: top-left, top-right, bottom-left, bottom-right.
+  const ordered = [cells[0], cells[2], cells[1], cells[3]];
+  return Promise.all(ordered.map(async (cell) => {
+    let x0 = cell.left + cell.width, y0 = cell.top + cell.height, x1 = -1, y1 = -1;
+    for (let y = cell.top; y < cell.top + cell.height; y++) for (let x = cell.left; x < cell.left + cell.width; x++) {
+      if (busy(x, y)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    let box = cell;
+    if (x1 >= 0) {
+      const margin = Math.round(Math.max(x1 - x0, y1 - y0) * 0.06);
+      const left = Math.max(cell.left, x0 - margin), top = Math.max(cell.top, y0 - margin);
+      box = { left, top, width: Math.min(cell.left + cell.width, x1 + 1 + margin) - left, height: Math.min(cell.top + cell.height, y1 + 1 + margin) - top };
+    }
+    return sharp(image).rotate().extract(box).png().toBuffer();
+  }));
+}

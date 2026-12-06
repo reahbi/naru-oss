@@ -1,0 +1,573 @@
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { createRequire } from 'node:module';
+import readline from 'node:readline';
+
+import { resolveOwnerLanguage } from '@/modules/user/user-language.js';
+import { tr } from '@/shared/i18n/index.js';
+import type { AnyRecord } from '@/shared/index.js';
+
+/**
+ * naru (docs/specs/native-commands.md 단계 B): one Codex run through
+ * `codex app-server` instead of `codex exec` (the SDK).
+ *
+ * `exec` runs a turn and nothing else: Codex's own commands are plain text
+ * there, it cannot ask before a command, and a message sent while it works has
+ * to wait. The app-server — what Codex's IDE and desktop clients drive — has
+ * each of those: approval requests, `turn/steer`, `thread/goal`,
+ * `thread/compact`, `review`. A run here is one app-server process for one
+ * user message (and the turns a goal keeps starting), like an `exec` was.
+ *
+ * The run yields the same events the SDK's `runStreamed` did (`thread.started`,
+ * `item.*` with snake_case items, `turn.completed` / `turn.failed`, `error`),
+ * so the runtime's mapping to chat messages stays one piece of code.
+ */
+
+type JsonRpcMessage = {
+  id?: number | string;
+  method?: string;
+  params?: AnyRecord;
+  result?: unknown;
+  error?: { code?: number; message?: string };
+};
+
+/** An exec-style event, as `@openai/codex-sdk`'s `runStreamed` yields them. */
+export type CodexRunEvent = AnyRecord & { type: string };
+
+export type CodexApprovalRequest = {
+  kind: 'command' | 'fileChange';
+  itemId: string;
+  command?: string;
+  cwd?: string;
+  reason?: string;
+  changes?: Array<{ path: string; kind: string }>;
+};
+export type CodexApprovalAnswer = 'accept' | 'acceptForSession' | 'decline';
+
+export type CodexAppServerAction =
+  | { type: 'turn'; input: AnyRecord[]; model?: string; effort?: string }
+  | { type: 'goal'; objective: string }
+  | { type: 'compact' }
+  | { type: 'review'; target: AnyRecord };
+
+export type CodexAppServerRunOptions = {
+  env: NodeJS.ProcessEnv;
+  /** Resume this thread, or start a new one when null. */
+  threadId: string | null;
+  thread: {
+    cwd: string;
+    model?: string;
+    approvalPolicy: string;
+    sandbox: string;
+    config?: AnyRecord;
+    developerInstructions?: string;
+  };
+  action: CodexAppServerAction;
+  onApproval(request: CodexApprovalRequest): Promise<CodexApprovalAnswer>;
+  /** Spawns the app-server; tests pass a fake. */
+  spawnServer?: () => ChildProcess;
+};
+
+export type CodexAppServerRun = {
+  events: AsyncIterable<CodexRunEvent>;
+  readonly threadId: string | null;
+  readonly turnId: string | null;
+  /** Adds a message to the turn that is running (`turn/steer`); false when none is. */
+  steer(input: AnyRecord[]): Promise<boolean>;
+  /** Stops the running turn and ends the run. */
+  interrupt(): Promise<void>;
+  /** Ends the process (a run that ended or failed). */
+  close(): void;
+};
+
+const REQUEST_TIMEOUT_MS = 60_000;
+/** After a turn ends with a goal still active, how long to wait for Codex to start the next one. */
+const GOAL_NEXT_TURN_WAIT_MS = 15_000;
+
+export function resolveCodexAppServerLauncher(): string {
+  return createRequire(import.meta.url).resolve('@openai/codex/bin/codex.js');
+}
+
+/** The SDK's input items (`{type:'text'}`, `{type:'local_image'}`) as app-server `UserInput`. */
+export function toAppServerInput(input: string | AnyRecord[]): AnyRecord[] {
+  if (typeof input === 'string') return [{ type: 'text', text: input, text_elements: [] }];
+  return input.map((item) => {
+    if (item?.type === 'local_image') return { type: 'localImage', path: item.path };
+    if (item?.type === 'text') return { type: 'text', text: String(item.text ?? ''), text_elements: [] };
+    return item;
+  });
+}
+
+const STATUS_MAP: Record<string, string> = { inProgress: 'in_progress', completed: 'completed', failed: 'failed', declined: 'failed' };
+
+/** An app-server `ThreadItem` (camelCase) as the SDK's exec item, or null when the chat does not show it. */
+export function toExecItem(item: AnyRecord | null | undefined): AnyRecord | null {
+  if (!item || typeof item !== 'object') return null;
+  const status = STATUS_MAP[String(item.status)] ?? item.status;
+  switch (item.type) {
+    case 'agentMessage':
+      return { id: item.id, type: 'agent_message', text: String(item.text ?? '') };
+    case 'reasoning': {
+      const parts = [...(Array.isArray(item.summary) ? item.summary : []), ...(Array.isArray(item.content) ? item.content : [])]
+        .map((part) => (typeof part === 'string' ? part : String(part?.text ?? '')))
+        .filter((text) => text.trim());
+      return parts.length ? { id: item.id, type: 'reasoning', text: parts.join('\n\n') } : null;
+    }
+    case 'commandExecution':
+      return {
+        id: item.id,
+        type: 'command_execution',
+        command: String(item.command ?? ''),
+        aggregated_output: typeof item.aggregatedOutput === 'string' ? item.aggregatedOutput : '',
+        exit_code: typeof item.exitCode === 'number' ? item.exitCode : undefined,
+        status,
+      };
+    case 'fileChange':
+      return {
+        id: item.id,
+        type: 'file_change',
+        changes: (Array.isArray(item.changes) ? item.changes : []).map((change: AnyRecord) => ({
+          path: String(change?.path ?? ''),
+          kind: String(change?.kind?.type ?? change?.kind ?? 'update'),
+        })),
+        status,
+      };
+    case 'mcpToolCall':
+      return {
+        id: item.id,
+        type: 'mcp_tool_call',
+        server: item.server,
+        tool: item.tool,
+        arguments: item.arguments,
+        result: item.result ?? undefined,
+        error: item.error ?? undefined,
+        status,
+      };
+    case 'webSearch':
+      return { id: item.id, type: 'web_search', query: String(item.query ?? '') };
+    case 'plan':
+      // A proposed plan: the chat draws it as a plan card, as it does from history.
+      return typeof item.text === 'string' && item.text.trim()
+        ? { id: item.id, type: 'agent_message', text: `<proposed_plan>\n${item.text}\n</proposed_plan>` }
+        : null;
+    case 'contextCompaction':
+      return item.status === 'inProgress' ? null : { id: item.id, type: 'agent_message', text: tr(resolveOwnerLanguage(), 'codex.compacted') };
+    case 'enteredReviewMode':
+    case 'exitedReviewMode':
+      // The review's findings arrive as the exit item's text.
+      return item.type === 'exitedReviewMode' && typeof item.review === 'string' && item.review.trim()
+        ? { id: item.id, type: 'agent_message', text: item.review }
+        : null;
+    default:
+      return null;
+  }
+}
+
+/** An app-server error message is often the API's JSON; the readable part is inside. */
+export function readableCodexError(message: unknown): string {
+  const text = String(message ?? '').trim();
+  if (!text.startsWith('{')) return text || 'Codex error';
+  try {
+    const parsed = JSON.parse(text) as AnyRecord;
+    const inner = parsed?.error?.message ?? parsed?.message;
+    // Keep the code words naru's own explanations look for.
+    const code = [parsed?.error?.code, parsed?.error?.subreason].filter(Boolean).join(' ');
+    return inner ? `${inner}${code ? ` (${code})` : ''}` : text;
+  } catch {
+    return text;
+  }
+}
+
+/** Starts one run. Resolves once the thread is open and the action was accepted. */
+export async function startCodexAppServerRun(options: CodexAppServerRunOptions): Promise<CodexAppServerRun> {
+  const child = options.spawnServer
+    ? options.spawnServer()
+    : spawn(process.execPath, [resolveCodexAppServerLauncher(), 'app-server'], { env: options.env, stdio: ['pipe', 'pipe', 'pipe'] });
+
+  let stderr = '';
+  child.stderr?.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-2000); });
+  child.stderr?.on('error', () => {});
+
+  // ---- the event queue the runtime reads ----
+  const queue: CodexRunEvent[] = [];
+  let wake: (() => void) | null = null;
+  let ended = false;
+  const push = (event: CodexRunEvent) => {
+    if (ended) return;
+    queue.push(event);
+    wake?.();
+  };
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    wake?.();
+  };
+
+  // ---- JSON-RPC ----
+  let nextId = 1;
+  const pending = new Map<number, (message: JsonRpcMessage) => void>();
+  let exitReason: string | null = null;
+  const write = (message: AnyRecord) => {
+    if (exitReason) return;
+    try {
+      child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+    } catch {
+      // The exit handler reports a dead process.
+    }
+  };
+  const call = (method: string, params: unknown): Promise<AnyRecord> => new Promise((resolve, reject) => {
+    if (exitReason) {
+      reject(new Error(`Codex app-server is not running: ${exitReason}`));
+      return;
+    }
+    const id = nextId++;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(`Codex app-server did not answer "${method}" in time.`));
+    }, REQUEST_TIMEOUT_MS);
+    timer.unref?.();
+    pending.set(id, (message) => {
+      clearTimeout(timer);
+      if (message.error) reject(new Error(message.error.message || `Codex app-server refused "${method}".`));
+      else resolve((message.result ?? {}) as AnyRecord);
+    });
+    write({ id, method, params });
+  });
+
+  // ---- run state ----
+  let threadId: string | null = options.threadId;
+  let turnId: string | null = null;
+  let goalActive = options.action.type === 'goal';
+  let lastUsage: AnyRecord | null = null;
+  let lastFailure: string | null = null;
+  let finishTimer: NodeJS.Timeout | null = null;
+  let interrupted = false;
+  let errorCount = 0;
+  // A file change asks for approval by item id; its files came with the item.
+  const fileChanges = new Map<string, Array<{ path: string; kind: string }>>();
+
+  const finishRun = (event: CodexRunEvent) => {
+    if (finishTimer) clearTimeout(finishTimer);
+    push(event);
+    end();
+  };
+
+  const usageEvent = (): AnyRecord => {
+    const last = lastUsage?.last ?? lastUsage?.total;
+    return last
+      ? {
+        input_tokens: last.inputTokens ?? 0,
+        cached_input_tokens: last.cachedInputTokens ?? 0,
+        output_tokens: last.outputTokens ?? 0,
+        total_tokens: last.totalTokens ?? 0,
+        model_context_window: lastUsage?.modelContextWindow ?? undefined,
+      }
+      : {};
+  };
+
+  const onTurnCompleted = (turn: AnyRecord) => {
+    turnId = null;
+    const status = String(turn?.status ?? 'completed');
+    if (status === 'failed') {
+      finishRun({ type: 'turn.failed', error: { message: readableCodexError(turn?.error?.message ?? lastFailure ?? 'Turn failed') } });
+      return;
+    }
+    if (status === 'interrupted' || interrupted) {
+      end();
+      return;
+    }
+    if (goalActive) {
+      // A goal keeps Codex going: it starts the next turn itself. Wait for it.
+      if (finishTimer) clearTimeout(finishTimer);
+      finishTimer = setTimeout(() => finishRun({ type: 'turn.completed', usage: usageEvent() }), GOAL_NEXT_TURN_WAIT_MS);
+      finishTimer.unref?.();
+      return;
+    }
+    finishRun({ type: 'turn.completed', usage: usageEvent() });
+  };
+
+  const onNotification = (method: string, params: AnyRecord) => {
+    if (params?.threadId && threadId && params.threadId !== threadId) return;
+    switch (method) {
+      case 'turn/started':
+        if (finishTimer) {
+          clearTimeout(finishTimer);
+          finishTimer = null;
+        }
+        turnId = params?.turn?.id ?? turnId;
+        return;
+      case 'item/started':
+      case 'item/completed': {
+        const item = toExecItem(params?.item);
+        if (item?.type === 'file_change') fileChanges.set(String(item.id), item.changes);
+        if (item) push({ type: method === 'item/started' ? 'item.started' : 'item.completed', item });
+        return;
+      }
+      case 'turn/plan/updated': {
+        const plan = Array.isArray(params?.plan) ? params.plan : [];
+        if (plan.length) {
+          push({
+            type: 'item.updated',
+            item: {
+              id: `plan_${params?.turnId ?? 'turn'}`,
+              type: 'todo_list',
+              items: plan.map((step: AnyRecord) => ({ text: String(step?.step ?? ''), completed: step?.status === 'completed' })),
+            },
+          });
+        }
+        return;
+      }
+      case 'thread/tokenUsage/updated':
+        lastUsage = params?.tokenUsage ?? lastUsage;
+        return;
+      case 'thread/goal/updated':
+        goalActive = params?.goal?.status === 'active';
+        return;
+      case 'thread/goal/cleared':
+        goalActive = false;
+        return;
+      case 'error':
+        if (params?.willRetry) return;
+        lastFailure = readableCodexError(params?.error?.message);
+        // As an error item: the chat draws those (a bare `error` event it does not).
+        push({
+          type: 'item.completed',
+          item: { id: `error_${++errorCount}`, type: 'error', message: lastFailure },
+          codexErrorInfo: params?.error?.codexErrorInfo ?? null,
+        });
+        return;
+      case 'turn/completed':
+        onTurnCompleted(params?.turn ?? {});
+        return;
+      default:
+    }
+  };
+
+  const onRequest = async (id: number | string, method: string, params: AnyRecord) => {
+    const respond = (result: unknown) => write({ id, result });
+    try {
+      if (method === 'item/commandExecution/requestApproval') {
+        const decision = await options.onApproval({
+          kind: 'command',
+          itemId: String(params?.itemId ?? ''),
+          command: typeof params?.command === 'string' ? params.command : undefined,
+          cwd: typeof params?.cwd === 'string' ? params.cwd : undefined,
+          reason: typeof params?.reason === 'string' ? params.reason : undefined,
+        });
+        respond({ decision });
+        return;
+      }
+      if (method === 'item/fileChange/requestApproval') {
+        const decision = await options.onApproval({
+          kind: 'fileChange',
+          itemId: String(params?.itemId ?? ''),
+          reason: typeof params?.reason === 'string' ? params.reason : undefined,
+          changes: fileChanges.get(String(params?.itemId ?? '')),
+        });
+        respond({ decision });
+        return;
+      }
+      if (method === 'mcpServer/elicitation/request') {
+        respond({ action: 'decline', content: null });
+        return;
+      }
+      // Anything else naru cannot answer here is refused rather than left hanging.
+      write({ id, error: { code: -32601, message: `naru does not handle ${method}` } });
+    } catch (error) {
+      write({ id, error: { code: -32603, message: (error as Error)?.message || 'failed' } });
+    }
+  };
+
+  const reader = readline.createInterface({ input: child.stdout! });
+  reader.on('line', (line) => {
+    if (!line.trim()) return;
+    let message: JsonRpcMessage;
+    try {
+      message = JSON.parse(line) as JsonRpcMessage;
+    } catch {
+      return;
+    }
+    if (message.method && message.id !== undefined) {
+      void onRequest(message.id, message.method, message.params ?? {});
+      return;
+    }
+    if (message.method) {
+      onNotification(message.method, message.params ?? {});
+      return;
+    }
+    if (typeof message.id === 'number') {
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+    }
+  });
+
+  const onExit = (reason: string) => {
+    if (exitReason) return;
+    exitReason = reason;
+    for (const resolve of pending.values()) resolve({ error: { message: reason } });
+    pending.clear();
+    if (!ended && !interrupted) {
+      const detail = stderr.trim().split('\n').slice(-1)[0];
+      push({ type: 'item.completed', item: { id: `error_${++errorCount}`, type: 'error', message: `Codex stopped unexpectedly (${reason})${detail ? `: ${detail}` : ''}` } });
+    }
+    end();
+  };
+  child.on('error', (error) => onExit(error.message));
+  child.on('exit', (code, signal) => onExit(`code ${code ?? 'null'}, signal ${signal ?? 'null'}`));
+  child.stdin?.on('error', (error) => onExit(error.message));
+  child.stdout?.on('error', (error) => onExit(error.message));
+
+  const close = () => {
+    if (finishTimer) clearTimeout(finishTimer);
+    reader.close();
+    if (!exitReason) {
+      exitReason = 'closed';
+      child.kill();
+    }
+    end();
+  };
+
+  try {
+    await call('initialize', { clientInfo: { name: 'naru', title: 'naru', version: '1' }, capabilities: {} });
+    write({ method: 'initialized', params: {} });
+
+    const threadParams: AnyRecord = {
+      cwd: options.thread.cwd,
+      approvalPolicy: options.thread.approvalPolicy,
+      sandbox: options.thread.sandbox,
+      ...(options.thread.model ? { model: options.thread.model } : {}),
+      ...(options.thread.config ? { config: options.thread.config } : {}),
+      ...(options.thread.developerInstructions ? { developerInstructions: options.thread.developerInstructions } : {}),
+    };
+    const opened = options.threadId
+      ? await call('thread/resume', { threadId: options.threadId, ...threadParams })
+      : await call('thread/start', threadParams);
+    threadId = String(opened?.thread?.id ?? options.threadId ?? '') || null;
+    if (!options.threadId && threadId) push({ type: 'thread.started', thread_id: threadId });
+    if (!threadId) throw new Error('Codex did not open a thread.');
+
+    const action = options.action;
+    if (action.type === 'turn') {
+      const started = await call('turn/start', {
+        threadId,
+        input: action.input,
+        ...(action.model ? { model: action.model } : {}),
+        ...(action.effort ? { effort: action.effort } : {}),
+      });
+      turnId = started?.turn?.id ?? turnId;
+    } else if (action.type === 'goal') {
+      await call('thread/goal/set', { threadId, objective: action.objective, status: 'active' });
+    } else if (action.type === 'compact') {
+      await call('thread/compact/start', { threadId });
+    } else {
+      await call('review/start', { threadId, target: action.target });
+    }
+  } catch (error) {
+    close();
+    throw new Error(`${(error as Error)?.message || error}${stderr.trim() ? ` — ${stderr.trim().split('\n').slice(-1)[0]}` : ''}`);
+  }
+
+  async function* events(): AsyncGenerator<CodexRunEvent> {
+    try {
+      for (;;) {
+        while (queue.length) yield queue.shift()!;
+        if (ended) return;
+        await new Promise<void>((resolve) => { wake = resolve; });
+        wake = null;
+      }
+    } finally {
+      close();
+    }
+  }
+
+  return {
+    events: events(),
+    get threadId() { return threadId; },
+    get turnId() { return turnId; },
+    async steer(input: AnyRecord[]): Promise<boolean> {
+      if (!threadId || !turnId || ended) return false;
+      try {
+        await call('turn/steer', { threadId, expectedTurnId: turnId, input });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async interrupt(): Promise<void> {
+      interrupted = true;
+      goalActive = false;
+      if (threadId && turnId && !exitReason) {
+        await Promise.race([
+          call('turn/interrupt', { threadId, turnId }).catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, 3000).unref?.()),
+        ]);
+      }
+      close();
+    },
+    close,
+  };
+}
+
+/** One short app-server exchange that needs no turn (`/status`, `/goal` with nothing after it). */
+export async function withCodexAppServer<T>(
+  env: NodeJS.ProcessEnv,
+  run: (call: (method: string, params: unknown) => Promise<AnyRecord>) => Promise<T>,
+): Promise<T> {
+  const child = spawn(process.execPath, [resolveCodexAppServerLauncher(), 'app-server'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  child.stderr?.on('data', () => {});
+  child.stderr?.on('error', () => {});
+  let nextId = 1;
+  const pending = new Map<number, (message: JsonRpcMessage) => void>();
+  let dead: string | null = null;
+  const reader = readline.createInterface({ input: child.stdout! });
+  reader.on('line', (line) => {
+    let message: JsonRpcMessage;
+    try {
+      message = JSON.parse(line) as JsonRpcMessage;
+    } catch {
+      return;
+    }
+    if (message.method && message.id !== undefined) {
+      child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'not handled' } })}\n`);
+      return;
+    }
+    if (typeof message.id === 'number' && !message.method) {
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+    }
+  });
+  const fail = (reason: string) => {
+    dead = reason;
+    for (const resolve of pending.values()) resolve({ error: { message: reason } });
+    pending.clear();
+  };
+  child.on('error', (error) => fail(error.message));
+  child.on('exit', () => fail('exited'));
+  child.stdin?.on('error', (error) => fail(error.message));
+  const call = (method: string, params: unknown): Promise<AnyRecord> => new Promise((resolve, reject) => {
+    if (dead) {
+      reject(new Error(dead));
+      return;
+    }
+    const id = nextId++;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(`"${method}" timed out`));
+    }, 30_000);
+    timer.unref?.();
+    pending.set(id, (message) => {
+      clearTimeout(timer);
+      if (message.error) reject(new Error(message.error.message || method));
+      else resolve((message.result ?? {}) as AnyRecord);
+    });
+    child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+  });
+  try {
+    await call('initialize', { clientInfo: { name: 'naru', title: 'naru', version: '1' }, capabilities: {} });
+    child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'initialized', params: {} })}\n`);
+    return await run(call);
+  } finally {
+    reader.close();
+    child.kill();
+  }
+}

@@ -1,0 +1,174 @@
+{
+  "SDKVersion": 2,
+  "Name": "naru deck",
+  "Author": "naru",
+  "Description": "Every computer's naru sessions on the keys; finished work on the strip; press twice to open it in naru.",
+  "Icon": "imgs/plugin",
+  "Version": "0.7.4.0",
+  "CodePath": "bin/plugin.js",
+  "UUID": "com.naru.deck",
+  "Category": "naru",
+  "CategoryIcon": "imgs/category",
+  "Nodejs": {
+    "Version": "20",
+    "Debug": "disabled"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    },
+    {
+      "Platform": "mac",
+      "MinimumVersion": "12"
+    }
+  ],
+  "Software": {
+    "MinimumVersion": "6.5"
+  },
+  "Actions": [
+    {
+      "UUID": "com.naru.deck.seat",
+      "Name": "Session key",
+      "Icon": "imgs/action",
+      "Tooltip": "Press: show on the strip. Press again: open in naru.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
+    },
+    {
+      "UUID": "com.naru.deck.strip",
+      "Name": "Strip zone",
+      "Icon": "imgs/action",
+      "Tooltip": "Same four knobs on every screen. 1: other screen / brightness, 2: mute / volume, 3: seen / sessions, 4: next latest work / projects in naru. Tap the strip: pick, tap again: open.",
+      "Controllers": [
+        "Encoder"
+      ],
+      "Encoder": {
+        "layout": "layouts/zone.json",
+        "TriggerDescription": {
+          "Rotate": "1 brightness · 2 volume · 3 sessions · 4 naru projects",
+          "Push": "1 other screen · 2 mute · 3 seen · 4 next latest work",
+          "Touch": "pick, again: open"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
+    },
+    {
+      "UUID": "com.naru.deck.home",
+      "Name": "naru",
+      "Icon": "imgs/action",
+      "Tooltip": "Go to the naru deck (the left knob comes back).",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
+    },
+    {
+      "UUID": "com.naru.deck.usage",
+      "Name": "Plan usage",
+      "Icon": "imgs/action",
+      "Tooltip": "This week's Claude plan usage, and each model's own week (Fable).",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
+    },
+    {
+      "UUID": "com.naru.deck.app",
+      "Name": "Open or bring forward",
+      "Icon": "imgs/action",
+      "Tooltip": "Brings the program's last window forward if it is open; opens it otherwise (Edge unless settings.path says another).",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
+    },
+    {
+      "UUID": "com.naru.deck.window",
+      "Name": "Window key",
+      "Icon": "imgs/action",
+      "Tooltip": "Shows only while its program runs (settings.process, e.g. 업무프로그램); press: bring that window forward.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
+    },
+    {
+      "UUID": "com.naru.deck.desktop",
+      "Name": "Show desktop",
+      "Icon": "imgs/action",
+      "Tooltip": "Shows the desktop (like Win+D) through Explorer, so it works while an administrator window is in front.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
+    },
+    {
+      "UUID": "com.naru.deck.sidetop",
+      "Name": "Next / hide",
+      "Icon": "imgs/action",
+      "Tooltip": "Running and to-see counts (asking + finished); with a session picked: hide it from the deck (or open it).",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
+    },
+    {
+      "UUID": "com.naru.deck.sidebottom",
+      "Name": "Usage / archive",
+      "Icon": "imgs/action",
+      "Tooltip": "Plan usage; with a session picked: send it to naru's archive.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
+    }
+  ],
+  "Profiles": [
+    {
+      "Name": "profiles/naru",
+      "DeviceType": 7,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": true,
+      "AutoInstall": false
+    }
+  ]
+}

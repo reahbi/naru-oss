@@ -1,0 +1,320 @@
+{
+ "scenario": "monitor",
+ "model": "haiku",
+ "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+ "steps": [
+  {
+   "t": 290,
+   "send": "Do exactly this: use the Monitor tool to watch the command `python3 -c 'import time; time.sleep(40); print(\"MON-\" + \"FIRED\")'` and then reply with the single line A-DONE without waiting. When the monitor reports, reply with the single line MON-SEEN."
+  },
+  {
+   "t": 292,
+   "frame": {
+    "kind": "chat_subscribed",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "isProcessing": false,
+    "lastSeq": 0,
+    "pendingPermissions": [],
+    "backgroundTasks": [],
+    "timestamp": "2026-11-14T11:10:56.846Z"
+   }
+  },
+  {
+   "t": 4457,
+   "frame": {
+    "kind": "status",
+    "text": "token_budget",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "id": "status_d37da4f7-c162-4b9c-8af2-0bef8f61beb7",
+    "timestamp": "2026-11-14T11:11:01.012Z",
+    "seq": 1
+   }
+  },
+  {
+   "t": 4458,
+   "frame": {
+    "id": "bcfc9442-8acd-4018-91b0-f3308705433c_0",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "timestamp": "2026-11-14T11:11:01.012Z",
+    "kind": "tool_use",
+    "toolName": "ToolSearch",
+    "toolId": "toolu_015Ec25iZYSoWPLp6Vowxmwe",
+    "seq": 2
+   }
+  },
+  {
+   "t": 4459,
+   "frame": {
+    "kind": "status",
+    "text": "token_budget",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "id": "status_6a028dc4-a75a-4dff-bf70-8c687850d951",
+    "timestamp": "2026-11-14T11:11:01.013Z",
+    "seq": 3
+   }
+  },
+  {
+   "t": 4490,
+   "frame": {
+    "id": "589fd414-6d67-4feb-83db-917cb1b860c4_tr_toolu_015Ec25iZYSoWPLp6Vowxmwe",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "timestamp": "2026-11-14T11:11:01.043Z",
+    "kind": "tool_result",
+    "toolId": "toolu_015Ec25iZYSoWPLp6Vowxmwe",
+    "content": "[{\"type\":\"tool_reference\",\"tool_name\":\"Monitor\"}]",
+    "isError": false,
+    "seq": 4
+   }
+  },
+  {
+   "t": 6978,
+   "frame": {
+    "id": "857fe759-1bd6-4c7e-8852-dadfa35bd191_0",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "timestamp": "2026-11-14T11:11:03.531Z",
+    "kind": "tool_use",
+    "toolName": "Monitor",
+    "toolId": "toolu_01MgnTUHD7SPnA3UX8gqkeik",
+    "seq": 5
+   }
+  },
+  {
+   "t": 6978,
+   "frame": {
+    "kind": "status",
+    "text": "token_budget",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "id": "status_4baa4f6c-b815-443a-beb3-008f5602ac12",
+    "timestamp": "2026-11-14T11:11:03.533Z",
+    "seq": 6
+   }
+  },
+  {
+   "t": 7039,
+   "frame": {
+    "id": "a5493d90-42ea-47cf-bfab-2758983be7ba",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "timestamp": "2026-11-14T11:11:03.594Z",
+    "kind": "task_status",
+    "taskId": "boe7bp9sd",
+    "toolUseId": "toolu_01MgnTUHD7SPnA3UX8gqkeik",
+    "event": "started",
+    "taskType": "local_bash",
+    "description": "40초 타이머 완료 신호 감시",
+    "seq": 7
+   }
+  },
+  {
+   "t": 7053,
+   "frame": {
+    "id": "4bee4528-fb7b-429f-87ca-6bfe4d4afcb6_tr_toolu_01MgnTUHD7SPnA3UX8gqkeik",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "timestamp": "2026-11-14T11:11:03.607Z",
+    "kind": "tool_result",
+    "toolId": "toolu_01MgnTUHD7SPnA3UX8gqkeik",
+    "content": "Monitor started (task boe7bp9sd, expires in 2m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch). You will be notified on each event. Keep working — do not poll or sleep. Events may arrive while you are waiting for the user — an event is not their reply.",
+    "isError": false,
+    "seq": 8
+   }
+  },
+  {
+   "t": 8507,
+   "frame": {
+    "id": "a72eb44c-ab42-4840-9940-6730d8ed53e3_0",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "timestamp": "2026-11-14T11:11:05.061Z",
+    "kind": "text",
+    "role": "assistant",
+    "content": "A-DONE",
+    "seq": 9
+   }
+  },
+  {
+   "t": 8508,
+   "frame": {
+    "kind": "status",
+    "text": "token_budget",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "id": "status_3301b1cd-c978-4d98-be18-66a8411dc4b0",
+    "timestamp": "2026-11-14T11:11:05.062Z",
+    "seq": 10
+   }
+  },
+  {
+   "t": 8531,
+   "frame": {
+    "kind": "status",
+    "text": "token_budget",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "id": "status_2eff33ee-5470-4952-991b-dcb3633c6c58",
+    "timestamp": "2026-11-14T11:11:05.086Z",
+    "seq": 11
+   }
+  },
+  {
+   "t": 8533,
+   "frame": {
+    "kind": "complete",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "exitCode": 0,
+    "success": true,
+    "aborted": false,
+    "replaced": false,
+    "id": "complete_d905be5e-50bd-42ed-babd-b416da5286b1",
+    "timestamp": "2026-11-14T11:11:05.088Z",
+    "seq": 12
+   }
+  },
+  {
+   "t": 47192,
+   "frame": {
+    "id": "55ece526-32a3-4279-a109-188ad6d5439e",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "timestamp": "2026-11-14T11:11:43.746Z",
+    "kind": "task_status",
+    "taskId": "boe7bp9sd",
+    "event": "updated",
+    "status": "completed",
+    "seq": 13
+   }
+  },
+  {
+   "t": 47193,
+   "frame": {
+    "id": "3ee79c36-e29e-4605-a17c-4ed422c17995",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "timestamp": "2026-11-14T11:11:43.748Z",
+    "kind": "task_status",
+    "taskId": "boe7bp9sd",
+    "toolUseId": "toolu_01MgnTUHD7SPnA3UX8gqkeik",
+    "event": "notification",
+    "status": "completed",
+    "seq": 14
+   }
+  },
+  {
+   "t": 48849,
+   "frame": {
+    "kind": "turn_resumed",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "id": "turn_resumed_aa5eaefe-e8f0-4d37-acf3-198d22f2fe97",
+    "timestamp": "2026-11-14T11:11:45.404Z",
+    "seq": 15
+   }
+  },
+  {
+   "t": 48850,
+   "frame": {
+    "id": "fc662b68-b243-4c97-aa7f-d24b5e552358_0",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "timestamp": "2026-11-14T11:11:45.400Z",
+    "kind": "text",
+    "role": "assistant",
+    "content": "MON-SEEN",
+    "seq": 16
+   }
+  },
+  {
+   "t": 48850,
+   "frame": {
+    "kind": "status",
+    "text": "token_budget",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "id": "status_aa94d3bb-3f7e-4621-8f4e-1fcb34cfe05c",
+    "timestamp": "2026-11-14T11:11:45.404Z",
+    "seq": 17
+   }
+  },
+  {
+   "t": 48901,
+   "frame": {
+    "kind": "complete",
+    "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+    "exitCode": 0,
+    "success": true,
+    "aborted": false,
+    "replaced": false,
+    "id": "complete_177251b6-2608-4131-b002-c182f7bc97e3",
+    "timestamp": "2026-11-14T11:11:45.456Z",
+    "seq": 18
+   }
+  }
+ ],
+ "history": [
+  {
+   "id": "9ec1aa54-a890-4250-b9e3-427191e7c3c6",
+   "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+   "timestamp": "2026-11-14T11:10:58.255Z",
+   "kind": "text",
+   "role": "user",
+   "content": "Do exactly this: use the Monitor tool to watch the command `python3 -c 'import time; time.sleep(40); print(\"MON-\" + \"FIRED\")'` and then reply with the single line A-DONE without waiting. When the monitor reports, reply with the single line MON-SEEN."
+  },
+  {
+   "id": "bcfc9442-8acd-4018-91b0-f3308705433c_0",
+   "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+   "timestamp": "2026-11-14T11:11:01.012Z",
+   "kind": "tool_use",
+   "toolName": "ToolSearch",
+   "toolInput": {
+    "query": "select:Monitor",
+    "max_results": 1
+   },
+   "toolId": "toolu_015Ec25iZYSoWPLp6Vowxmwe",
+   "toolResult": {
+    "content": "[{\"type\":\"tool_reference\",\"tool_name\":\"Monitor\"}]",
+    "isError": false,
+    "toolUseResult": {
+     "matches": [
+      "Monitor"
+     ],
+     "query": "select:Monitor",
+     "total_deferred_tools": 33
+    }
+   }
+  },
+  {
+   "id": "857fe759-1bd6-4c7e-8852-dadfa35bd191_0",
+   "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+   "timestamp": "2026-11-14T11:11:03.531Z",
+   "kind": "tool_use",
+   "toolName": "Monitor",
+   "toolInput": {
+    "command": "python3 -c 'import time; time.sleep(40); print(\"MON-\" + \"FIRED\")'",
+    "description": "40초 타이머 완료 신호 감시",
+    "timeout_ms": 120000
+   },
+   "toolId": "toolu_01MgnTUHD7SPnA3UX8gqkeik",
+   "toolResult": {
+    "content": "Monitor started (task boe7bp9sd, expires in 2m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch). You will be notified on each event. Keep working — do not poll or sleep. Events may arrive while you are waiting for the user — an event is not their reply.",
+    "isError": false,
+    "toolUseResult": {
+     "taskId": "boe7bp9sd",
+     "timeoutMs": 120000,
+     "persistent": false
+    }
+   }
+  },
+  {
+   "id": "a72eb44c-ab42-4840-9940-6730d8ed53e3_0",
+   "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+   "timestamp": "2026-11-14T11:11:05.061Z",
+   "kind": "text",
+   "role": "assistant",
+   "content": "A-DONE"
+  },
+  {
+   "id": "cbc55cf8-ab84-4db8-a7e0-fba4c35ca79c_resumed",
+   "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+   "timestamp": "2026-11-14T11:11:43.842Z",
+   "kind": "turn_resumed"
+  },
+  {
+   "id": "fc662b68-b243-4c97-aa7f-d24b5e552358_0",
+   "sessionId": "acb1a990-ab36-49ee-8185-9ada25e67de2",
+   "timestamp": "2026-11-14T11:11:45.400Z",
+   "kind": "text",
+   "role": "assistant",
+   "content": "MON-SEEN"
+  }
+ ]
+}

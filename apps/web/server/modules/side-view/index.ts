@@ -1,0 +1,6 @@
+// naru (M17, docs/specs/side-view.md): the side view — a session's own browser tabs, live, beside its chat.
+
+// The PreToolUse / PostToolUse hooks a Claude turn gets (claude-runtime.provider).
+export { afterChromeCall, beforeChromeCall, createSideViewHooks, createSideViewMessageTracker, setSideViewSender, stopSideView } from './side-view.service.js';
+// /api/side-view (server entrypoint).
+export { createSideViewRouter } from './side-view.routes.js';

@@ -1,0 +1,110 @@
+import { authenticatedFetch } from '@/shared/api';
+
+/** naru (theming §3, P3): the board's calls to /api/theme/drafts (the hub's drafts, passed through elsewhere). */
+
+export type SlotName = 'concept' | 'landscape' | 'chat' | 'character' | 'icon' | 'words';
+export const SLOT_ORDER: SlotName[] = ['concept', 'landscape', 'chat', 'character', 'icon', 'words'];
+
+export type DraftOption = { id: string; name: string; line?: string; value: Record<string, unknown>; source: 'server' | 'ai' | 'user' };
+export type DraftSlot = { options: DraftOption[]; picked: string | null; pinned: boolean };
+export type Draft = {
+  id: string;
+  name: { ko: string; en: string };
+  packId: string;
+  basedOn: string | null;
+  materials: { concept: string; photo: string | null };
+  model: string | null;
+  provider?: 'claude' | 'gemini';
+  slots: Record<SlotName, DraftSlot>;
+  notes: string[];
+  chatSessionId: string | null;
+  fonts?: { body?: string; heading?: string; brush?: string };
+  from?: string | null;
+  /** The theme in use when this one was started (its pieces came in as "쓰던 테마의 …"). */
+  startedFrom?: { id: string; name: { ko: string; en: string } } | null;
+  updatedAt: string;
+};
+export type AssetNote = { id: string; file: string; small?: string; kind: string; width: number; height: number; source: string; check?: unknown };
+export type ConceptChip = { background: string; foreground: string; primary: string; accent: string; readable: boolean; scenes: Record<string, string> };
+export type ColorVariant = { index: number; name: string; line: string; chip: ConceptChip };
+export type DraftView = { draft: Draft; assets: Record<string, AssetNote>; concepts: Record<string, ConceptChip>; variants?: ColorVariant[]; basedOnName?: { ko: string; en: string } | null };
+export type ChatLine = { role: 'user' | 'assistant'; kind: string; text: string; at: string };
+export type BoardChat = { sessionId: string | null; running: boolean; messages: ChatLine[] };
+export type DraftSummary = { id: string; name: { ko: string; en: string }; packId: string; basedOn: string | null; basedOnName?: { ko: string; en: string } | null; from?: string | null; updatedAt: string };
+
+async function call<T>(path: string, init?: Parameters<typeof authenticatedFetch>[1]): Promise<T> {
+  const response = await authenticatedFetch(`/api/theme${path}`, init);
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error((body as { error?: string }).error || `HTTP ${response.status}`);
+  return body as T;
+}
+const post = <T>(path: string, body: unknown = {}) => call<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+export const boardApi = {
+  list: () => call<{ drafts: DraftSummary[] }>('/drafts'),
+  create: (input: { concept?: string; photo?: string | null; photoName?: string; basedOn?: string; startFrom?: string | null; model?: string | null; provider?: string | null; ai?: boolean }) => post<DraftView>('/drafts', input),
+  get: (id: string) => call<DraftView>(`/drafts/${id}`),
+  patch: (id: string, input: { name?: { ko?: string; en?: string }; concept?: string; model?: string | null; provider?: string | null; fonts?: Record<string, string> }) =>
+    call<DraftView>(`/drafts/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }),
+  pick: (id: string, slot: SlotName, option: string) => post<DraftView>(`/drafts/${id}/pick`, { slot, option }),
+  pin: (id: string, slot: SlotName, pinned: boolean) => post<DraftView>(`/drafts/${id}/pin`, { slot, pinned }),
+  variant: (id: string, index: number) => post<DraftView>(`/drafts/${id}/variant`, { index }),
+  undo: (id: string) => post<DraftView>(`/drafts/${id}/undo`),
+  photo: (id: string, photo: string | null) => post<DraftView>(`/drafts/${id}/photo`, { photo }),
+  refill: (id: string) => post<DraftView>(`/drafts/${id}/refill`),
+  first: (id: string) => post<DraftView>(`/drafts/${id}/first`),
+  more: (id: string, slot: SlotName) => post<DraftView>(`/drafts/${id}/more`, { slot }),
+  ask: (id: string, slot: SlotName, text: string) => post<DraftView>(`/drafts/${id}/ask`, { slot, text }),
+  chat: (id: string, text: string) => post<DraftView>(`/drafts/${id}/chat`, { text }),
+  readChat: (id: string) => call<BoardChat>(`/drafts/${id}/chat`),
+  apply: (id: string) => post<{ id: string }>(`/drafts/${id}/apply`),
+  remove: (id: string) => call<{ deleted: boolean }>(`/drafts/${id}`, { method: 'DELETE' }),
+  /** Editing a slot by hand (no AI): the user's own value, picture or seal goes on and pins the slot. */
+  own: (id: string, slot: SlotName, name: string, value: unknown) => post<DraftView>(`/drafts/${id}/own`, { slot, name, value }),
+  upload: (id: string, slot: SlotName, photo: string) => post<DraftView>(`/drafts/${id}/upload`, { slot, photo }),
+  seal: (id: string, text: string) => post<DraftView>(`/drafts/${id}/seal`, { text }),
+  generation: () => call<{ available: boolean; service: string | null; model?: string; why?: string }>('/generation'),
+};
+
+/** The AIs that can run a board chat, as `provider|model` choices (theming §3.6): Claude, and Gemini through agy. */
+export type MakerChoice = { value: string; label: string; provider: 'claude' | 'gemini'; model: string };
+const MAKER_PROVIDERS = [{ id: 'claude', label: 'Claude' }, { id: 'gemini', label: 'Gemini' }] as const;
+export async function loadMakerChoices(): Promise<{ choices: MakerChoice[]; defaultValue: string }> {
+  const choices: MakerChoice[] = [];
+  let defaultValue = '';
+  for (const provider of MAKER_PROVIDERS) {
+    try {
+      const response = await authenticatedFetch(`/api/providers/${provider.id}/models`);
+      const body = (await response.json()) as { data?: { models?: { OPTIONS?: { value: string; label: string }[]; DEFAULT?: string } } };
+      const catalog = body.data?.models;
+      for (const option of catalog?.OPTIONS ?? []) choices.push({ value: `${provider.id}|${option.value}`, label: `${provider.label} · ${option.label}`, provider: provider.id, model: option.value });
+      if (!defaultValue && provider.id === 'claude' && catalog?.DEFAULT) defaultValue = `claude|${catalog.DEFAULT}`;
+    } catch {
+      // A provider that is not set up offers nothing.
+    }
+  }
+  return { choices, defaultValue };
+}
+export const splitMaker = (value: string) => {
+  const [provider, ...rest] = value.split('|');
+  return value ? { provider: provider === 'gemini' ? 'gemini' : 'claude', model: rest.join('|') || null } : { provider: null, model: null };
+};
+
+/** A picture of the draft, fetched with the login header and shown as an object URL. */
+export async function assetUrl(draftId: string, file: string): Promise<string | null> {
+  try {
+    const response = await authenticatedFetch(`/api/theme/drafts/${draftId}/assets/${file}`);
+    if (!response.ok) return null;
+    return URL.createObjectURL(await response.blob());
+  } catch {
+    return null;
+  }
+}
+
+/** A photo file as base64 for the board (the server decodes, turns HEIC into JPEG on a Mac hub, strips metadata). */
+export const fileToBase64 = (file: File) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result).replace(/^data:[^;]*;base64,/, ''));
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(file);
+});

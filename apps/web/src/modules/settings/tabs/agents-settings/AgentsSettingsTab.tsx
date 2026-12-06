@@ -1,0 +1,116 @@
+import { useEffect, useMemo, useState } from 'react';
+
+import type { AgentCategory, AgentContextByProvider, AgentProvider, AgentSettingsProject, ClaudePermissionsState, CodexPermissionMode, CursorPermissionsState, ProviderAuthStatus } from '@/shared/types';
+import AgentCategoryContentSection from '@/modules/settings/tabs/agents-settings/sections/AgentCategoryContentSection';
+import AgentCategoryTabsSection from '@/modules/settings/tabs/agents-settings/sections/AgentCategoryTabsSection';
+import AgentSelectorSection from '@/modules/settings/tabs/agents-settings/sections/AgentSelectorSection';
+
+type ProviderAuthStatusByProvider = Record<AgentProvider, ProviderAuthStatus>;
+
+type AgentsSettingsTabProps = {
+  providerAuthStatus: ProviderAuthStatusByProvider;
+  onProviderLogin: (provider: AgentProvider) => void;
+  claudePermissions: ClaudePermissionsState;
+  onClaudePermissionsChange: (value: ClaudePermissionsState) => void;
+  cursorPermissions: CursorPermissionsState;
+  onCursorPermissionsChange: (value: CursorPermissionsState) => void;
+  codexPermissionMode: CodexPermissionMode;
+  onCodexPermissionModeChange: (value: CodexPermissionMode) => void;
+  projects: AgentSettingsProject[];
+};
+
+/** Rendered by Settings for the "agents" tab, hosting per-provider account, permission, MCP and skill settings. */
+export default function AgentsSettingsTab({
+  providerAuthStatus,
+  onProviderLogin,
+  claudePermissions,
+  onClaudePermissionsChange,
+  cursorPermissions,
+  onCursorPermissionsChange,
+  codexPermissionMode,
+  onCodexPermissionModeChange,
+  projects,
+}: AgentsSettingsTabProps) {
+  const [selectedAgent, setSelectedAgent] = useState<AgentProvider>('claude');
+  const [selectedCategory, setSelectedCategory] = useState<AgentCategory>('account');
+  const visibleCategories = useMemo<AgentCategory[]>(() => (
+    selectedAgent === 'opencode'
+      ? ['account', 'permissions', 'mcp']
+      : selectedAgent === 'gemini'
+        ? ['account', 'mcp', 'skills']
+        : ['account', 'permissions', 'mcp', 'skills']
+  ), [selectedAgent]);
+
+  const visibleAgents = useMemo<AgentProvider[]>(() => {
+    return ['claude', 'cursor', 'codex', 'opencode', 'gemini'];
+  }, []);
+
+  const agentContextById = useMemo<AgentContextByProvider>(() => ({
+    claude: {
+      authStatus: providerAuthStatus.claude,
+      onLogin: () => onProviderLogin('claude'),
+    },
+    cursor: {
+      authStatus: providerAuthStatus.cursor,
+      onLogin: () => onProviderLogin('cursor'),
+    },
+    codex: {
+      authStatus: providerAuthStatus.codex,
+      onLogin: () => onProviderLogin('codex'),
+    },
+    opencode: {
+      authStatus: providerAuthStatus.opencode,
+      onLogin: () => onProviderLogin('opencode'),
+    },
+    gemini: {
+      authStatus: providerAuthStatus.gemini,
+      onLogin: () => onProviderLogin('gemini'),
+    },
+  }), [
+    onProviderLogin,
+    providerAuthStatus.claude,
+    providerAuthStatus.codex,
+    providerAuthStatus.cursor,
+    providerAuthStatus.gemini,
+    providerAuthStatus.opencode,
+  ]);
+
+  useEffect(() => {
+    if (!visibleCategories.includes(selectedCategory)) {
+      setSelectedCategory(visibleCategories[0] ?? 'account');
+    }
+  }, [selectedCategory, visibleCategories]);
+
+  return (
+    <div className="-mx-4 -mb-4 -mt-2 flex min-w-0 flex-col md:-mx-6 md:-mb-6 md:-mt-2">
+      {/* naru: the picker and the category tabs stay in view while a long list (skills, permissions) scrolls under them. */}
+      <div className="sticky top-0 z-10 bg-background" data-naru="agents-settings-header">
+        <AgentSelectorSection
+          agents={visibleAgents}
+          selectedAgent={selectedAgent}
+          onSelectAgent={setSelectedAgent}
+          agentContextById={agentContextById}
+        />
+        <AgentCategoryTabsSection
+          categories={visibleCategories}
+          selectedAgent={selectedAgent}
+          selectedCategory={selectedCategory}
+          onSelectCategory={setSelectedCategory}
+        />
+      </div>
+
+      <AgentCategoryContentSection
+        selectedAgent={selectedAgent}
+        selectedCategory={selectedCategory}
+        agentContextById={agentContextById}
+        claudePermissions={claudePermissions}
+        onClaudePermissionsChange={onClaudePermissionsChange}
+        cursorPermissions={cursorPermissions}
+        onCursorPermissionsChange={onCursorPermissionsChange}
+        codexPermissionMode={codexPermissionMode}
+        onCodexPermissionModeChange={onCodexPermissionModeChange}
+        projects={projects}
+      />
+    </div>
+  );
+}

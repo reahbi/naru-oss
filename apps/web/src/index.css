@@ -1,0 +1,1479 @@
+/*
+ * Pretendard (SIL OFL 1.1, orioncactus/pretendard v1.3.9) — one family that
+ * carries Korean and Latin. Stock CloudCLI loaded Encode Sans + Merriweather
+ * from Google Fonts, which have no Korean glyphs, so every Korean label fell
+ * back to the OS font and the Mac and Windows screens did not match.
+ * The file is served by naru itself: no outside request, works offline.
+ */
+@font-face {
+  font-family: "Pretendard Variable";
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/PretendardVariable.woff2") format("woff2-variations");
+}
+
+/*
+ * The 수묵 look's headings and brush lettering: 조선궁서체 (see NOTICE), subset to
+ * KS X 1001 Hangul + Latin. A browser fetches it only once the look uses it. It has
+ * one weight; the range stops a browser smearing it into a fake bold.
+ */
+@font-face {
+  font-family: "Chosun Gungseo";
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  src: url("/fonts/ChosunGs.subset.woff2") format("woff2");
+}
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Global spinner animation - defined early to ensure it loads */
+@keyframes spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@-webkit-keyframes spin {
+  0% {
+    -webkit-transform: rotate(0deg);
+  }
+  100% {
+    -webkit-transform: rotate(360deg);
+  }
+}
+
+@layer base {
+  :root {
+    /*
+     * "Warm paper": the cream page stock CloudCLI already had, with the rest of
+     * the palette moved onto it. Stock's primary was a cold blue that did not
+     * belong on a warm background; the accent here is a terracotta taken from
+     * the same hue family as the page, so the buttons read as part of it.
+     */
+    --background: 40 26% 95%;
+    --foreground: 30 14% 12%;
+    --card: 40 30% 99%;
+    --card-foreground: 30 14% 12%;
+    --popover: 40 30% 99%;
+    --popover-foreground: 30 14% 12%;
+    --primary: 18 62% 44%;
+    --primary-foreground: 40 30% 99%;
+    --secondary: 40 18% 90%;
+    --secondary-foreground: 30 14% 18%;
+    --muted: 40 18% 90%;
+    --muted-foreground: 36 8% 42%;
+    --accent: 40 18% 90%;
+    --accent-foreground: 30 14% 18%;
+    --destructive: 2 68% 48%;
+    --destructive-foreground: 40 30% 99%;
+    --border: 40 16% 86%;
+    --input: 40 16% 86%;
+    --ring: 18 62% 44%;
+    --radius: 0.75rem;
+
+    /* Nav design tokens */
+    --nav-glass-bg: 40 26% 95% / 0.7;
+    --nav-glass-blur: 20px;
+    --nav-glass-saturate: 1.8;
+    --nav-tab-glow: 18 62% 44% / 0.16;
+    --nav-tab-ring: 18 62% 44% / 0.10;
+    --nav-float-shadow: 0 0% 0% / 0.06;
+    --nav-float-ring: 40 16% 86% / 0.5;
+    --nav-divider-color: 40 16% 86% / 0.45;
+    --nav-input-bg: 40 18% 90% / 0.5;
+    --nav-input-focus-ring: 18 62% 44% / 0.20;
+
+    /*
+     * Chat column, set from Settings > Appearance (shared/chatAppearance.ts).
+     * The defaults here are stock CloudCLI, so the transcript still renders
+     * correctly before the preference is applied — or if it never is.
+     */
+    --naru-chat-width: 54.25rem;
+    --naru-chat-font-scale: 1;
+
+    /* Safe area CSS variables */
+    --safe-area-inset-top: env(safe-area-inset-top);
+    --safe-area-inset-right: env(safe-area-inset-right);
+    --safe-area-inset-bottom: env(safe-area-inset-bottom);
+    --safe-area-inset-left: env(safe-area-inset-left);
+
+    /* Mobile navigation dimensions - Single source of truth */
+    /* Floating nav: ~52px bar + 8px bottom margin + 12px px-3 top spacing */
+    --mobile-nav-height: 52px;
+    --mobile-nav-padding: 20px;
+    --mobile-nav-total: calc(var(--mobile-nav-height) + var(--mobile-nav-padding) + env(safe-area-inset-bottom, 0px));
+
+    /* Header safe area dimensions */
+    --header-safe-area-top: env(safe-area-inset-top, 0px);
+    --header-base-padding: 8px;
+    --header-total-padding: calc(var(--header-safe-area-top) + var(--header-base-padding));
+  }
+  
+  /* Fallback for older iOS versions */
+  @supports (padding-top: constant(safe-area-inset-top)) {
+    :root {
+      --safe-area-inset-top: constant(safe-area-inset-top);
+      --safe-area-inset-right: constant(safe-area-inset-right);
+      --safe-area-inset-bottom: constant(safe-area-inset-bottom);
+      --safe-area-inset-left: constant(safe-area-inset-left);
+    }
+  }
+
+  .dark {
+    /* Dark is warm too: stock's was a flat neutral grey, which broke the
+       continuity with the cream light theme when the user switched. */
+    --background: 30 8% 9%;
+    --foreground: 38 14% 92%;
+    --card: 30 7% 13%;
+    --card-foreground: 38 14% 92%;
+    --popover: 30 7% 13%;
+    --popover-foreground: 38 14% 92%;
+    --primary: 24 72% 58%;
+    --primary-foreground: 30 8% 9%;
+    --secondary: 30 6% 18%;
+    --secondary-foreground: 38 14% 92%;
+    --muted: 30 6% 18%;
+    --muted-foreground: 34 6% 62%;
+    --accent: 30 6% 18%;
+    --accent-foreground: 38 14% 92%;
+    --destructive: 2 58% 38%;
+    --destructive-foreground: 38 14% 92%;
+    --border: 30 6% 20%;
+    --input: 30 6% 24%;
+    --ring: 24 72% 58%;
+
+    /* Nav design tokens — dark overrides */
+    --nav-glass-bg: 30 7% 13% / 0.55;
+    --nav-glass-blur: 24px;
+    --nav-glass-saturate: 1.6;
+    --nav-tab-glow: 24 72% 58% / 0.22;
+    --nav-tab-ring: 24 72% 58% / 0.14;
+    --nav-float-shadow: 0 0% 0% / 0.35;
+    --nav-float-ring: 30 6% 20% / 0.3;
+    --nav-divider-color: 30 6% 20% / 0.45;
+    --nav-input-bg: 30 6% 18% / 0.5;
+    --nav-input-focus-ring: 24 72% 58% / 0.22;
+  }
+
+  /*
+   * Stock CloudCLI's look, kept selectable (Settings → Appearance → UI style,
+   * shared/uiStyle.ts). These are the base commit's values unchanged. The
+   * attribute is on <html> next to `.dark`, so `:root[...]` outranks `.dark`
+   * for light and `:root[...].dark` outranks both for dark.
+   */
+  /* naru (2026-12-01): a pack copied from this look keeps its hand-tuned colours (data-naru-colors) until its colours are changed. */
+  :root[data-naru-ui="classic"],
+  :root[data-naru-colors="classic"] {
+    --background: 44 22% 96%;
+    --foreground: 36 25% 4%;
+    --card: 0 0% 100%;
+    --card-foreground: 36 25% 4%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 36 25% 4%;
+    --primary: 221.2 83.2% 53.3%;
+    --primary-foreground: 210 40% 98%;
+    --secondary: 44 15% 91%;
+    --secondary-foreground: 36 15% 18%;
+    --muted: 44 15% 91%;
+    --muted-foreground: 40 5% 44%;
+    --accent: 44 15% 91%;
+    --accent-foreground: 36 15% 18%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 44 14% 87%;
+    --input: 44 14% 87%;
+    --ring: 221.2 83.2% 53.3%;
+    --radius: 0.5rem;
+    --nav-glass-bg: 44 22% 96% / 0.7;
+    --nav-tab-glow: 221.2 83.2% 53.3% / 0.18;
+    --nav-tab-ring: 221.2 83.2% 53.3% / 0.10;
+    --nav-float-ring: 44 14% 87% / 0.5;
+    --nav-divider-color: 44 14% 87% / 0.5;
+    --nav-input-bg: 44 15% 91% / 0.5;
+    --nav-input-focus-ring: 221.2 83.2% 53.3% / 0.22;
+  }
+
+  :root[data-naru-ui="classic"].dark,
+  :root[data-naru-colors="classic"].dark {
+    --background: 0 0% 8%;
+    --foreground: 40 8% 93%;
+    --card: 0 0% 12%;
+    --card-foreground: 40 8% 93%;
+    --popover: 0 0% 12%;
+    --popover-foreground: 40 8% 93%;
+    --primary: 217.2 91.2% 59.8%;
+    --primary-foreground: 0 0% 8%;
+    --secondary: 0 0% 17%;
+    --secondary-foreground: 40 8% 93%;
+    --muted: 0 0% 17%;
+    --muted-foreground: 0 0% 60%;
+    --accent: 0 0% 17%;
+    --accent-foreground: 40 8% 93%;
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 40 8% 93%;
+    --border: 0 0% 17%;
+    --input: 0 0% 23%;
+    --ring: 217.2 91.2% 59.8%;
+    --nav-glass-bg: 0 0% 12% / 0.55;
+    --nav-tab-glow: 217.2 91.2% 59.8% / 0.25;
+    --nav-tab-ring: 217.2 91.2% 59.8% / 0.15;
+    --nav-float-ring: 0 0% 17% / 0.3;
+    --nav-divider-color: 0 0% 17% / 0.5;
+    --nav-input-bg: 0 0% 17% / 0.5;
+    --nav-input-focus-ring: 217.2 91.2% 59.8% / 0.25;
+  }
+
+  /* Stock's two typefaces. Tailwind's preflight makes buttons and inputs
+     inherit, so the body rule reaches them. */
+  :root[data-naru-base="classic"] body,
+  :root[data-naru-base="classic"] .font-sans {
+    font-family: var(--naru-font-body, "Encode Sans"), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  :root[data-naru-base="classic"] .font-serif {
+    font-family: Merriweather, Georgia, Cambria, "Times New Roman", serif;
+  }
+
+  /*
+   * 수묵 (Settings → Appearance → UI style, shared/uiStyle.ts): hanji paper, five
+   * shades of ink and one vermilion seal colour. `--sumuk-*` are what the raw
+   * Tailwind palette resolves to in this look (tailwind.config.js), so the
+   * thousands of `bg-blue-500`-style classes follow it without being edited; in
+   * the other looks the variables are unset and the classes keep their own colours.
+   */
+  /* naru (2026-12-01): a pack copied from this look keeps its hand-tuned colours (data-naru-colors) until its colours are changed. */
+  :root[data-naru-ui="sumuk"],
+  :root[data-naru-colors="sumuk"] {
+    --background: 43 37% 93%;
+    --foreground: 36 9% 11%;
+    --card: 42 50% 96%;
+    --card-foreground: 36 9% 11%;
+    --popover: 42 50% 96%;
+    --popover-foreground: 36 9% 11%;
+    --primary: 36 6% 15%;
+    --primary-foreground: 43 37% 93%;
+    --secondary: 41 32% 87%;
+    --secondary-foreground: 33 8% 22%;
+    --muted: 41 32% 87%;
+    --muted-foreground: 35 9% 37%;
+    --accent: 42 29% 82%;
+    --accent-foreground: 36 9% 11%;
+    --destructive: 11 25% 35%;
+    --destructive-foreground: 42 50% 96%;
+    --border: 41 24% 80%;
+    --input: 40 20% 74%;
+    --ring: 36 6% 15%;
+    --radius: 0.25rem;
+    --naru-radius-xl: 0.25rem;
+    --naru-radius-2xl: 0.3rem;
+    --naru-radius-3xl: 0.375rem;
+    --naru-font-heading: "Chosun Gungseo", "Apple SD Gothic Neo", "Malgun Gothic", serif;
+    --nav-glass-bg: 43 37% 93% / 1;
+    --nav-glass-blur: 0px;
+    --nav-glass-saturate: 1;
+    --nav-tab-glow: 36 6% 15% / 0;
+    --nav-tab-ring: 36 6% 15% / 0;
+    --nav-float-shadow: 0 0% 0% / 0.05;
+    --nav-float-ring: 41 24% 80% / 0.8;
+    --nav-divider-color: 41 24% 80% / 0.8;
+    --nav-input-bg: 41 32% 87% / 0.6;
+    --nav-input-focus-ring: 36 6% 15% / 0.25;
+    --sumuk-white: 250 247 240;
+    --sumuk-ink-50: 250 247 240;
+    --sumuk-ink-100: 243 239 229;
+    --sumuk-ink-200: 230 223 208;
+    --sumuk-ink-300: 216 208 191;
+    --sumuk-ink-400: 167 159 144;
+    --sumuk-ink-500: 124 116 104;
+    --sumuk-ink-600: 102 95 85;
+    --sumuk-ink-700: 60 56 51;
+    --sumuk-ink-800: 38 35 31;
+    --sumuk-ink-900: 28 26 23;
+    --sumuk-ink-950: 17 16 14;
+    --sumuk-blue-50: 238 243 246;
+    --sumuk-blue-100: 220 231 237;
+    --sumuk-blue-200: 188 208 220;
+    --sumuk-blue-300: 148 180 199;
+    --sumuk-blue-400: 127 175 208;
+    --sumuk-blue-500: 76 126 159;
+    --sumuk-blue-600: 43 88 119;
+    --sumuk-blue-700: 35 74 100;
+    --sumuk-blue-800: 28 59 80;
+    --sumuk-blue-900: 22 46 63;
+    --sumuk-blue-950: 14 30 42;
+    --sumuk-green-50: 233 245 239;
+    --sumuk-green-100: 210 234 223;
+    --sumuk-green-200: 169 214 192;
+    --sumuk-green-300: 134 201 168;
+    --sumuk-green-400: 109 190 154;
+    --sumuk-green-500: 69 153 122;
+    --sumuk-green-600: 42 117 88;
+    --sumuk-green-700: 34 95 72;
+    --sumuk-green-800: 28 76 58;
+    --sumuk-green-900: 22 59 45;
+    --sumuk-green-950: 13 38 29;
+    --sumuk-red-50: 247 241 238;
+    --sumuk-red-100: 237 225 221;
+    --sumuk-red-200: 228 206 200;
+    --sumuk-red-300: 214 179 170;
+    --sumuk-red-400: 200 153 142;
+    --sumuk-red-500: 155 94 83;
+    --sumuk-red-600: 126 67 59;
+    --sumuk-red-700: 104 55 48;
+    --sumuk-red-800: 82 45 40;
+    --sumuk-red-900: 64 36 32;
+    --sumuk-red-950: 41 22 18;
+    --sumuk-orange-50: 250 244 228;
+    --sumuk-orange-100: 243 230 196;
+    --sumuk-orange-200: 232 209 150;
+    --sumuk-orange-300: 223 190 108;
+    --sumuk-orange-400: 214 169 74;
+    --sumuk-orange-500: 176 133 34;
+    --sumuk-orange-600: 128 89 12;
+    --sumuk-orange-700: 107 74 11;
+    --sumuk-orange-800: 86 59 10;
+    --sumuk-orange-900: 67 46 9;
+    --sumuk-orange-950: 43 29 5;
+    --sumuk-amber-50: 250 244 228;
+    --sumuk-amber-100: 243 230 196;
+    --sumuk-amber-200: 232 209 150;
+    --sumuk-amber-300: 223 190 108;
+    --sumuk-amber-400: 214 169 74;
+    --sumuk-amber-500: 176 133 34;
+    --sumuk-amber-600: 128 89 12;
+    --sumuk-amber-700: 107 74 11;
+    --sumuk-amber-800: 86 59 10;
+    --sumuk-amber-900: 67 46 9;
+    --sumuk-amber-950: 43 29 5;
+    --sumuk-plum-50: 243 241 243;
+    --sumuk-plum-100: 229 226 228;
+    --sumuk-plum-200: 204 199 203;
+    --sumuk-plum-300: 177 169 176;
+    --sumuk-plum-400: 162 153 161;
+    --sumuk-plum-500: 124 114 122;
+    --sumuk-plum-600: 92 83 91;
+    --sumuk-plum-700: 76 67 74;
+    --sumuk-plum-800: 59 53 58;
+    --sumuk-plum-900: 46 40 45;
+    --sumuk-plum-950: 29 26 29;
+    --sumuk-river: 124 168 186;
+  }
+
+  :root[data-naru-ui="sumuk"].dark,
+  :root[data-naru-colors="sumuk"].dark {
+    --background: 40 7% 8%;
+    --foreground: 42 39% 88%;
+    --card: 40 10% 12%;
+    --card-foreground: 42 39% 88%;
+    --popover: 40 10% 12%;
+    --popover-foreground: 42 39% 88%;
+    --primary: 42 23% 78%;
+    --primary-foreground: 40 7% 8%;
+    --secondary: 34 10% 14%;
+    --secondary-foreground: 42 39% 88%;
+    --muted: 34 10% 14%;
+    --muted-foreground: 39 13% 60%;
+    --accent: 33 11% 17%;
+    --accent-foreground: 42 39% 88%;
+    --destructive: 11 25% 35%;
+    --destructive-foreground: 42 39% 88%;
+    --border: 37 9% 17%;
+    --input: 40 11% 21%;
+    --ring: 42 23% 78%;
+    --nav-glass-bg: 40 7% 8% / 1;
+    --nav-glass-blur: 0px;
+    --nav-glass-saturate: 1;
+    --nav-tab-glow: 42 23% 78% / 0;
+    --nav-tab-ring: 42 23% 78% / 0;
+    --nav-float-shadow: 0 0% 0% / 0.35;
+    --nav-float-ring: 37 9% 17% / 0.8;
+    --nav-divider-color: 37 9% 17% / 0.8;
+    --nav-input-bg: 34 10% 14% / 0.6;
+    --nav-input-focus-ring: 42 23% 78% / 0.25;
+    /* 2026-11-10: brighter at night so the flow map's river still reads on ink. */
+    --sumuk-river: 78 134 162;
+  }
+
+  /* The flow map's river (2026-11-10): light glints on the water, and names that sit on it. */
+  .naru-river-glint {
+    stroke: hsl(var(--background));
+    opacity: 0.65;
+  }
+
+  :root.dark .naru-river-glint {
+    stroke: rgb(var(--naru-river-glint, 168 204 220));
+    opacity: 0.4;
+  }
+
+  .naru-river-label {
+    text-shadow: 0 0 3px hsl(var(--background)), 0 0 3px hsl(var(--background)), 0 0 6px hsl(var(--background));
+  }
+
+  /* Colour means status, so these two say so: a running session is 쪽빛, and the
+     user's own avatar is not a status at all. */
+  :root[data-naru-base="sumuk"] .naru-running-dot {
+    background-color: rgb(var(--sumuk-blue-500));
+  }
+
+  :root[data-naru-base="sumuk"] .naru-user-avatar {
+    background-color: rgb(var(--sumuk-ink-700));
+  }
+
+  /* Theme packs (docs/specs/theming.md §2.3) put their pictures in --naru-art-*; without one, the built-in art. */
+  .naru-landscape-ink {
+    opacity: 0.94;
+    -webkit-mask: var(--naru-art-landscape, url("/brand-landscape.webp")) right bottom / 100% 100% no-repeat;
+    mask: var(--naru-art-landscape, url("/brand-landscape.webp")) right bottom / 100% 100% no-repeat;
+  }
+
+  /* A photo first screen: the picture as it is, under a film of the ground as thick as the text needs. */
+  .naru-landscape-photo {
+    background-image: var(--naru-art-landscape);
+    background-size: cover;
+    background-repeat: no-repeat;
+  }
+
+  /* The chat's own backdrop picture (2026-12-01), laid blurred and faint behind the chat. */
+  .naru-chat-photo {
+    background-image: var(--naru-art-chat);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+
+  .naru-landscape-veil {
+    opacity: var(--naru-art-veil, 0);
+  }
+
+  :root.dark .naru-landscape-ink {
+    opacity: 0.5;
+  }
+
+  .naru-brand-mark {
+    -webkit-mask: var(--naru-art-character-small, url("/brand-mark.png")) left bottom / contain no-repeat;
+    mask: var(--naru-art-character-small, url("/brand-mark.png")) left bottom / contain no-repeat;
+  }
+
+  /* A colour character is shown as drawn, not painted in the text colour. */
+  .naru-brand-picture {
+    background: var(--naru-art-character-small) left bottom / contain no-repeat;
+  }
+
+  .naru-art-boat {
+    -webkit-mask: var(--naru-art-boat) center / contain no-repeat;
+    mask: var(--naru-art-boat) center / contain no-repeat;
+  }
+
+  /* The open session has to stand out from a list of ink on paper. */
+  :root[data-naru-base="sumuk"] .naru-session-current {
+    background-color: rgb(var(--naru-session-current, 203 194 174));
+  }
+
+  :root[data-naru-base="sumuk"].dark .naru-session-current {
+    background-color: rgb(var(--naru-session-current, 62 57 50));
+  }
+
+  :root[data-naru-base="sumuk"] .naru-session-current .text-muted-foreground {
+    color: hsl(var(--secondary-foreground));
+  }
+
+  :root[data-naru-base="sumuk"] .naru-session-current .font-normal {
+    font-weight: 600;
+  }
+
+  /* Colour stays out of the marks too: provider logos are ink here. */
+  :root[data-naru-scene-provider-logo="mono"] .naru-provider-logo {
+    filter: grayscale(1);
+  }
+
+  /* The active tab is a brush stroke, not a raised pill. */
+  :root[data-naru-scene-tabs="stroke"] .naru-pillbar {
+    background: transparent;
+  }
+
+  :root[data-naru-scene-tabs="stroke"] .naru-pill[data-active="true"] {
+    position: relative;
+    background: transparent;
+    box-shadow: none;
+    font-weight: 700;
+  }
+
+  :root[data-naru-scene-tabs="stroke"] .naru-pill[data-active="true"]::after {
+    content: "";
+    position: absolute;
+    left: 18%;
+    right: 18%;
+    bottom: 1px;
+    height: 6px;
+    background: hsl(var(--primary));
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 42 7' preserveAspectRatio='none'%3E%3Cpath d='M1 4.200C10 1.600 28 1 41 2.200 30 4.400 13 6 1 4.200Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 42 7' preserveAspectRatio='none'%3E%3Cpath d='M1 4.200C10 1.600 28 1 41 2.200 30 4.400 13 6 1 4.200Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  }
+
+  /* A status reads from its word and colour; the thick left bar is not this look. */
+  :root[data-naru-scene-flow-map="river"] [data-naru="flow-session"] {
+    border-left-width: 1px;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+    box-sizing: border-box;
+    transition: none;
+  }
+  
+  body {
+    @apply bg-background text-foreground;
+
+    font-family: var(--naru-font-body, "Pretendard Variable"), -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    /* The app shell is a fixed inset-0 container (see ProjectWorkspaceShell), so the
+       document itself never needs to scroll. Clipping it removes the phantom
+       full-height page scrollbar and disables the browser pull-to-refresh
+       gesture that reloads the page when scrolling up on mobile. */
+    overflow: hidden;
+    overscroll-behavior-y: contain;
+  }
+  
+  /* Root element with safe area padding for PWA */
+  #root {
+    min-height: 100vh;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+  
+  /* Apply safe area padding in standalone mode */
+  @supports (padding-top: env(safe-area-inset-top)) {
+    @media (display-mode: standalone) {
+      #root {
+        padding-top: var(--safe-area-inset-top);
+        padding-left: var(--safe-area-inset-left);
+        padding-right: var(--safe-area-inset-right);
+      }
+    }
+  }
+
+  /* PWA mode detected by JavaScript - more reliable */
+  body.pwa-mode #root {
+    padding-left: var(--safe-area-inset-left);
+    padding-right: var(--safe-area-inset-right);
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* Adjust fixed inset positioning in PWA mode */
+  body.pwa-mode .fixed.inset-0 {
+    top: var(--header-total-padding);
+    left: var(--safe-area-inset-left);
+    right: var(--safe-area-inset-right);
+    bottom: 0;
+  }
+  
+  /* Global transition defaults */
+  button, 
+  a, 
+  input, 
+  textarea, 
+  select,
+  [role="button"],
+  .transition-all {
+    transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  
+  /* Color transitions for theme switching - exclude interactive elements */
+  body, div, section, article, aside, header, footer, nav, main,
+  h1, h2, h3, h4, h5, h6, p, span, blockquote,
+  ul, ol, li, dl, dt, dd,
+  table, thead, tbody, tfoot, tr, td, th,
+  form, fieldset, legend, label {
+    transition: background-color 200ms ease-in-out, 
+                border-color 200ms ease-in-out,
+                color 200ms ease-in-out;
+  }
+  
+  /* Transform transitions */
+  .transition-transform {
+    transition: transform 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  
+  /* Opacity transitions */
+  .transition-opacity {
+    transition: opacity 200ms ease-in-out;
+  }
+  
+  /* Scale transitions for interactions */
+  .transition-scale {
+    transition: transform 100ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  
+  /* Shadow transitions */
+  .transition-shadow {
+    transition: box-shadow 200ms ease-in-out;
+  }
+  
+  /* Respect reduced motion preference */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer utilities {
+  /* Smooth hover transitions for interactive elements */
+  button:hover,
+  a:hover,
+  [role="button"]:hover {
+    transition-duration: 100ms;
+  }
+  
+  /* Active state transitions */
+  button:active,
+  a:active,
+  [role="button"]:active {
+    transition-duration: 50ms;
+  }
+  
+  /* Focus transitions */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    transition: outline-offset 150ms ease-out, box-shadow 150ms ease-out;
+  }
+  
+  /* Sidebar transitions */
+  .sidebar-transition {
+    transition: transform 300ms cubic-bezier(0.4, 0, 0.2, 1),
+                opacity 300ms ease-in-out;
+  }
+
+  /* Nav glass surface — uses theme tokens */
+  .nav-glass {
+    background: hsl(var(--nav-glass-bg));
+    backdrop-filter: blur(var(--nav-glass-blur)) saturate(var(--nav-glass-saturate));
+    -webkit-backdrop-filter: blur(var(--nav-glass-blur)) saturate(var(--nav-glass-saturate));
+  }
+
+  /* Nav tab active pill glow — uses theme tokens */
+  .nav-tab-active {
+    box-shadow: 0 1px 8px hsl(var(--nav-tab-glow)),
+                0 0 0 1px hsl(var(--nav-tab-ring));
+  }
+
+  /* Floating mobile nav bar — uses theme tokens */
+  .mobile-nav-float {
+    box-shadow: 0 -1px 20px hsl(var(--nav-float-shadow)),
+                0 0 0 1px hsl(var(--nav-float-ring));
+  }
+
+  /* Subtle sidebar divider — uses theme tokens */
+  .nav-divider {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, hsl(var(--nav-divider-color)) 20%, hsl(var(--nav-divider-color)) 80%, transparent);
+  }
+
+  /* Nav search input surface — uses theme tokens */
+  .nav-search-input {
+    background: hsl(var(--nav-input-bg));
+    border: none;
+  }
+
+  .nav-search-input:focus-within {
+    background: hsl(var(--background));
+    box-shadow: 0 0 0 2px hsl(var(--nav-input-focus-ring));
+  }
+  
+  /* Modal and dropdown transitions */
+  .modal-transition {
+    transition: opacity 200ms ease-in-out,
+                transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  
+  /* Chat message transitions */
+  .message-transition {
+    transition: opacity 300ms ease-in-out,
+                transform 300ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  
+  /* Height transitions for expanding elements */
+  .height-transition {
+    transition: height 200ms ease-in-out,
+                max-height 200ms ease-in-out;
+  }
+  
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--muted-foreground)) transparent;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--muted-foreground));
+    border-radius: 3px;
+  }
+  
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.8);
+  }
+  
+  /* Dark mode scrollbar styles */
+  .dark .scrollbar-thin {
+    scrollbar-color: rgba(156, 163, 175, 0.5) transparent;
+  }
+  
+  .dark .scrollbar-thin::-webkit-scrollbar-track {
+    background: rgba(38, 38, 38, 0.3);
+  }
+  
+  .dark .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: rgba(156, 163, 175, 0.5);
+    border-radius: 3px;
+  }
+  
+  .dark .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(156, 163, 175, 0.7);
+  }
+  
+  /* Global scrollbar styles for main content areas */
+  .dark::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  
+  .dark::-webkit-scrollbar-track {
+    background: rgba(38, 38, 38, 0.5);
+  }
+  
+  .dark::-webkit-scrollbar-thumb {
+    background-color: rgba(107, 114, 128, 0.5);
+    border-radius: 4px;
+  }
+  
+  .dark::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(107, 114, 128, 0.7);
+  }
+  
+  /* Firefox scrollbar styles */
+  .dark {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(115, 115, 115, 0.5) rgba(38, 38, 38, 0.5);
+  }
+  
+  /* Ensure checkbox styling is preserved */
+  input[type="checkbox"] {
+    @apply accent-blue-600;
+    opacity: 1;
+  }
+  
+  input[type="checkbox"]:focus {
+    opacity: 1;
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+  
+  /* Fix checkbox appearance in dark mode */
+  .dark input[type="checkbox"] {
+    background-color: rgb(31 41 55); /* gray-800 */
+    border-color: rgb(75 85 99); /* gray-600 */
+    color: rgb(37 99 235); /* blue-600 */
+    color-scheme: dark;
+  }
+  
+  .dark input[type="checkbox"]:checked {
+    background-color: rgb(37 99 235); /* blue-600 */
+    border-color: rgb(37 99 235); /* blue-600 */
+  }
+  
+  .dark input[type="checkbox"]:focus {
+    --tw-ring-color: rgb(59 130 246); /* blue-500 */
+    --tw-ring-offset-color: rgb(31 41 55); /* gray-800 */
+  }
+  
+  /* Fix radio button appearance in dark mode */
+  .dark input[type="radio"] {
+    background-color: rgb(31 41 55); /* gray-800 */
+    border-color: rgb(75 85 99); /* gray-600 */
+    color: rgb(37 99 235); /* blue-600 */
+    color-scheme: dark;
+  }
+  
+  .dark input[type="radio"]:checked {
+    background-color: rgb(37 99 235); /* blue-600 */
+    border-color: rgb(37 99 235); /* blue-600 */
+  }
+  
+  .dark input[type="radio"]:focus {
+    --tw-ring-color: rgb(59 130 246); /* blue-500 */
+    --tw-ring-offset-color: rgb(31 41 55); /* gray-800 */
+  }
+  
+  /* Ensure textarea text is always visible in dark mode */
+  textarea {
+    color-scheme: light dark;
+  }
+  
+  .dark textarea {
+    color: rgb(243 244 246) !important; /* gray-100 */
+    -webkit-text-fill-color: rgb(243 244 246) !important;
+    caret-color: rgb(243 244 246) !important;
+  }
+  
+  /* Fix for focus state in dark mode */
+  .dark textarea:focus {
+    color: rgb(243 244 246) !important;
+    -webkit-text-fill-color: rgb(243 244 246) !important;
+  }
+  
+  /* Fix for iOS/Safari dark mode textarea issues */
+  @supports (-webkit-touch-callout: none) {
+    .dark textarea {
+      background-color: transparent !important;
+      color: rgb(243 244 246) !important;
+      -webkit-text-fill-color: rgb(243 244 246) !important;
+    }
+    
+    .dark textarea:focus {
+      background-color: transparent !important;
+      color: rgb(243 244 246) !important;
+      -webkit-text-fill-color: rgb(243 244 246) !important;
+    }
+  }
+  
+  /* Ensure parent container doesn't override textarea styles */
+  .dark .bg-gray-800 textarea {
+    color: rgb(243 244 246) !important;
+    -webkit-text-fill-color: rgb(243 244 246) !important;
+  }
+  
+  /* Fix focus-within container issues in dark mode */
+  .dark .focus-within\:ring-2:focus-within {
+    background-color: rgb(20 20 20) !important;
+  }
+  
+  /* Ensure textarea remains transparent with visible text */
+  .dark textarea.bg-transparent {
+    background-color: transparent !important;
+    color: rgb(243 244 246) !important;
+    -webkit-text-fill-color: rgb(243 244 246) !important;
+  }
+  
+  /* Fix placeholder text color to be properly gray */
+  textarea::placeholder {
+    color: rgb(156 163 175) !important; /* gray-400 */
+    opacity: 1 !important;
+  }
+  
+  .dark textarea::placeholder {
+    color: rgb(75 85 99) !important; /* gray-600 - darker gray */
+    opacity: 1 !important;
+  }
+  
+  /* More specific selector for chat input textarea */
+  .dark .bg-gray-800 textarea::placeholder,
+  .dark textarea.bg-transparent::placeholder {
+    color: rgb(75 85 99) !important; /* gray-600 - darker gray */
+    opacity: 1 !important;
+    -webkit-text-fill-color: rgb(75 85 99) !important;
+  }
+  
+  /* Custom class for chat input placeholder */
+  .chat-input-placeholder::placeholder {
+    color: rgb(156 163 175) !important;
+    opacity: 1 !important;
+  }
+
+  .dark .chat-input-placeholder::placeholder {
+    color: rgb(75 85 99) !important;
+    opacity: 1 !important;
+    -webkit-text-fill-color: rgb(75 85 99) !important;
+  }
+
+  .chat-input-placeholder::-webkit-input-placeholder {
+    color: rgb(156 163 175) !important;
+    opacity: 1 !important;
+  }
+
+  .dark .chat-input-placeholder::-webkit-input-placeholder {
+    color: rgb(75 85 99) !important;
+    opacity: 1 !important;
+    -webkit-text-fill-color: rgb(75 85 99) !important;
+  }
+  
+  /* WebKit specific placeholder styles */
+  textarea::-webkit-input-placeholder {
+    color: rgb(156 163 175) !important;
+    opacity: 1 !important;
+  }
+  
+  .dark textarea::-webkit-input-placeholder {
+    color: rgb(75 85 99) !important; /* gray-600 - darker gray */
+    opacity: 1 !important;
+  }
+  
+  /* Mozilla specific placeholder styles */
+  textarea::-moz-placeholder {
+    color: rgb(156 163 175) !important;
+    opacity: 1 !important;
+  }
+  
+  .dark textarea::-moz-placeholder {
+    color: rgb(75 85 99) !important; /* gray-600 - darker gray */
+    opacity: 1 !important;
+  }
+  
+  /* IE/Edge specific placeholder styles */
+  textarea:-ms-input-placeholder {
+    color: rgb(156 163 175) !important;
+    opacity: 1 !important;
+  }
+  
+  .dark textarea:-ms-input-placeholder {
+    color: rgb(75 85 99) !important; /* gray-600 - darker gray */
+    opacity: 1 !important;
+  }
+}
+
+/* Mobile optimizations and components */
+@layer components {
+  .chat-messages-pane {
+    contain: layout style paint;
+  }
+
+  /*
+   * The transcript's type scale, multiplied by the size chosen in Settings >
+   * Appearance. Each size is a multiple of its `rem` value rather than `em`, so
+   * a `text-xs` label inside a `text-sm` row does not compound; `prose-sm`
+   * carries the message body, whose own children are already relative to it.
+   * The composer keeps its stock size: the transcript is what gets read.
+   */
+  .chat-messages-pane {
+    font-size: calc(1rem * var(--naru-chat-font-scale));
+  }
+
+  .chat-messages-pane .prose-sm {
+    font-size: calc(0.875rem * var(--naru-chat-font-scale));
+  }
+
+  .chat-messages-pane .text-xs {
+    font-size: calc(0.75rem * var(--naru-chat-font-scale));
+    line-height: calc(1rem * var(--naru-chat-font-scale));
+  }
+
+  .chat-messages-pane .text-sm {
+    font-size: calc(0.875rem * var(--naru-chat-font-scale));
+    line-height: calc(1.25rem * var(--naru-chat-font-scale));
+  }
+
+  .chat-messages-pane .text-base {
+    font-size: calc(1rem * var(--naru-chat-font-scale));
+    line-height: calc(1.5rem * var(--naru-chat-font-scale));
+  }
+
+  .chat-messages-pane .text-lg {
+    font-size: calc(1.125rem * var(--naru-chat-font-scale));
+    line-height: calc(1.75rem * var(--naru-chat-font-scale));
+  }
+
+  .chat-messages-pane .text-xl {
+    font-size: calc(1.25rem * var(--naru-chat-font-scale));
+    line-height: calc(1.75rem * var(--naru-chat-font-scale));
+  }
+
+  /* The empty state's heading grows at `sm:`, which the rule above would flatten. */
+  @media (min-width: 640px) {
+    .chat-messages-pane .sm\:text-xl {
+      font-size: calc(1.25rem * var(--naru-chat-font-scale));
+      line-height: calc(1.75rem * var(--naru-chat-font-scale));
+    }
+  }
+
+  .chat-composer-shell {
+    contain: layout style;
+  }
+
+  .chat-activity-enter {
+    animation: chat-activity-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    transform-origin: bottom center;
+    will-change: transform, opacity, filter;
+  }
+
+  .chat-activity-exit {
+    animation: chat-activity-exit 220ms cubic-bezier(0.4, 0, 1, 1) both;
+    transform-origin: bottom center;
+    will-change: transform, opacity, filter;
+  }
+
+  .chat-activity-tab {
+    clip-path: inset(-8px -8px 0 -8px);
+  }
+
+  .chat-message {
+    contain: layout style paint;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 180px;
+  }
+
+  .chat-message.assistant {
+    contain-intrinsic-size: auto 240px;
+  }
+
+  .chat-message.user,
+  .chat-message.tool,
+  .chat-message.error {
+    contain-intrinsic-size: auto 96px;
+  }
+
+  /* Mobile touch optimization and safe areas */
+  @media (max-width: 768px) {
+    * {
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    
+    /* Allow vertical scrolling in scroll containers */
+    .overflow-y-auto, [data-scroll-container] {
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
+    }
+    
+    /* Preserve checkbox visibility */
+    input[type="checkbox"] {
+      -webkit-tap-highlight-color: rgba(0, 0, 0, 0.1);
+      opacity: 1 !important;
+    }
+    
+    button, 
+    [role="button"],
+    .clickable,
+    a,
+    .cursor-pointer {
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+    
+    /* Better mobile touch targets */
+    .mobile-touch-target {
+      @apply min-h-[44px] min-w-[44px];
+    }
+    
+    /* Chat message improvements */
+    .chat-message.user {
+      @apply justify-end;
+    }
+    
+    .chat-message.user > div {
+      @apply max-w-[85%];
+    }
+    
+    .chat-message.assistant > div,
+    .chat-message.error > div {
+      @apply w-full sm:max-w-[95%];
+    }
+    
+    /* Session name truncation on mobile */
+    .session-name-mobile {
+      @apply truncate;
+      max-width: calc(100vw - 120px); /* Account for sidebar padding and buttons */
+    }
+    
+    /* Enable text selection on mobile for terminal */
+    .xterm,
+    .xterm .xterm-viewport {
+      -webkit-user-select: text !important;
+      user-select: text !important;
+      -webkit-touch-callout: default !important;
+    }
+    
+    /* Fix mobile scrolling */
+    .overflow-y-auto {
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
+    }
+    
+    .chat-message {
+      touch-action: pan-y;
+    }
+    
+    /* Fix hover states on mobile */
+    .group:active .group-hover\:opacity-100,
+    .group .group-hover\:opacity-100 {
+      opacity: 1 !important;
+    }
+    
+    @media (hover: none) and (pointer: coarse) {
+      .group-hover\:opacity-100 {
+        opacity: 1 !important;
+      }
+      
+      .hover\:bg-gray-50:hover,
+      .hover\:bg-gray-100:hover,
+      .hover\:bg-red-200:hover,
+      .dark\:hover\:bg-gray-700:hover,
+      .dark\:hover\:bg-red-900\/50:hover {
+        background-color: inherit;
+      }
+    }
+  }
+  
+  /* Touch device optimizations for all screen sizes */
+  @media (hover: none) and (pointer: coarse) {
+    .touch\:opacity-100 {
+      opacity: 1 !important;
+    }
+    
+    /* Completely disable hover states on touch devices */
+    * {
+      -webkit-tap-highlight-color: transparent !important;
+    }
+    
+    /* Preserve checkbox visibility on touch devices */
+    input[type="checkbox"] {
+      -webkit-tap-highlight-color: rgba(0, 0, 0, 0.1) !important;
+      opacity: 1 !important;
+    }
+    
+    /* Only disable hover states for interactive elements, not containers */
+    button:hover,
+    [role="button"]:hover,
+    .cursor-pointer:hover,
+    a:hover,
+    .hover\:bg-gray-50:hover,
+    .hover\:bg-gray-100:hover,
+    .hover\:text-gray-900:hover,
+    .hover\:opacity-100:hover {
+      background-color: inherit !important;
+      color: inherit !important;
+      opacity: inherit !important;
+      transform: inherit !important;
+    }
+    
+    /* Force buttons to be immediately clickable */
+    button, [role="button"], .cursor-pointer {
+      cursor: pointer !important;
+      pointer-events: auto !important;
+    }
+    
+    /* Keep active states for immediate feedback */
+    .active\:scale-\[0\.98\]:active,
+    .active\:scale-95:active {
+      transform: scale(0.98) !important;
+    }
+  }
+  
+  /* Safe area support for iOS devices */
+  .ios-bottom-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  
+  /* PWA specific header adjustments - uses CSS variables for consistency */
+  .pwa-header-safe {
+    padding-top: var(--header-base-padding);
+  }
+
+  /* When PWA mode is detected by JavaScript */
+  body.pwa-mode .pwa-header-safe {
+    /* Reset padding since #root already handles safe area */
+    padding-top: 0px !important;
+  }
+
+  /* For mobile PWA, add bottom padding for better spacing */
+  @media screen and (max-width: 768px) {
+    body.pwa-mode .pwa-header-safe {
+      padding-bottom: 8px;
+    }
+  }
+  
+  @media screen and (max-width: 768px) {
+    .chat-input-mobile {
+      padding-bottom: calc(60px + env(safe-area-inset-bottom));
+    }
+  }
+
+  /* Text wrapping improvements */
+  .chat-message {
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+    hyphens: auto;
+  }
+
+  /* Force wrap long URLs and code */
+  .chat-message pre,
+  .chat-message code {
+    white-space: pre-wrap !important;
+    word-break: break-all;
+    overflow-wrap: break-word;
+  }
+
+  /* Prevent horizontal scroll in chat area */
+  .chat-message * {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Hide scrollbar utility for horizontal scroll */
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Hide markdown backticks in prose content */
+.prose code::before,
+.prose code::after {
+  content: "" !important;
+  display: none !important;
+}
+
+/* Custom spinner animation for mobile compatibility */
+@layer utilities {
+  @keyframes spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  
+  .animate-spin {
+    animation: spin 1s linear infinite;
+  }
+  
+  /* Force hardware acceleration for smoother animation on mobile */
+  .loading-spinner {
+    animation: spin 1s linear infinite;
+    will-change: transform;
+    transform: translateZ(0);
+    -webkit-transform: translateZ(0);
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+  
+  /* Improved textarea styling */
+  .chat-input-placeholder {
+    display: block !important;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(156, 163, 175, 0.3) transparent;
+  }
+
+  /* Ensure container fits textarea tightly */
+  .chat-input-placeholder:not(:focus) {
+    height: auto;
+  }
+  
+  .chat-input-placeholder::-webkit-scrollbar {
+    width: 6px;
+  }
+  
+  .chat-input-placeholder::-webkit-scrollbar-track {
+    background: transparent;
+    margin: 8px 0;
+  }
+  
+  .chat-input-placeholder::-webkit-scrollbar-thumb {
+    background-color: rgba(156, 163, 175, 0.3);
+    border-radius: 3px;
+    transition: background-color 0.2s;
+  }
+  
+  .chat-input-placeholder::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(156, 163, 175, 0.5);
+  }
+  
+  .dark .chat-input-placeholder {
+    scrollbar-color: rgba(107, 114, 128, 0.3) transparent;
+  }
+  
+  .dark .chat-input-placeholder::-webkit-scrollbar-thumb {
+    background-color: rgba(107, 114, 128, 0.3);
+  }
+  
+  .dark .chat-input-placeholder::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(107, 114, 128, 0.5);
+  }
+  
+  /* Enhanced box shadow when textarea expands */
+  .chat-input-expanded {
+    box-shadow: 0 -5px 15px -3px rgba(0, 0, 0, 0.1), 0 -4px 6px -2px rgba(0, 0, 0, 0.05);
+  }
+  
+  .dark .chat-input-expanded {
+    box-shadow: 0 -5px 15px -3px rgba(0, 0, 0, 0.3), 0 -4px 6px -2px rgba(0, 0, 0, 0.2);
+  }
+  
+  /* Fix focus ring offset color in dark mode */
+  .dark [class*="ring-offset"] {
+    --tw-ring-offset-color: rgb(20 20 20);
+  }
+
+  /* Ensure buttons don't show white backgrounds in dark mode */
+  .dark button:focus {
+    --tw-ring-offset-color: rgb(20 20 20);
+  }
+  
+  /* Fix mobile select dropdown styling */
+  @supports (-webkit-touch-callout: none) {
+    select {
+      font-size: 16px !important;
+      -webkit-appearance: none;
+    }
+  }
+  
+  /* Improve select appearance in dark mode */
+  .dark select {
+    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239CA3AF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+    background-size: 1.5em 1.5em;
+    padding-right: 2.5rem;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+  }
+  
+  select {
+    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236B7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+    background-size: 1.5em 1.5em;
+    padding-right: 2.5rem;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+  }
+  
+  /* Fix select option text in mobile */
+  select option {
+    font-size: 16px !important;
+    padding: 8px !important;
+    background-color: var(--background) !important;
+    color: var(--foreground) !important;
+  }
+  
+  .dark select option {
+    background-color: rgb(31 31 31) !important;
+    color: rgb(237 235 230) !important;
+  }
+
+  /* Tool details chevron animation */
+  details[open] .details-chevron,
+  details[open] summary svg[class*="group-open"] {
+    transform: rotate(180deg);
+  }
+
+  /* Smooth chevron transition */
+  .details-chevron,
+  summary svg[class*="transition-transform"] {
+    transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* Settings content fade-in transition */
+  @keyframes settings-fade-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .settings-content-enter {
+    animation: settings-fade-in 150ms ease-out;
+  }
+
+  @keyframes chat-activity-enter {
+    0% {
+      opacity: 0;
+      filter: blur(3px);
+      transform: translateY(18px) scaleY(0.92);
+    }
+    65% {
+      opacity: 1;
+      filter: blur(0);
+      transform: translateY(-2px) scaleY(1.01);
+    }
+    100% {
+      opacity: 1;
+      filter: blur(0);
+      transform: translateY(0) scaleY(1);
+    }
+  }
+
+  @keyframes chat-activity-exit {
+    0% {
+      opacity: 1;
+      filter: blur(0);
+      transform: translateY(0) scaleY(1);
+    }
+    100% {
+      opacity: 0;
+      filter: blur(2px);
+      transform: translateY(14px) scaleY(0.96);
+    }
+  }
+
+  /* Search result highlight flash */
+  .search-highlight-flash {
+    animation: search-flash 4s ease-out;
+  }
+
+  @keyframes search-flash {
+    0%, 50% {
+      outline: 3px solid hsl(var(--primary));
+      outline-offset: 4px;
+      border-radius: 8px;
+      background-color: hsl(var(--primary) / 0.06);
+    }
+    100% {
+      outline: 3px solid transparent;
+      outline-offset: 4px;
+      background-color: transparent;
+    }
+  }
+
+  /* naru: find in this conversation (⌘F). Every match, then the hit being looked at. */
+  ::highlight(naru-find) {
+    background-color: hsl(45 95% 62% / 0.5);
+    color: inherit;
+  }
+
+  ::highlight(naru-find-current) {
+    background-color: hsl(28 92% 56%);
+    color: hsl(30 14% 8%);
+  }
+}

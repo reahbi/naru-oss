@@ -1,0 +1,182 @@
+diff --git a/ts/src/devices/ajazz/akp05-driver.ts b/ts/src/devices/ajazz/akp05-driver.ts
+index cdf27a7..f4c8b05 100644
+--- a/ts/src/devices/ajazz/akp05-driver.ts
++++ b/ts/src/devices/ajazz/akp05-driver.ts
+@@ -9,6 +9,10 @@ import { jpegSize } from '../jpeg-size.js';
+ import {
+   AKP05_CLEAR_ALL,
+   buildBat,
++  buildBgpic,
++  buildVibration,
++  buildKnobLedBrightness,
++  buildKnobLedColors,
+   buildCle,
+   buildConnect,
+   buildDis,
+@@ -121,6 +125,18 @@ export class Akp05Driver extends HidDeviceBase {
+     this.write(buildLig(this.brightness));
+     this.write(buildCle(AKP05_CLEAR_ALL));
+     this.write(buildStp());
++    // Modified for naru: DECKBRIDGE_VIBRATION=off|on sets the N4 Pro's press vibration on every connect.
++    const vibration = tjs.env.DECKBRIDGE_VIBRATION;
++    if (vibration === 'off' || vibration === 'on') this.write(buildVibration(vibration === 'on'));
++    this.writeKnobLedsOff();
++  }
++
++  /** Modified for naru: DECKBRIDGE_KNOB_LEDS=off keeps the N4 Pro's four knob rings dark —
++   *  brightness 0 and black on every ring, on connect and again with each keep-alive. */
++  private writeKnobLedsOff(): void {
++    if (tjs.env.DECKBRIDGE_KNOB_LEDS !== 'off') return;
++    this.write(buildKnobLedBrightness(0));
++    this.write(buildKnobLedColors([[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]));
+   }
+ 
+   // The wake pair (DIS + LIG) is not optional on this firmware: CONNECT alone let
+@@ -131,6 +147,7 @@ export class Akp05Driver extends HidDeviceBase {
+     this.write(buildDis());
+     this.write(buildLig(this.brightness));
+     this.write(buildConnect());
++    this.writeKnobLedsOff();
+   }
+ 
+   // Input report: 'ACK' 00 00 'OK' 00 00, then [keyIndex, state] at bytes 9-10.
+@@ -213,6 +230,9 @@ export class Akp05Driver extends HidDeviceBase {
+   // splash-sender.ts) resolve model.keyMap.coraToWireImage before calling in.
+   sendImage(keyIndex: number, jpeg: Uint8Array): void {
+     try {
++      // Modified for naru: a whole-strip frame goes to the background layer instead of
++      // slot window 1, so the strip shows as one picture with no gaps (opt-in, see below).
++      if (this.isStripWire(keyIndex) && this.sendStripBackground(jpeg)) return;
+       this.write(buildBat(jpeg.length, keyIndex));
+       forEachImageChunk(jpeg, this.writeScratch, 1, () => this.writeScratchOut());
+       this.write(buildUlend());
+@@ -226,6 +246,24 @@ export class Akp05Driver extends HidDeviceBase {
+     }
+   }
+ 
++  /** Modified for naru. DECKBRIDGE_STRIP_BG="x,y[,sel0]" opts in: whole-strip frames
++   *  (the width of touchStripDisplay) are sent with BGPIC at (x, y) on the background
++   *  layer (sel0 default 2 = touch strip). Returns false when not opted in or not a
++   *  whole-strip frame, and the caller falls back to the slot upload. */
++  private sendStripBackground(jpeg: Uint8Array): boolean {
++    const spec = tjs.env.DECKBRIDGE_STRIP_BG;
++    if (!spec) return false;
++    const size = jpegSize(jpeg);
++    if (!size || size.width !== this.model.touchStripDisplay?.image.width) return false;
++    const [x = 0, y = 0, sel0 = 2] = spec.split(',').map((v) => Number.parseInt(v, 10));
++    this.write(buildBgpic(jpeg.length, { x, y, width: size.width, height: size.height }, [sel0, 0]));
++    forEachImageChunk(jpeg, this.writeScratch, 1, () => this.writeScratchOut());
++    // STP shows the new background now; without it a strip-only change stays hidden until a key image is sent.
++    this.write(buildStp());
++    this.emit('stripWrite', this.model.touchStripDisplay!.wireId, jpeg, true);
++    return true;
++  }
++
+   clearKey(keyIndex: number): void {
+     this.sendImage(keyIndex, this.isStripWire(keyIndex) ? BLACK_STRIP_JPEG : BLACK_KEY_JPEG);
+   }
+diff --git a/ts/src/devices/ajazz/akp05-protocol.ts b/ts/src/devices/ajazz/akp05-protocol.ts
+index 222e224..3bae3f0 100644
+--- a/ts/src/devices/ajazz/akp05-protocol.ts
++++ b/ts/src/devices/ajazz/akp05-protocol.ts
+@@ -9,8 +9,47 @@ export const AKP05_COMMANDS = Object.freeze({
+   ULEND: Object.freeze([0x55, 0x4c, 0x45, 0x4e, 0x44]),
+   STP: Object.freeze([0x53, 0x54, 0x50]),
+   CONNECT: Object.freeze([0x43, 0x4f, 0x4e, 0x4e, 0x45, 0x43, 0x54]),
++  // Modified for naru: N4 Pro background framebuffer upload ("BGPIC"), used to draw the
++  // whole touch strip as one picture behind the four 176x112 slot windows.
++  BGPIC: Object.freeze([0x42, 0x47, 0x50, 0x49, 0x43]),
++  // Modified for naru: firmware config command; N4 Pro vibration on/off (mirajazz set_vibration).
++  QUCMD: Object.freeze([0x51, 0x55, 0x43, 0x4d, 0x44]),
++  // Modified for naru: N4 Pro knob LED rings — brightness (LBLIG) and per-knob colour (SETLB).
++  LBLIG: Object.freeze([0x4c, 0x42, 0x4c, 0x49, 0x47]),
++  SETLB: Object.freeze([0x53, 0x45, 0x54, 0x4c, 0x42]),
+ });
+ 
++/** Modified for naru: knob LED brightness 0-100 (mirajazz 0.16 `set_led_brightness`). */
++export function buildKnobLedBrightness(percent: number): Buffer {
++  return buildPacket(AKP05_COMMANDS.LBLIG, [Math.max(0, Math.min(100, Math.round(percent)))]);
++}
++
++/** Modified for naru: one [r, g, b] per knob LED, four on the N4 Pro (mirajazz `set_led_colors`). */
++export function buildKnobLedColors(colors: ReadonlyArray<readonly [number, number, number]>): Buffer {
++  return buildPacket(AKP05_COMMANDS.SETLB, colors.flatMap(([r, g, b]) => [r, g, b]));
++}
++
++/** Modified for naru: N4 Pro-family vibration on/off — QUCMD 1f 11 00 <11 on | ff off> 00 11, the
++ *  bytes Mirabox's own app sends (mirajazz 0.16 `set_vibration`, opendeck-akp05 USB capture). */
++export function buildVibration(enabled: boolean): Buffer {
++  return buildPacket(AKP05_COMMANDS.QUCMD, [0x1f, 0x11, 0x00, enabled ? 0x11 : 0xff, 0x00, 0x11]);
++}
++
++/** Modified for naru: BGPIC header — BE32 length, x, y, width, height (BE16), 2 selector
++ *  bytes (2,0 = touch-strip layer on the N4 Pro). The JPEG chunks follow; no ULEND. */
++export function buildBgpic(
++  jpegLength: number,
++  rect: { x: number; y: number; width: number; height: number },
++  selector: readonly [number, number],
++): Buffer {
++  const be16 = (v: number) => [(v >> 8) & 0xff, v & 0xff];
++  return buildPacket(AKP05_COMMANDS.BGPIC, [
++    (jpegLength >>> 24) & 0xff, (jpegLength >>> 16) & 0xff, (jpegLength >>> 8) & 0xff, jpegLength & 0xff,
++    ...be16(rect.x), ...be16(rect.y), ...be16(rect.width), ...be16(rect.height),
++    selector[0], selector[1],
++  ]);
++}
++
+ /** CLE key id that clears every key. */
+ export const AKP05_CLEAR_ALL = 0xff;
+ 
+diff --git a/ts/src/devices/ajazz/akp05e.ts b/ts/src/devices/ajazz/akp05e.ts
+index 255d934..e681127 100644
+--- a/ts/src/devices/ajazz/akp05e.ts
++++ b/ts/src/devices/ajazz/akp05e.ts
+@@ -40,14 +40,26 @@ const TOUCH_STRIP_IMAGE: DeviceImageSpec = { ...TOUCH_SLOT_IMAGE, width: 800 };
+ // 5/10) becomes DeckBridge-owned extra keys (widget + press command, extra-keys.ts).
+ // usePhysicalIdentity stays false — the AKP05E's own firmware (V3.AKP05E.02.007)
+ // must not reach the desktop.
++// Modified for naru: DECKBRIDGE_TEN_KEYS=1 pairs as a ten-key Stream Deck + (5x2), for an
++// Elgato app whose Plus model was widened to 5x2 at launch (Hellgato's startup version.dll).
++// The right column (images 15/10, inputs 5/10) then becomes app keys 4 and 9 instead of side keys.
++const TEN_KEYS = typeof tjs !== 'undefined' && tjs.env.DECKBRIDGE_TEN_KEYS === '1';
++
+ export const STREAM_DECK_PLUS_EMULATION = {
+   image: { ...KEY_IMAGE, rotate: 180 },
+-  keyMap: {
+-    coraToWireImage: [11, 12, 13, 14, 6, 7, 8, 9],
+-    wireInputToCora: [-1, 0, 1, 2, 3, -1, 4, 5, 6, 7, -1],
+-    extraKeys: [15, 10],
+-    extraKeyInputs: [5, 10],
+-  },
++  keyMap: TEN_KEYS
++    ? {
++        coraToWireImage: [11, 12, 13, 14, 15, 6, 7, 8, 9, 10],
++        wireInputToCora: [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
++        extraKeys: [],
++        extraKeyInputs: [],
++      }
++    : {
++        coraToWireImage: [11, 12, 13, 14, 6, 7, 8, 9],
++        wireInputToCora: [-1, 0, 1, 2, 3, -1, 4, 5, 6, 7, -1],
++        extraKeys: [15, 10],
++        extraKeyInputs: [5, 10],
++      },
+ } satisfies DeviceEmulation;
+ 
+ /** AJAZZ AKP05E. Only PID 0x3004 has output-protocol evidence. */
+diff --git a/ts/src/devices/elgato/plus.ts b/ts/src/devices/elgato/plus.ts
+index e0a3305..adc89e6 100644
+--- a/ts/src/devices/elgato/plus.ts
++++ b/ts/src/devices/elgato/plus.ts
+@@ -12,8 +12,9 @@ export const STREAM_DECK_PLUS_MODEL: DeviceModel = {
+   name: 'Stream Deck +',
+   usbVendorId: 0x0fd9,
+   usbProductIds: [ELGATO_PLUS_PID],
+-  keyCount: 8,
+-  columns: 4,
++  // Modified for naru: a ten-key (5x2) Plus when DECKBRIDGE_TEN_KEYS=1 (see ajazz/akp05e.ts).
++  keyCount: typeof tjs !== 'undefined' && tjs.env.DECKBRIDGE_TEN_KEYS === '1' ? 10 : 8,
++  columns: typeof tjs !== 'undefined' && tjs.env.DECKBRIDGE_TEN_KEYS === '1' ? 5 : 4,
+   rows: 2,
+   keyWidth: 120,
+   keyHeight: 120,

@@ -1,0 +1,17 @@
+{
+  "name": "naru-post",
+  "private": true,
+  "type": "module",
+  "description": "naru mailbox: a small Cloudflare Worker in the user's own account that holds outside news until the naru hub picks it up (docs/specs/channels.md).",
+  "scripts": {
+    "dev": "wrangler dev --port 8799 --ip 127.0.0.1",
+    "migrate:local": "wrangler d1 migrations apply naru-post --local",
+    "test": "node --test test/*.test.mjs",
+    "deploy": "wrangler deploy",
+    "deploy:local": "wrangler deploy -c wrangler.local.jsonc"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261001.1",
+    "wrangler": "4.145.0"
+  }
+}

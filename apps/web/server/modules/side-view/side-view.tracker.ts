@@ -1,0 +1,655 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+import type { SessionTabOwner } from '@/modules/database/index.js';
+
+/**
+ * naru (M17, docs/specs/side-view.md §5.2): which Aside tabs belong to a session.
+ *
+ * Aside's tab list has no owner (measured 2026-11-19: Claude's REPL tabs and an Aside
+ * agent's tabs both open as background tabs in the user's own window, and an agent's
+ * session record does not name its tabs). So naru reads the tab list right before and
+ * right after each of the session's Aside tool calls and keeps what appeared:
+ *
+ * - `mcp__aside__repl` (and `aside repl` in Bash): new tabs are Claude's; a tab the code
+ *   attaches by id, or the active tab when it calls `attachActiveBrowserTab()`, is borrowed.
+ * - `mcp__aside__exec` (and `aside exec` / `aside "<prompt>"` in Bash): new tabs are the
+ *   agent's. The agent closes its tabs when it ends, so the list is also read every 2 s
+ *   while it runs. Only one such run at a time on this computer, or two runs' tabs could
+ *   not be told apart (a later one waits in its PreToolUse hook).
+ * - Before any of these calls: if a person holds one of this session's tabs in the side
+ *   view, the call waits until they let go.
+ *
+ * A REPL call owns only as many new tabs as Aside says it opened ("Opened a new tab …
+ * (url)" in its result), the ones with those addresses first, and never a tab another
+ * session already holds: tabs that other conversations or the user open while a long
+ * call runs also appear in the list (seen 2026-11-22: two sessions took the same tab).
+ * The side view opens only when a call really gave the session a tab to show, not when
+ * an Aside call merely starts (2026-11-22: Gmail reads and tab-less calls opened an
+ * empty side view). `aside repl` in a shell closes its tabs when the command exits, so
+ * the list is also read every 2 s while it runs.
+ *
+ * Only tab ids, owner kinds and times are kept; addresses and titles are compared in
+ * memory and never stored or logged (they are the user's page data).
+ */
+
+export type ListedTab = { id: string; url: string; title: string; active: boolean };
+
+export type AsideCall =
+  | {
+    kind: 'repl';
+    borrowIds: string[];
+    borrowActive: boolean;
+    /** The code attaches a tab after its last `openTab(`: the call ends on that attached tab. */
+    borrowLast: boolean;
+    /** How many tabs the code opens (`openTab(` calls), or null when the code is not known (a shell file that does not exist yet). */
+    opens: number | null;
+    /** The addresses written in its `openTab('…')` calls: a new tab on one of these sites is shown while the call still runs. */
+    openTargets: string[];
+    /** `aside repl` in a shell: its tabs close when the command exits. */
+    shell: boolean;
+  }
+  | { kind: 'agent'; background: boolean };
+
+export type TrackerDeps = {
+  listTabs(): Promise<ListedTab[]>;
+  recordTab(sessionId: string, targetId: string, owner: SessionTabOwner): void;
+  /** Another session already holds this tab. */
+  claimedElsewhere?(sessionId: string, targetId: string): boolean;
+  /** Aside named this tab's address for this session's call: other sessions let go of it. */
+  releaseElsewhere?(sessionId: string, targetId: string): void;
+  touchTab(sessionId: string, targetId: string): void;
+  closeTab(sessionId: string, targetId: string): void;
+  /** The session's known (not closed) Aside tab ids. */
+  sessionTabIds(sessionId: string): Set<string>;
+  /** A person holds one of this session's tabs in its side view. */
+  isHeld(sessionId: string): boolean;
+  /** Tell the screens. `turnStart`: the first screen work of this turn (the side view opens). */
+  announce(event: { sessionId: string; reason: 'work' | 'tabs'; turnStart: boolean; focus: string | null; agent: boolean }): void;
+  /**
+   * Optional: a picture of a tab, and keeping it as the session's last scene. Claude's
+   * REPL tabs close when its Aside connection ends (seen 2026-11-19 right after the
+   * turn), so this is what the side view shows afterwards.
+   */
+  capture?(targetId: string): Promise<Buffer | null>;
+  storeScene?(sessionId: string, targetId: string, picture: Buffer): void;
+  now?(): number;
+  sleep?(ms: number): Promise<void>;
+  /** For tests: the agent poll interval. */
+  pollMs?: number;
+};
+
+const HOLD_WAIT_MAX_MS = 15 * 60_000;
+const AGENT_WAIT_MAX_MS = 10 * 60_000;
+const AGENT_POLL_MS = 2_000;
+/** A background agent run with no tab after this long frees the one-at-a-time slot. */
+const AGENT_NO_TAB_RELEASE_MS = 60_000;
+const AGENT_MAX_MS = 10 * 60_000;
+const PENDING_MAX_MS = 20 * 60_000;
+/** A shell REPL's code file bigger than this is not read (the call is then watched as if it opens tabs). */
+const MAX_CODE_FILE_BYTES = 512 * 1024;
+
+/** Flags of the `aside` CLI that take a value (aside help exec, 1.26.1115). */
+const VALUE_FLAGS = new Set(['--account', '--effort', '-m', '--model', '-p', '--provider', '--permission', '--profile', '-s', '--speed', '--timeout', '--host', '--file']);
+const OTHER_SUBCOMMANDS = new Set(['mcp', 'session', 'host', 'account', 'login', 'logout', 'help', 'update']);
+
+/** Splits a shell fragment into words, keeping quoted strings whole (enough to find the subcommand). */
+function words(fragment: string): string[] {
+  const out: string[] = [];
+  const re = /"(?:\\.|[^"\\])*"|'[^']*'|\S+/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(fragment))) out.push(match[0]);
+  return out;
+}
+
+const unquote = (word: string) => word.replace(/^(["'])(.*)\1$/s, '$2');
+
+/** How many tabs a REPL snippet opens. */
+export function countTabOpens(code: string): number {
+  return (code.match(/\bopenTab\s*\(/g) ?? []).length;
+}
+
+/** The literal addresses a REPL snippet opens (`openTab('https://…')`; a shell-escaped quote is fine). */
+export function readOpenTargets(code: string): string[] {
+  const out: string[] = [];
+  const re = /\bopenTab\s*\(\s*\\?(["'`])(https?:\/\/[^"'`\\\s]+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(code))) out.push(match[2]);
+  return out;
+}
+
+const siteOf = (url: string): string | null => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '').toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
+/** A tab on the same site as one the code opens (a redirect inside the site still counts). */
+function onTargetSite(url: string, targets: string[]): boolean {
+  const site = siteOf(url);
+  return Boolean(site) && targets.some((target) => siteOf(target) === site);
+}
+
+/**
+ * `aside` where a shell runs a command: the start, or after `;` `&` `|` `(` `$(` or a new
+ * line, past `VAR=x` assignments and `time`/`nohup`/`env`/`command`/`timeout N`.
+ * Not `grep -n aside "src"`, nor a backticked "`aside repl`" in a commit message or a
+ * code comment (2026-11-22: a heredoc writing code that mentioned it opened a side view).
+ */
+const ASIDE_COMMAND = /(?:^|[;&|(\n]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:time|nohup|env|command|timeout\s+\S+)\s+)*(?:[\w./~-]*\/)?aside(?:\.exe|\.cmd)?(?=\s|$)([^;&|\n]*)/g;
+
+/** The code a shell `aside repl` runs: inline (the rest of the command) or `--file <path>`; null when the file cannot be read. */
+function shellReplCode(args: string[], rest: string, cwd: string | null): string | null {
+  const flag = args.indexOf('--file');
+  if (flag < 0) return rest;
+  const file = args[flag + 1] ? unquote(args[flag + 1]) : '';
+  if (!file) return null;
+  try {
+    const full = path.isAbsolute(file) ? file : path.resolve(cwd ?? process.cwd(), file);
+    if (fs.statSync(full).size > MAX_CODE_FILE_BYTES) return null;
+    return fs.readFileSync(full, 'utf8');
+  } catch {
+    // Written by the same command (a heredoc), or gone: not known yet.
+    return null;
+  }
+}
+
+/** A heredoc's body is file text, not commands: `cat > x.js <<'EOF' … EOF` → `cat > x.js`. */
+export function withoutHeredocs(command: string): string {
+  return command.replace(/<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, (whole) => whole.slice(0, whole.indexOf('\n')));
+}
+
+/** What one `aside …` invocation in a shell command is, or null when it does not drive the browser. */
+export function classifyAsideShell(fullCommand: string, cwd: string | null = null): AsideCall | null {
+  const command = withoutHeredocs(fullCommand);
+  const re = new RegExp(ASIDE_COMMAND.source, 'g');
+  let found: AsideCall | null = null;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(command))) {
+    const args = words(match[1] ?? '');
+    let first: string | null = null;
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i];
+      if (arg === '--') {
+        first = args[i + 1] ?? null;
+        break;
+      }
+      if (arg.startsWith('-')) {
+        if (VALUE_FLAGS.has(arg)) i += 1;
+        continue;
+      }
+      first = arg;
+      break;
+    }
+    if (first === null) continue; // `aside --version`, `aside --update`
+    if (first === 'repl') {
+      if (!found) {
+        // The inline code runs past `;` inside its quotes: read to the end of the command.
+        const rest = command.slice(match.index + match[0].length - (match[1] ?? '').length);
+        const code = shellReplCode(args, rest, cwd);
+        found = { kind: 'repl', borrowIds: [], borrowActive: false, borrowLast: false, opens: code === null ? null : countTabOpens(code), openTargets: code === null ? [] : readOpenTargets(code), shell: true };
+      }
+      continue;
+    }
+    if (OTHER_SUBCOMMANDS.has(first)) continue;
+    // `aside exec …`, `aside "<prompt>"` or `aside https://…`: an agent run. A bare word
+    // (`aside guide`, `aside skills`) is another subcommand.
+    if (first === 'exec' || /^["']/.test(first) || /^https?:\/\//i.test(first)) return { kind: 'agent', background: false };
+  }
+  return found;
+}
+
+const TAB_ID = /^(?:tab:)?([A-Fa-f0-9]{16,64})$/;
+
+/** The tabs a REPL snippet attaches (borrows) instead of opening. */
+export function readReplBorrows(code: string): { borrowIds: string[]; borrowActive: boolean; borrowLast: boolean } {
+  const borrowIds: string[] = [];
+  const re = /attachBrowserTab\(\s*(["'`])([^"'`]{1,80})\1/g;
+  let match: RegExpExecArray | null;
+  let lastAttach = -1;
+  while ((match = re.exec(code))) {
+    const id = TAB_ID.exec(match[2].trim());
+    if (id) {
+      // In code order, so the last one is the tab the snippet ends on.
+      borrowIds.push(id[1].toUpperCase());
+      lastAttach = match.index;
+    }
+  }
+  const active = /attachActiveBrowserTab\s*\(/.test(code);
+  if (active) lastAttach = Math.max(lastAttach, code.lastIndexOf('attachActiveBrowserTab'));
+  const lastOpen = Math.max(-1, ...[...code.matchAll(/\bopenTab\s*\(/g)].map((m) => m.index ?? -1));
+  return { borrowIds, borrowActive: active, borrowLast: lastAttach > lastOpen };
+}
+
+/** Classifies a tool call; null when it is not an Aside browser call. */
+export function classifyToolCall(toolName: string, input: unknown, cwd: string | null = null): AsideCall | null {
+  const fields = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  if (toolName === 'mcp__aside__repl') {
+    const code = typeof fields.code === 'string' ? fields.code : '';
+    return { kind: 'repl', ...readReplBorrows(code), opens: countTabOpens(code), openTargets: readOpenTargets(code), shell: false };
+  }
+  if (toolName === 'mcp__aside__exec') return { kind: 'agent', background: false };
+  if (toolName === 'Bash' && typeof fields.command === 'string') {
+    const call = classifyAsideShell(fields.command, cwd);
+    if (!call) return null;
+    if (call.kind === 'agent') return { kind: 'agent', background: fields.run_in_background === true };
+    // `aside repl --file x.js` / "code": borrows are not worth reading out of shell quoting.
+    return call;
+  }
+  return null;
+}
+
+/** The text of a tool result (MCP content blocks, a Bash result's stdout), for the "Opened a new tab" lines. */
+function resultText(value: unknown, depth = 0): string {
+  if (typeof value === 'string') return value;
+  if (depth > 4 || !value || typeof value !== 'object') return '';
+  if (Array.isArray(value)) return value.map((item) => resultText(item, depth + 1)).join('\n');
+  const fields = value as Record<string, unknown>;
+  return ['text', 'stdout', 'content', 'output', 'result'].map((key) => resultText(fields[key], depth + 1)).filter(Boolean).join('\n');
+}
+
+/**
+ * The tabs a REPL result says it opened: Aside writes one line per new tab,
+ * "✔︎ Opened a new tab and set it active: tabs[0], page → <title> (<url>)" (MCP and CLI,
+ * 1.26.1115). null when there is no result to read.
+ */
+export function readOpenedTabs(response: unknown): { count: number; urls: string[] } | null {
+  if (response === undefined || response === null) return null;
+  const text = resultText(response).slice(0, 400_000);
+  const lines = text.match(/Opened a new tab\b[^\n]*/g) ?? [];
+  const urls: string[] = [];
+  for (const line of lines) {
+    const url = /\((https?:\/\/\S+?)\)\s*$/.exec(line);
+    if (url) urls.push(url[1]);
+  }
+  return { count: lines.length, urls };
+}
+
+const sameUrl = (a: string, b: string) => a === b || a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
+
+type Turn = { announced: boolean };
+
+type Pending = {
+  sessionId: string;
+  call: AsideCall;
+  before: Map<string, ListedTab> | null;
+  startedAt: number;
+  turn: Turn;
+  /** Shell REPL: tabs seen appearing while it ran (they close when it exits), first sighting. */
+  watched: Map<string, ListedTab>;
+  /** Shell REPL: the last picture of each watched tab. */
+  pictures: Map<string, Buffer>;
+  /** Tabs on the site the code opens, recorded (and shown) while the call still ran. */
+  early: Set<string>;
+  timer: NodeJS.Timeout | null;
+  stopped: boolean;
+};
+
+type AgentRun = {
+  key: string;
+  sessionId: string;
+  turn: Turn;
+  seen: Set<string>;
+  known: Set<string>;
+  startedAt: number;
+  timer: NodeJS.Timeout | null;
+  background: boolean;
+  stopped: boolean;
+};
+
+const byId = (tabs: ListedTab[]) => new Map(tabs.map((tab) => [tab.id.toUpperCase(), tab]));
+
+export class SideViewTracker {
+  private readonly pending = new Map<string, Pending>();
+  private agentRun: AgentRun | null = null;
+  private readonly agentWaiters: Array<() => void> = [];
+
+  constructor(private readonly deps: TrackerDeps) {}
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)();
+  }
+
+  private sleep(ms: number): Promise<void> {
+    if (this.deps.sleep) return this.deps.sleep(ms);
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      timer.unref?.();
+    });
+  }
+
+  private async list(): Promise<Map<string, ListedTab> | null> {
+    try {
+      return byId(await this.deps.listTabs());
+    } catch {
+      // Aside off or slow: the call goes ahead, it just is not tracked.
+      return null;
+    }
+  }
+
+  private claimedElsewhere(sessionId: string, id: string): boolean {
+    try {
+      return Boolean(this.deps.claimedElsewhere?.(sessionId, id));
+    } catch {
+      return false;
+    }
+  }
+
+  private async picture(id: string): Promise<Buffer | null> {
+    if (!this.deps.capture) return null;
+    try {
+      return await this.deps.capture(id);
+    } catch {
+      return null; // a picture is a nicety
+    }
+  }
+
+  private async keepLastScene(sessionId: string, id: string, ready?: Buffer | null): Promise<void> {
+    const picture = ready ?? await this.picture(id);
+    if (picture && this.deps.storeScene) this.deps.storeScene(sessionId, id, picture);
+  }
+
+  /** The first time this turn gave the session something to show: the side view opens. */
+  private opens(turn: Turn, got: boolean): boolean {
+    if (!got || turn.announced) return false;
+    turn.announced = true;
+    return true;
+  }
+
+  /** True while an agent run (started by naru) is using the browser. */
+  get agentBusy(): boolean {
+    return Boolean(this.agentRun && !this.agentRun.stopped);
+  }
+
+  /**
+   * Before the call. `turn.announced` is per turn: the first call of a turn that gives
+   * the session a tab opens the side view (in `after`, or while an agent or shell REPL runs).
+   */
+  async before(toolUseId: string, sessionId: string, call: AsideCall, turn: Turn, options: { wait?: boolean } = {}): Promise<void> {
+    this.sweep();
+    // naru-kit (provider-parity 단계 4): Codex · Gemini cannot be held back (no blocking
+    // hook) — the call already runs, so the tabs are listed at once, without waiting.
+    const wait = options.wait !== false;
+    // A person holds one of this session's tabs: wait for them (spec §5.1, AC 4).
+    const holdUntil = this.now() + HOLD_WAIT_MAX_MS;
+    while (wait && this.deps.isHeld(sessionId) && this.now() < holdUntil) await this.sleep(500);
+
+    if (wait && call.kind === 'agent') {
+      const until = this.now() + AGENT_WAIT_MAX_MS;
+      while (this.agentBusy && this.now() < until) {
+        await new Promise<void>((resolve) => {
+          this.agentWaiters.push(resolve);
+          const timer = setTimeout(resolve, 2000);
+          timer.unref?.();
+        });
+      }
+    }
+
+    const before = await this.list();
+    const pending: Pending = { sessionId, call, before, startedAt: this.now(), turn, watched: new Map(), pictures: new Map(), early: new Set(), timer: null, stopped: false };
+    this.pending.set(toolUseId, pending);
+    // Work started (the handle's dot); the side view itself opens only once there is a tab.
+    this.deps.announce({ sessionId, reason: 'work', turnStart: false, focus: null, agent: call.kind === 'agent' });
+
+    if (call.kind === 'agent') this.startAgentRun(toolUseId, sessionId, before, call.background, turn);
+    else if (before && call.opens !== 0) this.watchRepl(pending, before);
+  }
+
+  /**
+   * While a REPL call that opens tabs runs: a new tab on the site its code opens is shown
+   * at once (the person watches Claude work from the start, not after a long call), and a
+   * shell `aside repl` — whose tabs close when it exits — keeps their pictures.
+   */
+  private watchRepl(pending: Pending, before: Map<string, ListedTab>): void {
+    const call = pending.call;
+    if (call.kind !== 'repl') return;
+    const poll = async () => {
+      if (pending.stopped) return;
+      const now = await this.list();
+      if (pending.stopped) return;
+      if (now) {
+        let focus: string | null = null;
+        for (const [id, tab] of now) {
+          if (before.has(id)) continue;
+          if (!pending.watched.has(id)) pending.watched.set(id, tab);
+          // Its address can still be about:blank at first sight: look again each round.
+          if (!pending.early.has(id) && onTargetSite(tab.url, call.openTargets) && !this.claimedElsewhere(pending.sessionId, id)) {
+            pending.early.add(id);
+            this.deps.recordTab(pending.sessionId, id, 'claude');
+            focus = id;
+          }
+        }
+        if (focus) {
+          this.deps.announce({ sessionId: pending.sessionId, reason: 'tabs', turnStart: this.opens(pending.turn, true), focus, agent: false });
+        }
+        const newest = call.shell ? [...pending.watched.keys()].reverse().find((id) => now.has(id)) : null;
+        if (newest) {
+          const picture = await this.picture(newest);
+          if (picture) pending.pictures.set(newest, picture);
+        }
+      }
+      if (!pending.stopped) {
+        pending.timer = setTimeout(() => void poll(), this.deps.pollMs ?? AGENT_POLL_MS);
+        pending.timer.unref?.();
+      }
+    };
+    pending.timer = setTimeout(() => void poll(), this.deps.pollMs ?? AGENT_POLL_MS);
+    pending.timer.unref?.();
+  }
+
+  private stopWatch(pending: Pending): void {
+    pending.stopped = true;
+    if (pending.timer) clearTimeout(pending.timer);
+    pending.timer = null;
+  }
+
+  /**
+   * The new tabs a REPL call owns: no more than Aside says it opened (or than the code
+   * opens, when the result names none), those with the addresses Aside named first —
+   * these are sure, and other sessions let go of them — then ones no other session holds.
+   */
+  private ownTabs(sessionId: string, call: Extract<AsideCall, { kind: 'repl' }>, candidates: Map<string, string[]>, response: unknown, early: Set<string>): Array<{ id: string; sure: boolean }> {
+    const opened = readOpenedTabs(response);
+    const allowed = opened
+      ? (opened.count > 0 ? opened.count : (call.opens ?? 0))
+      : (call.opens ?? Number.POSITIVE_INFINITY);
+    if ((allowed <= 0 && early.size === 0) || candidates.size === 0) return [];
+    const named = opened?.urls ?? [];
+    const sure: string[] = [];
+    const rest: string[] = [];
+    for (const [id, urls] of candidates) {
+      if (early.has(id) || urls.some((url) => named.some((name) => sameUrl(url, name)))) sure.push(id);
+      else if (!this.claimedElsewhere(sessionId, id)) rest.push(id);
+    }
+    return [...sure.map((id) => ({ id, sure: true })), ...rest.map((id) => ({ id, sure: false }))].slice(0, Math.max(allowed, early.size));
+  }
+
+  /** After the call (PostToolUse). `response` is the tool's result, when the hook has it. */
+  async after(toolUseId: string, response?: unknown): Promise<void> {
+    const pending = this.pending.get(toolUseId);
+    if (!pending) return;
+    this.pending.delete(toolUseId);
+    this.stopWatch(pending);
+    const { sessionId, call, before, turn } = pending;
+    const after = await this.list();
+    if (!after) return;
+
+    let focus: string | null = null;
+    let got = false;
+    if (before) {
+      if (call.kind === 'agent') {
+        for (const id of after.keys()) {
+          if (before.has(id) || this.claimedElsewhere(sessionId, id)) continue;
+          this.deps.recordTab(sessionId, id, 'agent');
+          focus = id;
+          got = true;
+        }
+      } else {
+        // New across the call, or seen while a shell REPL ran (and closed since).
+        const candidates = new Map<string, string[]>();
+        for (const [id, tab] of pending.watched) if (!before.has(id)) candidates.set(id, [tab.url]);
+        for (const [id, tab] of after) {
+          if (before.has(id)) continue;
+          candidates.set(id, [...(candidates.get(id) ?? []), tab.url]);
+        }
+        for (const { id, sure } of this.ownTabs(sessionId, call, candidates, response, pending.early)) {
+          if (sure) this.deps.releaseElsewhere?.(sessionId, id);
+          this.deps.recordTab(sessionId, id, 'claude');
+          focus = id;
+          got = true;
+        }
+      }
+    }
+    if (call.kind === 'repl') {
+      // The snippet ends on the tab it attached last (`attachBrowserTab(old); … attachBrowserTab(new)`):
+      // that one is shown, not the first it touched on the way.
+      let borrowed: string | null = null;
+      for (const id of call.borrowIds) {
+        if (after.has(id)) {
+          this.deps.recordTab(sessionId, id, 'borrowed');
+          borrowed = id;
+          got = true;
+        }
+      }
+      if (call.borrowActive && before) {
+        const active = [...before.values()].find((tab) => tab.active);
+        const id = active?.id.toUpperCase();
+        if (id && after.has(id)) {
+          this.deps.recordTab(sessionId, id, 'borrowed');
+          borrowed ??= id;
+          got = true;
+        }
+      }
+      if (borrowed && (call.borrowLast || !focus)) focus = borrowed;
+    }
+    // Tabs of the session that changed during the call are the ones Claude worked on.
+    const known = this.deps.sessionTabIds(sessionId);
+    let lastTouched: string | null = null;
+    for (const id of known) {
+      const now = after.get(id);
+      if (!now) {
+        this.deps.closeTab(sessionId, id);
+        continue;
+      }
+      const then = before?.get(id);
+      if (then && (then.url !== now.url || then.title !== now.title)) {
+        this.deps.touchTab(sessionId, id);
+        focus ??= id;
+        got = true;
+        lastTouched = id;
+      }
+    }
+    // The shown tab stays the newest: another tab that also changed in this call (one Claude
+    // put back on the way) must not pass it in the session's newest-first order.
+    if (focus && lastTouched && lastTouched !== focus && after.has(focus)) this.deps.touchTab(sessionId, focus);
+
+    if (call.kind === 'agent' && !call.background) this.finishAgentRun(toolUseId, after);
+    const scene = focus ?? [...known].find((id) => after.has(id)) ?? null;
+    if (scene) {
+      // A shell REPL's tab is already closed: use the picture taken while it ran.
+      const taken = pending.pictures.get(scene) ?? null;
+      if (taken || after.has(scene)) await this.keepLastScene(sessionId, scene, taken);
+    }
+    this.deps.announce({ sessionId, reason: 'tabs', turnStart: this.opens(turn, got), focus, agent: call.kind === 'agent' });
+  }
+
+  private startAgentRun(key: string, sessionId: string, before: Map<string, ListedTab> | null, background: boolean, turn: Turn): void {
+    const run: AgentRun = {
+      key,
+      sessionId,
+      turn,
+      seen: new Set(),
+      known: new Set(before ? before.keys() : []),
+      startedAt: this.now(),
+      timer: null,
+      background,
+      stopped: false,
+    };
+    this.agentRun = run;
+    const poll = async () => {
+      if (run.stopped) return;
+      const now = await this.list();
+      if (run.stopped) return;
+      if (now) {
+        let focus: string | null = null;
+        for (const id of now.keys()) {
+          if (!run.known.has(id)) {
+            run.known.add(id);
+            // A tab another conversation took (its REPL named it) is not the agent's.
+            if (before && !this.claimedElsewhere(sessionId, id)) {
+              run.seen.add(id);
+              this.deps.recordTab(sessionId, id, 'agent');
+              focus = id;
+            }
+          }
+        }
+        let closed = false;
+        for (const id of run.seen) {
+          if (!now.has(id)) {
+            this.deps.closeTab(sessionId, id);
+            closed = true;
+          }
+        }
+        // The agent closes its tabs itself before its call returns: keep a picture while it works.
+        const working = [...run.seen].reverse().find((id) => now.has(id));
+        if (working) await this.keepLastScene(sessionId, working);
+        if (focus || closed) this.deps.announce({ sessionId, reason: 'tabs', turnStart: this.opens(run.turn, Boolean(focus)), focus, agent: true });
+        // A background run has no PostToolUse to end it: stop when its tabs are gone,
+        // when none came within a minute, or after ten minutes.
+        if (run.background) {
+          const age = this.now() - run.startedAt;
+          const allClosed = run.seen.size > 0 && [...run.seen].every((id) => !now.has(id));
+          if (allClosed || (run.seen.size === 0 && age > AGENT_NO_TAB_RELEASE_MS) || age > AGENT_MAX_MS) {
+            this.stopAgentRun(run);
+            return;
+          }
+        }
+      }
+      if (!run.stopped) {
+        run.timer = setTimeout(() => void poll(), this.deps.pollMs ?? AGENT_POLL_MS);
+        run.timer.unref?.();
+      }
+    };
+    run.timer = setTimeout(() => void poll(), this.deps.pollMs ?? AGENT_POLL_MS);
+    run.timer.unref?.();
+  }
+
+  private finishAgentRun(key: string, after: Map<string, ListedTab>): void {
+    const run = this.agentRun;
+    if (!run || run.key !== key) return;
+    for (const id of run.seen) {
+      if (!after.has(id)) this.deps.closeTab(run.sessionId, id);
+    }
+    this.stopAgentRun(run);
+  }
+
+  private stopAgentRun(run: AgentRun): void {
+    run.stopped = true;
+    if (run.timer) clearTimeout(run.timer);
+    run.timer = null;
+    if (this.agentRun === run) this.agentRun = null;
+    for (const wake of this.agentWaiters.splice(0)) wake();
+  }
+
+  /** A call whose PostToolUse never came (failed tool, aborted turn). */
+  private sweep(): void {
+    const cutoff = this.now() - PENDING_MAX_MS;
+    for (const [key, pending] of this.pending) {
+      if (pending.startedAt < cutoff) {
+        this.stopWatch(pending);
+        this.pending.delete(key);
+      }
+    }
+    const run = this.agentRun;
+    if (run && this.now() - run.startedAt > AGENT_MAX_MS) this.stopAgentRun(run);
+  }
+
+  /** Server shutdown / tests. */
+  stop(): void {
+    if (this.agentRun) this.stopAgentRun(this.agentRun);
+    for (const pending of this.pending.values()) this.stopWatch(pending);
+    this.pending.clear();
+  }
+}
