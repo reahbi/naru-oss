@@ -13,7 +13,7 @@
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
       --paper: #f4f0e8;
@@ -34,11 +34,20 @@
     html { scroll-behavior: smooth; }
     body {
       margin: 0;
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-family: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', sans-serif;
       background: var(--paper);
       color: var(--ink);
       line-height: 1.6;
       -webkit-font-smoothing: antialiased;
+    }
+    body.ko {
+      word-break: keep-all;
+    }
+    body.ko h1, body.ko h2 {
+      font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
     }
     a { color: inherit; text-decoration: none; }
     .container {
@@ -99,17 +108,32 @@
       align-items: center;
       gap: 10px;
     }
-    .lang-btn {
+    .lang-switch {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      border-radius: 999px;
       border: 1px solid var(--border-strong);
       background: var(--paper-card);
-      color: var(--ink);
-      padding: 6px 11px;
+      gap: 2px;
+    }
+    .lang-opt {
+      border: 0;
+      background: transparent;
+      color: var(--ink-muted);
+      padding: 4px 10px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+      line-height: 1.3;
     }
-    .lang-btn:hover { background: var(--ink); color: var(--paper-card); }
+    .lang-opt:hover { color: var(--ink); }
+    .lang-opt.active {
+      background: var(--ink);
+      color: var(--paper-card);
+    }
     .btn {
       display: inline-flex;
       align-items: center;
@@ -618,7 +642,10 @@
         <a href="#install"><span data-lang="en">Install</span><span data-lang="ko">설치</span></a>
       </nav>
       <div class="nav-actions">
-        <button class="lang-btn" id="langToggle" type="button">한국어</button>
+        <div class="lang-switch" role="group" aria-label="Language switcher">
+          <button class="lang-opt active" type="button" data-set-lang="en" aria-pressed="true">EN</button>
+          <button class="lang-opt" type="button" data-set-lang="ko" aria-pressed="false">한국어</button>
+        </div>
         <a class="btn btn-primary" href="https://github.com/reahbi/naru-oss" target="_blank" rel="noopener">
           GitHub ↗
         </a>
@@ -659,17 +686,27 @@
           </div>
           <div class="hero-stats">
             <div>
-              <strong>3 Native Runtimes</strong>
+              <strong>
+                <span data-lang="en">3 Native Runtimes</span>
+                <span data-lang="ko">네이티브 런타임 3종</span>
+              </strong>
               <span>Claude SDK · Codex app-server · Gemini ACP</span>
             </div>
             <div>
-              <strong>Zero Port Forwarding</strong>
+              <strong>
+                <span data-lang="en">Zero Port Forwarding</span>
+                <span data-lang="ko">포트 포워딩 없음</span>
+              </strong>
               <span data-lang="en">Loopback by default, private Tailscale hub</span>
               <span data-lang="ko">기본 로컬 전용, 필요 시 Tailscale 허브</span>
             </div>
             <div>
-              <strong>Cross-Platform</strong>
-              <span>macOS · Windows · Linux + Android Companion</span>
+              <strong>
+                <span data-lang="en">Cross-Platform</span>
+                <span data-lang="ko">크로스 플랫폼</span>
+              </strong>
+              <span data-lang="en">macOS · Windows · Linux + Android Companion</span>
+              <span data-lang="ko">macOS · Windows · Linux + 안드로이드 컴패니언</span>
             </div>
           </div>
         </div>
@@ -689,7 +726,10 @@
     <section id="demos">
       <div class="container">
         <div class="section-head">
-          <div class="eyebrow">Video Demos &amp; Feature Shorts</div>
+          <div class="eyebrow">
+            <span data-lang="en">Video Demos &amp; Feature Shorts</span>
+            <span data-lang="ko">시연 영상 &amp; 기능 쇼츠</span>
+          </div>
           <h2>
             <span data-lang="en">See naru in action in under a minute</span>
             <span data-lang="ko">1분 안에 보는 나루 핵심 시연 쇼츠</span>
@@ -814,7 +854,10 @@
     <section id="preview">
       <div class="container">
         <div class="section-head">
-          <div class="eyebrow">Interactive Architecture Preview</div>
+          <div class="eyebrow">
+            <span data-lang="en">Interactive Architecture Preview</span>
+            <span data-lang="ko">워크스페이스 구조 미리보기</span>
+          </div>
           <h2>
             <span data-lang="en">Under the hood of the workspace</span>
             <span data-lang="ko">나루 워크스페이스 핵심 구조</span>
@@ -824,72 +867,169 @@
           <div class="preview-topbar">
             <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
             <div class="preview-tabs" role="tablist">
-              <button class="preview-tab active" data-tab="runtimes" type="button">Multi-AI Runtimes</button>
-              <button class="preview-tab" data-tab="accounts" type="button">Account Pool &amp; Rotation</button>
-              <button class="preview-tab" data-tab="flow" type="button">Flow &amp; Inline Approvals</button>
+              <button class="preview-tab active" data-tab="runtimes" type="button">
+                <span data-lang="en">Multi-AI Runtimes</span>
+                <span data-lang="ko">멀티 AI 런타임</span>
+              </button>
+              <button class="preview-tab" data-tab="accounts" type="button">
+                <span data-lang="en">Account Pool &amp; Rotation</span>
+                <span data-lang="ko">다중 계정 풀 &amp; 로테이션</span>
+              </button>
+              <button class="preview-tab" data-tab="flow" type="button">
+                <span data-lang="en">Flow &amp; Inline Approvals</span>
+                <span data-lang="ko">흐름 &amp; 인라인 승인</span>
+              </button>
             </div>
             <div style="font-size:12px;color:#a1a1aa;font-family:'JetBrains Mono',monospace;">127.0.0.1:3001 · tailnet hub</div>
           </div>
           <div class="preview-body">
             <aside class="preview-rail">
-              <p class="rail-label">Connected Machines</p>
+              <p class="rail-label">
+                <span data-lang="en">Connected Machines</span>
+                <span data-lang="ko">연결된 컴퓨터</span>
+              </p>
               <div class="host-item online"><div><span class="status-dot"></span>Mac Studio</div><span class="host-meta">hub</span></div>
-              <div class="host-item online"><div><span class="status-dot"></span>Windows Rig</div><span class="host-meta">win32</span></div>
+              <div class="host-item online"><div><span class="status-dot"></span><span data-lang="en">Windows Rig</span><span data-lang="ko">Windows PC</span></div><span class="host-meta">win32</span></div>
               <div class="host-item online"><div><span class="status-dot"></span>Linux VM</div><span class="host-meta">systemd</span></div>
-              <p class="rail-label" style="margin-top:18px;">Active Workspaces</p>
+              <p class="rail-label" style="margin-top:18px;">
+                <span data-lang="en">Active Workspaces</span>
+                <span data-lang="ko">활성 워크스페이스</span>
+              </p>
               <div class="host-item"><div>main-app</div><span class="host-meta">worktree</span></div>
               <div class="host-item"><div>api-worker</div><span class="host-meta">codex</span></div>
               <div class="host-item"><div>design-kit</div><span class="host-meta">gemini</span></div>
             </aside>
             <div>
               <div class="preview-stage active" id="tab-runtimes">
-                <h3 class="stage-title">Native Protocol Integration — Not Thin CLI Wrappers</h3>
-                <p class="stage-sub">Every provider speaks its native agent protocol, mapped into one consistent transcript, approval card, question card, and slash-command palette.</p>
+                <h3 class="stage-title">
+                  <span data-lang="en">Native Protocol Integration — Not Thin CLI Wrappers</span>
+                  <span data-lang="ko">단순 CLI 래퍼가 아닌 네이티브 프로토콜 연동</span>
+                </h3>
+                <p class="stage-sub">
+                  <span data-lang="en">Every provider speaks its native agent protocol, mapped into one consistent transcript, approval card, question card, and slash-command palette.</span>
+                  <span data-lang="ko">각 AI 공급자의 네이티브 프로토콜을 직접 연결해 대화 기록, 승인 카드, 선택지 질문 카드, <code>/</code> 슬래시 명령까지 하나의 UI로 통합합니다.</span>
+                </p>
                 <div class="runtime-cards">
                   <div class="runtime-card">
                     <h4>Claude Code <span class="badge-mini">Agent SDK</span></h4>
-                    <p>Full SDK session streaming, native <code>/</code> commands, effort levels, interactive tool approvals, message editing, and session forking.</p>
+                    <p>
+                      <span data-lang="en">Full SDK session streaming, native <code>/</code> commands, effort levels, interactive tool approvals, message editing, and session forking.</span>
+                      <span data-lang="ko">Agent SDK 기반 스트리밍, 네이티브 <code>/</code> 명령, 추론 강도 조절, 도구 승인 카드, 메시지 수정 및 대화 분기를 지원합니다.</span>
+                    </p>
                   </div>
                   <div class="runtime-card">
                     <h4>OpenAI Codex <span class="badge-mini">app-server</span></h4>
-                    <p>Direct <code>codex app-server</code> protocol for real <code>/goal</code>, <code>/compact</code>, <code>/review</code>, mid-turn steering, and approval cards.</p>
+                    <p>
+                      <span data-lang="en">Direct <code>codex app-server</code> protocol for real <code>/goal</code>, <code>/compact</code>, <code>/review</code>, mid-turn steering, and approval cards.</span>
+                      <span data-lang="ko"><code>codex app-server</code> 프로토콜 직접 연동으로 <code>/goal</code> · <code>/compact</code> · <code>/review</code>, 턴 도중 지시 조정과 승인 카드를 제공합니다.</span>
+                    </p>
                   </div>
                   <div class="runtime-card">
                     <h4>Gemini <span class="badge-mini">agy acp</span></h4>
-                    <p>Native ACP protocol with per-session MCP bridges, real context window tracking, interactive choice cards (<code>elicitation/create</code>), and native slash commands.</p>
+                    <p>
+                      <span data-lang="en">Native ACP protocol with per-session MCP bridges, real context window tracking, interactive choice cards (<code>elicitation/create</code>), and native slash commands.</span>
+                      <span data-lang="ko">네이티브 ACP 프로토콜로 세션별 MCP 브릿지, 실시간 컨텍스트 사용량 추적, 선택지 질문 카드(<code>elicitation/create</code>), 슬래시 명령을 처리합니다.</span>
+                    </p>
                   </div>
                 </div>
               </div>
               <div class="preview-stage" id="tab-accounts">
-                <h3 class="stage-title">Encrypted Multi-Account Pool &amp; Rate-Limit Auto-Rotation</h3>
-                <p class="stage-sub">Credentials stay encrypted locally (AES-256-GCM). Live 5-hour &amp; weekly quotas probe in parallel, switch automatically on limit walls, and auto-resume at the earliest reset.</p>
+                <h3 class="stage-title">
+                  <span data-lang="en">Encrypted Multi-Account Pool &amp; Rate-Limit Auto-Rotation</span>
+                  <span data-lang="ko">암호화 다중 계정 풀 &amp; 한도 자동 로테이션</span>
+                </h3>
+                <p class="stage-sub">
+                  <span data-lang="en">Credentials stay encrypted locally (AES-256-GCM). Live 5-hour &amp; weekly quotas probe in parallel, switch automatically on limit walls, and auto-resume at the earliest reset.</span>
+                  <span data-lang="ko">인증 정보는 내 컴퓨터에 로컬 암호화(AES-256-GCM)로 보관합니다. 5시간·주간 잔여 한도를 병렬 조회해 한도에 닿으면 자동 전환하고, 가장 빠른 초기화 시각에 이어서 실행합니다.</span>
+                </p>
                 <div class="quota-row">
-                  <div class="quota-head"><strong>Gemini · Account A (Active)</strong><span style="color:#6ee7b7;font-family:'JetBrains Mono',monospace;">82% left · resets 04:00</span></div>
+                  <div class="quota-head">
+                    <strong>
+                      <span data-lang="en">Gemini · Account A (Active)</span>
+                      <span data-lang="ko">Gemini · 계정 A (사용 중)</span>
+                    </strong>
+                    <span style="color:#6ee7b7;font-family:'JetBrains Mono',monospace;">
+                      <span data-lang="en">82% left · resets 04:00</span>
+                      <span data-lang="ko">82% 남음 · 04:00 초기화</span>
+                    </span>
+                  </div>
                   <div class="bar-bg"><div class="bar-fill" style="width:82%"></div></div>
                 </div>
                 <div class="quota-row">
-                  <div class="quota-head"><strong>Claude · Account B (Standby)</strong><span style="color:#fbbf24;font-family:'JetBrains Mono',monospace;">18% left · auto-swap ready</span></div>
+                  <div class="quota-head">
+                    <strong>
+                      <span data-lang="en">Claude · Account B (Standby)</span>
+                      <span data-lang="ko">Claude · 계정 B (대기)</span>
+                    </strong>
+                    <span style="color:#fbbf24;font-family:'JetBrains Mono',monospace;">
+                      <span data-lang="en">18% left · auto-swap ready</span>
+                      <span data-lang="ko">18% 남음 · 자동 전환 대기</span>
+                    </span>
+                  </div>
                   <div class="bar-bg"><div class="bar-fill warn" style="width:18%"></div></div>
                 </div>
                 <div class="quota-row">
-                  <div class="quota-head"><strong>Per-Session Rotation Policy</strong><span style="color:#a1a1aa;font-family:'JetBrains Mono',monospace;">shared_active / per_new_session_rotate</span></div>
-                  <div style="font-size:12px;color:#a1a1aa;">Protects active turns with deferred swap and schedules automatic continuation when all accounts cool down.</div>
+                  <div class="quota-head">
+                    <strong>
+                      <span data-lang="en">Per-Session Rotation Policy</span>
+                      <span data-lang="ko">세션별 로테이션 정책</span>
+                    </strong>
+                    <span style="color:#a1a1aa;font-family:'JetBrains Mono',monospace;">shared_active / per_new_session_rotate</span>
+                  </div>
+                  <div style="font-size:12px;color:#a1a1aa;">
+                    <span data-lang="en">Protects active turns with deferred swap and schedules automatic continuation when all accounts cool down.</span>
+                    <span data-lang="ko">진행 중인 턴은 지연 전환으로 안전하게 보호하고, 모든 계정이 한도에 걸리면 가장 빨리 풀리는 시각에 자동 재개를 예약합니다.</span>
+                  </div>
                 </div>
               </div>
               <div class="preview-stage" id="tab-flow">
-                <h3 class="stage-title">Flow View: Manage Parallel Work Without Context Switching</h3>
-                <p class="stage-sub">Watch running turns, approve permissions, answer agent questions, merge Git worktrees, and read your automated Yesterday summary from one feed.</p>
+                <h3 class="stage-title">
+                  <span data-lang="en">Flow View: Manage Parallel Work Without Context Switching</span>
+                  <span data-lang="ko">흐름(Flow) 화면: 창을 옮겨 다니지 않고 동시 작업 관리</span>
+                </h3>
+                <p class="stage-sub">
+                  <span data-lang="en">Watch running turns, approve permissions, answer agent questions, merge Git worktrees, and read your automated Yesterday summary from one feed.</span>
+                  <span data-lang="ko">실행 중인 작업, 권한 승인 대기, 에이전트 질문, Git 워크트리 합치기, 어제 작업 자동 요약까지 한 피드에서 바로 처리합니다.</span>
+                </p>
                 <div class="flow-item">
-                  <div><strong>auth-refactor (worktree · Claude)</strong><div style="font-size:12px;color:#a1a1aa;">Waiting for approval: run integration suite on isolated branch</div></div>
-                  <div class="flow-actions"><span class="chip-action">Approve</span><span class="chip-action ghost">Deny</span></div>
+                  <div>
+                    <strong>auth-refactor (worktree · Claude)</strong>
+                    <div style="font-size:12px;color:#a1a1aa;">
+                      <span data-lang="en">Waiting for approval: run integration suite on isolated branch</span>
+                      <span data-lang="ko">승인 대기: 격리된 워크트리 브랜치에서 통합 테스트 실행</span>
+                    </div>
+                  </div>
+                  <div class="flow-actions">
+                    <span class="chip-action"><span data-lang="en">Approve</span><span data-lang="ko">승인</span></span>
+                    <span class="chip-action ghost"><span data-lang="en">Deny</span><span data-lang="ko">거절</span></span>
+                  </div>
                 </div>
                 <div class="flow-item">
-                  <div><strong>web-preview (Side Browser · Gemini)</strong><div style="font-size:12px;color:#a1a1aa;">Completed 3m ago · 24 tests passed · ready to merge into main</div></div>
-                  <div class="flow-actions"><span class="chip-action">Merge Worktree</span></div>
+                  <div>
+                    <strong>web-preview (Side Browser · Gemini)</strong>
+                    <div style="font-size:12px;color:#a1a1aa;">
+                      <span data-lang="en">Completed 3m ago · 24 tests passed · ready to merge into main</span>
+                      <span data-lang="ko">3분 전 완료 · 테스트 24개 통과 · main에 합칠 준비 완료</span>
+                    </div>
+                  </div>
+                  <div class="flow-actions">
+                    <span class="chip-action"><span data-lang="en">Merge Worktree</span><span data-lang="ko">워크트리 합치기</span></span>
+                  </div>
                 </div>
                 <div class="flow-item">
-                  <div><strong>Yesterday Summary (All 3 Machines)</strong><div style="font-size:12px;color:#a1a1aa;">4 projects updated · 2 overnight scheduled tasks finished cleanly</div></div>
-                  <div class="flow-actions"><span class="chip-action ghost">Listen / Details</span></div>
+                  <div>
+                    <strong>
+                      <span data-lang="en">Yesterday Summary (All 3 Machines)</span>
+                      <span data-lang="ko">어제 정리 (컴퓨터 3대 통합)</span>
+                    </strong>
+                    <div style="font-size:12px;color:#a1a1aa;">
+                      <span data-lang="en">4 projects updated · 2 overnight scheduled tasks finished cleanly</span>
+                      <span data-lang="ko">프로젝트 4건 업데이트 · 밤사이 예약 작업 2건 정상 완료</span>
+                    </div>
+                  </div>
+                  <div class="flow-actions">
+                    <span class="chip-action ghost"><span data-lang="en">Listen / Details</span><span data-lang="ko">듣기 · 상세</span></span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -901,21 +1041,101 @@
     <section id="features">
       <div class="container">
         <div class="section-head">
-          <div class="eyebrow">Built for Daily Multi-Agent Shipping</div>
+          <div class="eyebrow">
+            <span data-lang="en">Built for Daily Multi-Agent Shipping</span>
+            <span data-lang="ko">실전 멀티 에이전트 작업 환경</span>
+          </div>
           <h2>
             <span data-lang="en">Everything needed to run real AI engineering workflows</span>
             <span data-lang="ko">실전 AI 개발 워크플로우를 위한 핵심 기능</span>
           </h2>
         </div>
         <div class="features-grid">
-          <article class="feature-card"><div class="feature-num">01 · MULTI-AI NATIVES</div><h3>Claude Code, OpenAI Codex &amp; Gemini</h3><p>Unified session history, streaming thoughts, tool diffs, native slash commands, interactive choice cards, and automatic turn recovery if the server restarts.</p></article>
-          <article class="feature-card"><div class="feature-num">02 · MULTI-ACCOUNT POOL</div><h3>Quota Tracking &amp; Automatic Rotation</h3><p>Manage multiple Claude and Gemini accounts in an AES-256-GCM local vault with live 5-hour/weekly quota bars, automatic failover on limit walls, and earliest-reset resume.</p></article>
-          <article class="feature-card"><div class="feature-num">03 · MULTI-MACHINE HUB</div><h3>Fleet Control Over Private Tailscale</h3><p>Connect your Mac, Windows, and Linux machines without opening router ports. One sidebar merges all projects, and Settings › Update keeps every server and Electron app in sync.</p></article>
-          <article class="feature-card"><div class="feature-num">04 · FLOW &amp; BRIEFING</div><h3>Inline Approvals &amp; Yesterday Summary</h3><p>Review active runs, waiting approvals, and recent completions across machines. Approve tool calls, answer questions, or merge branches inline without losing focus.</p></article>
-          <article class="feature-card"><div class="feature-num">05 · GIT WORKTREES</div><h3>Isolated Parallel Agent Sessions</h3><p>Launch isolated Git worktree chats on any provider so parallel agents never trample your working tree, then merge completed branches back directly from the UI.</p></article>
-          <article class="feature-card"><div class="feature-num">06 · SIDE BROWSER</div><h3>Live Preview &amp; Element Annotations</h3><p>Spin up local dev servers inside a side-by-side managed Chrome session, inspect exact DOM elements and computed styles, and send annotated fix notes straight to the agent.</p></article>
-          <article class="feature-card"><div class="feature-num">07 · HANDOFFS &amp; SCHEDULES</div><h3>Cross-Chat Delegation &amp; Persistent Cron</h3><p>Send notes or delegate live tasks to other conversations, spawn fresh project sessions, and schedule one-shot or recurring prompts that survive restarts.</p></article>
-          <article class="feature-card"><div class="feature-num">08 · LOCAL ECOSYSTEM</div><h3>Voice, Stream Deck, Mailbox &amp; Themes</h3><p>Optional local dictation/TTS (<code>whisper.cpp</code> on CPU or Apple Silicon), Mirabox / Stream Deck plugin, Cloudflare Workers external mailbox, custom themes, and full EN/KO UI.</p></article>
+          <article class="feature-card">
+            <div class="feature-num">01 · MULTI-AI NATIVES</div>
+            <h3>Claude Code, OpenAI Codex &amp; Gemini</h3>
+            <p>
+              <span data-lang="en">Unified session history, streaming thoughts, tool diffs, native slash commands, interactive choice cards, and automatic turn recovery if the server restarts.</span>
+              <span data-lang="ko">통합 대화 기록, 실시간 사고 스트리밍, 도구 변경점 비교, 네이티브 슬래시 명령, 선택지 질문 카드와 서버 재시작 시 자동 복구를 제공합니다.</span>
+            </p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-num">02 · MULTI-ACCOUNT POOL</div>
+            <h3>
+              <span data-lang="en">Quota Tracking &amp; Automatic Rotation</span>
+              <span data-lang="ko">잔여 한도 추적 &amp; 자동 로테이션</span>
+            </h3>
+            <p>
+              <span data-lang="en">Manage multiple Claude and Gemini accounts in an AES-256-GCM local vault with live 5-hour/weekly quota bars, automatic failover on limit walls, and earliest-reset resume.</span>
+              <span data-lang="ko">여러 Claude·Gemini 계정을 AES-256-GCM 로컬 금고로 관리하고, 5시간·주간 한도 막대 표시, 한도 도달 시 자동 전환 및 초기화 시각 자동 재개를 지원합니다.</span>
+            </p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-num">03 · MULTI-MACHINE HUB</div>
+            <h3>
+              <span data-lang="en">Fleet Control Over Private Tailscale</span>
+              <span data-lang="ko">Tailscale 개인 망 멀티 컴퓨터 허브</span>
+            </h3>
+            <p>
+              <span data-lang="en">Connect your Mac, Windows, and Linux machines without opening router ports. One sidebar merges all projects, and Settings › Update keeps every server and Electron app in sync.</span>
+              <span data-lang="ko">공유기 포트를 열지 않고 Mac·Windows·Linux를 안전하게 묶습니다. 하나의 사이드바에 모든 프로젝트가 모이고, 설정 › 업데이트로 전체 서버와 앱을 한 번에 최신화합니다.</span>
+            </p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-num">04 · FLOW &amp; BRIEFING</div>
+            <h3>
+              <span data-lang="en">Inline Approvals &amp; Yesterday Summary</span>
+              <span data-lang="ko">흐름 인라인 승인 &amp; 어제 정리</span>
+            </h3>
+            <p>
+              <span data-lang="en">Review active runs, waiting approvals, and recent completions across machines. Approve tool calls, answer questions, or merge branches inline without losing focus.</span>
+              <span data-lang="ko">모든 컴퓨터의 실행 중·승인 대기·완료 작업을 한눈에 봅니다. 대화를 일일이 열지 않고도 도구 승인, 질문 응답, 브랜치 합치기를 그 자리에서 바로 처리합니다.</span>
+            </p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-num">05 · GIT WORKTREES</div>
+            <h3>
+              <span data-lang="en">Isolated Parallel Agent Sessions</span>
+              <span data-lang="ko">충돌 없는 Git 워크트리 병렬 대화</span>
+            </h3>
+            <p>
+              <span data-lang="en">Launch isolated Git worktree chats on any provider so parallel agents never trample your working tree, then merge completed branches back directly from the UI.</span>
+              <span data-lang="ko">어떤 AI로든 독립된 Git 워크트리 대화를 열어 여러 작업이 서로 파일을 덮어쓰지 않게 하고, 완료되면 화면에서 클릭 한 번으로 원본에 합칩니다.</span>
+            </p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-num">06 · SIDE BROWSER</div>
+            <h3>
+              <span data-lang="en">Live Preview &amp; Element Annotations</span>
+              <span data-lang="ko">옆 화면 실시간 미리보기 &amp; 요소 메모</span>
+            </h3>
+            <p>
+              <span data-lang="en">Spin up local dev servers inside a side-by-side managed Chrome session, inspect exact DOM elements and computed styles, and send annotated fix notes straight to the agent.</span>
+              <span data-lang="ko">대화창 바로 옆에 테스트 서버와 전용 Chrome을 띄워 원하는 화면 요소를 클릭하고 메모를 붙이면, 정확한 선택자와 스타일 정보가 AI에게 바로 전달됩니다.</span>
+            </p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-num">07 · HANDOFFS &amp; SCHEDULES</div>
+            <h3>
+              <span data-lang="en">Cross-Chat Delegation &amp; Persistent Cron</span>
+              <span data-lang="ko">다른 대화로 일 맡기기 &amp; 영구 예약</span>
+            </h3>
+            <p>
+              <span data-lang="en">Send notes or delegate live tasks to other conversations, spawn fresh project sessions, and schedule one-shot or recurring prompts that survive restarts.</span>
+              <span data-lang="ko">다른 대화에 쪽지를 남기거나 즉시 작업을 넘기고, 컴퓨터를 껐다 켜도 살아 있는 단발·반복 예약 실행을 말 한 줄로 걸어둘 수 있습니다.</span>
+            </p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-num">08 · LOCAL ECOSYSTEM</div>
+            <h3>
+              <span data-lang="en">Voice, Stream Deck, Mailbox &amp; Themes</span>
+              <span data-lang="ko">로컬 음성 · 스트림덱 · 우체통 · 테마</span>
+            </h3>
+            <p>
+              <span data-lang="en">Optional local dictation/TTS (<code>whisper.cpp</code> on CPU or Apple Silicon), Mirabox / Stream Deck plugin, Cloudflare Workers external mailbox, custom themes, and full EN/KO UI.</span>
+              <span data-lang="ko">로컬 음성 받아쓰기·낭독(<code>whisper.cpp</code>), Mirabox·Stream Deck 연동, Cloudflare Workers 외부 소식 우체통, 사진 한 장 테마 변경과 완전한 한·영 UI를 지원합니다.</span>
+            </p>
+          </article>
         </div>
       </div>
     </section>
@@ -925,7 +1145,10 @@
         <div class="drive-banner">
           <div class="drive-header">
             <div>
-              <div class="eyebrow" style="color:#fca5a5;">Android Companion · Hands-Free Driving Mode</div>
+              <div class="eyebrow" style="color:#fca5a5;">
+                <span data-lang="en">Android Companion · Hands-Free Driving Mode</span>
+                <span data-lang="ko">안드로이드 컴패니언 · 핸즈프리 드라이빙 모드</span>
+              </div>
               <h2>
                 <span data-lang="en">Steer your AI coding agents hands-free while driving</span>
                 <span data-lang="ko">운전 중에도 말로 지휘하는 안드로이드 드라이빙 모드</span>
@@ -935,7 +1158,10 @@
                 <span data-lang="ko">오픈소스 웹·데스크톱 허브와 함께, 전용 <strong>안드로이드 컴패니언 앱 · 드라이빙 모드</strong>로 이동 중에도 작업을 이어갑니다. 차 블루투스로 완료 보고를 듣고, 승인하거나 새 코딩 작업을 말로 바로 맡길 수 있습니다.</span>
               </p>
             </div>
-            <span class="drive-badge">SEPARATE ANDROID APP · PREVIEW</span>
+            <span class="drive-badge">
+              <span data-lang="en">SEPARATE ANDROID APP · PREVIEW</span>
+              <span data-lang="ko">별도 안드로이드 앱 · 프리뷰</span>
+            </span>
           </div>
 
           <div class="drive-grid">
@@ -985,27 +1211,86 @@
     <section id="architecture">
       <div class="container">
         <div class="section-head">
-          <div class="eyebrow">Architecture &amp; Security</div>
-          <h2>Local-first by design, zero cloud lock-in</h2>
-          <p>Your code, CLI credentials, and session transcripts stay on your own machines.</p>
+          <div class="eyebrow">
+            <span data-lang="en">Architecture &amp; Security</span>
+            <span data-lang="ko">아키텍처 &amp; 보안 경계</span>
+          </div>
+          <h2>
+            <span data-lang="en">Local-first by design, zero cloud lock-in</span>
+            <span data-lang="ko">중간 서버 없는 로컬 퍼스트 설계</span>
+          </h2>
+          <p>
+            <span data-lang="en">Your code, CLI credentials, and session transcripts stay on your own machines.</span>
+            <span data-lang="ko">소스 코드, CLI 인증 정보, 대화 기록 모두 외부 클라우드가 아닌 내 컴퓨터에만 남습니다.</span>
+          </p>
         </div>
         <div class="split-grid">
           <div class="panel">
-            <h3>Repository Structure</h3>
+            <h3>
+              <span data-lang="en">Repository Structure</span>
+              <span data-lang="ko">저장소 구성</span>
+            </h3>
             <ul>
-              <li><code>apps/web</code> — Express + WebSocket server, React + Vite UI, and thin Electron desktop wrapper (modified fork of CloudCLI UI).</li>
-              <li><code>apps/deck</code> — Optional Mirabox / Elgato Stream Deck hardware deck integration.</li>
-              <li><code>apps/post</code> — Optional Cloudflare Workers + D1 mailbox for routing external user reviews or inquiries into project sessions.</li>
-              <li><code>scripts</code> — Cross-platform launchd/Task Scheduler/systemd installers, health doctor, daily backups, fleet updater, and local voice servers.</li>
+              <li>
+                <code>apps/web</code> —
+                <span data-lang="en">Express + WebSocket server, React + Vite UI, and thin Electron desktop wrapper (modified fork of CloudCLI UI).</span>
+                <span data-lang="ko">Express + WebSocket 서버, React + Vite 화면, 경량 Electron 데스크톱 앱(CloudCLI UI 기반 수정 포크).</span>
+              </li>
+              <li>
+                <code>apps/deck</code> —
+                <span data-lang="en">Optional Mirabox / Elgato Stream Deck hardware deck integration.</span>
+                <span data-lang="ko">선택 설치형 Mirabox / Elgato Stream Deck 하드웨어 덱 연동.</span>
+              </li>
+              <li>
+                <code>apps/post</code> —
+                <span data-lang="en">Optional Cloudflare Workers + D1 mailbox for routing external user reviews or inquiries into project sessions.</span>
+                <span data-lang="ko">외부 사이트의 후기·문의를 프로젝트 대화로 전달하는 선택형 Cloudflare Workers + D1 우체통.</span>
+              </li>
+              <li>
+                <code>scripts</code> —
+                <span data-lang="en">Cross-platform launchd/Task Scheduler/systemd installers, health doctor, daily backups, fleet updater, and local voice servers.</span>
+                <span data-lang="ko">Mac/Windows/Linux 자동 실행 설치, 상태 점검, 일일 백업, 전체 컴퓨터 동시 업데이트, 로컬 음성 서버 스크립트.</span>
+              </li>
             </ul>
           </div>
           <div class="panel">
-            <h3>Security Boundaries</h3>
+            <h3>
+              <span data-lang="en">Security Boundaries</span>
+              <span data-lang="ko">보안 경계</span>
+            </h3>
             <ul>
-              <li><strong>Loopback only by default:</strong> binds strictly to <code>127.0.0.1:3001</code>; never exposes to LAN or public internet.</li>
-              <li><strong>Passwordless localhost + optional lock:</strong> instant local start with optional password lock (on open, after reboot, on idle, or manual) in <em>Settings › Security</em>.</li>
-              <li><strong>Safe defaults for new installs:</strong> new Claude, Codex, and Gemini sessions default to interactive permission prompts (<code>default</code>).</li>
-              <li><strong>Private Tailscale only:</strong> owner verification via <code>NARU_OWNER_LOGINS</code>; <code>0.0.0.0</code> and <code>tailscale funnel</code> are explicitly blocked/discouraged.</li>
+              <li>
+                <strong>
+                  <span data-lang="en">Loopback only by default:</span>
+                  <span data-lang="ko">기본 로컬 전용 바인딩:</span>
+                </strong>
+                <span data-lang="en">binds strictly to <code>127.0.0.1:3001</code>; never exposes to LAN or public internet.</span>
+                <span data-lang="ko"><code>127.0.0.1:3001</code>에만 열리며, 사내망이나 공용 인터넷에 노출되지 않습니다.</span>
+              </li>
+              <li>
+                <strong>
+                  <span data-lang="en">Passwordless localhost + optional lock:</span>
+                  <span data-lang="ko">비밀번호 없는 로컬 시작 + 선택 잠금:</span>
+                </strong>
+                <span data-lang="en">instant local start with optional password lock (on open, after reboot, on idle, or manual) in <em>Settings › Security</em>.</span>
+                <span data-lang="ko">설치 직후 바로 시작되며, 필요할 때 <em>설정 › 보안</em>에서 잠금 비밀번호(열 때·재부팅 후·자리 비움·수동)를 켤 수 있습니다.</span>
+              </li>
+              <li>
+                <strong>
+                  <span data-lang="en">Safe defaults for new installs:</span>
+                  <span data-lang="ko">처음 설치 시 안전한 권한 기본값:</span>
+                </strong>
+                <span data-lang="en">new Claude, Codex, and Gemini sessions default to interactive permission prompts (<code>default</code>).</span>
+                <span data-lang="ko">Claude · Codex · Gemini 새 세션은 모두 사용자 확인을 거치는 기본 권한 모드(<code>default</code>)로 시작합니다.</span>
+              </li>
+              <li>
+                <strong>
+                  <span data-lang="en">Private Tailscale only:</span>
+                  <span data-lang="ko">Tailscale 개인 망 전용 원격 접속:</span>
+                </strong>
+                <span data-lang="en">owner verification via <code>NARU_OWNER_LOGINS</code>; <code>0.0.0.0</code> and <code>tailscale funnel</code> are explicitly blocked/discouraged.</span>
+                <span data-lang="ko"><code>NARU_OWNER_LOGINS</code>로 본인 기기만 허용하며, <code>0.0.0.0</code> 개방과 <code>tailscale funnel</code> 공개는 금지합니다.</span>
+              </li>
             </ul>
           </div>
         </div>
@@ -1015,15 +1300,32 @@
     <section id="install">
       <div class="container">
         <div class="install-box">
-          <div class="eyebrow" style="color:#fca5a5;">Get Started in 60 Seconds</div>
-          <h2>Install with one line to any coding AI</h2>
-          <p>Paste this single prompt into Claude Code, Codex, or your terminal coding agent. It reads <code>INSTALL.md</code>, checks prerequisites (git, Node 22, AI CLI), builds naru, registers the local background service, and opens the workspace.</p>
+          <div class="eyebrow" style="color:#fca5a5;">
+            <span data-lang="en">Get Started in 60 Seconds</span>
+            <span data-lang="ko">60초 만에 시작하기</span>
+          </div>
+          <h2>
+            <span data-lang="en">Install with one line to any coding AI</span>
+            <span data-lang="ko">코딩 AI에게 한 줄만 보내 설치하기</span>
+          </h2>
+          <p>
+            <span data-lang="en">Paste this single prompt into Claude Code, Codex, or your terminal coding agent. It reads <code>INSTALL.md</code>, checks prerequisites (git, Node 22, AI CLI), builds naru, registers the local background service, and opens the workspace.</span>
+            <span data-lang="ko">아래 한 줄을 Claude Code, Codex, Gemini 등 코딩 AI에 붙여 넣으세요. AI가 <code>INSTALL.md</code>를 읽고 필수 도구(git · Node 22 · AI CLI) 확인, 빌드, 백그라운드 서비스 등록, 앱 실행까지 자동으로 처리합니다.</span>
+          </p>
           <div class="prompt-bar">
-            <span id="installPrompt">Clone https://github.com/reahbi/naru-oss into ~/naru and install naru on this computer following INSTALL.md inside it.</span>
-            <button class="copy-btn" id="copyBtn" type="button">Copy prompt</button>
+            <span id="installPrompt">
+              <span data-lang="en">Clone https://github.com/reahbi/naru-oss into ~/naru and install naru on this computer following INSTALL.md inside it.</span>
+              <span data-lang="ko">https://github.com/reahbi/naru-oss 를 ~/naru 에 클론하고, 그 안의 INSTALL.md 를 따라 이 컴퓨터에 naru를 설치해 줘.</span>
+            </span>
+            <button class="copy-btn" id="copyBtn" type="button">
+              <span data-lang="en">Copy prompt</span>
+              <span data-lang="ko">프롬프트 복사</span>
+            </button>
           </div>
           <p class="manual-cmd">
-            Prefer manual setup? <code>git clone https://github.com/reahbi/naru-oss.git ~/naru &amp;&amp; cd ~/naru/apps/web &amp;&amp; npm ci &amp;&amp; npm run build:client</code>
+            <span data-lang="en">Prefer manual setup?</span>
+            <span data-lang="ko">직접 설치하려면:</span>
+            <code>git clone https://github.com/reahbi/naru-oss.git ~/naru &amp;&amp; cd ~/naru/apps/web &amp;&amp; npm ci &amp;&amp; npm run build:client</code>
           </p>
         </div>
       </div>
@@ -1033,14 +1335,29 @@
   <footer>
     <div class="container footer-row">
       <div>
-        <strong>naru</strong> · Licensed under <a href="https://github.com/reahbi/naru-oss/blob/main/LICENSE" target="_blank" rel="noopener" style="text-decoration:underline;">AGPL-3.0-or-later</a>.
-        Modified fork of <a href="https://github.com/siteboon/claudecodeui" target="_blank" rel="noopener" style="text-decoration:underline;">CloudCLI UI</a>. Independent project, not affiliated with Anthropic, OpenAI, Google, or Siteboon AI B.V.
+        <span data-lang="en">
+          <strong>naru</strong> · Licensed under <a href="https://github.com/reahbi/naru-oss/blob/main/LICENSE" target="_blank" rel="noopener" style="text-decoration:underline;">AGPL-3.0-or-later</a>.
+          Modified fork of <a href="https://github.com/siteboon/claudecodeui" target="_blank" rel="noopener" style="text-decoration:underline;">CloudCLI UI</a>. Independent project, not affiliated with Anthropic, OpenAI, Google, or Siteboon AI B.V.
+        </span>
+        <span data-lang="ko">
+          <strong>naru (나루)</strong> · <a href="https://github.com/reahbi/naru-oss/blob/main/LICENSE" target="_blank" rel="noopener" style="text-decoration:underline;">AGPL-3.0-or-later</a> 라이선스.
+          <a href="https://github.com/siteboon/claudecodeui" target="_blank" rel="noopener" style="text-decoration:underline;">CloudCLI UI</a> 기반 수정 포크이며, Anthropic · OpenAI · Google · Siteboon AI B.V.와 무관한 독립 오픈소스 프로젝트입니다.
+        </span>
       </div>
       <div class="footer-links">
         <a href="https://github.com/reahbi/naru-oss" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/reahbi/naru-oss/blob/main/INSTALL.md" target="_blank" rel="noopener">Install Guide</a>
-        <a href="https://github.com/reahbi/naru-oss/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
-        <a href="https://github.com/reahbi/naru-oss/blob/main/README.ko.md" target="_blank" rel="noopener">한국어 README</a>
+        <a href="https://github.com/reahbi/naru-oss/blob/main/INSTALL.md" target="_blank" rel="noopener">
+          <span data-lang="en">Install Guide</span>
+          <span data-lang="ko">설치 안내</span>
+        </a>
+        <a href="https://github.com/reahbi/naru-oss/blob/main/SECURITY.md" target="_blank" rel="noopener">
+          <span data-lang="en">Security</span>
+          <span data-lang="ko">보안 정책</span>
+        </a>
+        <a href="https://github.com/reahbi/naru-oss/blob/main/README.ko.md" target="_blank" rel="noopener">
+          <span data-lang="en">한국어 README</span>
+          <span data-lang="ko">한국어 README</span>
+        </a>
       </div>
     </div>
   </footer>
@@ -1065,8 +1382,13 @@
       });
     });
 
-    // Language toggle (also switches EN/KO video tracks & posters)
-    const langBtn = document.getElementById('langToggle');
+    // Full EN / KO switcher (text, videos, posters, title, ?lang=ko support & persistence)
+    const langOpts = [...document.querySelectorAll('[data-set-lang]')];
+    const TITLES = {
+      en: 'naru — Multi-AI Coding Workspace Across Every Computer',
+      ko: 'naru (나루) — 내 컴퓨터들의 모든 AI 에이전트를 한 화면에서',
+    };
+
     function syncVideoLang(isKo) {
       vids.forEach((v) => {
         const nextSrc = isKo ? v.dataset.srcKo : v.dataset.srcEn;
@@ -1081,22 +1403,67 @@
         }
       });
     }
-    langBtn.addEventListener('click', () => {
-      const isKo = document.body.classList.toggle('ko');
-      langBtn.textContent = isKo ? 'English' : '한국어';
+
+    function applyLang(lang, { persist = false, updateUrl = false } = {}) {
+      const isKo = lang === 'ko';
+      document.body.classList.toggle('ko', isKo);
+      document.documentElement.lang = isKo ? 'ko' : 'en';
+      document.title = isKo ? TITLES.ko : TITLES.en;
+      langOpts.forEach((btn) => {
+        const active = btn.dataset.setLang === (isKo ? 'ko' : 'en');
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
       syncVideoLang(isKo);
+      if (persist) {
+        try { localStorage.setItem('naru_showcase_lang', isKo ? 'ko' : 'en'); } catch {}
+      }
+      if (updateUrl) {
+        try {
+          const url = new URL(window.location.href);
+          if (isKo) url.searchParams.set('lang', 'ko');
+          else url.searchParams.delete('lang');
+          history.replaceState(null, '', url.toString());
+        } catch {}
+      }
+    }
+
+    langOpts.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyLang(btn.dataset.setLang, { persist: true, updateUrl: true });
+      });
     });
 
-    // Copy one-line prompt
+    // Initialize language from ?lang=ko|en or saved preference (default: en)
+    (() => {
+      const params = new URLSearchParams(window.location.search);
+      const q = params.get('lang');
+      let initial = 'en';
+      if (q === 'ko' || q === 'en') {
+        initial = q;
+      } else {
+        try {
+          const saved = localStorage.getItem('naru_showcase_lang');
+          if (saved === 'ko' || saved === 'en') initial = saved;
+        } catch {}
+      }
+      if (initial === 'ko') applyLang('ko');
+    })();
+
+    // Copy one-line prompt (copies active language version)
     const copyBtn = document.getElementById('copyBtn');
     copyBtn.addEventListener('click', async () => {
-      const text = document.getElementById('installPrompt').textContent;
+      const isKo = document.body.classList.contains('ko');
+      const activeSpan = document.querySelector(`#installPrompt [data-lang="${isKo ? 'ko' : 'en'}"]`);
+      const text = (activeSpan ? activeSpan.textContent : document.getElementById('installPrompt').textContent).trim();
+      const origHtml = copyBtn.innerHTML;
       try {
         await navigator.clipboard.writeText(text);
-        copyBtn.textContent = 'Copied!';
-        setTimeout(() => (copyBtn.textContent = 'Copy prompt'), 1800);
+        copyBtn.textContent = isKo ? '복사됨!' : 'Copied!';
+        setTimeout(() => { copyBtn.innerHTML = origHtml; }, 1800);
       } catch {
-        copyBtn.textContent = 'Select & copy';
+        copyBtn.textContent = isKo ? '직접 선택해 복사' : 'Select & copy';
+        setTimeout(() => { copyBtn.innerHTML = origHtml; }, 1800);
       }
     });
   </script>
