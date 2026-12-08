@@ -1,8 +1,11 @@
 // node --test electron/naru/tests/*.test.js  (plain node: appIcon.js does not import electron)
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
-import { bundlePathFromExec, emptyState, isThemeIcon, planIconChange, windowsShortcutDirs } from '../appIcon.js';
+import { AppIconSync, bundlePathFromExec, emptyState, isThemeIcon, planIconChange, windowsShortcutDirs } from '../appIcon.js';
 
 const types = (plan) => plan.actions.map((a) => a.type);
 const EXE = 'C:\\Users\\me\\AppData\\Local\\Programs\\naru\\naru.exe';
@@ -163,4 +166,25 @@ test('helpers', () => {
   });
   assert.equal(dirs.length, 5);
   assert.ok(dirs.includes('C:\\Users\\me\\AppData\\Roaming\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar'));
+});
+
+test('start: the cached theme icon is worn before the server answers; none cached leaves naru\'s own', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-icon-'));
+  try {
+    const worn = [];
+    const window = { isDestroyed: () => false, setIcon: (icon) => worn.push(icon) };
+    const sync = new AppIconSync({ platform: 'win32', userData, BrowserWindow: { getAllWindows: () => [window] }, defaultIcons: { win: 'default.ico' } });
+    assert.equal(await sync.cachedFile(), null);
+    await sync.wearCached();
+    assert.deepEqual(worn, []);
+    fs.writeFileSync(path.join(userData, 'theme-icon.json'), JSON.stringify({ ...emptyState(), version: 'abc123' }));
+    assert.equal(await sync.cachedFile(), null, 'a version whose file is gone is not worn');
+    fs.mkdirSync(path.join(userData, 'theme-icon'));
+    fs.writeFileSync(path.join(userData, 'theme-icon', 'abc123.ico'), 'ico');
+    await sync.wearCached();
+    assert.deepEqual(worn, [path.join(userData, 'theme-icon', 'abc123.ico')]);
+    assert.equal(sync.runtimeVersion, 'abc123', 'the first refresh does not wear it again');
+  } finally {
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
 });

@@ -91,6 +91,8 @@ export function listSecretaryItems(_limit?: number): unknown[] { return []; }
 export function noteFlowSummarized(..._args: unknown[]): void {}
 export function noteVoiceReplySpoken(..._args: unknown[]): void {}
 export function secretaryReportLength(): number { return 0; }
+export function secretaryTtsPreference(): { voice?: string; tone?: string } { return {}; }
+export async function secretaryVoiceSample(..._args: unknown[]): Promise<null> { return null; }
 export function setSecretaryVoiceReply(_v: unknown): void {}
 export function setSecretaryDispatchPort(_v: unknown): void {}
 export function setSecretaryRuntime(_v: unknown): void {}
@@ -101,8 +103,16 @@ export function secretaryOnCardChanged(..._args: unknown[]): void {}
 export function secretaryOnTurnSettled(..._args: unknown[]): void {}
 export function secretarySendOptions(): Record<string, unknown> { return {}; }
 export function secretaryLaneFor(_device?: unknown): unknown { return null; }
+export function offerSecretaryDue(..._args: unknown[]): null { return null; }
+export function secretaryItemFor(_id?: unknown): null { return null; }
+export function setSecretaryItemDue(..._args: unknown[]): null { return null; }
+export function parseSecretaryWhen(_text?: unknown): null { return null; }
+export function secretaryDeviceOf(_req?: unknown): string | null { return null; }
+export function secretaryIsTestRequest(_req?: unknown): boolean { return false; }
+export function secretaryLaneOf(_req?: unknown): 'real' | 'test' { return 'real'; }
 
 export const secretary = { start: noop, close: noop };
+export const secretaryDue = { start: noop, close: noop };
 export const secretaryLanes = { close: noop };
 export const secretaryLearner = { start: noop, close: noop };
 export const secretaryBriefer = {};

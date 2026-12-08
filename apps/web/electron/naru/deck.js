@@ -14,14 +14,18 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { WebSocketServer } from 'ws';
+
+const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const envPort = Number.parseInt(process.env.NARU_DECK_PORT ?? '', 10);
 /** Fixed so DeckBridge's side-key command can reach it; NARU_DECK_PORT overrides (0 = any free port, tests). */
 export const DECK_PORT = Number.isInteger(envPort) && envPort >= 0 ? envPort : 39860;
 const POLL_MS = 3000;
 const USAGE_MS = 60_000;
+const THEME_MS = 15_000;
 const SIDE_KEYS_MS = 30_000;
 const FINISH_SYNC_MS = 10 * 60_000;
 // The patched DeckBridge runs on 39861 (apps/deck/deckbridge/run-naru.cmd, beside the deck link's
@@ -43,8 +47,15 @@ export function pickUsage(a, b) {
  * text colour and background — ASCII, no pictures). Same rule as the plugin's lookOf (render.js):
  * 일반 = dark; 수묵 = hanji paper, or ink for the 먹 ground and at night (23–7) with nightInk.
  */
-export function sideTheme(settings, hour = new Date().getHours()) {
+export function sideTheme(settings, hour = new Date().getHours(), theme = null) {
   const s = settings || {};
+  // §21: following naru's theme. 수묵 → the boards below; another theme → its own ground and ink.
+  if (s.style === 'theme' && theme && !theme.sumuk && theme.light && theme.dark) {
+    const night = s.nightInk !== false && (hour >= 23 || hour < 7);
+    const P = night || theme.first === 'dark' ? theme.dark : theme.light;
+    const pair = (color) => [P.bg, color];
+    return { name: `theme-${theme.id}-${night || theme.first === 'dark' ? 'dark' : 'light'}`, ask: pair(P.wait), fresh: pair(P.new), calm: pair(P.dim), usage: pair(P.fg), hide: pair(P.fg), archive: [P.stop, P.bg] };
+  }
   const plain = s.style === 'plain';
   const ink = !plain && (s.ground === 'ink' || (s.nightInk !== false && (hour >= 23 || hour < 7)));
   if (plain) {
@@ -54,6 +65,30 @@ export function sideTheme(settings, hour = new Date().getHours()) {
     return { name: 'ink', ask: ['#1d1a16', '#e0b354'], fresh: ['#1d1a16', '#78c9a4'], calm: ['#1d1a16', '#9a9184'], usage: ['#1d1a16', '#efe8da'], hide: ['#2e2a24', '#efe8da'], archive: ['#5a231c', '#f3d9cf'] };
   }
   return { name: 'hanji', ask: ['#f6ebcf', '#8a5f0c'], fresh: ['#e9efe2', '#2a7558'], calm: ['#f3eee2', '#6a6357'], usage: ['#f3eee2', '#23201b'], hide: ['#efe9dc', '#23201b'], archive: ['#a8392b', '#f6e7d8'] };
+}
+
+/**
+ * §20.2: the AIs the usage key steps through, from GET /api/plan-usage/overview on the hub and on
+ * this computer ({ providers: [{ provider, displayName, installed, authenticated, planLabel, usage }] }).
+ * Only the ones signed in with a reading; for each, the newer of the two readings (pickUsage).
+ * Claude first, then Gemini, then Codex.
+ */
+export function pickUsages(...overviews) {
+  const order = ['claude', 'gemini', 'codex'];
+  const byProvider = new Map();
+  for (const overview of overviews) {
+    for (const item of overview?.providers ?? []) {
+      if (!order.includes(item?.provider) || !item.installed || !item.authenticated || !item.usage) continue;
+      const before = byProvider.get(item.provider);
+      byProvider.set(item.provider, {
+        provider: item.provider,
+        name: item.displayName || before?.name || item.provider,
+        plan: item.planLabel ?? before?.plan ?? null,
+        usage: pickUsage(before?.usage, item.usage),
+      });
+    }
+  }
+  return order.filter((provider) => byProvider.has(provider)).map((provider) => byProvider.get(provider));
 }
 
 const paint = ([background, color]) => ({ background, color });
@@ -77,8 +112,10 @@ export class DeckLink {
     this.token = crypto.randomBytes(24).toString('hex');
     this.server = null;
     this.timer = null;
-    this.last = { sessions: [], settings: null, usage: null, online: false };
+    this.last = { sessions: [], settings: null, usage: null, usages: null, theme: null, online: false };
     this.usageAt = 0;
+    this.themeAt = 0;
+    this.lastThemeVersion = null;
     this.sideAt = 0;
     this.pushToken = null;
   }
@@ -109,7 +146,7 @@ export class DeckLink {
   async writeHandshake() {
     if (!this.port) return;
     const lang = this.deps.language?.() || 'en';
-    await fs.writeFile(this.file, `${JSON.stringify({ port: this.port, token: this.token, pid: process.pid, lang })}\n`, { mode: 0o600 });
+    await fs.writeFile(this.file, `${JSON.stringify({ port: this.port, token: this.token, pid: process.pid, lang, appRoot: APP_ROOT })}\n`, { mode: 0o600 });
   }
 
   setLanguage(lang) {
@@ -117,6 +154,12 @@ export class DeckLink {
     this.last = { ...this.last, lang: next };
     void this.writeHandshake().catch(() => undefined);
     this.broadcast({ type: 'state', ...this.last });
+  }
+
+  /** D3: forces an immediate /api/deck/theme refresh & broadcast when a theme is applied locally. */
+  async refreshThemeNow() {
+    this.themeAt = 0;
+    await this.poll();
   }
 
   stop() {
@@ -202,21 +245,35 @@ export class DeckLink {
     const settings = shared ?? (local && local !== hub ? await this.authed(local, '/api/deck/settings') : null);
     if (Date.now() - this.usageAt > USAGE_MS) {
       this.usageAt = Date.now();
-      // GET /api/plan-usage answers { available, usage: { fiveHour, weekly, models, fetchedAt } }.
-      // Same account everywhere, but each computer reads it on its own: take the newer reading,
-      // and the per-model windows (Fable) from whichever has them.
-      const [fromHub, fromLocal] = await Promise.all([this.authed(hub, '/api/plan-usage'), local && local !== hub ? this.authed(local, '/api/plan-usage') : null]);
-      this.last.usage = pickUsage(fromHub?.usage, fromLocal?.usage) ?? this.last.usage;
+      // GET /api/plan-usage/overview: Claude · Gemini · Codex, each { usage: { fiveHour, weekly, models, fetchedAt } }.
+      // Same accounts everywhere, but each computer reads them on its own: per AI the newer reading,
+      // and the per-model windows (Fable) from whichever has them. `usage` (Claude alone) stays for
+      // a deck plugin older than §20.
+      const [fromHub, fromLocal] = await Promise.all([this.authed(hub, '/api/plan-usage/overview'), local && local !== hub ? this.authed(local, '/api/plan-usage/overview') : null]);
+      if (fromHub?.providers || fromLocal?.providers) {
+        this.last.usages = pickUsages(fromHub, fromLocal);
+        this.last.usage = this.last.usages.find((item) => item.provider === 'claude')?.usage ?? null;
+      }
+    }
+    if (typeof rows?.themeVersion === 'string' && rows.themeVersion !== this.lastThemeVersion) {
+      this.lastThemeVersion = rows.themeVersion;
+      this.themeAt = 0;
+    }
+    if (Date.now() - this.themeAt > THEME_MS) {
+      this.themeAt = Date.now();
+      // §21: the deck's colours, fonts, copy and derived art for the active theme (the hub keeps the choice).
+      const theme = await this.authed(hub, '/api/deck/theme');
+      if (theme && typeof theme === 'object' && typeof theme.id === 'string') this.last.theme = theme;
     }
     const online = Array.isArray(rows?.sessions);
     const sessions = online ? rows.sessions.map((row) => {
       const computerName = row.computerName ?? hub?.name ?? null;
       return { ...row, computerId: row.computerId ?? hub?.computerId ?? hub?.id ?? null, computerName, seal: this.deps.sealFor(computerName ?? '') ?? (computerName ?? '?').slice(0, 1) };
     }) : this.last.sessions;
-    this.last = { sessions, settings: settings ?? this.last.settings, usage: this.last.usage, online, at: new Date().toISOString(), localComputerId: local?.computerId ?? null, lang: this.deps.language?.() || 'en' };
+    this.last = { sessions, settings: settings ?? this.last.settings, usage: this.last.usage, usages: this.last.usages ?? null, theme: this.last.theme ?? null, online, at: new Date().toISOString(), localComputerId: local?.computerId ?? null, lang: this.deps.language?.() || 'en' };
     this.broadcast({ type: 'state', ...this.last });
     void this.syncFinishSummary().catch(() => undefined);
-    if (Date.now() - this.sideAt > SIDE_KEYS_MS || sideTheme(this.last.settings).name !== this.sideThemeName) {
+    if (Date.now() - this.sideAt > SIDE_KEYS_MS || sideTheme(this.last.settings, undefined, this.last.theme).name !== this.sideThemeName) {
       this.sideAt = Date.now();
       void this.pushSideKeys().catch(() => undefined);
     }
@@ -323,7 +380,7 @@ export class DeckLink {
 
   async pushSideKeys() {
     const { sessions, usage, settings } = this.last;
-    const theme = sideTheme(settings);
+    const theme = sideTheme(settings, undefined, this.last.theme);
     this.sideThemeName = theme.name;
     if (this.selection) {
       // A key is picked: the side keys act on it. ASCII only on these two keys.

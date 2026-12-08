@@ -50,6 +50,8 @@ export type UserPreferences = {
   permissionModeDefaults: unknown;
   /** naru (2026-12-03): models starred as "자주 찾는 모델", per provider (src/shared/favoriteModels.ts). */
   favoriteModels: unknown;
+  /** naru (2026-12-07): where each AI model compacts a conversation, picked in the context meter (src/shared/autoCompactOverrides.ts). */
+  autoCompactOverrides: unknown;
   /** naru (one-settings): shrink photos before uploading (chat/utils/attachmentUpload.ts). */
   shrinkImageUploads: boolean;
   /** naru (2026-11-28): the first-run tour — 'pending' after the first setup, 'seen' once closed (modules/welcome-tour). */
@@ -132,6 +134,8 @@ const LEGACY_STORAGE_KEYS: Record<UserPreferenceKey, string> = {
   permissionModeDefaults: '',
   // Unused: naru's own setting (2026-12-03), never stored elsewhere.
   favoriteModels: '',
+  // Unused: naru's own setting (2026-12-07), never stored elsewhere.
+  autoCompactOverrides: '',
   shrinkImageUploads: 'naru-shrink-image-uploads',
   // Unused: naru's own setting (2026-11-28), never stored elsewhere.
   welcomeTour: '',

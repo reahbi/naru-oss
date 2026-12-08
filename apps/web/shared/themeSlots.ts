@@ -20,8 +20,6 @@ export const SCENE_CHOICES = {
   flowMap: ['river', 'list'],
   /** stroke: a brush-stroke underline under the active tab · pill: a raised pill. */
   tabs: ['stroke', 'pill'],
-  /** The desktop app's computer rail. seal: stamp buttons · plain: round buttons. */
-  rail: ['seal', 'plain'],
   /** mono: provider logos in grey · colour: as their makers draw them. */
   providerLogo: ['mono', 'colour'],
 } as const;
@@ -30,8 +28,10 @@ export type SceneName = keyof typeof SCENE_CHOICES;
 export type Scenes = { [K in SceneName]: (typeof SCENE_CHOICES)[K][number] };
 export const SCENE_NAMES = Object.keys(SCENE_CHOICES) as SceneName[];
 
-const INK_SCENES: Scenes = { firstScreen: 'landscape', wordmark: 'brush', flowMap: 'river', tabs: 'stroke', rail: 'seal', providerLogo: 'mono' };
-const PLAIN_SCENES: Scenes = { firstScreen: 'centered', wordmark: 'brush', flowMap: 'list', tabs: 'pill', rail: 'plain', providerLogo: 'colour' };
+const INK_SCENES: Scenes = { firstScreen: 'landscape', wordmark: 'brush', flowMap: 'river', tabs: 'stroke', providerLogo: 'mono' };
+const PLAIN_SCENES: Scenes = { firstScreen: 'centered', wordmark: 'brush', flowMap: 'list', tabs: 'pill', providerLogo: 'colour' };
+/** Scenes that no longer draw anything; a pack that still names one keeps working. `rail`: the desktop app's computer rail, gone 2026-12-06. */
+export const RETIRED_SCENES: readonly string[] = ['rail'];
 
 /** What each built-in look picks; a pack starts from its base's row. */
 export const BUILTIN_SCENES: Record<BuiltinLook, Scenes> = { sumuk: INK_SCENES, warm: PLAIN_SCENES, classic: PLAIN_SCENES };

@@ -11,11 +11,11 @@ import AddComputerDialog from '@/modules/sidebar/AddComputerDialog';
 type HubComputersChanged = { kind?: string; added?: Array<{ id: string; origin: string }> };
 
 /**
- * naru (2026-11-27): the computer button that replaces the desktop app's rail
- * of computers. Shows the open computer's seal; the list switches computers,
- * a right-click on one opens the app's menu for it (rename, move, remove), and
- * "Add a computer" opens the two-way add window (ask naru, or do it yourself). Renders nothing outside the
- * desktop app, and while it is on screen the app hides its own rail.
+ * naru (2026-11-27): the desktop app's computer button (in place of its old rail
+ * of computers, gone since 2026-12-06). Shows the open computer's seal; the list
+ * switches computers, a right-click on one opens the app's menu for it (rename,
+ * move, remove), and "Add a computer" opens the two-way add window (ask naru, or
+ * do it yourself). Renders nothing outside the desktop app.
  */
 export default function ComputerSwitcher({ t, compact = false }: { t: TFunction; compact?: boolean }) {
   const computers = useDesktopComputers();

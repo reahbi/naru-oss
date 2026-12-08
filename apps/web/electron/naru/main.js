@@ -2,11 +2,13 @@
 // CloudCLI's Electron shell: a thin client that attaches to the naru server on
 // every computer in hosts.json and never runs a server itself.
 //
-// Window = a 64px rail (rail.html, file://, IPC only) + one WebContentsView per
-// computer, created when first shown, loading that computer's own origin.
-// naru (2026-11-27): a computer page that draws its own computer button (the
-// sidebar's, window.__naruComputerSwitcher) covers the rail too; a page from
-// an older naru keeps the rail, so there is always a way to another computer.
+// Window = one WebContentsView per computer, created when first shown, loading that
+// computer's own origin, over the whole window. Computers are switched from each
+// page's own computer button (the sidebar's, naruDesktop.computers) and Ctrl/Cmd+1..9.
+// Under the views lies the frame (frame.html, file://, IPC only): it shows only when
+// no view does — the open computer did not answer, or a computer is being renamed.
+// (Until 2026-12-06 the frame was a 64px rail of computer buttons, kept for pages
+// from before the computer button; every computer now updates its app with its server.)
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -15,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Menu, Notification, dialog, WebContentsView, globalShortcut, ipcMain, nativeImage, net, session, shell } from 'electron';
 
 import { TokenStore, exchangeTailscaleIdentity, isTokenValid } from './auth.js';
-import { HostsStore, LOCAL_ID, normalizeHostUrl, parseSeal, planHubMirror, railLabelFor } from './hosts.js';
+import { HostsStore, LOCAL_ID, normalizeHostUrl, parseSeal, planHubMirror, computerLabelFor } from './hosts.js';
 import { LOCAL_HTTP_URL, fetchJson, isServerUp, resolveLocalUrl } from './localServer.js';
 import { DeckLink } from './deck.js';
 import { BrowserPanes } from './browser-pane.js';
@@ -26,11 +28,6 @@ import { AppIconSync } from './appIcon.js';
 import { loadSavedLanguage, normalizeLanguage, saveLanguage, tr } from './strings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const RAIL_WIDTH = 64;
-/** Computer views whose page has its own computer button: the rail hides behind them. */
-const switcherHosts = new Set();
-const switcherMisses = new Map();
-const railWidth = () => (switcherHosts.has(activeHostId) ? 0 : RAIL_WIDTH);
 const TOKEN_RECHECK_MS = 10 * 60 * 1000;
 // Local mode: how often to see whether this computer's own ts.net origin answers again (§11-1).
 const TS_RECHECK_MS = Number(process.env.NARU_DESKTOP_RECHECK_MS) || 30_000;
@@ -39,21 +36,18 @@ const TS_RECHECK_MS = Number(process.env.NARU_DESKTOP_RECHECK_MS) || 30_000;
 const QUICK_ASK_ACCELERATOR = process.env.NARU_QUICK_ASK_KEY ?? 'Alt+Space';
 // Same, and starts voice dictation right away. NARU_QUICK_VOICE_KEY overrides it, '' turns it off.
 const QUICK_VOICE_ACCELERATOR = process.env.NARU_QUICK_VOICE_KEY ?? 'Alt+Shift+Space';
-// How often the rail re-reads which look (and day/night) the open computer's page wears.
+// How often the window re-reads the colours (and day/night) the open computer's page wears.
 const LOOK_SYNC_MS = 1500;
-const UI_LOOKS = new Set(['warm', 'classic', 'sumuk']);
-// naru (docs/specs/theming.md, P0a): any other look is a theme pack id; it names a built-in base
-// (data-naru-base) whose rail layout it borrows, and the rail takes its colours from the page.
-const PACK_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+// The page's theme tokens: the frame wears them, and a view still loading shows their background.
 const LOOK_PROBE = `(() => {
   const root = document.documentElement;
   const css = getComputedStyle(root);
   const v = (name) => css.getPropertyValue(name).trim();
-  return [root.dataset.naruUi || '', root.classList.contains('dark'), window.__naruComputerSwitcher === 1, root.dataset.naruBase || '',
-    { background: v('--background'), secondary: v('--secondary'), border: v('--border'), foreground: v('--foreground'),
-      muted: v('--muted-foreground'), card: v('--card'), primary: v('--primary'), onPrimary: v('--primary-foreground') },
-    root.getAttribute('data-naru-scene-rail') || ''];
+  return { themeId: root.dataset.naruUi || '', dark: root.classList.contains('dark'),
+    colors: { background: v('--background'), border: v('--border'), foreground: v('--foreground'),
+      muted: v('--muted-foreground'), card: v('--card'), primary: v('--primary'), onPrimary: v('--primary-foreground') } };
 })()`;
+const TRIPLET = /^\d{1,3}(\.\d+)? \d{1,3}(\.\d+)?% \d{1,3}(\.\d+)?%$/;
 const ALLOWED_PERMISSIONS = new Set(['notifications', 'media', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen']);
 
 app.setName('naru');
@@ -65,14 +59,16 @@ const tokens = new TokenStore(path.join(userData, 'tokens.bin.json'));
 
 let mainWindow = null;
 let activeHostId = LOCAL_ID;
-let addPanelOpen = false;
+/** The frame's rename panel is open: the views step aside. */
+let panelOpen = false;
 let statusSnapshot = {};
 let tsRecheck = null;
 let poller = null;
 let notifications = null;
 let deck = null;
 let panes = null;
-let look = { style: null, dark: false, colors: null };
+/** The open page's colours, kept in look.json so the next start opens in them (no white or wrong-theme flash). */
+let look = { dark: false, colors: null };
 // theming §5.4 (P4): the desktop icon follows this computer's theme; the page's theme id changing asks again.
 let appIcon = null;
 let lastThemeId = null;
@@ -87,16 +83,31 @@ function hosts() {
 
 function getState() {
   return {
-    hosts: hosts().map((host) => ({ ...host, ...railLabelFor(host.name, hostsStore.seals) })),
+    hosts: hosts().map((host) => ({ ...host, ...computerLabelFor(host.name, hostsStore.seals) })),
     activeHostId,
     status: statusSnapshot,
     look,
   };
 }
 
+/** The frame's state: the computers, plus which one did not answer and its words. */
+function getFrameState() {
+  const cover = failedLoads.has(activeHostId) ? { hostId: activeHostId } : null;
+  // {{name}} stays for frame.js, which fills in the computer it is about.
+  const t = (key) => tr(currentLanguage, key, { name: '{{name}}' });
+  return {
+    ...getState(),
+    cover,
+    text: {
+      coverTitle: t('frame.coverTitle'), coverBody: t('frame.coverBody'), coverRetry: t('frame.coverRetry'), coverOthers: t('frame.coverOthers'),
+      renameTitle: t('frame.renameTitle'), renameBody: t('frame.renameBody'), renameCancel: t('frame.renameCancel'), renameSave: t('frame.renameSave'),
+    },
+  };
+}
+
 function pushState() {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('naru:state', getState());
+    mainWindow.webContents.send('naru:state', getFrameState());
   }
   // naru (2026-11-27): the computer pages draw the computer button from the same state.
   const state = getState();
@@ -124,48 +135,44 @@ async function getToken(host) {
   return null;
 }
 
+/** An HSL triplet as a colour Electron takes ("220, 50%, 97%" form), or null. */
+const hslColor = (triplet) => (typeof triplet === 'string' && TRIPLET.test(triplet) ? `hsl(${triplet.split(' ').join(', ')})` : null);
+const lookBackground = () => hslColor(look.colors?.background);
+const lookFile = () => path.join(userData, 'look.json');
+
+async function loadLook() {
+  try {
+    const saved = JSON.parse(await fs.readFile(lookFile(), 'utf8'));
+    if (saved && typeof saved === 'object' && hslColor(saved.colors?.background)) look = { dark: saved.dark === true, colors: saved.colors };
+  } catch { /* first run: frame.css's own colours */ }
+}
+
 /**
- * The rail is a separate local page, so it cannot see the app's look. Ask the
- * open computer's page, keep only a known value, and leave the last one in
- * place while a page is still loading so the rail does not flicker.
+ * The frame is a separate local page, so it cannot see the app's look. Ask the
+ * open computer's page and keep what it wears; a page still loading (or an error
+ * page) has no tokens yet, and the last look stays so nothing flickers.
  */
 async function syncLook() {
   const view = views.get(activeHostId);
-  if (!view || view.webContents.isDestroyed() || !mainWindow?.isVisible()) return;
-  const seen = await view.webContents
-    .executeJavaScript(LOOK_PROBE)
-    .catch(() => null);
-  if (!Array.isArray(seen)) return;
-  const themeId = String(seen[0] || '');
+  if (!view || view.webContents.isDestroyed() || !mainWindow?.isVisible() || failedLoads.has(activeHostId)) return;
+  const seen = await view.webContents.executeJavaScript(LOOK_PROBE).catch(() => null);
+  if (!seen || typeof seen !== 'object') return;
+  const themeId = String(seen.themeId || '');
   // The first sighting asks too: in local mode the page brings this computer's token only once it has loaded.
   if (themeId && themeId !== lastThemeId) {
     lastThemeId = themeId;
     void appIcon?.refresh();
   }
-  // The page's own computer button came or went (a newer naru, the sidebar folded…): rail follows.
-  // A reload clears the flag until the page has drawn again, so it takes a few
-  // misses in a row (about 5 s) before the rail comes back.
-  const hasSwitcher = seen[2] === true;
-  const misses = hasSwitcher ? 0 : (switcherMisses.get(activeHostId) ?? 0) + 1;
-  switcherMisses.set(activeHostId, misses);
-  if (hasSwitcher && !switcherHosts.has(activeHostId)) {
-    switcherHosts.add(activeHostId);
-    layout();
-  } else if (!hasSwitcher && switcherHosts.has(activeHostId) && misses >= 3) {
-    switcherHosts.delete(activeHostId);
-    layout();
-  }
-  const isPack = !UI_LOOKS.has(seen[0]) && PACK_ID.test(String(seen[0]));
-  // A page from before theme packs has no data-naru-base: its look is its base.
-  const base = UI_LOOKS.has(seen[3]) ? seen[3] : (UI_LOOKS.has(seen[0]) ? seen[0] : null);
-  if (!base || (!isPack && !UI_LOOKS.has(seen[0]))) return;
-  const colors = isPack && seen[4] && typeof seen[4] === 'object' ? seen[4] : null;
-  // P0b: the rail scene picks the layout (seal: the 수묵 stamps · plain: round buttons); a page without it, its base.
-  const rail = seen[5] === 'seal' || seen[5] === 'plain' ? seen[5] : null;
-  const style = rail === 'seal' ? 'sumuk' : rail === 'plain' && base === 'sumuk' ? 'warm' : base;
-  const next = { style, dark: seen[1] === true, colors };
-  if (next.style === look.style && next.dark === look.dark && JSON.stringify(next.colors) === JSON.stringify(look.colors)) return;
+  const colors = {};
+  for (const [key, value] of Object.entries(seen.colors || {})) if (TRIPLET.test(String(value))) colors[key] = String(value);
+  if (!colors.background) return;
+  const next = { dark: seen.dark === true, colors };
+  if (JSON.stringify(next) === JSON.stringify(look)) return;
   look = next;
+  const background = lookBackground();
+  mainWindow?.setBackgroundColor(background);
+  for (const other of views.values()) other.setBackgroundColor(background);
+  void fs.writeFile(lookFile(), `${JSON.stringify(look)}\n`).catch(() => undefined);
   pushState();
 }
 
@@ -173,11 +180,11 @@ async function syncLook() {
 function layout() {
   if (!mainWindow) return;
   const [width, height] = mainWindow.getContentSize();
-  const left = railWidth();
   for (const [hostId, view] of views) {
-    const visible = hostId === activeHostId && !addPanelOpen;
+    // A page that could not load steps aside for the frame's cover (frame.js).
+    const visible = hostId === activeHostId && !panelOpen && !failedLoads.has(hostId);
     view.setVisible(visible);
-    view.setBounds({ x: left, y: 0, width: Math.max(0, width - left), height });
+    view.setBounds({ x: 0, y: 0, width, height });
   }
   panes?.layout();
 }
@@ -223,6 +230,9 @@ function getOrCreateView(host) {
     // M17 §15: the page may place a real browser pane beside its conversation (nothing else).
     webPreferences: { preload: path.join(__dirname, 'host-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
+  // Until its first paint a new page shows this: the theme's ground, not white.
+  const background = lookBackground();
+  if (background) view.setBackgroundColor(background);
   view.webContents.setWindowOpenHandler(({ url }) => {
     // Only a real web address goes to the system browser. A blob:/data:/file:
     // URL has no handler on Windows, which answers with "find an app in the
@@ -256,11 +266,17 @@ function getOrCreateView(host) {
     if (isMainFrame && errorCode !== -3) { // -3: aborted by a newer load
       loadFailed = true;
       failedLoads.set(host.id, url || `${host.url}/`);
+      // 2026-12-06: the frame's cover in place of Chromium's error page (try again · another computer).
+      layout();
+      pushState();
     }
   });
   view.webContents.on('did-finish-load', () => {
     globalThis.__naruEvents?.push({ type: 'did-finish-load', hostId: host.id, failed: loadFailed, at: Date.now() });
-    if (!loadFailed) failedLoads.delete(host.id);
+    if (!loadFailed && failedLoads.delete(host.id)) {
+      layout();
+      pushState();
+    }
   });
   mainWindow.contentView.addChildView(view);
   panes?.raise();
@@ -271,6 +287,14 @@ function getOrCreateView(host) {
 
 /** hostId -> the URL its page failed to load (§11 L3). */
 const failedLoads = new Map();
+
+/** The cover's [Try again]: load the open computer's page again now. */
+function retryActive() {
+  const view = views.get(activeHostId);
+  const host = hostsStore.get(activeHostId);
+  if (!view || !host?.url) return;
+  void view.webContents.loadURL(failedLoads.get(activeHostId) || `${host.url}/`);
+}
 
 /** Reloads the pages that failed to load on computers that now answer. */
 function reloadRecoveredViews(snapshot) {
@@ -360,11 +384,12 @@ async function reconnectTsNet() {
 
 // ── adding computers ─────────────────────────────────────────────────────
 /**
- * Adds a computer by its ts.net name. `select: false` (2026-12-01): the hub page found a
- * computer the hub just added (Settings, the computer button, the AI) and only wants it in
- * the list — already listed counts as done, and the open view stays.
+ * Puts a computer the page's naru just added (Settings, the computer button's add window,
+ * the AI) into this app's list by its ts.net name, without switching to it (2026-12-01).
+ * Already listed counts as done. Only for an app whose hub is older than one-list; a newer
+ * page asks for syncComputersFromHub instead.
  */
-async function addComputer(input, { select = true } = {}) {
+async function addComputer(input) {
   const url = normalizeHostUrl(input);
   if (!url) return { ok: false, error: 'Enter a ts.net name.' };
   if (!(await isServerUp(url, 4000))) return { ok: false, error: `No naru server answers at ${url}.` };
@@ -372,34 +397,21 @@ async function addComputer(input, { select = true } = {}) {
   if (!info?.id) return { ok: false, error: 'That server does not report a naru computer id.' };
   const local = hostsStore.get(LOCAL_ID);
   if (local?.computerId && local.computerId === info.id) return { ok: false, error: 'That is this computer.' };
-  if (!select && hostsStore.get(info.id)) return { ok: true, already: true };
-  // one-list: added here (the rail's address box) → onto the hub's list too, or the next sync drops it.
-  const hub = knownHub();
-  if (select && hub && hub.id !== info.id && !info.hub) {
-    const token = await getToken(hub);
-    const joined = token && await fetchJson(`${hub.url}/api/hub/computers`, {
-      timeoutMs: 20000,
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ address: url }),
-    });
-    if (!joined?.computer) return { ok: false, error: `${hub.name} could not add it. Is the hub on?` };
-  }
+  if (hostsStore.get(info.id)) return { ok: true, already: true };
   await hostsStore.add({ id: info.id, name: info.name || new URL(url).hostname.split('.')[0], url, icon: info.icon || null });
   await hostsStore.update(info.id, { hub: Boolean(info.hub) });
-  buildMenu(); // Ctrl/Cmd+N follows the rail order
+  buildMenu(); // Ctrl/Cmd+N follows the list order
   const host = hostsStore.get(info.id);
   if (!(await getToken(host))) {
     return { ok: true, warning: 'Added, but signing in by Tailscale identity failed; you will see the password form.' };
   }
   notifications.sync(hosts());
   await poller.pollAll();
-  if (select) await selectHost(info.id);
-  else pushState();
+  pushState();
   return { ok: true };
 }
 
-// ── renaming a computer's rail syllable ──────────────────────────────────
+// ── renaming a computer's one-character name ─────────────────────────────
 // One list on the hub, so every app and the hub's flow map show the same syllable.
 const hubHost = () => hosts().find((host) => host.hub && host.url) || hostsStore.get(LOCAL_ID);
 
@@ -458,12 +470,13 @@ async function removeOnHub(hostId) {
 
 async function renameSeal(hostId, input) {
   const host = hostsStore.get(hostId);
-  if (!host) return { ok: false, error: 'That computer is gone.' };
+  if (!host) return { ok: false, error: tr(currentLanguage, 'frame.renameGone') };
   const value = parseSeal(input);
-  if (value === null) return { ok: false, error: 'Use a single character.' };
+  if (value === null) return { ok: false, error: tr(currentLanguage, 'frame.renameOne') };
   const hub = hubHost();
+  const hubName = hub?.name ?? tr(currentLanguage, 'host.hubDefault');
   const token = await getToken(hub);
-  if (!token) return { ok: false, error: `Could not sign in to ${hub?.name ?? 'the hub'}. Is it on?` };
+  if (!token) return { ok: false, error: tr(currentLanguage, 'frame.renameHubOff', { hub: hubName }) };
   const info = await fetchJson(`${hub.url}/api/computer`, {
     timeoutMs: 4000,
     method: 'PATCH',
@@ -471,7 +484,7 @@ async function renameSeal(hostId, input) {
     body: JSON.stringify({ seal: { computer: host.name, value } }),
   });
   // A hub not yet updated answers without `seals` and saves nothing.
-  if (!info?.seals) return { ok: false, error: `${hub.name} did not save it. Is it on and up to date?` };
+  if (!info?.seals) return { ok: false, error: tr(currentLanguage, 'frame.renameNotSaved', { hub: hubName }) };
   await hostsStore.setSeals(info.seals);
   pushState();
   return { ok: true };
@@ -571,8 +584,8 @@ function quickAsk({ voice = false } = {}) {
   const hub = hosts().find((host) => host.hub && host.url);
   const target = hub || hostsStore.get(activeHostId);
   if (!target?.url) return;
-  if (addPanelOpen) {
-    addPanelOpen = false;
+  if (panelOpen) {
+    panelOpen = false;
     layout();
   }
   const sameFrontHost = inFront && target.id === activeHostId;
@@ -686,12 +699,14 @@ async function showHostMenu(hostId) {
       click: () => mainWindow?.webContents.send('naru:rename-start', {
         hostId,
         name: host.name,
-        seal: hostsStore.seals[host.name] ?? railLabelFor(host.name).seal ?? '',
+        seal: hostsStore.seals[host.name] ?? computerLabelFor(host.name).seal ?? '',
       }),
     },
     { label: tr(currentLanguage, 'host.moveUp'), click: async () => { await hostsStore.move(hostId, -1); buildMenu(); pushState(); } },
     { label: tr(currentLanguage, 'host.moveDown'), click: async () => { await hostsStore.move(hostId, 1); buildMenu(); pushState(); } },
     { label: tr(currentLanguage, 'host.reload'), click: () => views.get(hostId)?.webContents.reload() },
+    // Local mode (§11-1): this computer opened on localhost; once its ts.net address answers again, offer it.
+    ...(hostId === LOCAL_ID && host.localMode && host.tsReachable ? [{ label: tr(currentLanguage, 'host.reconnectTsNet'), click: () => void reconnectTsNet() }] : []),
     // The hub itself is always on the list (one-list); this computer too.
     ...(hostId === LOCAL_ID || host.hub ? [] : [{
       label: tr(currentLanguage, 'host.remove'),
@@ -730,13 +745,16 @@ async function readDeviceId() {
 }
 
 function registerIpc() {
-  ipcMain.handle('naru:get-state', () => getState());
-  ipcMain.handle('naru:select', (_event, hostId) => selectHost(String(hostId)));
-  ipcMain.handle('naru:show-add', (_event, show) => { addPanelOpen = Boolean(show); layout(); });
-  ipcMain.handle('naru:add', (_event, address) => addComputer(String(address || '')));
-  ipcMain.handle('naru:host-menu', (_event, hostId) => showHostMenu(String(hostId)));
-  ipcMain.handle('naru:rename-seal', (_event, hostId, value) => renameSeal(String(hostId), value));
-  ipcMain.handle('naru:reconnect-tsnet', () => reconnectTsNet());
+  // The frame's calls (frame-preload.cjs); only the frame page itself may make them.
+  const frameHandle = (channel, run) => ipcMain.handle(channel, (event, ...args) => {
+    if (event.sender !== mainWindow?.webContents) throw new Error('not allowed');
+    return run(...args);
+  });
+  frameHandle('naru:get-state', () => getFrameState());
+  frameHandle('naru:select', (hostId) => selectHost(String(hostId)));
+  frameHandle('naru:retry', () => retryActive());
+  frameHandle('naru:panel', (show) => { panelOpen = Boolean(show); layout(); });
+  frameHandle('naru:rename-seal', (hostId, value) => renameSeal(String(hostId), value));
   ipcMain.on('naru:language', (event, lang) => {
     if (!paneCaller(event)) return;
     applyLanguage(lang);
@@ -745,7 +763,7 @@ function registerIpc() {
   registerComputerIpc();
 }
 
-/** naru (2026-11-27): the sidebar's computer button, in place of the rail. Only a computer view on its own origin may call. */
+/** naru (2026-11-27): the sidebar's computer button. Only a computer view on its own origin may call. */
 function registerComputerIpc() {
   const handle = (channel, run) => ipcMain.handle(channel, (event, ...args) => {
     if (!paneCaller(event)) throw new Error('not allowed');
@@ -754,9 +772,8 @@ function registerComputerIpc() {
   handle('naru-computers:get', () => getState());
   handle('naru-computers:select', (hostId) => selectHost(String(hostId)));
   handle('naru-computers:menu', (hostId) => showHostMenu(String(hostId)));
-  handle('naru-computers:add', () => { mainWindow?.webContents.send('naru:open-add'); });
   // 2026-12-01: a computer the page's naru just added (it answers at its ts.net name), into this list too.
-  handle('naru-computers:add-address', (address) => addComputer(String(address ?? ''), { select: false }));
+  handle('naru-computers:add-address', (address) => addComputer(String(address ?? '')));
   // 3 (one-list): the hub's list changed (added, removed, renamed, role) — follow it now.
   handle('naru-computers:refresh', () => syncComputersFromHub());
 }
@@ -846,6 +863,27 @@ async function bootstrap() {
   registerIpc();
   registerQuickAsk();
   buildMenu();
+  await loadLook();
+  const defaultIcons = {
+    mac: [...(app.isPackaged ? [path.join(process.resourcesPath, 'icon.icns')] : []), path.join(__dirname, '..', 'assets', 'logo-macos.png')],
+    win: path.join(__dirname, '..', 'assets', 'logo-windows.ico'),
+    linux: path.join(__dirname, '..', 'assets', 'logo-macos.png'),
+  };
+  appIcon = new AppIconSync({
+    app,
+    nativeImage,
+    shell,
+    BrowserWindow,
+    fetch: (url, options) => net.fetch(url, options),
+    userData,
+    execPath: process.execPath,
+    // Always this computer's own server, whichever computer is on screen.
+    localHost: () => hostsStore.get(LOCAL_ID),
+    getToken,
+    defaultIcons,
+  });
+  // The theme's icon kept from last time, so the window does not open with naru's own and change a moment later.
+  const startIcon = await appIcon.cachedFile();
 
   mainWindow = new BrowserWindow({
     width: 1400,
@@ -853,12 +891,13 @@ async function bootstrap() {
     minWidth: 720,
     minHeight: 480,
     title: 'naru',
-    backgroundColor: '#f6f5f1',
+    backgroundColor: lookBackground() || '#f6f5f1',
     // The taskbar and Alt+Tab take the window's icon. Set it from the app files, not the exe's
     // own icon: on a computer where Bitdefender holds naru.exe in place, only app.asar can be updated.
-    ...(process.platform === 'win32' ? { icon: path.join(__dirname, '..', 'assets', 'logo-windows.ico') } : {}),
-    webPreferences: { preload: path.join(__dirname, 'rail-preload.cjs'), contextIsolation: true, sandbox: true },
+    ...(process.platform === 'win32' ? { icon: startIcon || defaultIcons.win } : {}),
+    webPreferences: { preload: path.join(__dirname, 'frame-preload.cjs'), contextIsolation: true, sandbox: true },
   });
+  await appIcon.wearCached();
   // Windows draws the app menu as a strip inside the window. Hide the strip but
   // keep the menu set, so Ctrl+1..9 / Ctrl+R still work (removeMenu() would drop them).
   mainWindow.setMenuBarVisibility(false);
@@ -871,19 +910,27 @@ async function bootstrap() {
     getToken,
     localComputerId: () => hostsStore.get(LOCAL_ID)?.computerId || null,
     hostComputerId: (hostId) => (hostId === LOCAL_ID ? hostsStore.get(LOCAL_ID)?.computerId || null : hostId),
-    shownHost: () => ({ activeHostId, covered: addPanelOpen }),
+    shownHost: () => ({ activeHostId, covered: panelOpen || failedLoads.has(activeHostId) }),
     computerName: () => hostsStore.get(LOCAL_ID)?.name || '',
     language: () => currentLanguage,
   });
   globalThis.__naruPanes = process.env.NARU_DESKTOP_TEST === '1' ? panes : undefined;
-  await mainWindow.loadFile(path.join(__dirname, 'rail.html'));
-  // The rail never navigates; a file dropped on it must not replace it.
+  await mainWindow.loadFile(path.join(__dirname, 'frame.html'));
+  // The frame never navigates; a file dropped on it must not replace it.
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
 
   const deviceId = await readDeviceId();
   // Only for scripts/e2e/desktop*.mjs: what the main process saw, readable from the test driver.
   if (process.env.NARU_DESKTOP_TEST === '1') {
     globalThis.__naruEvents = [];
+    // scripts/e2e/desktop-lib.mjs: what the computer button would do, without a page to click.
+    globalThis.__naruTest = {
+      state: () => getFrameState(),
+      select: (hostId, options) => selectHost(String(hostId), options),
+      addAddress: (address) => addComputer(String(address)),
+      menu: (hostId) => showHostMenu(String(hostId)),
+      look: () => look,
+    };
   }
   notifications = new DesktopNotifications({
     deviceId,
@@ -911,30 +958,13 @@ async function bootstrap() {
     localHost: () => hostsStore.get(LOCAL_ID),
     getToken,
     fetchJson,
-    sealFor: (name) => railLabelFor(name, hostsStore.seals).seal,
+    sealFor: (name) => computerLabelFor(name, hostsStore.seals).seal,
     onOpen: openFromDeck,
     onNav: navFromDeck,
     language: () => currentLanguage,
   });
   deck.start().catch((error) => console.warn('[naru] deck link did not start', error?.message || error));
   setInterval(() => { void syncLook(); }, LOOK_SYNC_MS);
-  appIcon = new AppIconSync({
-    app,
-    nativeImage,
-    shell,
-    BrowserWindow,
-    fetch: (url, options) => net.fetch(url, options),
-    userData,
-    execPath: process.execPath,
-    // Always this computer's own server, whichever computer is on screen.
-    localHost: () => hostsStore.get(LOCAL_ID),
-    getToken,
-    defaultIcons: {
-      mac: [...(app.isPackaged ? [path.join(process.resourcesPath, 'icon.icns')] : []), path.join(__dirname, '..', 'assets', 'logo-macos.png')],
-      win: path.join(__dirname, '..', 'assets', 'logo-windows.ico'),
-      linux: path.join(__dirname, '..', 'assets', 'logo-macos.png'),
-    },
-  });
   appIcon.start();
   // The window coming to the front asks too (a theme applied on another computer shows at once).
   app.on('browser-window-focus', () => { void appIcon?.refresh(); });

@@ -177,6 +177,8 @@ export function createVoiceReplyService(deps: VoiceReplyDependencies) {
     statuses.set(speechId, status);
     if (statuses.size > 500) statuses.delete(statuses.keys().next().value as string);
   };
+  /** phone-isolation: 소리 번호 → 세션(시험 폰이 실사용 세션의 소리를 “틀었다”고 해도 S24의 알림을 막지 않게). */
+  const sessions = new Map<string, string>();
 
   /** Starts making the audio and returns at once (TTS takes seconds to minutes). */
   function speak(input: { sessionId: string; userId: number | string | null; script: string; source?: 'claude' | 'summary'; speechId?: string; language?: string }) {
@@ -184,6 +186,8 @@ export function createVoiceReplyService(deps: VoiceReplyDependencies) {
     const asset = speechAssetName(speechId);
     const script = input.script.trim().slice(0, maxChars);
     setStatus(speechId, 'pending');
+    sessions.set(speechId, input.sessionId);
+    if (sessions.size > 500) sessions.delete(sessions.keys().next().value as string);
     for (const fn of speechStartListeners) {
       try {
         fn(input.sessionId, { speechId, script, source: input.source ?? 'claude' });
@@ -253,6 +257,10 @@ export function createVoiceReplyService(deps: VoiceReplyDependencies) {
     markPlayed(speechId: string) {
       played.add(speechId);
       if (played.size > 500) played.delete(played.values().next().value as string);
+    },
+    /** 그 소리의 세션(모르면 null). */
+    sessionOf(speechId: string): string | null {
+      return sessions.get(speechId) ?? null;
     },
     /** 탭이 이미 틀었나(비서는 들은 소리를 소리 내 보고하지 않는다). */
     wasPlayed(speechId: string): boolean {

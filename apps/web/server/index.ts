@@ -28,6 +28,7 @@ import { removeNaruAgyMcpEntries } from '@/modules/providers/list/gemini/gemini-
 import { collectInterruptedWork, createLimitResumeRouter, freezeOutstandingWork, recoverInterruptedTurns } from '@/modules/rate-limit-resume/index.js';
 import { createTailscaleAuthRouter, parseOwnerLogins } from '@/modules/tailscale-auth/index.js';
 import { createDevicePairRouter, createDevicesRouter, devices, setDeviceTokenIssuer } from '@/modules/devices/index.js';
+import { createTestDeviceGuard } from '@/modules/devices/test-device.guard.js';
 import { createComputerRouter, readComputerInfo, readComputerStatus, type ComputerStatusDependencies } from '@/modules/computer/index.js';
 import { createNaruUpdate, createNaruUpdateRouter, createUpdateFollower } from '@/modules/naru-update/index.js';
 import { closeIdleSessionArchiver, createIdleArchiveRouter, initializeIdleSessionArchiver } from '@/modules/naru-idle-archive/index.js';
@@ -38,13 +39,14 @@ import { closeDay, createBriefingRouter, createDayDigests, createFlowRouter, cre
 import { buildKiroClaudeEnv, readKiroClaudeGatewayConfig } from '@/modules/providers/list/claude/kiro-claude-gateway.js';
 import { connectedClients, WS_OPEN_STATE } from '@/modules/websocket/services/websocket-state.service.js';
 import { broadcastSessionUpsertedBatch } from '@/modules/websocket/index.js';
-import { createVoiceReplyRouter, setVoiceReportLength, speechBackendConfigured, speechStartListeners, synthesizeWithBackend, voiceReply } from '@/modules/voice-reply/index.js';
+import { setVoiceDefaults } from '@/modules/voice/index.js';
+import { createVoiceReplyRouter, setVoiceReportLength, setVoiceTtsPreference, speechBackendConfigured, speechStartListeners, synthesizeWithBackend, voiceReply } from '@/modules/voice-reply/index.js';
 import { providerModelsService } from '@/modules/providers/services/provider-models.service.js';
-import { closeSecretaryAuxBrains, createLoopbackPort, createSecretaryRouter, effectiveAuxProvider, ensureReadyProviders, listSecretaryDispatches, listSecretaryItems, listSecretaryTurns, noteFlowSummarized, noteVoiceReplySpoken, runFlowSummaryWithGemini, secretaryReportLength, secretaryAuxMode, setSecretaryVoiceReply, secretary, secretaryBriefer, secretaryRelays, secretarySendOptions, secretaryClips, secretaryDispatcher, secretaryHistory, secretaryOnCardChanged, secretaryOnTurnSettled, secretaryPhone, setSecretaryDispatchPort, setSecretaryRuntime, setSecretaryStatus, secretaryHome, secretaryLearner, secretaryProjects, setSecretaryLearnClock, secretaryRepos, setSecretaryRepoRemotes, secretaryApps, secretaryHandsHub, secretaryHands, secretaryLanes, secretaryLaneFor } from '@/modules/secretary/index.js';
+import { closeSecretaryAuxBrains, createLoopbackPort, createSecretaryRouter, effectiveAuxProvider, ensureReadyProviders, listSecretaryDispatches, listSecretaryItems, listSecretaryTurns, noteFlowSummarized, noteVoiceReplySpoken, runFlowSummaryWithGemini, secretaryReportLength, secretaryAuxMode, secretaryTtsPreference, secretaryVoiceSample, setSecretaryVoiceReply, secretary, secretaryBriefer, secretaryRelays, secretarySendOptions, secretaryClips, secretaryDispatcher, secretaryHistory, secretaryOnCardChanged, secretaryOnTurnSettled, secretaryPhone, setSecretaryDispatchPort, setSecretaryRuntime, setSecretaryStatus, secretaryHome, secretaryLearner, secretaryDue, offerSecretaryDue, secretaryItemFor, setSecretaryItemDue, parseSecretaryWhen, secretaryProjects, setSecretaryLearnClock, secretaryRepos, setSecretaryRepoRemotes, secretaryApps, secretaryHandsHub, secretaryHands, secretaryLanes, secretaryLaneFor, secretaryDeviceOf, secretaryIsTestRequest, secretaryLaneOf } from '@/modules/secretary/index.js';
 import { getGlobalImageAssetsDir } from '@/shared/image-attachments.js';
 import { assetsPublicRoutes, startAssetsRetention } from '@/modules/assets/index.js';
-import { createDeckRouter, startDeckPluginSync } from './modules/deck/index.js';
-import { addComputerToHub, AGGREGATE_DEADLINE_MS, answering, createHubAdminRouter, createHubAssetsFallback, createHubAggregateMiddleware, createHubRelayRouter, mergeComputerStatus, createHubRoutingMiddleware, dispatchRemoteQueuedMessages, findRemoteComputer, indexFromPayload, listRemoteComputers, listUpdateComputers, ownerOfPath, refreshRemoteNames, remoteJson, remoteRequest, setRemoteComputersListener, startHubNotifications, warmHubIndex } from '@/modules/hub/index.js';
+import { createDeckRouter, setDeckAppRoot, startDeckPluginSync } from './modules/deck/index.js';
+import { addComputerToHub, AGGREGATE_DEADLINE_MS, answering, createHubAdminRouter, createHubAssetsFallback, createHubAggregateMiddleware, createHubRelayRouter, mergeComputerStatus, createHubRoutingMiddleware, dispatchRemoteQueuedMessages, findRemoteComputer, indexFromPayload, listRemoteComputers, remoteProjectFolder, listUpdateComputers, ownerOfPath, refreshRemoteNames, remoteJson, remoteRequest, setRemoteComputersListener, startHubNotifications, warmHubIndex } from '@/modules/hub/index.js';
 import { claimDueSnoozes, createNotificationSnoozeRouter } from '@/modules/notification-snooze/index.js';
 import { closeBrowserLive, createBrowserLoginRouter, setHandoffQueueKick, startHandoffExpiry, stopHandoffExpiry } from '@/modules/browser-live/index.js';
 import { createSideViewRouter, setSideViewSender, stopSideView } from '@/modules/side-view/index.js';
@@ -54,6 +56,7 @@ import { listSessionsAwaitingApproval } from '@/modules/providers/list/claude/cl
 import { getConnectableHost } from '../shared/networkHosts.js';
 
 import { createGitModule } from './modules/git/index.js';
+import { githubRoutes } from './modules/github/index.js';
 import {
     authenticateToken,
     authenticateWebSocket,
@@ -266,7 +269,11 @@ app.use('/api/device-connect', authenticateToken, createDeviceConnectRouter(devi
 // The same steps by talking ("집 컴퓨터랑 연결해 줘"): the devices_* tools in naru's MCP server.
 setDeviceToolDependencies({ ...deviceConnectDependencies, add: (address) => addComputerToHub(address, { getDeviceId: getHubDeviceId }) });
 app.use('/api/assets', createHubAssetsFallback(authenticateToken));
+// phone-isolation: the test phone changes only test sessions — checked before a request is relayed to another computer,
+// both the explicit `/c/<computer>/api/...` relay and the automatic routing below (same rule table)
+app.use('/c/:computerId', createTestDeviceGuard({ authenticate: authenticateToken, stripApi: true, projectFolder: remoteProjectFolder }));
 app.use('/c/:computerId', authenticateToken, createHubRelayRouter());
+app.use('/api', createTestDeviceGuard({ authenticate: authenticateToken, speechSession: (id) => voiceReply?.sessionOf(id) ?? null, projectFolder: remoteProjectFolder }));
 app.use('/api', createHubAggregateMiddleware());
 app.use('/api', createHubRoutingMiddleware(authenticateToken));
 
@@ -449,7 +456,10 @@ app.use('/api/flow', authenticateToken, createFlowRouter({
 app.use('/api/deck', authenticateToken, createDeckRouter({
     boardSnapshot: flowBoardSnapshot,
     busySessions: async () => (await sessionsService.listRunningSessions()).map((entry) => entry.sessionId),
+    // §21: the deck wears the user's theme; the theme board's deck preview draws with the plugin beside this app.
+    currentLook: (request) => currentLookOf(request),
 }));
+setDeckAppRoot(APP_ROOT);
 // naru: how long a session may sit idle before it leaves the active lists.
 app.use('/api/naru/idle-archive', authenticateToken, createIdleArchiveRouter());
 // naru (2026-11-29): Settings > About — resume after the weekly plan limit too (off by default).
@@ -468,7 +478,7 @@ setInterval(() => {
 // naru (M5): a tab played a voice reply (suppresses the "voice reply ready" push).
 app.use('/api/voice-reply', authenticateToken, createVoiceReplyRouter(voiceReply));
 // 음성 비서(docs/specs/secretary.md): 글을 넣으면 문장과 행동이 흘러나온다. 지금은 연습 모드뿐(보내지 않고 기록만).
-app.use('/api/secretary', authenticateToken, createSecretaryRouter(secretary, { list: listSecretaryTurns, clips: secretaryClips, dispatcher: secretaryDispatcher, listDispatches: listSecretaryDispatches, items: listSecretaryItems, briefer: secretaryBriefer, history: secretaryHistory, phone: secretaryPhone, home: secretaryHome, learner: secretaryLearner, projects: secretaryProjects, relays: secretaryRelays, repos: secretaryRepos, apps: secretaryApps, hands: { hub: secretaryHandsHub, controller: secretaryHands }, laneFor: secretaryLaneFor, ensureReady: ensureReadyProviders }));
+app.use('/api/secretary', authenticateToken, createSecretaryRouter(secretary, { list: listSecretaryTurns, clips: secretaryClips, dispatcher: secretaryDispatcher, listDispatches: listSecretaryDispatches, items: listSecretaryItems, due: { offer: (m, o) => offerSecretaryDue(m, o), setDue: setSecretaryItemDue, parseWhen: parseSecretaryWhen, item: secretaryItemFor }, briefer: secretaryBriefer, history: secretaryHistory, phone: secretaryPhone, home: secretaryHome, learner: secretaryLearner, projects: secretaryProjects, relays: secretaryRelays, repos: secretaryRepos, apps: secretaryApps, hands: { hub: secretaryHandsHub, controller: secretaryHands }, laneFor: secretaryLaneFor, deviceOf: secretaryDeviceOf, isTestRequest: secretaryIsTestRequest, laneOf: secretaryLaneOf, ensureReady: ensureReadyProviders, voiceSample: secretaryVoiceSample }));
 // 음성 비서 행동 넓히기 · 끝나면 보고(sec-actions, secretary.md §그냥 말하면 알맞은 행동으로): 상황판이 런타임의 질문 · 승인을
 // 읽고(답하지 않는다), 비서가 보낸 · 지켜보는 작업의 턴 끝 · 기다림을 폰에 알린다. 음성 답으로 이미 읽힌 턴은 건너뛴다.
 // sec-state: 상황판의 기다림 = 폰의 “내 차례”와 같은 목록, 도는 중 = 실제로 도는 것(이 서버의 턴 · 백그라운드 작업은 바로,
@@ -491,6 +501,11 @@ speechStartListeners.add((sessionId, speech) => noteVoiceReplySpoken(sessionId, 
 // voice-reply-short: 비서가 보낸 일의 보고 = 세션이 쓴 원고(같은 소리를 두 번 읽지 않게 번호로 맞춘다) · 원고 분량 = 비서 설정의 보고 층
 setSecretaryVoiceReply(voiceReply ? { wasPlayed: (id) => voiceReply!.wasPlayed(id), markReported: (id) => voiceReply!.markReported(id), whenDone: (id) => voiceReply!.whenDone(id) } : null);
 setVoiceReportLength(() => secretaryReportLength());
+setVoiceTtsPreference(() => secretaryTtsPreference());
+setVoiceDefaults(() => {
+    const pref = secretaryTtsPreference();
+    return { ttsVoice: pref.voice, ttsTone: pref.tone };
+});
 // 음성 비서 실제 보내기(sec-dispatch, secretary.md §실제로 보내는 길): 서버 안 채팅 손님이 폰과 같은 chat.send · chat.steer ·
 // chat.abort를 채팅 처리기에 넣는다 — 다른 컴퓨터 세션은 허브 중계가, 도는 세션 규칙은 기존 처리기가 맡는다.
 // 설정 practice가 켜져 있으면(코드 기본) 이 길은 안 쓰인다.
@@ -636,6 +651,8 @@ app.use('/api/assets', authenticateToken, assetsRoutes);
 
 // Git API Routes (protected)
 app.use('/api/git', authenticateToken, gitRoutes);
+// naru (specs/git-project-add.md): per-computer GitHub auth, repo listing, Git project creation and remote linking.
+app.use('/api/github', authenticateToken, githubRoutes);
 
 // Git worktree management (protected)
 app.use('/api/worktrees', authenticateToken, worktreesRoutes);
@@ -743,15 +760,17 @@ app.use('/api/mailbox', authenticateToken, createMailboxRouter(mailbox));
 app.use('/api/theme', authenticateToken, createThemeRouter({ fetchMissing: (id) => themeMirror.fetchMissing(id) }));
 // P3 · P4: the theme board (drafts on the hub, passed through from other computers) and the app icon.
 const themePreferences = createPreferenceSync();
-app.use('/api/theme', authenticateToken, createThemeBoardRouter({
-  userIdOf: (request) => Number((request as unknown as { user?: { id?: number } }).user?.id ?? NaN) || null,
-  currentLook: async (request) => {
+/** The look this request's user wears (shared preferences): the app icon, and the deck's colours (deck.md §21). */
+async function currentLookOf(request: express.Request): Promise<string | null> {
     const userId = Number((request as unknown as { user?: { id?: number } }).user?.id ?? NaN);
     if (!Number.isInteger(userId)) return null;
     const answer = await themePreferences.get(userId, null).catch(() => null);
     const look = (answer?.preferences as { uiStyle?: unknown } | undefined)?.uiStyle;
     return typeof look === 'string' ? look : null;
-  },
+}
+app.use('/api/theme', authenticateToken, createThemeBoardRouter({
+  userIdOf: (request) => Number((request as unknown as { user?: { id?: number } }).user?.id ?? NaN) || null,
+  currentLook: currentLookOf,
   forward: forwardToHub,
 }));
 themeMirror.start();
@@ -1028,6 +1047,8 @@ async function startServer() {
             // 음성 비서: 두뇌를 미리 띄우고 데운다(설정의 길). 죽으면 다시 띄운다.
             secretary.start();
             secretaryLearner.start();
+            // 때가 된 약속(sec-ledger-alert B6): 5분마다 한가한지 보고 하나 꺼낸다(말을 안 걸어도 때는 지난다)
+            secretaryDue.start();
 
             // Start server-side plugin processes for enabled plugins
             startEnabledPluginServers().catch(err => {

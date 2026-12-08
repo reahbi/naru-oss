@@ -395,16 +395,47 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
       }
 
       const fileTree = await buildFileTree(resolvedPath, 1);
-      const directories = fileTree
-        .filter((item) => item.type === 'directory')
-        .map((item) => ({ path: item.path, name: item.name, type: 'directory' as const }))
-        .sort((left, right) => {
-          const leftHidden = left.name.startsWith('.');
-          const rightHidden = right.name.startsWith('.');
-          if (leftHidden && !rightHidden) return 1;
-          if (!leftHidden && rightHidden) return -1;
-          return left.name.localeCompare(right.name);
-        });
+      const registeredPaths = new Set<string>();
+      await Promise.all(
+        (dependencies.projects.listRegisteredProjectPaths?.() ?? []).map(async (entry) => {
+          registeredPaths.add(normalizeProjectPath(entry));
+          try {
+            registeredPaths.add(normalizeProjectPath(await fileSystem.realpath(entry)));
+          } catch {
+            // ignore missing path
+          }
+        }),
+      );
+
+      const enriched = await Promise.all(
+        fileTree
+          .filter((item) => item.type === 'directory')
+          .map(async (item) => {
+            let isGitRepo = false;
+            try {
+              await fileSystem.access(path.join(item.path, '.git'));
+              isGitRepo = true;
+            } catch {
+              // Not a git repository root.
+            }
+            const isRegistered = registeredPaths.has(normalizeProjectPath(item.path));
+            return {
+              path: item.path,
+              name: item.name,
+              type: 'directory' as const,
+              ...(isGitRepo ? { isGitRepo: true } : {}),
+              ...(isRegistered ? { isRegistered: true } : {}),
+            };
+          }),
+      );
+
+      const directories = enriched.sort((left, right) => {
+        const leftHidden = left.name.startsWith('.');
+        const rightHidden = right.name.startsWith('.');
+        if (leftHidden && !rightHidden) return 1;
+        if (!leftHidden && rightHidden) return -1;
+        return left.name.localeCompare(right.name);
+      });
 
       let resolvedWorkspaceRoot = dependencies.workspace.rootPath;
       try {

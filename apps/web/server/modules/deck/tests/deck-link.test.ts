@@ -58,8 +58,11 @@ test('the plugin gets every computer\'s rows with seals, opens on the right comp
       request.on('end', () => { flowPuts.push(JSON.parse(raw)); response.end('{}'); });
     } else if (request.url === '/api/flow/settings') {
       response.end(JSON.stringify({ enabled: true, onFinish: true }));
-    } else if (request.url === '/api/plan-usage') {
-      response.end(JSON.stringify({ available: true, usage: { fiveHour: { usedPct: 38 }, weekly: { usedPct: 68 } } }));
+    } else if (request.url === '/api/plan-usage/overview') {
+      response.end(JSON.stringify({ providers: [
+        { provider: 'claude', displayName: 'Claude', installed: true, authenticated: true, usage: { fiveHour: { usedPct: 38 }, weekly: { usedPct: 68 }, models: [], fetchedAt: '2026-11-15T11:00:00Z' } },
+        { provider: 'gemini', displayName: 'Gemini', installed: true, authenticated: false, usage: null },
+      ] }));
     } else {
       response.statusCode = 404; response.end('{}');
     }
@@ -112,6 +115,8 @@ test('the plugin gets every computer\'s rows with seals, opens on the right comp
     const until = async (check: () => boolean) => { for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 30)); assert.ok(check()); };
     await until(() => messages.some((m) => m.type === 'state' && m.online));
     const state = messages.filter((m) => m.type === 'state' && m.online).pop();
+    assert.deepEqual(state.usages.map((u: any) => u.provider), ['claude'], 'only AIs signed in with a reading (§20.2)');
+    assert.equal(state.usage.weekly.usedPct, 68, 'Claude alone still goes out for an older plugin');
     assert.deepEqual(state.sessions.map((row: any) => [row.sessionId, row.computerId, row.seal]), [['s-hub', 'c-mac', '맥'], ['s-d3', 'c-d3', '집']], 'hub rows take the hub computer');
 
     plugin.send(JSON.stringify({ type: 'open', computerId: 'c-d3', sessionId: 's-d3' }));
@@ -167,6 +172,26 @@ test('plan usage: the newer reading, with the per-model windows (Fable) from whi
   assert.equal(pickUsage(hub, null), hub);
 });
 
+test('plan usage per AI (§20.2): signed-in ones with a reading, Claude · Gemini · Codex, the newer reading of each', async () => {
+  const { pickUsages } = await import('../../../../electron/naru/deck.js');
+  const w = (pct: number, at: string) => ({ weekly: { usedPct: pct }, models: [], fetchedAt: at });
+  const hub = { providers: [
+    { provider: 'codex', displayName: 'Codex', installed: true, authenticated: true, planLabel: 'Free', usage: w(100, '2026-12-05T00:00:00Z') },
+    { provider: 'claude', displayName: 'Claude', installed: true, authenticated: true, usage: w(21, '2026-12-07T04:00:00Z') },
+    { provider: 'gemini', displayName: 'Gemini', installed: true, authenticated: false, usage: w(5, '2026-12-07T04:00:00Z') },
+  ] };
+  const local = { providers: [
+    { provider: 'claude', displayName: 'Claude', installed: true, authenticated: true, usage: w(22, '2026-12-07T04:30:00Z') },
+    { provider: 'gemini', displayName: 'Gemini', installed: true, authenticated: true, planLabel: 'AI Ultra', usage: w(20, '2026-12-07T04:10:00Z') },
+  ] };
+  const got = pickUsages(hub, local);
+  assert.deepEqual(got.map((u: any) => u.provider), ['claude', 'gemini', 'codex']);
+  assert.equal(got[0].usage.weekly.usedPct, 22, 'the newer Claude reading');
+  assert.equal(got[1].plan, 'AI Ultra', 'Gemini signed in on this computer only');
+  assert.equal(got[2].plan, 'Free');
+  assert.deepEqual(pickUsages(null, undefined), []);
+});
+
 test('side keys follow the deck look: hanji by day, ink at night or on the ink ground, dark for plain', async () => {
   const { sideTheme } = await import('../../../../electron/naru/deck.js');
   assert.equal(sideTheme({ style: 'sumuk', ground: 'hanji' }, 12).name, 'hanji');
@@ -175,6 +200,10 @@ test('side keys follow the deck look: hanji by day, ink at night or on the ink g
   assert.equal(sideTheme({ style: 'sumuk', ground: 'ink' }, 12).name, 'ink');
   assert.equal(sideTheme({ style: 'plain' }, 12).name, 'plain');
   assert.deepEqual(sideTheme({ style: 'sumuk', ground: 'hanji' }, 12).archive, ['#a8392b', '#f6e7d8'], 'ARCHIVE is the red seal');
+  const theme = { id: 'warm', sumuk: false, first: 'light', light: { bg: '#f7f3ec', fg: '#211d18', dim: '#6a6256', wait: '#7a4e00', new: '#1d6a46', stop: '#8a2f22' }, dark: { bg: '#181512', fg: '#efebe4', dim: '#a39b8f', wait: '#e0b354', new: '#78c9a4', stop: '#d6a497' } };
+  assert.deepEqual(sideTheme({ style: 'theme' }, 12, theme).usage, ['#f7f3ec', '#211d18'], 'following a theme: its ground and ink');
+  assert.deepEqual(sideTheme({ style: 'theme' }, 2, theme).usage, ['#181512', '#efebe4'], 'its dark side at night');
+  assert.equal(sideTheme({ style: 'theme' }, 12, { id: 'sumuk', sumuk: true }).name, 'hanji', '수묵 theme: the hanji side keys');
 });
 
 test('two decks share one set of settings on the hub (hidden list, look); this computer\'s copy only when the hub is out of reach', async () => {

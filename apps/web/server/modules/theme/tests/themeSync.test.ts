@@ -124,6 +124,31 @@ test('a page asking for a pack this computer lacks gets it from the hub first', 
   });
 });
 
+test('a leftover folder with a shipped id (made on the board before it shipped) does not hide the shipped pack', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-leftover-themes-'));
+  try {
+    // 2026-12-02's 냥이 코딩: same id, no boat, no character pictures on this computer.
+    const shipped = shippedPacks().find((pack) => pack.id === 'kitty-coding');
+    assert.ok(shipped);
+    fs.mkdirSync(path.join(dir, 'kitty-coding', 'art'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'kitty-coding', 'theme.json'), JSON.stringify({
+      id: 'kitty-coding', name: { ko: '옛 냥이', en: 'Old kitty' }, base: 'warm', seed: shipped.seed,
+      character: { file: 'art/character.png', mode: 'colour' }, icon: { mark: 'character', tile: 'background' },
+    }));
+    const pack = readPack('kitty-coding', dir);
+    assert.equal(pack.name.ko, shipped.name.ko);
+    assert.ok(pack.art.boat, 'the shipped paw is the boat');
+    const listing = listPacks(dir);
+    assert.deepEqual(listing.packs.filter((entry) => entry.id === 'kitty-coding').map((entry) => [entry.name.ko, entry.shipped]), [[shipped.name.ko, true]]);
+    const art = await packArtInfo(dir, pack, computeThemeColors(pack.seed, pack.overrides));
+    assert.deepEqual(art.problems, []);
+    const icon = await appIconFor('kitty-coding', dir);
+    assert.ok(icon, 'the app icon is made from the shipped character');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the hub itself copies nothing', async () => {
   const mirror = createThemeMirror({ dir: () => '/nonexistent', hub: () => null });
   assert.equal(await mirror.run(), null);

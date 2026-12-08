@@ -1,7 +1,7 @@
 {
   "name": "naru-deck",
   "private": true,
-  "description": "naru deck: the Elgato Stream Deck plugin for the Mirabox N4 Pro (docs/specs/deck.md).",
+  "description": "naru deck: Stream Deck & Mirabox plugin for naru.",
   "scripts": {
     "test": "node --test test/*.test.js",
     "preview": "node scripts/preview.js",

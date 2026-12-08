@@ -51,7 +51,7 @@ AI가 필요한 프로그램(git · Node 22 · Claude Code)부터 나루 · 사�
 
 - **git**
 - **Node 22** (`apps/web/.nvmrc`). 다른 버전에서는 테스트가 깨집니다.
-- **Claude Code**가 설치되고 로그인되어 있어야 합니다(`claude` 명령, `claude auth login`). naru는 이 컴퓨터의 Claude Code 로그인(또는 API 키)을 그대로 씁니다.
+- **로컬 AI CLI 중 하나 이상:** **Claude Code**(`claude`, `claude auth login`) · **OpenAI Codex**(`codex`) · **Gemini**(`agy`). 이 컴퓨터의 기존 로그인(또는 API 키)을 그대로 쓰며, 셋 다 없으면 `--install-missing`이 Claude Code를 설치합니다.
 - (다른 기기에서 접속하려면) **Tailscale**
 - Windows: 설치 중 네이티브 모듈을 빌드해야 하면 Python과 Visual Studio Build Tools가 필요할 수 있습니다.
 
@@ -153,7 +153,7 @@ npm run desktop:naru:dist:mac    # 또는 desktop:naru:dist:win
 | **음성** (말로 입력 · 듣기) | Apple Silicon Mac + Homebrew: `brew install whisper-cpp ffmpeg python@3.11`, whisper 모델 `~/models/whisper/ggml-large-v3-turbo.bin` | `scripts/naru-voice-launchd.sh install` (말소리 합성 Qwen3-TTS는 처음 켤 때 받습니다), 그다음 `.env`에 `VOICE_API_BASE_URL=http://127.0.0.1:3011/v1`. 기본 언어는 한국어 |
 | **Gemini 대화** | Antigravity CLI `agy` 설치 · 로그인 (https://antigravity.google/download) | 화면의 공급자 목록에서 Gemini를 고릅니다 |
 | **Kiro를 거친 Claude 모델** | Kiro 게이트웨이(예: [kiro-lb](https://github.com/minpeter/kiro-lb)) | `.env`에 `KIRO_CLAUDE_BASE_URL` · `KIRO_CLAUDE_AUTH_TOKEN`. Mac에서 상주시키기: `KIRO_LB_BUILD_DIR=<kiro-lb 폴더> scripts/kiro-lb-launchd.sh install` |
-| **덱** (Mirabox N4 Pro · Stream Deck) | Windows, Elgato Stream Deck 앱, Mirabox는 DeckBridge | `apps/deck`의 플러그인은 naru 서버가 켜질 때 Elgato 플러그인 폴더에 맞춰 넣습니다. DeckBridge 고침은 `apps/deck/deckbridge/README.md` |
+| **덱** (Mirabox · Stream Deck, 선택) | Mac 또는 Windows + Elgato Stream Deck 앱(Mirabox·Linux는 OpenDeck 별도 설치 지원). Mirabox N4 Pro 실기 검증, Stream Deck + · MK.2 · Mini · Neo · XL 실험 지원 | **설정 › 컴퓨터 › 덱**에서 플러그인을 설치하거나, 나루 대화에 `"내 덱 세팅해 줘"`라고 말하거나, `scripts/install-deck-mac.sh` · `scripts\install-deck-windows.ps1` 실행. 기존 프로필을 덮어쓰지 않고 빈 칸에 `naru` 키 하나만 올려 쓰며, 나루 테마를 바꾸면 덱에도 자동 반영됩니다 |
 | **우체통** (사이트 · 앱의 후기 · 문의를 나루로) | Cloudflare 계정 | 아래 |
 
 ### 우체통 연결
@@ -198,4 +198,4 @@ npm run dev             # 서버 + Vite 개발 서버
 
 ## 라이선스
 
-[AGPL-3.0-or-later](LICENSE) 라이선스로 공개됩니다. `apps/web`은 [CloudCLI UI](https://github.com/siteboon/claudecodeui)(`80fbeac`)의 수정본이며, 원저작물의 §7 추가 조건과 `apps/web/NOTICE` 고지를 유지합니다. naru는 독립 프로젝트이며 Anthropic · OpenAI · Google · Siteboon AI B.V. / CloudCLI와 공식 관계가 없습니다.
+[AGPL-3.0-or-later](LICENSE) 라이선스로 공개됩니다. `apps/web`은 [CloudCLI UI](https://github.com/siteboon/claudecodeui)(`80fbeac`)의 수정본이며, 원저작물의 §7 추가 조건과 `apps/web/NOTICE` 고지를 유지합니다. naru는 독립 프로젝트이며 Anthropic · OpenAI · Google · Siteboon AI B.V. / CloudCLI · Elgato / Corsair · Mirabox · Ulanzi와 공식 관계가 없습니다.

@@ -10,4 +10,4 @@ export type { RemoteComputer } from './hub.registry.js';
 export { forgetRemoteToken, rememberRemoteToken, remoteToken } from './hub.tokens.js';
 export { createLatestBinarySender, relayWebSocket, remoteJson, remoteRequest } from './hub.relay.js';
 export { createHubAssetsFallback } from './hub.assets.js';
-export { indexFromPayload, ownerOfPath } from './hub.index.js';
+export { indexFromPayload, ownerOfPath, remoteProjectFolder } from './hub.index.js';

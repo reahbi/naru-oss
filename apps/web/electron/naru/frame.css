@@ -1,0 +1,44 @@
+/* naru desktop frame: the window's own page. Its colours are the open computer's page
+   tokens (main.js reads them, frame.js writes them here); these are only the first-run fallback. */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f5f1;
+  --card: #ffffff;
+  --border: #e6e3dc;
+  --fg: #1f1f1f;
+  --muted: #8a8780;
+  --primary: #2a2825;
+  --on-primary: #f6f5f1;
+  --danger: #b4463a;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1b1b1a; --card: #262624; --border: #2c2b29; --fg: #ececec; --muted: #8f8b84; --primary: #d3cbb9; --on-primary: #1b1b1a; --danger: #d59a8f; }
+}
+:root.dark { color-scheme: dark; }
+:root.light { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 14px "Pretendard Variable", Pretendard, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
+/* The top strip stays a handle for moving the window when nothing covers it. */
+body::before { content: ""; position: fixed; inset: 0 0 auto 0; height: 28px; -webkit-app-region: drag; }
+[hidden] { display: none !important; }
+
+#cover, #rename-panel { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.card { width: min(420px, 100%); background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px; box-shadow: 0 18px 40px -24px rgba(0, 0, 0, .35); }
+#cover .card { text-align: center; }
+.seal { width: 44px; height: 44px; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--fg); color: var(--bg); font-weight: 700; font-size: 20px; }
+h1 { margin: 0 0 8px; font-size: 17px; font-weight: 650; }
+p { margin: 0 0 14px; color: var(--muted); line-height: 1.5; }
+.label { margin: 18px 0 8px; font-size: 12px; }
+#cover-others { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.actions { display: flex; justify-content: center; gap: 8px; }
+#rename-panel .actions { justify-content: flex-end; }
+button { font: inherit; cursor: pointer; -webkit-app-region: no-drag; }
+.actions button, .computer { padding: 7px 14px; border-radius: 9px; border: 1px solid var(--border); background: transparent; color: var(--fg); }
+.actions .primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.computer { display: inline-flex; align-items: center; gap: 8px; }
+.computer:hover, .actions .secondary:hover { border-color: var(--muted); }
+.computer .mark { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; background: var(--fg); color: var(--bg); font-weight: 700; font-size: 12px; }
+.computer.offline { color: var(--muted); }
+.computer.offline .mark { background: var(--muted); }
+input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; -webkit-app-region: no-drag; }
+#rename-error { color: var(--danger); min-height: 1em; margin-top: 8px; }

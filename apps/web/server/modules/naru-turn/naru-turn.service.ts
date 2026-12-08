@@ -401,6 +401,7 @@ const naruKit: NaruTurnKit = {
       appSessionId: ctx.appSessionId,
       tools: kit.tools,
       autoAllowNames: kit.autoAllowNames,
+      alwaysAskNames: kit.alwaysAskNames,
       writer,
       permissionMode: typeof options.permissionMode === 'string' ? options.permissionMode : 'default',
       skipPermissions: Boolean((options.toolsSettings as { skipPermissions?: boolean } | undefined)?.skipPermissions),

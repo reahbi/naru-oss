@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
-  ART_FILE, BUILTIN_LOOKS, FONT_CHOICES, LANDSCAPE_ANCHORS, SCENE_NAMES, VERSE_LIMITS, WORD_KEYS, WORD_LANGUAGES, isSceneValue, resolveScenes,
+  ART_FILE, BUILTIN_LOOKS, FONT_CHOICES, LANDSCAPE_ANCHORS, RETIRED_SCENES, SCENE_NAMES, VERSE_LIMITS, WORD_KEYS, WORD_LANGUAGES, isSceneValue, resolveScenes,
 } from '../../../shared/themeSlots.js';
 import type { BuiltinLook, FontChoice, LandscapeAnchor, PackWords, Scenes, WordKey, WordLanguage } from '../../../shared/themeSlots.js';
 import { COLOR_TOKENS, PALETTE_FAMILIES, PALETTE_STEPS, computeThemeColors, hslTriplet, isHex, rgbChannels } from './theme.colors.js';
@@ -40,8 +40,22 @@ const BRUSH_FONTS: Record<FontChoice, string> = {
   pretendard: '"Pretendard Variable"',
 };
 
-const LATER_SECTIONS = ['icon', 'credits'] as const;
+const LATER_SECTIONS = ['icon', 'credits', 'deck'] as const;
 const TOP_KEYS = new Set(['id', 'name', 'base', 'seed', 'colors', 'overrides', 'fonts', 'scenes', 'art', 'character', 'words', ...LATER_SECTIONS]);
+// Packs are strictly data-only: code/markup top-level fields are always refused.
+const FORBIDDEN_CODE_KEYS = new Set(['css', 'style', 'styles', 'js', 'javascript', 'script', 'scripts', 'html', 'code']);
+
+export type DeckPackSection = {
+  idleBackground?: 'tiles' | 'mosaic' | 'solid';
+  stripArt?: string;
+  stripArtNight?: string;
+  idleTiles?: string[];
+  stripMode?: 'art' | 'count' | 'clock';
+  appButtonStyle?: 'theme-card' | 'native';
+  keyCorners?: 'inherit' | 'square' | 'soft' | 'round';
+  stampStyle?: 'inherit' | 'seal' | 'badge';
+  nightDark?: boolean;
+};
 
 export type ThemePack = {
   id: string;
@@ -66,6 +80,8 @@ export type ThemePack = {
   };
   character?: { file: string; small?: string; mode: 'mask' | 'colour' };
   words: Partial<Record<WordLanguage, PackWords>>;
+  /** Optional deck-specific overrides & custom generated art (deck-universal §5.2; webp/png only). */
+  deck?: DeckPackSection;
 };
 
 export type PackSummary = {
@@ -90,25 +106,31 @@ export const themesDir = (env: NodeJS.ProcessEnv = process.env) =>
 export const shippedPackDir = (id: string) =>
   path.join(findApplicationRoot(getModuleDirectory(import.meta.url)), 'server', 'modules', 'theme', 'shipped', id);
 
-/** Where a pack's files live: the user's themes folder when it has a theme.json, else the bundled shipped folder. */
+/**
+ * Where a pack's files live: the bundled folder for a shipped pack, else the user's themes folder.
+ * 2026-12-06: a shipped pack is never read from the themes folder. Editing one makes a copy under a
+ * new id ("내 …", theme.drafts.ts), so a folder there with a shipped id is a leftover from before the
+ * pack shipped (냥이 코딩 made on the board on 12-02, shipped on 12-03) — and it hid the shipped
+ * pack's newer pictures: the paw in place of the boat, and on a computer whose copy had no
+ * character, the app icon.
+ */
 export function packFolder(id: string, dir = themesDir()): string {
-  const userDir = path.join(dir, id);
-  if (fs.existsSync(path.join(userDir, 'theme.json'))) return userDir;
   if (isShippedPackId(id)) return shippedPackDir(id);
-  return userDir;
+  return path.join(dir, id);
 }
 
 /** Raw JSON of a pack (needed for fields validated later, such as `icon`), from disk or SHIPPED_PACKS. */
 export function readPackRaw(id: string, dir = themesDir()): Record<string, unknown> | null {
   if (!THEME_ID.test(id)) return null;
+  const shipped = SHIPPED_PACKS.find((raw) => raw.id === id);
+  if (shipped) return shipped; // never a leftover copy in the themes folder (packFolder)
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(path.join(dir, id, 'theme.json'), 'utf8'));
     if (isRecord(parsed)) return parsed;
   } catch {
-    // Fall back to the shipped definition.
+    // No pack there.
   }
-  const shipped = SHIPPED_PACKS.find((raw) => raw.id === id);
-  return shipped ?? null;
+  return null;
 }
 
 /** A theme board's own chat runs in `<themes>/.drafts/<id>`: lists of projects and sessions leave those out. */
@@ -124,7 +146,14 @@ const shortText = (value: unknown, max = 40) => typeof value === 'string' && val
 /** Throws with a plain reason; returns the pack with defaults filled. */
 export function validatePack(raw: unknown, folderId?: string, options: { builtin?: boolean } = {}): ThemePack {
   if (!isRecord(raw)) throw new Error('theme.json is not an object');
-  for (const key of Object.keys(raw)) if (!TOP_KEYS.has(key)) throw new Error(`unknown field "${key}"`);
+  for (const key of Object.keys(raw)) {
+    if (TOP_KEYS.has(key)) continue;
+    if (FORBIDDEN_CODE_KEYS.has(key.toLowerCase())) throw new Error(`unknown field "${key}"`);
+    // D3-pre forward-compatibility: ignore unknown data sections from newer naru versions with a warning
+    // so older computers keep loading synced packs instead of dropping the whole theme.
+    if (!isRecord(raw[key]) && !Array.isArray(raw[key])) throw new Error(`unknown field "${key}"`);
+    console.warn(`[theme] ignoring unknown top-level section "${key}" in pack "${String(raw.id || folderId || '?')}"`);
+  }
   const { id, name, base, seed, overrides = {}, fonts = {} } = raw;
   if (typeof id !== 'string' || !THEME_ID.test(id)) throw new Error('id must be lower-case letters, digits and "-" (max 40)');
   if (!options.builtin && (BUILTIN_LOOKS as readonly string[]).includes(id)) throw new Error(`id "${id}" is a built-in look`);
@@ -171,6 +200,7 @@ export function validatePack(raw: unknown, folderId?: string, options: { builtin
   const art = checkArt(raw.art);
   const character = checkCharacter(raw.character);
   const words = checkWords(raw.words);
+  const deck = checkDeck(raw.deck);
 
   return {
     id,
@@ -188,6 +218,7 @@ export function validatePack(raw: unknown, folderId?: string, options: { builtin
     art,
     ...(character ? { character } : {}),
     words,
+    ...(deck ? { deck } : {}),
   };
 }
 
@@ -196,11 +227,53 @@ const artFileOf = (value: unknown, where: string): string => {
   return value;
 };
 
+const DECK_KEYS = new Set(['idleBackground', 'stripArt', 'stripArtNight', 'idleTiles', 'stripMode', 'appButtonStyle', 'keyCorners', 'stampStyle', 'nightDark']);
+function checkDeck(raw: unknown): DeckPackSection | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) throw new Error('deck must be an object');
+  const out: DeckPackSection = {};
+  for (const key of Object.keys(raw)) {
+    if (!DECK_KEYS.has(key)) throw new Error(`unknown deck field "${key}"`);
+  }
+  if (raw.idleBackground !== undefined) {
+    if (!['tiles', 'mosaic', 'solid'].includes(String(raw.idleBackground))) throw new Error('deck.idleBackground must be tiles, mosaic or solid');
+    out.idleBackground = raw.idleBackground as DeckPackSection['idleBackground'];
+  }
+  if (raw.stripArt !== undefined) out.stripArt = artFileOf(raw.stripArt, 'deck.stripArt');
+  if (raw.stripArtNight !== undefined) out.stripArtNight = artFileOf(raw.stripArtNight, 'deck.stripArtNight');
+  if (raw.idleTiles !== undefined) {
+    if (!Array.isArray(raw.idleTiles) || raw.idleTiles.length > 4) throw new Error('deck.idleTiles must be an array of at most 4 art files');
+    out.idleTiles = raw.idleTiles.map((item, i) => artFileOf(item, `deck.idleTiles[${i}]`));
+  }
+  if (raw.stripMode !== undefined) {
+    if (!['art', 'count', 'clock'].includes(String(raw.stripMode))) throw new Error('deck.stripMode must be art, count or clock');
+    out.stripMode = raw.stripMode as DeckPackSection['stripMode'];
+  }
+  if (raw.appButtonStyle !== undefined) {
+    if (!['theme-card', 'native'].includes(String(raw.appButtonStyle))) throw new Error('deck.appButtonStyle must be theme-card or native');
+    out.appButtonStyle = raw.appButtonStyle as DeckPackSection['appButtonStyle'];
+  }
+  if (raw.keyCorners !== undefined) {
+    if (!['inherit', 'square', 'soft', 'round'].includes(String(raw.keyCorners))) throw new Error('deck.keyCorners must be inherit, square, soft or round');
+    out.keyCorners = raw.keyCorners as DeckPackSection['keyCorners'];
+  }
+  if (raw.stampStyle !== undefined) {
+    if (!['inherit', 'seal', 'badge'].includes(String(raw.stampStyle))) throw new Error('deck.stampStyle must be inherit, seal or badge');
+    out.stampStyle = raw.stampStyle as DeckPackSection['stampStyle'];
+  }
+  if (raw.nightDark !== undefined) {
+    if (typeof raw.nightDark !== 'boolean') throw new Error('deck.nightDark must be a boolean');
+    out.nightDark = raw.nightDark;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function checkScenes(raw: unknown): Partial<Scenes> {
   if (raw === undefined) return {};
   if (!isRecord(raw)) throw new Error('scenes must be an object');
   const scenes: Partial<Record<string, string>> = {};
   for (const [name, value] of Object.entries(raw)) {
+    if (RETIRED_SCENES.includes(name)) continue; // e.g. `rail` in a pack made before 2026-12-06
     if (!(SCENE_NAMES as string[]).includes(name)) throw new Error(`unknown scene "${name}"`);
     if (!isSceneValue(name as keyof Scenes, value)) throw new Error(`scenes.${name}: "${String(value)}" is not one of its choices`);
     scenes[name] = value as string;
@@ -325,10 +398,11 @@ export function listPacks(dir = themesDir()): PackListing {
     return listing; // no themes folder yet: the built-in looks and the shipped packs
   }
   for (const entry of folders) {
-    if (!entry.isDirectory() || !THEME_ID.test(entry.name)) continue;
+    // A shipped id there is a leftover copy (packFolder); the shipped pack itself is added below.
+    if (!entry.isDirectory() || !THEME_ID.test(entry.name) || isShippedPackId(entry.name)) continue;
     try {
       const pack = readPack(entry.name, dir);
-      listing.packs.push(summarize(pack, isShippedPackId(entry.name)));
+      listing.packs.push(summarize(pack));
     } catch (error) {
       listing.problems.push({ folder: entry.name, reason: error instanceof Error ? error.message : String(error) });
     }
@@ -339,13 +413,13 @@ export function listPacks(dir = themesDir()): PackListing {
 
 export function readPack(id: string, dir = themesDir()): ThemePack {
   if (!THEME_ID.test(id)) throw new Error('bad theme id');
+  const shipped = SHIPPED_PACKS.find((raw) => raw.id === id);
+  if (shipped) return validatePack(shipped); // never a leftover copy in the themes folder (packFolder)
   const file = path.join(dir, id, 'theme.json');
   let text: string;
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch {
-    const shipped = SHIPPED_PACKS.find((raw) => raw.id === id);
-    if (shipped) return validatePack(shipped);
     throw new Error('no theme.json');
   }
   if (text.length > 256 * 1024) throw new Error('theme.json is larger than 256 KB');

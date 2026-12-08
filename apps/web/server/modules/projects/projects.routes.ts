@@ -133,6 +133,9 @@ router.post(
     void import('@/modules/providers/index.js').then((providers) => {
       providers.watchRegisteredProject(projectCreationResult.project.path);
     }).catch(() => undefined);
+    void import('@/modules/github/index.js').then((github) => {
+      void github.githubReposService.rememberDefaultWorkspaceDir(path.dirname(projectCreationResult.project.path));
+    }).catch(() => undefined);
 
     res.json({
       success: true,

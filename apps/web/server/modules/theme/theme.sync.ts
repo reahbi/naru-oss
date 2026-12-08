@@ -41,6 +41,10 @@ export function packFilePaths(pack: ThemePack, raw: Record<string, unknown>): st
   // The app icon's own mark (2026-12-01: left out, so other computers made no theme icon).
   const icon = raw.icon as { mark?: { file?: unknown; small?: unknown } | string } | undefined;
   if (icon?.mark && typeof icon.mark === 'object') { add(icon.mark.file); add(icon.mark.small); }
+  // Optional deck-specific pictures (deck-universal §5.2: stripArt, stripArtNight, idleTiles).
+  add(pack.deck?.stripArt);
+  add(pack.deck?.stripArtNight);
+  for (const tile of pack.deck?.idleTiles ?? []) add(tile);
   return [...files];
 }
 

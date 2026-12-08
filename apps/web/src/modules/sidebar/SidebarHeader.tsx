@@ -127,7 +127,7 @@ export default function SidebarHeader({
           <LogoBlock t={t} onGoHome={onGoHome} />
 
           <div className="flex flex-shrink-0 items-center gap-0.5">
-            {/* naru (2026-11-27): in the desktop app, the computer button in place of its rail. */}
+            {/* naru (2026-11-27): in the desktop app, the computer button (the way between computers). */}
             <ComputerSwitcher t={t} compact />
             {/* naru (M11 W6): "예약 n" — every schedule on every computer. */}
             <SchedulesButton />

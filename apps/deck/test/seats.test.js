@@ -36,3 +36,8 @@ test('more than 8: 7 seats + "+N", and pages through the rest', () => {
   const page1 = assignSeats(page0.seats, rows, { page: 1 });
   assert.deepEqual(page1.seats.filter(Boolean), rows.slice(7).map(keyOf));
 });
+
+test('rank recent (§20.1): latest finished first whatever the state, working ones after', () => {
+  const rows = [row('a', 'seen', 5), row('b', 'run', 3), row('c', 'new', 20), row('d', 'wait', 2), row('e', 'wait', 9), row('f', 'stop', 1), row('g', 'run', 1)];
+  assert.deepEqual(rank(rows, 'recent').map((r) => r.sessionId), ['f', 'd', 'a', 'e', 'c', 'g', 'b']);
+});

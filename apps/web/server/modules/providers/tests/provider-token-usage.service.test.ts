@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -60,6 +60,8 @@ test('token usage lookup requires only the app-facing session id for Claude', as
     assert.deepEqual(await service.getSessionTokenUsage('app-session'), {
       used: 155,
       total: 180_000,
+      // Claude Code keeps 33K free below the window before it compacts.
+      autoCompactAt: 147_000,
       inputTokens: 125,
       outputTokens: 30,
       cacheReadTokens: 20,
@@ -105,11 +107,14 @@ test('Codex token usage uses the latest token_count snapshot', async () => {
         provider: 'codex',
         jsonl_path: sessionFilePath,
       }),
+      getHomeDirectory: () => tempDirectory,
     });
 
     assert.deepEqual(await service.getSessionTokenUsage('app-session'), {
       used: 49,
       total: 250_000,
+      // 250K is the window less Codex's 5% headroom (263,158); it compacts at 90% of that.
+      autoCompactAt: 236_842,
       inputTokens: 40,
       outputTokens: 9,
       breakdown: { input: 40, output: 9 },
@@ -203,6 +208,7 @@ test('the Claude summarizer reads the newest assistant turn, not the whole conve
   assert.deepEqual(summarizeClaudeTokenUsage(entries, '200000'), {
     used: 4183,
     total: 200_000,
+    autoCompactAt: 167_000,
     inputTokens: 4103,
     outputTokens: 80,
     cacheReadTokens: 4000,
@@ -311,6 +317,47 @@ test('Claude token usage falls back to the whole file when the tail has no usage
   }
 });
 
+test('Codex token usage reads the context now, not the bill, and its configured compaction limit', async () => {
+  const tempDirectory = await mkdtemp(path.join(tmpdir(), 'provider-token-usage-codex-last-'));
+  const sessionFilePath = path.join(tempDirectory, 'rollout-provider-session.jsonl');
+
+  try {
+    await mkdir(path.join(tempDirectory, '.codex'), { recursive: true });
+    await writeFile(path.join(tempDirectory, '.codex', 'config.toml'), 'model_auto_compact_token_limit = 800_000\n');
+    await writeFile(path.join(tempDirectory, '.codex', 'models_cache.json'), JSON.stringify({
+      models: [{ slug: 'gpt-test', context_window: 272_000, max_context_window: 872_000, effective_context_window_percent: 95 }],
+    }));
+    await writeFile(sessionFilePath, [
+      JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-test' } }),
+      JSON.stringify({
+        type: 'event_msg',
+        payload: {
+          type: 'token_count',
+          info: {
+            // A long session's bill dwarfs what the context holds now.
+            total_token_usage: { input_tokens: 900_000, output_tokens: 9_000, total_tokens: 909_000 },
+            last_token_usage: { input_tokens: 120_000, output_tokens: 500, total_tokens: 120_500 },
+            model_context_window: 828_400,
+          },
+        },
+      }),
+    ].join('\n'));
+
+    const service = createProviderTokenUsageService({
+      getSessionById: () => createSessionRow({ provider: 'codex', jsonl_path: sessionFilePath }),
+      getHomeDirectory: () => tempDirectory,
+    });
+
+    const usage = await service.getSessionTokenUsage('app-session');
+    assert.equal(usage.used, 120_500);
+    assert.equal(usage.total, 828_400);
+    // 828,400 is 95% of 872,000; 90% of that (784,800) is below the configured 800K.
+    assert.equal(usage.autoCompactAt, 784_800);
+  } finally {
+    await rm(tempDirectory, { recursive: true, force: true });
+  }
+});
+
 test('Codex token usage reads only the tail of a large rollout', async () => {
   const tempDirectory = await mkdtemp(path.join(tmpdir(), 'provider-token-usage-codex-tail-'));
   const sessionFilePath = path.join(tempDirectory, 'rollout-provider-session.jsonl');
@@ -333,11 +380,13 @@ test('Codex token usage reads only the tail of a large rollout', async () => {
     const service = createProviderTokenUsageService({
       getSessionById: () => createSessionRow({ provider: 'codex', jsonl_path: sessionFilePath }),
       readTextFile: () => { throw new Error('full read must not happen when the tail has usage'); },
+      getHomeDirectory: () => tempDirectory,
     });
 
     assert.deepEqual(await service.getSessionTokenUsage('app-session'), {
       used: 29,
       total: 150_000,
+      autoCompactAt: 142_105,
       inputTokens: 21,
       outputTokens: 8,
       breakdown: { input: 21, output: 8 },
@@ -424,6 +473,8 @@ test('Gemini token usage reads latest agy PLANNER_RESPONSE top-level tokens and 
     assert.deepEqual(await service.getSessionTokenUsage('app-session'), {
       used: 493_775,
       total: 1_000_000,
+      autoCompactAt: 512_000,
+      autoCompactEstimated: true,
       inputTokens: 493_074,
       outputTokens: 701,
       cacheReadTokens: 487_935,
@@ -470,6 +521,8 @@ test('Gemini token usage prefers remembered ACP context window and falls back to
     assert.deepEqual(await service.getSessionTokenUsage('app-session'), {
       used: 21_500,
       total: 1_048_576,
+      autoCompactAt: 512_000,
+      autoCompactEstimated: true,
       inputTokens: 21_200,
       outputTokens: 300,
       cacheReadTokens: 20_000,
@@ -505,6 +558,8 @@ test('Gemini token usage keeps legacy tokens/stats compatibility and uses model 
     assert.deepEqual(await service.getSessionTokenUsage('app-session'), {
       used: 10_500,
       total: 200_000,
+      autoCompactAt: 200_000,
+      autoCompactEstimated: true,
       inputTokens: 10_000,
       outputTokens: 500,
       breakdown: { input: 10_000, output: 500 },

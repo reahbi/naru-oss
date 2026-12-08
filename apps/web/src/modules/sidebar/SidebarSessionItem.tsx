@@ -11,7 +11,7 @@ import { useCompactSidebar } from '@/modules/sidebar/hooks/useCompactSidebar';
 import { useProviderSessionIdCopy } from '@/modules/sidebar/hooks/useProviderSessionIdCopy';
 import SessionOptions from '@/modules/sidebar/SessionOptions';
 import { SessionCardMark } from '@/modules/kanban';
-import SessionFlowLineText from '@/modules/sidebar/SessionFlowLineText';
+import SessionFlowLineText, { hasSessionFlowLine } from '@/modules/sidebar/SessionFlowLineText';
 
 type SidebarSessionItemProps = {
   project: Project;
@@ -104,15 +104,13 @@ function SidebarSessionItem({
   // (agy cannot); all three get the merge procedure in naru's shared instructions.
   const canForkToWorktree = Boolean(project.isGitRoot) && !project.worktreeOf && (session.__provider === 'claude' || session.__provider === 'codex');
   const showAttentionIndicator = needsAttention && !isSelected;
-  // Background work takes the recent-activity dot's place: the session is
-  // still doing something, which says more than that it was touched lately.
-  const showBackgroundIndicator = !showAttentionIndicator && hasBackgroundWork;
-  const showRecentIndicator = !showAttentionIndicator && !showBackgroundIndicator && !isProcessing && sessionView.isActive;
+  // Background work is shown in the right-hand status slot (replacing the idle age)
+  // so it never clips against the rail scroll container or looks finished.
+  const showRecentIndicator = !showAttentionIndicator && !hasBackgroundWork && !isProcessing && sessionView.isActive;
   const indicatorLabel = showAttentionIndicator
     ? t('tooltips.attentionRequiredIndicator', { defaultValue: 'Session needs attention' })
-    : showBackgroundIndicator
-      ? t('tooltips.backgroundWorkIndicator', { defaultValue: 'Background work running' })
-      : t('tooltips.activeSessionIndicator');
+    : t('tooltips.activeSessionIndicator');
+  const backgroundWorkLabel = t('tooltips.backgroundWorkIndicator', { defaultValue: 'Background work running' });
   const providerLabel = PROVIDER_LABELS[session.__provider];
   const rowWorkTree = !hideWorkTree && session.__provider === 'claude' ? session.workTree ?? null : null;
   // Three controls instead of two on hover: the age steps out and the title gives way to all of them.
@@ -121,10 +119,23 @@ function SidebarSessionItem({
   const flowKind = (session.flow as { lineKind?: string } | undefined)?.lineKind;
   const keepFlowLine = !quietFlow
     || isProcessing
+    || hasBackgroundWork
     || flowKind === 'running' || flowKind === 'decide' || flowKind === 'scheduled'
     || Boolean(rowWorkTree);
+  const hasVisibleFlowContent = hasSessionFlowLine(session.flow, currentTime, t) || Boolean(hideWorkTree ? null : session.workTree);
   const flowLineElement = keepFlowLine
-    ? <SessionFlowLineText flow={session.flow} workTree={hideWorkTree ? null : session.workTree} currentTime={currentTime} t={t} />
+    ? hasVisibleFlowContent
+      ? <SessionFlowLineText flow={session.flow} workTree={hideWorkTree ? null : session.workTree} currentTime={currentTime} t={t} />
+      : hasBackgroundWork
+        ? (
+          <div
+            data-naru="session-background-line"
+            className="mt-0.5 truncate text-[12.5px] leading-4 text-purple-600 dark:text-purple-400"
+          >
+            {backgroundWorkLabel}
+          </div>
+        )
+        : null
     : null;
   // With its line hidden, the row's tooltip carries it.
   const hiddenLine = !keepFlowLine ? (session.flow as { line?: string | null } | undefined)?.line : null;
@@ -202,9 +213,16 @@ function SidebarSessionItem({
 
   return (
     <div className="group relative">
-      {(showAttentionIndicator || showBackgroundIndicator || showRecentIndicator) && (
+      {(showAttentionIndicator || showRecentIndicator) && (
         // naru: on the flat desktop row the dot belongs to the title line, not beside the summary.
-        <div className={cn('absolute left-0 -translate-x-1 -translate-y-1/2 transform', isCompact ? 'top-1/2' : 'top-[1.125rem]')}>
+        // In the rail panel there is no left tree gutter, so keep the dot inside the row edge.
+        <div
+          className={cn(
+            'absolute -translate-y-1/2 transform',
+            quietFlow ? 'left-0.5' : 'left-0 -translate-x-1',
+            isCompact ? 'top-1/2' : 'top-[1.125rem]',
+          )}
+        >
           <Tooltip content={indicatorLabel} position="right">
             <div
               role="status"
@@ -213,9 +231,7 @@ function SidebarSessionItem({
                 'h-2 w-2 animate-pulse rounded-full',
                 showAttentionIndicator
                   ? 'bg-amber-500'
-                  : showBackgroundIndicator
-                    ? 'bg-purple-500 dark:bg-purple-400'
-                    : 'naru-running-dot bg-green-500',
+                  : 'naru-running-dot bg-green-500',
               )}
             />
           </Tooltip>
@@ -232,7 +248,7 @@ function SidebarSessionItem({
           className={cn(
             'p-2 mx-3 my-0.5 rounded-md bg-card border active:scale-[0.98] transition-all duration-150 relative',
             isSelected ? 'naru-session-current bg-primary/5 border-primary/20' : '',
-            !isSelected && isProcessing
+            !isSelected && (isProcessing || hasBackgroundWork)
               ? 'border-border/60 bg-muted/20'
               : !isSelected && sessionView.isActive
               ? 'border-green-500/30 bg-green-50/5 dark:bg-green-900/5'
@@ -267,6 +283,22 @@ function SidebarSessionItem({
                     <Tooltip content={t('tooltips.processingSessionIndicator', 'Processing session')} position="top">
                       <span className="flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground">
                         <Loader2 className="h-3 w-3 animate-spin" />
+                      </span>
+                    </Tooltip>
+                  </span>
+                ) : hasBackgroundWork ? (
+                  <span className="ml-auto flex-shrink-0">
+                    <Tooltip content={backgroundWorkLabel} position="top">
+                      <span
+                        data-naru="session-background-badge"
+                        className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-purple-600 dark:text-purple-400"
+                      >
+                        <span
+                          role="status"
+                          aria-label={backgroundWorkLabel}
+                          className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-purple-500 dark:bg-purple-400"
+                        />
+                        <span>{t('sessions.backgroundShort', 'Background')}</span>
                       </span>
                     </Tooltip>
                   </span>
@@ -464,7 +496,7 @@ function SidebarSessionItem({
             // naru: a flat row, and normal wrapping so the line under the title can take its two lines.
             'h-auto w-full justify-start whitespace-normal rounded-md border border-transparent p-2 text-left font-normal transition-all duration-150',
             isSelected ? 'naru-session-current bg-primary/5' : 'hover:bg-accent/50',
-            !isSelected && isProcessing && 'bg-muted/20',
+            !isSelected && (isProcessing || hasBackgroundWork) && 'bg-muted/20',
             isChecked && 'border-primary/40 bg-primary/10',
           )}
           // Left-click keeps in-app navigation; Ctrl/Cmd/middle-click use the
@@ -524,6 +556,28 @@ function SidebarSessionItem({
                     <Tooltip content={t('tooltips.processingSessionIndicator', 'Processing session')} position="top">
                       <span className="flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground">
                         <Loader2 className="h-3 w-3 animate-spin" />
+                      </span>
+                    </Tooltip>
+                  </span>
+                ) : hasBackgroundWork ? (
+                  <span
+                    className={cn(
+                      'ml-auto flex-shrink-0 transition-opacity duration-200',
+                      isEditing ? 'opacity-0' : !isSelecting && 'group-hover:opacity-0',
+                      offersWorktreePlus && 'group-hover:hidden',
+                    )}
+                  >
+                    <Tooltip content={backgroundWorkLabel} position="top">
+                      <span
+                        data-naru="session-background-badge"
+                        className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-purple-600 dark:text-purple-400"
+                      >
+                        <span
+                          role="status"
+                          aria-label={backgroundWorkLabel}
+                          className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-purple-500 dark:bg-purple-400"
+                        />
+                        <span>{t('sessions.backgroundShort', 'Background')}</span>
                       </span>
                     </Tooltip>
                   </span>

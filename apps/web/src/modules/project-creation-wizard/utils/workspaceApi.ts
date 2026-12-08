@@ -50,6 +50,7 @@ type CloneWorkspaceParams = {
   tokenMode: TokenMode;
   selectedGithubToken: string;
   newGithubToken: string;
+  useConnectedGithub?: boolean;
 };
 
 type CloneProgressHandlers = {
@@ -157,12 +158,14 @@ const startClone = async ({
   tokenMode,
   selectedGithubToken,
   newGithubToken,
+  useConnectedGithub,
 }: CloneWorkspaceParams) => {
   const response = await api.startProjectClone({
     path: workspacePath.trim(),
     githubUrl: githubUrl.trim(),
     githubTokenId: tokenMode === 'stored' && selectedGithubToken ? Number(selectedGithubToken) : null,
     newGithubToken: tokenMode === 'new' ? newGithubToken.trim() : null,
+    ...(useConnectedGithub ? { useConnectedGithub: true } : {}),
   });
   const data = await parseJson<StartCloneResponse>(response);
 

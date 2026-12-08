@@ -3,6 +3,7 @@ import webPush from 'web-push';
 import { notificationPreferencesDb, pushSubscriptionsDb, sessionsDb } from '@/modules/database/index.js';
 import { sendDesktopNotification as sendDesktopNotificationToClients } from '@/modules/notifications/services/desktop-notification-clients.service.js';
 import { createSnoozeToken } from '@/modules/notification-snooze/notification-snooze.service.js';
+import { isRealPhoneDeviceId, isTestSession } from '@/modules/devices/test-device.js';
 import { resolveUserLanguage } from '@/modules/user/user-language.js';
 import { tr } from '@/shared/i18n/index.js';
 
@@ -258,7 +259,10 @@ const notificationChannels = [
   {
     id: 'desktop',
     isEnabled: (preferences) => Boolean(preferences?.channels?.desktop),
-    send: ({ userId, payload, desktopPlatforms }) => sendDesktopNotificationToClients(userId, payload, { platforms: desktopPlatforms })
+    send: ({ userId, payload, desktopPlatforms, testOnly }) => sendDesktopNotificationToClients(userId, payload, {
+      platforms: desktopPlatforms,
+      ...(testOnly ? { endpointFilter: (endpointId) => !isRealPhoneDeviceId(endpointId) } : {}),
+    })
   }
 ];
 
@@ -281,12 +285,15 @@ function describeResult(result) {
 
 function sendThroughChannels({ userId, event, payload, preferences, channels = null, desktopPlatforms = null, errorLabel = 'send' }) {
   const sends = [];
+  // naru phone-isolation: a test session's notification skips the real phones in the device list (android endpoint
+  // id = device id). Desktop endpoints, web push and the test phone still get it; real sessions notify everyone.
+  const testOnly = isTestSession(payload?.data?.sessionId);
   for (const channel of notificationChannels) {
     if (!channel.isEnabled(preferences) || (channels && !channels.includes(channel.id))) {
       continue;
     }
     sends.push(
-      Promise.resolve(channel.send({ userId, event, payload, desktopPlatforms }))
+      Promise.resolve(channel.send({ userId, event, payload, desktopPlatforms, testOnly }))
         .then((result) => `${channel.id}=${describeResult(result)}`)
         .catch((err) => {
           console.error(`Notification channel "${channel.id}" ${errorLabel} error:`, err);

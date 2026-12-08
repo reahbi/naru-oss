@@ -302,6 +302,7 @@ export const api = {
     githubUrl: string;
     githubTokenId: number | null;
     newGithubToken: string | null;
+    useConnectedGithub?: boolean;
   }) => post('/api/projects/clone', cloneRequest),
   // EventSource cannot send an Authorization header, so the token rides along as
   // a query parameter on the streaming endpoints below.
@@ -401,6 +402,45 @@ export const api = {
     get(`/api/file-tree/browse-filesystem${query({ path: dirPath })}`),
 
   createFolder: (folderPath: string) => post('/api/file-tree/create-folder', { path: folderPath }),
+
+  // naru (specs/git-project-add.md): per-computer GitHub auth, repo listing, Git project creation and remote linking.
+  github: {
+    status: () => get('/api/github/status'),
+    startDeviceLogin: () => post('/api/github/auth/device/start', {}),
+    deviceLoginStatus: (loginId: string) =>
+      get(`/api/github/auth/device/status${query({ loginId })}`),
+    cancelDeviceLogin: (loginId: string) =>
+      post('/api/github/auth/device/cancel', { loginId }),
+    connectToken: (token: string, name?: string) =>
+      post('/api/github/auth/token', { token, ...(name ? { name } : {}) }),
+    logout: () => post('/api/github/auth/logout', {}),
+    installTools: (tools?: Array<'git' | 'gh'>) =>
+      post('/api/github/install-tools', tools ? { tools } : {}),
+    installToolsStatus: (jobId: string) =>
+      get(`/api/github/install-tools/status${query({ jobId })}`),
+    repos: (q = '', limit = 50) =>
+      get(`/api/github/repos${query({ q: q || undefined, limit })}`),
+    localRepos: () => get('/api/github/local-repos'),
+    createProject: (payload: {
+      parentPath?: string;
+      name: string;
+      gitInit?: boolean;
+      createRemote?: boolean;
+      visibility?: 'private' | 'public';
+      description?: string;
+      initialCommit?: boolean;
+    }) => post('/api/github/create-project', payload),
+    linkRemote: (payload: {
+      projectId: string;
+      mode: 'create' | 'existing';
+      repoName?: string;
+      visibility?: 'private' | 'public';
+      description?: string;
+      remoteUrl?: string;
+      push?: boolean;
+      overwrite?: boolean;
+    }) => post('/api/github/link-remote', payload),
+  },
 
   // Git endpoints. The `project` param carries the DB projectId post-migration.
   git: {

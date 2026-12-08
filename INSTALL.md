@@ -47,7 +47,7 @@ Follow these steps when the user asks you to install naru according to `INSTALL.
    ```powershell
    powershell.exe -ExecutionPolicy Bypass -File scripts/install-windows.ps1
    ```
-   - Includes CPU-only local dictation (`-SkipVoice` to skip), optional Aside (`-SkipAside`), desktop app installer (`-SkipDesktop`), health check, and opening naru.
+   - Includes CPU-only local dictation (`-SkipVoice` to skip), optional Aside connection if already installed (`-SkipAside`), desktop app installer (`-SkipDesktop`), health check, and opening naru. Aside is never forced open — mention it only if the user asks for their own signed-in browser.
 4. **First launch:** Naru opens at `http://localhost:3001` directly to **AI connection check** without needing a password (Git identity can be skipped). Password lock can be enabled later under **Settings › Security**.
 5. **Verify:** `node scripts/naru-doctor.mjs` — done once there are no `✗` items.
 
@@ -63,3 +63,6 @@ Follow these steps when the user asks you to install naru according to `INSTALL.
 After first-launch setup finishes, ask: "Right now naru only runs on this computer. To use it from your phone or other computers, we can connect your own devices privately with Tailscale (free). Would you like to set that up now?"
 - If **No**: let them know they can open **[Add a computer]** from the top-left computer button anytime.
 - If **Yes**: install Tailscale (`winget install --id Tailscale.Tailscale -e --accept-source-agreements --accept-package-agreements` on Windows, `brew install --cask tailscale-app` on Mac), ask the user to open Tailscale and sign in (same account on every device), then have them either tell naru "Open this computer for my other devices" or click **[Open this computer to my devices]** under **[Add a computer] › Do it yourself**. Never use `tailscale funnel`.
+
+## Optional hardware (Stream Deck / Mirabox)
+Do **not** ask about Stream Deck / Mirabox during first-time setup unless the user mentions having one. If they do, they can set it up anytime in **Settings › Computer › Deck**, by saying `"Set up my deck"` inside naru, or by running `scripts/install-deck-mac.sh` / `scripts/install-deck-windows.ps1`.

@@ -47,7 +47,7 @@ build_whisperd() {
 
 write_run_script() {
   mkdir -p "$(dirname "$RUN")" "$LOGS" "$APP"
-  cp "$REPO/scripts/voice/naru_voice_server.py" "$REPO/scripts/voice/qwen3_tts.py" "$APP/"
+  cp "$REPO/scripts/voice/naru_voice_server.py" "$REPO/scripts/voice/qwen3_tts.py" "$REPO/scripts/voice/supertonic_tts.py" "$APP/"
   build_whisperd
   cat > "$RUN" <<RUNSH
 #!/bin/bash

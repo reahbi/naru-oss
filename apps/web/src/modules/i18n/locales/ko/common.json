@@ -201,6 +201,67 @@
       "pathPlaceholderWindows": "예: C:\\Users\\나\\Documents\\가계부",
       "githubToggle": "인터넷의 저장소에서 가져오기 (GitHub, 개발자용)"
     },
+    "modes": {
+      "github": "GitHub에서 불러오기",
+      "create": "새로 만들기",
+      "existing": "이미 있는 폴더"
+    },
+    "githubTab": {
+      "saveInLabel": "받을 위치",
+      "searchPlaceholder": "저장소 이름이나 설명으로 검색…",
+      "loadingRepos": "GitHub 저장소 목록을 불러오는 중…",
+      "emptyRepos": "조건에 맞는 저장소가 없어요.",
+      "privateBadge": "비공개",
+      "publicBadge": "공개",
+      "registeredBadge": "등록됨",
+      "localFolderBadge": "이미 폴더 있음",
+      "cloneButton": "가져오기",
+      "connectLocalButton": "바로 연결",
+      "directUrlToggle": "주소로 직접 가져오기 (URL · SSH · 다른 Git 서버)"
+    },
+    "createTab": {
+      "nameLabel": "프로젝트 이름",
+      "namePlaceholder": "예: my-new-app",
+      "parentLabel": "만들 위치",
+      "pathPreview": "만들어질 폴더: {{path}}",
+      "gitInitLabel": "Git 저장소로 시작하기 (git init)",
+      "createRemoteLabel": "GitHub에 새 저장소도 함께 만들기",
+      "createRemoteNeedLogin": "GitHub를 연결하면 새 저장소까지 한 번에 만들 수 있어요.",
+      "visibilityLabel": "공개 범위",
+      "privateOption": "비공개 (Private)",
+      "publicOption": "공개 (Public)",
+      "descriptionPlaceholder": "설명 (선택)",
+      "submitButton": "새 프로젝트 만들기",
+      "creatingButton": "만드는 중…"
+    },
+    "existingTab": {
+      "localGitTitle": "이 컴퓨터의 Git 저장소",
+      "localGitHelp": "작업 폴더에서 찾은 아직 등록 안 된 Git 저장소예요. 누르면 바로 선택돼요.",
+      "submitButton": "폴더 추가",
+      "addingButton": "추가하는 중…"
+    },
+    "githubConnect": {
+      "title": "GitHub 계정",
+      "checking": "GitHub 연결 상태를 확인하는 중…",
+      "connectedWithGh": "GitHub CLI 연결됨",
+      "connectedWithToken": "토큰 연결됨",
+      "notConnectedDesc": "이 컴퓨터에 GitHub를 연결하면 내 저장소를 바로 불러오고 새 Git 프로젝트도 한 번에 만들 수 있어요.",
+      "connectButton": "GitHub 간편 연결",
+      "installAndConnectButton": "한 번에 설치하고 연결",
+      "installingTools": "필요한 도구를 설치하는 중…",
+      "toolsMissingDesc": "이 컴퓨터에 필요한 도구({{tools}})가 아직 없어요. 버튼 한 번으로 설치하고 GitHub 로그인까지 이어서 끝낼 수 있어요.",
+      "connectingButton": "코드 받는 중…",
+      "codePrompt": "아래 코드를 복사해 GitHub 페이지에서 승인해 주세요.",
+      "copyCode": "코드 복사",
+      "copiedCode": "복사됨",
+      "openGithub": "GitHub에서 승인하기",
+      "waitingApproval": "승인을 기다리는 중…",
+      "ghMissingHint": "이 컴퓨터에 GitHub CLI(gh)가 없어요. 아래 명령으로 설치하거나 토큰으로 바로 연결할 수 있어요.",
+      "tokenToggle": "토큰으로 직접 연결",
+      "tokenPlaceholder": "ghp_… 또는 github_pat_…",
+      "tokenConnectButton": "토큰 연결",
+      "disconnectButton": "연결 해제"
+    },
     "step3": {
       "reviewConfig": "이 폴더로 시작할까요?",
       "existingWorkspace": "기존 워크스페이스",
@@ -366,7 +427,9 @@
     "noSubfolders": "하위 폴더가 없습니다",
     "select": "선택",
     "pathLabel": "경로:",
-    "useThisFolder": "이 폴더 사용"
+    "useThisFolder": "이 폴더 사용",
+    "gitBadge": "Git",
+    "registeredBadge": "등록됨"
   },
   "misc": {
     "errorTitle": "문제가 발생했습니다",

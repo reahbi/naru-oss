@@ -1,4 +1,4 @@
-// naru desktop: the rail page talks to the main process only through IPC
+// naru desktop: the frame page talks to the main process only through IPC
 // (a file:// page would send Origin: null and be refused by the servers).
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -10,11 +10,8 @@ contextBridge.exposeInMainWorld('naru', {
     return () => ipcRenderer.removeListener('naru:state', listener);
   },
   select: (hostId) => ipcRenderer.invoke('naru:select', hostId),
-  showAdd: (show) => ipcRenderer.invoke('naru:show-add', show),
-  add: (address) => ipcRenderer.invoke('naru:add', address),
-  hostMenu: (hostId) => ipcRenderer.invoke('naru:host-menu', hostId),
+  retry: () => ipcRenderer.invoke('naru:retry'),
+  panel: (show) => ipcRenderer.invoke('naru:panel', show),
   onRenameStart: (callback) => ipcRenderer.on('naru:rename-start', (_event, target) => callback(target)),
-  onOpenAdd: (callback) => ipcRenderer.on('naru:open-add', () => callback()),
   renameSeal: (hostId, value) => ipcRenderer.invoke('naru:rename-seal', hostId, value),
-  reconnectTsNet: () => ipcRenderer.invoke('naru:reconnect-tsnet'),
 });

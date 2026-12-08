@@ -7,7 +7,8 @@ import { sessionsDb } from '@/modules/database/index.js';
 import { recordTurnStop } from '@/modules/flow/work-log.service.js';
 import { providerModelsService, sessionsService } from '@/modules/providers/index.js';
 import { chatRunRegistry } from '@/modules/websocket/services/chat-run-registry.service.js';
-import { connectedClients, WS_OPEN_STATE } from '@/modules/websocket/services/websocket-state.service.js';
+import { clientDevices, connectedClients, WS_OPEN_STATE } from '@/modules/websocket/services/websocket-state.service.js';
+import { isTestDeviceId, isTestSession, TEST_DEVICE_CODE, TEST_DEVICE_MESSAGE } from '@/modules/devices/test-device.js';
 import {
   getGlobalImageAssetsDir,
   isImageAttachmentDescriptor,
@@ -25,6 +26,7 @@ import type {
 } from '@/shared/types.js';
 import { createNormalizedMessage, parseIncomingJsonObject } from '@/shared/utils.js';
 import { attachChatFederation, relayChatFrame } from '@/modules/hub/hub.chat.js';
+import { recordAutoCompactOverrideFromTurn } from '@/modules/providers/services/auto-compact-limit.js';
 
 /**
  * Trust boundary for client-supplied image attachments: chat.send options come
@@ -773,6 +775,9 @@ async function dispatchRun(
   if (typeof clientOptions.effort === 'string' && clientOptions.effort.trim()) {
     providerModelsService.setSessionEffort(provider, sessionId, clientOptions.effort);
   }
+  // naru (2026-12-07): the compaction point picked in the context meter's panel, kept on this
+  // computer so turns from the phone or the server compact at the same point.
+  recordAutoCompactOverrideFromTurn(provider, clientOptions);
 
   const { attachments: uniqueAttachments, images, files } = resolveVerifiedAttachments(clientOptions);
 
@@ -1121,6 +1126,42 @@ function handlePermissionResponse(data: AnyRecord, dependencies: ChatWebSocketDe
   });
 }
 
+/** Frames that change a session (naru phone-isolation): a test phone may send them only for test sessions. */
+const SESSION_WRITE_FRAMES = new Set(['chat.send', 'chat.steer', 'chat.edit-send', 'chat.abort', 'chat.stop-task', 'chat.permission-response']);
+
+/** The session a pending tool approval belongs to (running runs on this computer), or null. */
+function sessionOfApproval(requestId: string, dependencies: ChatWebSocketDependencies): string | null {
+  for (const run of chatRunRegistry.listRunningRuns()) {
+    const pending = dependencies.runtime.getPendingApprovalsForSession(run.sessionId) as Array<{ requestId?: string }>;
+    if (pending.some((entry) => entry?.requestId === requestId)) return run.sessionId;
+  }
+  return null;
+}
+
+/**
+ * naru phone-isolation (2026-12-03 Note20's drive screen sent a test sentence into the session the user had just
+ * used on S24, and it ran for 76s): a test phone (modules/devices/test-device.ts) changes only test sessions. Refuses
+ * with a `protocol_error` the phone already shows (`requestType` marks its pending message as failed) and returns true.
+ * Runs before the hub relay, so sessions on other computers are covered too.
+ */
+export function refuseTestDeviceWrite(
+  ws: WebSocket,
+  deviceId: string | null,
+  data: AnyRecord,
+  dependencies: ChatWebSocketDependencies,
+): boolean {
+  const type = typeof data.type === 'string' ? data.type : '';
+  if (!deviceId || !SESSION_WRITE_FRAMES.has(type) || !isTestDeviceId(deviceId)) return false;
+  const sessionId = type === 'chat.permission-response'
+    ? (typeof data.sessionId === 'string' && data.sessionId ? data.sessionId : sessionOfApproval(String(data.requestId ?? ''), dependencies))
+    : readRequiredSessionId(data);
+  if (sessionId && isTestSession(sessionId)) return false;
+  console.log(`[Chat] test phone ${deviceId}: refused ${type} on real session ${sessionId ?? '(unknown)'}`);
+  const requestType = type === 'chat.send' || type === 'chat.steer' || type === 'chat.edit-send' ? type : undefined;
+  sendProtocolError(ws, TEST_DEVICE_CODE, TEST_DEVICE_MESSAGE, sessionId ?? undefined, requestType);
+  return true;
+}
+
 /**
  * Handles authenticated chat websocket messages used by the main chat panel.
  *
@@ -1220,6 +1261,10 @@ export function handleChatConnection(
   attachChatFederation(ws);
 
   const userId = readRequestUserId(request);
+  // naru phone-isolation: the device token's device (none for old tokens and the web)
+  const rawDeviceId = (request?.user as { deviceId?: unknown } | undefined)?.deviceId;
+  const deviceId = typeof rawDeviceId === 'string' && rawDeviceId ? rawDeviceId : null;
+  clientDevices.set(ws, deviceId);
 
   ws.on('message', async (rawMessage) => {
     try {
@@ -1229,6 +1274,9 @@ export function handleChatConnection(
       }
 
       const data = parsed as AnyRecord;
+      if (refuseTestDeviceWrite(ws, deviceId, data, dependencies)) {
+        return;
+      }
       // naru (M7): frames about another computer's session go there through the hub.
       if (await relayChatFrame(ws, data)) {
         return;

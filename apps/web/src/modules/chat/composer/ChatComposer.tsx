@@ -248,7 +248,7 @@ export default function ChatComposer({
   isTextareaExpanded,
   sendByCtrlEnter,
 }: ChatComposerProps) {
-  // naru (landing review): the simple look leaves out the token meter.
+  // naru (landing review): the simple look leaves out the commands list (the context meter stays).
   const simpleMode = useUiPreferenceOr('simpleMode', false);
   const activeAccountPool = useMemo(
     () => planUsageOverview?.find((item) => item.provider === activeProvider)?.accountPool ?? null,
@@ -697,7 +697,14 @@ export default function ChatComposer({
               />
             )}
 
-            {!simpleMode && <TokenUsageSummary usage={tokenBudget} onClick={onShowTokenUsage} />}
+            {/* naru: the context meter stays in the simple look too — every AI and every user needs it. */}
+            <TokenUsageSummary
+              usage={tokenBudget}
+              provider={activeProvider}
+              model={model}
+              modelLabel={availableModelOptions.find((option) => option.value === model)?.label ?? model}
+              onClick={onShowTokenUsage}
+            />
 
             {/* naru (landing journey): the commands list is a developer tool; "/" in the box still opens it. */}
             {!simpleMode && <PromptInputButton

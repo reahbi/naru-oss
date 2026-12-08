@@ -27,6 +27,7 @@ rich==15.0.0
 safetensors==0.8.0
 scipy==1.17.1
 sentencepiece==0.2.2
+supertonic
 shellingham==1.5.4
 sounddevice==0.5.6
 soundfile==0.14.0

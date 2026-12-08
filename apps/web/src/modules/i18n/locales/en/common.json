@@ -201,6 +201,67 @@
       "pathPlaceholderWindows": "e.g. C:\\Users\\me\\Documents\\budget",
       "githubToggle": "Copy a repository from the internet (GitHub, for developers)"
     },
+    "modes": {
+      "github": "From GitHub",
+      "create": "Create new",
+      "existing": "Existing folder"
+    },
+    "githubTab": {
+      "saveInLabel": "Clone into",
+      "searchPlaceholder": "Search repositories by name or description…",
+      "loadingRepos": "Loading GitHub repositories…",
+      "emptyRepos": "No matching repositories found.",
+      "privateBadge": "Private",
+      "publicBadge": "Public",
+      "registeredBadge": "Added",
+      "localFolderBadge": "On disk",
+      "cloneButton": "Clone",
+      "connectLocalButton": "Link folder",
+      "directUrlToggle": "Clone by URL directly (HTTPS · SSH · other Git hosts)"
+    },
+    "createTab": {
+      "nameLabel": "Project name",
+      "namePlaceholder": "e.g. my-new-app",
+      "parentLabel": "Parent folder",
+      "pathPreview": "Folder to create: {{path}}",
+      "gitInitLabel": "Initialize Git repository (git init)",
+      "createRemoteLabel": "Also create a new GitHub repository",
+      "createRemoteNeedLogin": "Connect GitHub to create and link a remote repository in one step.",
+      "visibilityLabel": "Visibility",
+      "privateOption": "Private",
+      "publicOption": "Public",
+      "descriptionPlaceholder": "Description (optional)",
+      "submitButton": "Create project",
+      "creatingButton": "Creating…"
+    },
+    "existingTab": {
+      "localGitTitle": "Git repositories on this computer",
+      "localGitHelp": "Unregistered Git repositories found in your workspace folders. Click one to select it.",
+      "submitButton": "Add folder",
+      "addingButton": "Adding…"
+    },
+    "githubConnect": {
+      "title": "GitHub account",
+      "checking": "Checking GitHub connection…",
+      "connectedWithGh": "Connected via GitHub CLI",
+      "connectedWithToken": "Connected via token",
+      "notConnectedDesc": "Connect GitHub on this computer to browse your repositories and create linked Git projects in one step.",
+      "connectButton": "Connect GitHub",
+      "installAndConnectButton": "Install & Connect",
+      "installingTools": "Installing required tools…",
+      "toolsMissingDesc": "Required tools ({{tools}}) are not installed yet. Click once to install them and sign in to GitHub right away.",
+      "connectingButton": "Getting code…",
+      "codePrompt": "Copy this one-time code and approve it on GitHub.",
+      "copyCode": "Copy code",
+      "copiedCode": "Copied",
+      "openGithub": "Approve on GitHub",
+      "waitingApproval": "Waiting for approval…",
+      "ghMissingHint": "GitHub CLI (gh) is not installed on this computer. Install it with the command below or connect using a token.",
+      "tokenToggle": "Connect with a token instead",
+      "tokenPlaceholder": "ghp_… or github_pat_…",
+      "tokenConnectButton": "Connect token",
+      "disconnectButton": "Disconnect"
+    },
     "step3": {
       "reviewConfig": "Start with this folder?",
       "existingWorkspace": "Existing Workspace",
@@ -368,7 +429,9 @@
     "noSubfolders": "No subfolders found",
     "select": "Select",
     "pathLabel": "Path:",
-    "useThisFolder": "Use this folder"
+    "useThisFolder": "Use this folder",
+    "gitBadge": "Git",
+    "registeredBadge": "Added"
   },
   "misc": {
     "errorTitle": "Something went wrong",

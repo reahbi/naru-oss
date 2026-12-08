@@ -7,12 +7,12 @@ import path from 'node:path';
 
 const LOCAL_ID = 'local';
 
-// What each computer goes by on the rail, keyed by the name it reports.
+// What each computer goes by on the computer button and the deck, keyed by the name it reports.
 // src/shared/computerSeal.ts holds the same syllables for the web screens: change both.
-const RAIL_LABELS = {};
+const COMPUTER_LABELS = {};
 
 /** `seals` are the syllables set by Rename, kept on the hub and winning over the table. */
-export const railLabelFor = (name, seals = {}) => ({ ...RAIL_LABELS[name], ...(seals[name] ? { seal: seals[name] } : {}) });
+export const computerLabelFor = (name, seals = {}) => ({ ...COMPUTER_LABELS[name], ...(seals[name] ? { seal: seals[name] } : {}) });
 
 /** A Rename entry: '' (back to the default), one character, or null when it is longer. */
 export function parseSeal(input) {
@@ -64,11 +64,11 @@ export class HostsStore {
   constructor(filePath) {
     this.filePath = filePath;
     this.hosts = [];
-    // Until the user reorders the rail, computers sort by name, so the Mac
+    // Until the user reorders the list, computers sort by name, so the Mac
     // app and the Windows app show the same order and the same Ctrl/Cmd+N
     // reaches the same computer (multi-machine §3).
     this.customOrder = false;
-    // Last known syllables from the hub, so the rail keeps them while the hub is off.
+    // Last known syllables from the hub, so the list keeps them while the hub is off.
     this.seals = {};
   }
 

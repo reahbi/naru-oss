@@ -1595,6 +1595,7 @@ export type FileTreeFileSystem = {
  */
 export type FileTreeProjectGateway = {
   getProjectPathById(projectId: string): string | null | Promise<string | null>;
+  listRegisteredProjectPaths?(): string[];
 };
 
 /**
@@ -1665,7 +1666,13 @@ export type FileTreeServiceDependencies = {
 export type FileTreeServices = {
   browseWorkspace(inputPath: string | null): Promise<{
     path: string;
-    suggestions: Array<{ path: string; name: string; type: 'directory' }>;
+    suggestions: Array<{
+      path: string;
+      name: string;
+      type: 'directory';
+      isGitRepo?: boolean;
+      isRegistered?: boolean;
+    }>;
   }>;
   createWorkspaceFolder(folderPath: string): Promise<{ success: true; path: string }>;
   readTextFile(projectId: string, filePath: string): Promise<{ content: string; path: string }>;
@@ -1729,6 +1736,7 @@ export type VoiceRequestOverrides = {
   sttModel?: string;
   ttsModel?: string;
   ttsVoice?: string;
+  ttsTone?: string;
   ttsFormat?: string;
   language?: string;
   sttPrompt?: string;

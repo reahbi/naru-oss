@@ -1,5 +1,6 @@
 'use strict';
-// naru deck (M15, docs/specs/deck.md §6, §6.1.1): keys and strip slices as SVG.
+// naru deck (M15, docs/specs/deck.md §6, §6.1.1, §21 · docs/specs/deck-universal.md):
+// keys and strip slices as SVG.
 //
 // Sizes are device pixels (key 112, strip zone 176x112): what must be read at a glance
 // is 16 or more, 13 is only for labels/tabs/hints learnt once (d3 check, 2026-11-15).
@@ -10,9 +11,13 @@
 const fs = require('fs');
 const path = require('path');
 const { deckStrings } = require('./strings');
+const { providerLogo } = require('./logos');
+const { measureFontText, renderFontText } = require('./glyphs');
 
 let ART = { keys: {}, keysInk: {}, panels: [], panelsInk: [] };
 try { ART = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets', 'art.json'), 'utf8')); } catch { /* art optional */ }
+let KITTY_ART = null;
+try { KITTY_ART = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets', 'kitty-art.json'), 'utf8')); } catch { /* kitty art fallback optional */ }
 const KEY_ART = ['boat', 'pine', 'peak', 'far', 'rock'];
 // Window keys' icons (Fluent Emoji, MIT — assets/LICENSE-fluentui-emoji), 96 px PNG data URLs.
 let WINDOW_ICONS = {};
@@ -21,33 +26,166 @@ try { WINDOW_ICONS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'asse
 const SANS = "Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif";
 const BRUSH = "'Chosun Gungseo', Gungsuh, 'GungSeo', Batang, serif";
 
-const INK = { name: 'ink', bg: '#1d1a16', fg: '#efe8da', dim: '#9a9184', wait: '#e0b354', run: '#8cbbdb', new: '#78c9a4', seen: '#9a9184', stop: '#d6a497', limit: '#bdb5bc', waitBg: '#1d1a16', newBg: '#1d1a16', stopBg: '#1d1a16', zone: '#15130f', rule: '#2e2a24', sel: '#f1e9d8', chip: '#15130f' };
+const INK = { name: 'ink', bg: '#1d1a16', card: '#24201b', fg: '#efe8da', dim: '#9a9184', wait: '#e0b354', run: '#8cbbdb', new: '#78c9a4', seen: '#9a9184', stop: '#d6a497', limit: '#bdb5bc', waitBg: '#1d1a16', newBg: '#1d1a16', stopBg: '#1d1a16', zone: '#15130f', rule: '#2e2a24', sel: '#f1e9d8', chip: '#15130f', primary: '#8cbbdb', accent: '#78c9a4' };
 // Yellowed hanji colour (user, 2026-11-15 "더 누런 느낌" — colour only, no paper texture).
-const HANJI = { name: 'hanji', bg: '#ecdcb0', fg: '#23201b', dim: '#5a5242', wait: '#7d5508', run: '#244e6b', new: '#226a4f', seen: '#6e675b', stop: '#7e4138', limit: '#524a51', waitBg: '#ecdcb0', newBg: '#ecdcb0', stopBg: '#ecdcb0', zone: '#eadaad', rule: '#c9b688', sel: '#23201b', chip: '#f3e7c4' };
+const HANJI = { name: 'hanji', bg: '#ecdcb0', card: '#f3e7c4', fg: '#23201b', dim: '#5a5242', wait: '#7d5508', run: '#244e6b', new: '#226a4f', seen: '#6e675b', stop: '#7e4138', limit: '#524a51', waitBg: '#ecdcb0', newBg: '#ecdcb0', stopBg: '#ecdcb0', zone: '#eadaad', rule: '#c9b688', sel: '#23201b', chip: '#f3e7c4', primary: '#244e6b', accent: '#a8392b' };
+// Fallback palettes for older desktop apps that do not yet forward /api/deck/theme.
+const KITTY_LIGHT = { name: 'kitty-light', bg: '#F5F7FC', card: '#FCFDFE', fg: '#3A3242', dim: '#6A6174', wait: '#B86E08', run: '#5A6FE0', new: '#D65C80', seen: '#837A90', stop: '#C84760', limit: '#7E5BC2', waitBg: '#FFF8EC', newBg: '#FFF3F7', stopBg: '#FFF2F4', zone: '#EEF2FA', rule: '#D5DCF2', sel: '#6B7FE8', chip: '#FCFDFE', primary: '#6B7FE8', accent: '#EB7D9B' };
+const KITTY_DARK = { name: 'kitty-dark', bg: '#1B1926', card: '#252233', fg: '#F1EFF7', dim: '#A8A1B8', wait: '#F0B95B', run: '#8D9FF2', new: '#F294AE', seen: '#8E87A0', stop: '#F07C8E', limit: '#B69BF0', waitBg: '#2A2433', newBg: '#2C2133', stopBg: '#2E202B', zone: '#161420', rule: '#35314B', sel: '#F294AE', chip: '#252233', primary: '#8D9FF2', accent: '#F294AE' };
 const WORD = deckStrings('ko').words;
 // 일반 has no 수묵 metaphors (§6.1).
 const WORD_PLAIN = deckStrings('ko').wordsPlain;
 
-/** Which look draws now (§10): plain = the first draft, no seals/stamps/landscape. */
-function lookOf(settings, hour = new Date().getHours()) {
+const HEX = /^#[0-9a-fA-F]{6}$/;
+/** A theme palette from naru (§21), each colour checked; anything missing or odd falls back safely. */
+function themePalette(from, fallback) {
+  const out = { ...fallback, name: 'theme' };
+  for (const key of Object.keys(fallback)) if (key !== 'name' && HEX.test(String(from?.[key] ?? ''))) out[key] = from[key];
+  if (!HEX.test(String(from?.card ?? ''))) out.card = out.bg;
+  if (!HEX.test(String(from?.primary ?? ''))) out.primary = out.run;
+  if (!HEX.test(String(from?.accent ?? ''))) out.accent = out.new;
+  return out;
+}
+
+/** Synthesizes a standard DeckTheme for kitty-coding when an older desktop app hasn't sent /api/deck/theme. */
+function fallbackKittyTheme(activeTheme) {
+  return {
+    id: 'kitty-coding',
+    sumuk: false,
+    first: activeTheme.dark ? 'dark' : 'light',
+    light: KITTY_LIGHT,
+    dark: KITTY_DARK,
+    corners: 'round',
+    fonts: { heading: 'jua', body: 'gowun-dodum', brush: 'dongle' },
+    words: {
+      ko: { run: '꾹꾹이 중', seen: '낮잠 중', onRiver: '꾹꾹이 중', calm: '낮잠 중', calmStrip: '키보드가 조용해요', today: '냥이 일지' },
+      en: { run: 'Typing', seen: 'Napping', onRiver: 'Typing paws', calm: 'Napping', calmStrip: 'All quiet on the desk', today: 'Kitty log' },
+    },
+    art: KITTY_ART ? { ...KITTY_ART, badge: KITTY_ART.badge || KITTY_ART.pawWhite } : undefined,
+  };
+}
+
+/**
+ * Which look draws now (§10, §21):
+ * - style 'plain': dark monochrome, no seals/stamps/paintings.
+ * - style 'theme': follows naru's active theme. 수묵 → 한지 / 먹 boards; any other theme →
+ *   its palette, corner radius, catalog fonts, words, and auto-derived artwork.
+ */
+function lookOf(settings, hour = new Date().getHours(), fallbackTheme = null) {
   const s = settings || {};
   const plain = s.style === 'plain';
   const night = s.nightInk !== false && (hour >= 23 || hour < 7);
+  const lang = s.lang || 'ko';
+  const strings = deckStrings(lang, 'ko');
+
+  let theme = s.style === 'theme' ? (s.theme || null) : null;
+  if (!theme && !plain && fallbackTheme?.id === 'kitty-coding') {
+    theme = fallbackKittyTheme(fallbackTheme);
+  } else if (theme && theme.id === 'kitty-coding' && !theme.art && KITTY_ART) {
+    // Backward-compat when an older hub server sends §21 palette-only payload without art/fonts/words.
+    const fb = fallbackKittyTheme({ dark: theme.first === 'dark' });
+    theme = {
+      ...fb,
+      ...theme,
+      light: theme.light ? { ...fb.light, ...theme.light, card: theme.light.card || fb.light.card, primary: theme.light.primary || fb.light.primary, accent: theme.light.accent || fb.light.accent } : fb.light,
+      dark: theme.dark ? { ...fb.dark, ...theme.dark, card: theme.dark.card || fb.dark.card, primary: theme.dark.primary || fb.dark.primary, accent: theme.dark.accent || fb.dark.accent } : fb.dark,
+      corners: theme.corners || fb.corners,
+      fonts: theme.fonts || fb.fonts,
+      words: theme.words || fb.words,
+      art: fb.art,
+    };
+  }
+
+  if (theme && !theme.sumuk && theme.light && theme.dark) {
+    const dark = night || theme.first === 'dark';
+    const side = dark ? 'dark' : 'light';
+    const palette = themePalette(theme[side], dark ? INK : HANJI);
+    const customW = theme.words?.[lang === 'en' ? 'en' : 'ko'] || null;
+    const words = customW
+      ? { ...strings.wordsPlain, ...(customW.run ? { run: customW.run } : {}), ...(customW.seen ? { seen: customW.seen } : {}) }
+      : strings.wordsPlain;
+    const mergedStrings = customW
+      ? {
+          ...strings,
+          words,
+          ...(customW.onRiver ? { onRiverBrand: customW.onRiver } : {}),
+          ...(customW.calm ? { calmBrand: customW.calm, calmPlain: customW.calm } : {}),
+          ...(customW.calmStrip ? { calmStripBrand: customW.calmStrip, calmStripPlain: customW.calmStrip } : {}),
+          ...(customW.today ? { todayBrand: customW.today, todayPlain: customW.today } : {}),
+        }
+      : strings;
+    const corners = theme.corners === 'round' ? 'round' : theme.corners === 'square' ? 'square' : 'soft';
+    const cardRx = corners === 'round' ? 14 : corners === 'square' ? 3 : 8;
+    const art = theme.art || null;
+    const stripList = art ? (dark ? (art.stripDark || art.strip) : art.strip) : null;
+    const hasStripArt = Boolean(stripList?.length);
+    return {
+      plain: !hasStripArt,
+      themed: true,
+      themeId: theme.id || 'theme',
+      corners,
+      cardRx,
+      words,
+      s: mergedStrings,
+      lang,
+      palette,
+      ink: dark,
+      brand: false,
+      titleFont: SANS,
+      titleFontId: theme.fonts?.heading || null,
+      bodyFontId: theme.fonts?.body || null,
+      brushFontId: theme.fonts?.brush || null,
+      gungseo: false,
+      art,
+    };
+  }
+
   const ink = plain || s.ground === 'ink' || night;
-  const strings = deckStrings(s.lang, 'ko');
-  return { plain, words: plain ? strings.wordsPlain : strings.words, s: strings, lang: s.lang || 'ko', palette: ink ? INK : HANJI, ink, brand: !plain, titleFont: !plain && s.titleFont === 'gungseo' ? BRUSH : SANS, gungseo: !plain && s.titleFont === 'gungseo' };
+  return {
+    plain,
+    themed: false,
+    themeId: null,
+    corners: 'square',
+    cardRx: 3,
+    words: plain ? strings.wordsPlain : strings.words,
+    s: strings,
+    lang,
+    palette: ink ? INK : HANJI,
+    ink,
+    brand: !plain,
+    titleFont: !plain && s.titleFont === 'gungseo' ? BRUSH : SANS,
+    titleFontId: null,
+    bodyFontId: null,
+    brushFontId: null,
+    gungseo: !plain && s.titleFont === 'gungseo',
+    art: ART,
+  };
 }
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const svg = (w, h, body) => 'data:image/svg+xml;charset=utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`);
-const keySvg = (body) => 'data:image/svg+xml;charset=utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="144" height="144" viewBox="0 0 112 112">${body}</svg>`);
-function T(x, y, size, text, fill, { weight = 700, anchor = 'start', font = SANS } = {}) {
+const keySvg = (body, px = 144) => {
+  const dim = Number.isFinite(px) && px >= 48 ? Math.round(px) : 144;
+  return 'data:image/svg+xml;charset=utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${dim}" height="${dim}" viewBox="0 0 112 112">${body}</svg>`);
+};
+// D0-2 measured thin fonts that benefit from a subtle 0.42px outline boost on 72px compact screens.
+const THIN_FONTS = new Set(['gowun-dodum', 'gowun-batang', 'gungseo', 'chosun-gungseo', 'maruburi', 'nanum-myeongjo']);
+const compactStroke = (fontId, compact) => (compact && fontId && THIN_FONTS.has(fontId) ? 0.42 : undefined);
+function T(x, y, size, text, fill, { weight = 700, anchor = 'start', font = SANS, fontId = null, strokeWidth } = {}) {
+  if (fontId) {
+    const outlined = renderFontText(x, y, size, text, fill, { anchor, fontId, strokeWidth });
+    if (outlined !== null) return outlined;
+  }
   return `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${fill}" font-family="${esc(font)}" text-anchor="${anchor}">${esc(text)}</text>`;
 }
 
-/** Rough width of a string at a font size (Hangul is about one em, Latin about half). */
+/** Rough width of a string at a font size (or exact advance width when a theme fontId is loaded). */
 // brush = 궁서 (Gungsuh is fixed-pitch: Hangul 1 em, Latin and space ½ em).
-function measure(text, size, brush = false) {
+function measure(text, size, brush = false, fontId = null) {
+  if (fontId) {
+    const exact = measureFontText(text, size, fontId);
+    if (exact !== null) return exact;
+  }
   let w = 0;
   for (const ch of String(text)) {
     const c = ch.codePointAt(0);
@@ -61,20 +199,20 @@ function measure(text, size, brush = false) {
 }
 
 /** Breaks text into at most `lines` lines of `width`, by words when it can; the last line ends with … when cut. */
-function wrap(text, size, width, lines, brush = false) {
+function wrap(text, size, width, lines, brush = false, fontId = null) {
   const words = String(text ?? '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
   const out = [];
   let line = '';
   const push = () => { if (line) out.push(line); line = ''; };
   for (const word of words) {
     const next = line ? `${line} ${word}` : word;
-    if (measure(next, size, brush) <= width) { line = next; continue; }
+    if (measure(next, size, brush, fontId) <= width) { line = next; continue; }
     if (line) push();
-    if (measure(word, size, brush) <= width) { line = word; continue; }
+    if (measure(word, size, brush, fontId) <= width) { line = word; continue; }
     // A word longer than the line: cut it by characters.
     let piece = '';
     for (const ch of word) {
-      if (measure(piece + ch, size, brush) > width) { out.push(piece); piece = ''; }
+      if (measure(piece + ch, size, brush, fontId) > width) { out.push(piece); piece = ''; }
       piece += ch;
     }
     line = piece;
@@ -86,13 +224,13 @@ function wrap(text, size, width, lines, brush = false) {
     const prev = out[out.length - 2].split(' ');
     if ([...last].length <= 1 && prev.length >= 2) {
       const moved = `${prev[prev.length - 1]} ${last}`;
-      if (measure(moved, size, brush) <= width) { out[out.length - 2] = prev.slice(0, -1).join(' '); out[out.length - 1] = moved; }
+      if (measure(moved, size, brush, fontId) <= width) { out[out.length - 2] = prev.slice(0, -1).join(' '); out[out.length - 1] = moved; }
     }
   }
   if (out.length <= lines) return out;
   const kept = out.slice(0, lines);
   let last = kept[lines - 1];
-  while (last && measure(`${last}…`, size, brush) > width) last = [...last].slice(0, -1).join('');
+  while (last && measure(`${last}…`, size, brush, fontId) > width) last = [...last].slice(0, -1).join('');
   kept[lines - 1] = `${last}…`;
   return kept;
 }
@@ -152,137 +290,356 @@ const image = (href, x, y, w, h) => (href ? `<image x="${x}" y="${y}" width="${w
 
 // ── keys ────────────────────────────────────────────────────────────────
 
-/**
- * @param {object|null} row the seated session (null = empty key)
- * @param {object} o { look, now, index, selected, dimmed, frame, fresh, more, offline }
- */
-/** Every line of a key's title (the key shows three at a time and moves through the rest). */
-function titleLines(row, look) {
+/** Every line of a key's title (standard: 3 lines at 16px; compact 72px: 2 lines at 22px). */
+function titleLines(row, look, o = null) {
   const s = look.s || deckStrings('ko');
-  return wrap(row.deckHead || row.title || row.projectName || s.sessionFallback, 16, 94, 99, look.gungseo);
+  const compact = o?.density === 'compact';
+  const fontSize = compact ? 22 : 16;
+  const maxW = compact ? 96 : 94;
+  return wrap(row.deckHead || row.title || row.projectName || s.sessionFallback, fontSize, maxW, 99, look.gungseo, look.titleFontId);
+}
+
+/** Circular themed done badge: uses the pack's boat/emblem silhouette if derived, else a clean checkmark. */
+function doneBadge(x, y, size, look) {
+  const P = look.palette;
+  const fill = P.accent || P.new;
+  const emblem = look.art?.badge || look.art?.pawWhite;
+  const r = Math.round(size / 2);
+  if (emblem && size >= 20) {
+    return `<rect x="${x}" y="${y}" width="${size}" height="${size}" rx="${r}" fill="${fill}"/>${image(emblem, x + 4, y + 4, size - 8, size - 8)}`;
+  }
+  return `<rect x="${x}" y="${y}" width="${size}" height="${size}" rx="${r}" fill="${fill}"/><path d="M${x + size * 0.27} ${y + size * 0.52} l${size * 0.16} ${size * 0.16} l${size * 0.31} ${-size * 0.34}" stroke="#FFFFFF" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+
+/** Computer seal pill matching the active theme's corner style and primary colour. */
+function themedSeal(x, y, size, text, look, filled) {
+  const P = look.palette;
+  const rx = look.corners === 'round' ? Math.round(size * 0.32) : look.corners === 'square' ? 2 : 5;
+  const primary = P.primary || P.run;
+  return `<rect x="${x}" y="${y}" width="${size}" height="${size}" rx="${rx}" fill="${filled ? primary : P.zone}" stroke="${primary}" stroke-width="1.6"/>${T(x + size / 2, y + size * 0.72, size * 0.58, text, filled ? '#FFFFFF' : primary, { weight: 700, anchor: 'middle', fontId: look.titleFontId })}`;
+}
+
+function themedCardFrame(look, stroke, strokeWidth = 1.6) {
+  const P = look.palette;
+  return `<rect x="2.5" y="2.5" width="107" height="107" rx="${look.cardRx || 8}" fill="${P.card || P.bg}" stroke="${stroke || P.rule}" stroke-width="${strokeWidth}"/>`;
 }
 
 function renderKey(row, o) {
-  const { palette: P, brand, titleFont, gungseo } = o.look;
+  const { palette: P, brand, titleFont, titleFontId, bodyFontId, gungseo, themed, cardRx } = o.look;
   const s = o.look.s || deckStrings('ko');
-  const art = (i) => image(brand ? (o.look.ink ? ART.keysInk : ART.keys)[KEY_ART[i % KEY_ART.length]] : null, 0, 0, 112, 112);
+  const compact = o.density === 'compact';
+  const keyPx = o.keyPx;
+  const keyArtMap = themed
+    ? (o.look.art ? (o.look.ink ? (o.look.art.keysDark || o.look.art.keys) : o.look.art.keys) : null)
+    : (brand ? (o.look.ink ? ART.keysInk : ART.keys) : null);
+  const art = (i) => image(keyArtMap ? keyArtMap[KEY_ART[i % KEY_ART.length]] : null, 0, 0, 112, 112);
+
   if (o.offline) {
-    return keySvg(`<rect width="112" height="112" fill="${P.bg}"/>${art(o.index)}${o.index === 1 ? `<rect x="10" y="78" width="92" height="24" rx="3" fill="${P.chip}" opacity="0.94"/>${T(56, 95, 13, s.naruOff, P.fg, { anchor: 'middle', weight: 800 })}` : ''}`);
+    return keySvg(`<rect width="112" height="112" fill="${P.bg}"/>${art(o.index)}${o.index === 1 ? `<rect x="10" y="76" width="92" height="26" rx="${themed ? Math.min(10, cardRx) : 3}" fill="${P.chip}" opacity="0.94"/>${T(56, 94, compact ? 16 : 13, s.naruOff, P.fg, { anchor: 'middle', weight: 800, fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) })}` : ''}`, keyPx);
   }
   if (o.more) {
-    return keySvg(`<rect width="112" height="112" fill="${P.bg}"/>${T(56, 58, 28, `+${o.more}`, P.fg, { anchor: 'middle', weight: 800 })}${T(56, 84, 13, s.moreKnobHint, P.dim, { anchor: 'middle' })}`);
+    let b = `<rect width="112" height="112" fill="${P.bg}"/>`;
+    if (themed) b += themedCardFrame(o.look, P.rule, 1.6);
+    b += T(56, compact ? 58 : 56, compact ? 36 : 28, `+${o.more}`, themed ? (P.primary || P.fg) : P.fg, { anchor: 'middle', weight: 800, fontId: titleFontId });
+    b += T(56, compact ? 90 : 84, compact ? 15 : 13, s.moreKnobHint, P.dim, { anchor: 'middle', weight: 700, fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+    return keySvg(b, keyPx);
   }
-  if (!row) return keySvg(`<rect width="112" height="112" fill="${P.bg}"/>${art(o.index)}`);
+  if (!row) return keySvg(`<rect width="112" height="112" fill="${P.bg}"/>${art(o.index)}`, keyPx);
+
   const st = row.state;
-  const bg = P.bg;
-  let b = `<rect width="112" height="112" fill="${bg}"/>`;
-  if (brand) b += seal(8, 7, 20, row.seal || '?', P.fg, row.isHub, bg);
+  const bg = themed ? (P.card || P.bg) : P.bg;
+  let b = `<rect width="112" height="112" fill="${P.bg}"/>`;
+  if (themed) {
+    const borderCol = st === 'wait' ? P.wait : st === 'new' ? (P.accent || P.new) : st === 'stop' ? P.stop : st === 'run' ? (P.primary || P.run) : P.rule;
+    b += themedCardFrame(o.look, borderCol, st === 'new' || st === 'wait' ? (compact ? 3 : 2.4) : 1.8);
+  }
+
+  if (compact) {
+    // 72px compact density (D0-2): bold 1-line header + 2-line 22px title (14.1px physical at 72px).
+    if (themed) b += themedSeal(8, 7, 22, row.seal || '?', o.look, row.isHub);
+    else if (brand) b += seal(8, 7, 22, row.seal || '?', P.fg, row.isHub, bg);
+    else b += T(8, 24, 15, row.computerName ? shortComputer(row.computerName) : '', P.dim, { weight: 800 });
+
+    if (st === 'wait') {
+      b += `<rect x="46" y="7" width="58" height="22" rx="${themed ? Math.min(10, cardRx) : 3}" fill="${themed ? P.wait : P.fg}"/>` + T(75, 24, 15, s.replyBadge, themed ? '#FFFFFF' : bg, { weight: 800, anchor: 'middle', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, true) });
+    } else if (st === 'new' && themed) {
+      b += doneBadge(80, 6, 24, o.look);
+    } else if (st === 'new' && brand) {
+      b += stamp(81, 6, 23, BRUSH, s.doneStamp);
+    } else {
+      const word = o.look.words[st];
+      b += T(104, 24, 15, word, P[st], { weight: 800, anchor: 'end', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, true) });
+    }
+
+    const all = titleLines(row, o.look, { density: 'compact' });
+    const offset = Math.min(o.titleOffset || 0, Math.max(0, all.length - 2));
+    all.slice(offset, offset + 2).forEach((line, i) => {
+      b += T(8, 58 + i * 28, 22, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, true) });
+    });
+    if (all.length > 2) b += `<path d="M96 99 l6 6 l6 -6 z" fill="${P.dim}" opacity="${offset + 2 >= all.length ? 0.35 : 0.9}"/>`;
+    if (o.selected) b += `<rect x="2" y="2" width="108" height="108" rx="${themed ? cardRx : 6}" fill="none" stroke="${P.sel}" stroke-width="4"/>`;
+    if (o.dimmed) b += `<rect width="112" height="112" fill="${P.bg}" opacity="0.5"/>`;
+    return keySvg(b, keyPx);
+  }
+
+  if (themed) b += themedSeal(8, 7, 20, row.seal || '?', o.look, row.isHub);
+  else if (brand) b += seal(8, 7, 20, row.seal || '?', P.fg, row.isHub, bg);
   else b += T(9, 22, 13, row.computerName ? shortComputer(row.computerName) : '', P.dim, { weight: 800 });
+
   if (st === 'wait') {
-    b += `<rect x="52" y="7" width="52" height="20" rx="3" fill="${P.fg}"/>` + T(78, 22, 13, s.replyBadge, bg, { weight: 800, anchor: 'middle' });
+    b += `<rect x="52" y="7" width="52" height="20" rx="${themed ? Math.min(10, cardRx) : 3}" fill="${themed ? P.wait : P.fg}"/>` + T(78, 22, 13, s.replyBadge, themed ? '#FFFFFF' : bg, { weight: 800, anchor: 'middle', fontId: bodyFontId });
+  } else if (st === 'new' && themed) {
+    b += doneBadge(83, 6, 22, o.look);
   } else if (st === 'new' && brand) {
     b += stamp(83, 6, 21, BRUSH, s.doneStamp);
   } else {
     const word = o.look.words[st];
-    const w = measure(word, 13);
+    const w = measure(word, 13, false, bodyFontId);
     // A long word ("잔잔한 물") leaves no room for the mark beside the seal: the word alone.
     if (103 - w - 15 >= 34) b += mark(st, 103 - w - 15, 12, 12, P[st], bg);
-    b += T(103, 22, 13, word, P[st], { weight: 800, anchor: 'end' });
+    b += T(103, 22, 13, word, P[st], { weight: 800, anchor: 'end', fontId: bodyFontId });
   }
   // The title: three lines; a longer one moves up a line at a time (titleOffset, plugin clock).
   const all = titleLines(row, o.look);
   const offset = Math.min(o.titleOffset || 0, Math.max(0, all.length - 3));
-  all.slice(offset, offset + 3).forEach((line, i) => { b += T(9, 50 + i * 20, 16, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont }); });
+  all.slice(offset, offset + 3).forEach((line, i) => { b += T(9, 50 + i * 20, 16, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId }); });
   if (all.length > 3) b += `<path d="M98 100 l5 6 l5 -6 z" fill="${P.dim}" opacity="${offset + 3 >= all.length ? 0.35 : 0.9}"/>`;
-  if (o.selected) b += `<rect x="1.5" y="1.5" width="109" height="109" rx="6" fill="none" stroke="${P.sel}" stroke-width="3"/>`;
+  if (o.selected) b += `<rect x="1.5" y="1.5" width="109" height="109" rx="${themed ? cardRx : 6}" fill="none" stroke="${P.sel}" stroke-width="3"/>`;
   if (o.dimmed) b += `<rect width="112" height="112" fill="${P.bg}" opacity="0.5"/>`;
-  return keySvg(b);
+  return keySvg(b, keyPx);
 }
 
-/** The "naru" key on the user's own Elgato screen: goes to the naru deck. No boxes — the
- *  boatman scene, the name in brush at the foot, and a red seal with the count that waits. */
-function renderHomeKey(counts, o) {
-  const { palette: P, brand, ink } = o.look;
+/** Back key on knobless decks (Mini, Neo, MK.2, XL): leaves the naru profile back to the user's main screen.
+ *  Naru Surface key: always follows the active naru theme. */
+function renderBackKey(o) {
+  const { palette: P, themed, titleFontId, bodyFontId } = o.look;
   const s = o.look.s || deckStrings('ko');
+  const compact = o.density === 'compact';
+  const keyPx = o.keyPx;
+  const accent = themed ? (P.primary || P.fg) : P.fg;
+  let b = `<rect width="112" height="112" fill="${P.bg}"/>`;
+  if (themed) b += themedCardFrame(o.look, P.rule, 1.8);
+  // Crisp left-return arrow vector (no font dependency)
+  b += `<path d="M68 38 H38 M48 26 L36 38 L48 50" stroke="${accent}" stroke-width="${compact ? 5.5 : 4.5}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+  b += T(56, compact ? 84 : 78, compact ? 20 : 17, s.backAction, P.fg, { weight: 800, anchor: 'middle', fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+  if (!compact) b += T(56, 98, 13, s.backHint, P.dim, { weight: 700, anchor: 'middle', fontId: bodyFontId });
+  return keySvg(b, keyPx);
+}
+
+/** The "naru" key on the user's own Elgato main screen: enters the naru profile.
+ *  Follows the active theme's derived home artwork (character/boat/landscape) or themed card. */
+function renderHomeKey(counts, o) {
+  const { palette: P, brand, ink, themed, cardRx, brushFontId, titleFontId, bodyFontId } = o.look;
+  const s = o.look.s || deckStrings('ko');
+  const compact = o.density === 'compact';
+  const keyPx = o.keyPx;
   const c = counts || { wait: 0, new: 0, run: 0 };
   let b = `<rect width="112" height="112" fill="${P.bg}"/>`;
+
+  if (themed) {
+    const homeImg = o.look.art ? (ink ? (o.look.art.homeDark || o.look.art.home) : o.look.art.home) : null;
+    if (homeImg) {
+      b += image(homeImg, 0, 0, 112, 112);
+      b += `<defs><linearGradient id="foot" x1="0" y1="0" x2="0" y2="1"><stop offset="0.60" stop-color="${P.bg}" stop-opacity="0"/><stop offset="0.88" stop-color="${P.bg}" stop-opacity="0.94"/></linearGradient></defs><rect width="112" height="112" fill="url(#foot)"/>`;
+      b += T(56, 102, compact ? 24 : 20, s.brandWordmark, P.fg, { weight: 700, anchor: 'middle', fontId: brushFontId || titleFontId });
+    } else {
+      const primary = P.primary || P.run;
+      const accent = P.accent || P.new;
+      b += themedCardFrame(o.look, primary, 2);
+      b += `<rect x="20" y="18" width="72" height="6" rx="3" fill="${primary}" opacity="0.75"/>`;
+      b += `<circle cx="32" cy="88" r="4" fill="${accent}" opacity="0.7"/><circle cx="80" cy="88" r="4" fill="${primary}" opacity="0.55"/>`;
+      b += T(56, 66, compact ? 30 : 26, s.brandWordmark, P.fg, { weight: 800, anchor: 'middle', fontId: brushFontId || titleFontId });
+    }
+    if (o.offline) return keySvg(b + T(56, 22, compact ? 15 : 12, s.offline, P.dim, { weight: 800, anchor: 'middle', fontId: bodyFontId }), keyPx);
+    const n = c.wait || 0;
+    if (n) b += `<circle cx="90" cy="21" r="${compact ? 16 : 14}" fill="${P.accent || P.wait}"/>${T(90, compact ? 28 : 27, n > 9 ? (compact ? 16 : 14) : (compact ? 21 : 18), String(n), '#FFFFFF', { weight: 800, anchor: 'middle', fontId: titleFontId })}`;
+    return keySvg(b, keyPx);
+  }
+
   if (brand) b += image(ink ? ART.keysInk?.boat : ART.keys?.boat, 0, -8, 112, 112);
   b += `<defs><linearGradient id="foot" x1="0" y1="0" x2="0" y2="1"><stop offset="0.45" stop-color="${P.bg}" stop-opacity="0"/><stop offset="0.8" stop-color="${P.bg}" stop-opacity="0.95"/></linearGradient></defs><rect width="112" height="112" fill="url(#foot)"/>`;
-  b += T(56, 101, 22, s.brandWordmark, P.fg, { weight: 700, anchor: 'middle', font: BRUSH });
-  if (o.offline) return keySvg(b + T(56, 22, 13, s.offline, P.dim, { weight: 800, anchor: 'middle' }));
+  b += T(56, 101, compact ? 25 : 22, s.brandWordmark, P.fg, { weight: 700, anchor: 'middle', font: BRUSH });
+  if (o.offline) return keySvg(b + T(56, 22, compact ? 15 : 13, s.offline, P.dim, { weight: 800, anchor: 'middle' }), keyPx);
   const n = c.wait || 0;
   if (n) b += `<g transform="rotate(-6 92 20)"><rect x="77" y="5" width="30" height="30" rx="3" fill="#a8392b"/>${T(92, 27, n > 9 ? 15 : 19, String(n), '#f6e7d8', { weight: 800, anchor: 'middle' })}</g>`;
-  return keySvg(b);
+  return keySvg(b, keyPx);
 }
 
-/** A window key (§9.2): only while its program runs. Then the same paper, icon and name as the
- *  user's own app keys on the main screen (NARU*.png: #ecdcb0, icon at the top, name at the foot);
- *  otherwise black, like an empty key. */
+/**
+ * A window key (§9.2): shown only while its program runs.
+ * Boundary rule (deck-universal §9): PC shortcut keys (app · desktop · window) stay strictly
+ * separate from naru's active theme. Optional `settings.bg` lets OSS users match their own
+ * main-screen icon palette (default: WINDOW_PAPER).
+ */
 const WINDOW_PAPER = '#ecdcb0';
-function renderWindowKey(settings, open) {
-  if (!open) return keySvg('<rect width="112" height="112" fill="#000"/>');
+function windowTextColor(bgHex) {
+  const r = parseInt(bgHex.slice(1, 3), 16) || 0;
+  const g = parseInt(bgHex.slice(3, 5), 16) || 0;
+  const b = parseInt(bgHex.slice(5, 7), 16) || 0;
+  return (r * 0.299 + g * 0.587 + b * 0.114) < 140 ? '#f1efe9' : '#23201b';
+}
+function renderWindowKey(settings, open, o = null) {
+  const keyPx = o?.keyPx;
+  if (!open) return keySvg('<rect width="112" height="112" fill="#000"/>', keyPx);
   const s = settings || {};
   const label = String(s.label || String(s.process || '').replace(/^"|"$/g, '').split(/[\\/]/).pop().replace(/\.exe$/i, '')).trim();
   const icon = WINDOW_ICONS[s.icon] || WINDOW_ICONS.stethoscope;
-  let b = `<rect width="112" height="112" fill="${WINDOW_PAPER}"/>`;
+  const bg = HEX.test(String(s.bg ?? '')) ? s.bg : WINDOW_PAPER;
+  const fg = windowTextColor(bg);
+  let b = `<rect width="112" height="112" fill="${bg}"/>`;
   b += image(icon, 33, 21, 46, 46);
-  b += T(56, 97, label.length > 5 ? 13 : 16, label, '#23201b', { weight: 800, anchor: 'middle' });
-  return keySvg(b);
+  b += T(56, 97, label.length > 5 ? 13 : 16, label, fg, { weight: 800, anchor: 'middle' });
+  return keySvg(b, keyPx);
 }
 
-/** The plan-usage key: the week and each model's own week (Fable), as ink bars on paper. */
-function renderUsageKey(usage, o, now = Date.now()) {
-  const { palette: P } = o.look;
+// ── The plan-usage key (§20.2–§20.5): Claude · Gemini · Codex ─────────────────────────────
+
+const USAGE_WARN = 70;
+const PROVIDER_NAMES = { claude: 'Claude', gemini: 'Gemini', codex: 'Codex' };
+
+/** The list the deck draws: [{ provider, name, plan, usage }]. An older desktop app sends Claude's reading alone. */
+function usageList(value) {
+  if (Array.isArray(value)) return value.filter((item) => item && item.usage);
+  if (value && (value.fiveHour || value.weekly || value.models?.length)) return [{ provider: 'claude', name: 'Claude', plan: null, usage: value }];
+  return [];
+}
+
+/** Short names for model windows: Claude & GPT → C·GPT, 30d → 30일, Gemini 4 Argon → Argon. */
+function windowName(name, s) {
+  const n = String(name || '').trim();
+  if (/claude.*gpt/i.test(n)) return 'C·GPT';
+  const days = n.match(/^(\d+)d$/);
+  if (days) return s.daysWindow(Number(days[1]));
+  return n.replace(/^Gemini \d+(\.\d+)? /i, '').slice(0, 7) || '—';
+}
+
+/** Every window an AI has, in order: 5 hours, the week, then its model windows. Missing ones are left out. */
+function usageWindows(u, s) {
+  const out = [];
+  if (u?.fiveHour) out.push([s.fiveHour, u.fiveHour]);
+  if (u?.weekly) out.push([s.weekly, u.weekly]);
+  for (const m of u?.models || []) out.push([windowName(m.name, s), m]);
+  return out.filter(([, w]) => Number.isFinite(Number(w?.usedPct)));
+}
+
+/**
+ * The one window the summary row shows (§20.5): the fuller of 5 hours / week; a model window
+ * (Fable, a Gemini model group) only once it is past 70% and fuller still; with neither base
+ * window (Codex free: one 30-day window), the fullest there is.
+ */
+function usageHeadline(u, s) {
+  const fullest = (list) => list.reduce((a, c) => (Number(c[1].usedPct) > Number(a[1].usedPct) ? c : a));
+  const base = [];
+  if (u?.fiveHour) base.push([s.fiveHour, u.fiveHour]);
+  if (u?.weekly) base.push([s.weekly, u.weekly]);
+  const models = (u?.models || []).map((m) => [windowName(m.name, s), m]);
+  if (!base.length) return models.length ? fullest(models) : null;
+  const main = fullest(base);
+  const hot = models.filter(([, m]) => m.usedPct >= USAGE_WARN && m.usedPct > main[1].usedPct);
+  return hot.length ? fullest(hot) : main;
+}
+
+function usageBar(x, y, w, h, pct, P) {
+  const color = usageColor(pct, P);
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${P.rule}"/><rect x="${x}" y="${y}" width="${Math.max(pct ? h : 0, Math.round(w * Math.min(pct, 100) / 100))}" height="${h}" rx="${h / 2}" fill="${color}"/>`;
+}
+const usageColor = (pct, P) => (pct >= 90 ? P.stop : pct >= USAGE_WARN ? P.wait : P.fg);
+const pctText = (pct, s) => (pct >= 100 ? s.usedUp : `${pct}%`);
+
+/**
+ * The plan-usage key. o.usagePage: -1 (or none) = every AI on one key, a row each;
+ * 0..n-1 = that AI with all its windows (each press of the key moves on, §20.2).
+ */
+function renderUsageKey(value, o, now = Date.now()) {
+  const { palette: P, themed, titleFontId, bodyFontId } = o.look;
   const s = o.look.s || deckStrings('ko');
+  const keyPx = o.keyPx;
+  const list = usageList(value);
   let b = `<rect width="112" height="112" fill="${P.bg}"/>`;
-  const rows = [];
-  if (usage?.weekly) rows.push([s.weekly, usage.weekly]);
-  for (const m of usage?.models || []) rows.push([m.name, m]);
-  if (!rows.length) return keySvg(b + T(56, 62, 16, s.usageEmpty, P.dim, { weight: 800, anchor: 'middle' }));
-  const shown = rows.slice(0, 2);
-  const top = shown.length === 1 ? 34 : 14;
-  shown.forEach(([name, w], i) => {
-    const y = top + i * 40;
-    const pct = Math.round(w.usedPct);
-    const color = pct >= 90 ? P.stop : pct >= 70 ? P.wait : P.fg;
-    b += T(10, y + 14, 16, name, P.fg, { weight: 800 });
-    b += T(102, y + 14, 17, `${pct}%`, color, { weight: 800, anchor: 'end' });
-    b += `<rect x="10" y="${y + 22}" width="92" height="7" rx="3.5" fill="${P.rule}"/>`;
-    b += `<rect x="10" y="${y + 22}" width="${Math.max(pct ? 4 : 0, Math.round(92 * Math.min(pct, 100) / 100))}" height="7" rx="3.5" fill="${color}"/>`;
-  });
-  const reset = Date.parse(usage.weekly?.resetsAt || '');
-  if (Number.isFinite(reset)) {
-    const d = new Date(Math.round(reset / 3_600_000) * 3_600_000);
-    b += T(56, 104, 13, s.resetAt(s.weekdays[d.getDay()], String(d.getHours()).padStart(2, '0')), P.dim, { weight: 700, anchor: 'middle' });
+  if (themed) b += themedCardFrame(o.look, P.rule, 1.6);
+  if (!list.length) return keySvg(b + T(56, 62, 16, s.usageEmpty, P.dim, { weight: 800, anchor: 'middle', fontId: bodyFontId }), keyPx);
+  const page = Number.isInteger(o.usagePage) && o.usagePage >= 0 && o.usagePage < list.length ? o.usagePage : -1;
+
+  if (page < 0) {
+    // One row per AI: mark · window · % · bar. Rows sit 34 px apart (three fill the key).
+    const gap = 34;
+    const top = 8 + Math.round(((3 - Math.min(list.length, 3)) * gap) / 2);
+    list.slice(0, 3).forEach((item, k) => {
+      const y = top + k * gap;
+      b += providerLogo(item.provider, 8, y + 4, 15, P.fg);
+      const h = usageHeadline(item.usage, s);
+      if (!h) { b += T(29, y + 17, 13, '—', P.dim, { fontId: bodyFontId }); return; }
+      const pct = Math.round(Number(h[1].usedPct));
+      b += T(29, y + 17, 13, h[0], pct >= USAGE_WARN ? usageColor(pct, P) : P.dim, { weight: 800, fontId: bodyFontId });
+      b += T(102, y + 17, 15, pctText(pct, s), usageColor(pct, P), { weight: 800, anchor: 'end', fontId: titleFontId });
+      b += usageBar(29, y + 25, 73, 5, pct, P);
+    });
+    return keySvg(b, keyPx);
   }
-  return keySvg(b);
+
+  // One AI, every window it has (1–4 rows), which one of the list in dots at the top right.
+  const item = list[page];
+  const rows = usageWindows(item.usage, s).slice(0, 4);
+  b += providerLogo(item.provider, 9, 7, 16, P.fg);
+  b += T(30, 20, 14, item.name || PROVIDER_NAMES[item.provider] || item.provider, P.fg, { weight: 800, fontId: titleFontId });
+  list.forEach((_, k) => { b += `<circle cx="${103 - (list.length - 1 - k) * 8}" cy="15" r="2.6" fill="${k === page ? P.fg : P.dim}" opacity="${k === page ? 1 : 0.45}"/>`; });
+  const n = rows.length;
+  if (!n) return keySvg(b + T(56, 66, 13, s.usageEmpty, P.dim, { weight: 800, anchor: 'middle', fontId: bodyFontId }), keyPx);
+  const gap = n >= 4 ? 21 : n === 3 ? 25 : 30;
+  const top = n === 1 ? 40 : 30;
+  rows.forEach(([name, w], k) => {
+    const y = top + k * gap;
+    const pct = Math.round(Number(w.usedPct));
+    b += T(10, y + 12, n >= 3 ? 13 : 14, name, P.fg, { weight: 800, fontId: bodyFontId });
+    b += T(102, y + 12, n >= 3 ? 14 : 16, pctText(pct, s), usageColor(pct, P), { weight: 800, anchor: 'end', fontId: titleFontId });
+    b += usageBar(10, y + 17, 92, n >= 4 ? 4 : 5, pct, P);
+  });
+  if (n <= 2) {
+    // A paid plan names itself; a free one says nothing (§20.7).
+    if (n === 1 && item.plan && !/^free$/i.test(item.plan)) b += T(10, 84, 13, s.planLabel(item.plan), P.dim, { weight: 700, fontId: bodyFontId });
+    // A used-up window: when it comes back; otherwise when the last row (the week) starts again.
+    const [, w] = rows.find(([, x]) => Number(x.usedPct) >= 100) || rows[rows.length - 1];
+    const reset = Date.parse(w.resetsAt || '');
+    if (Number.isFinite(reset)) {
+      const d = new Date(Math.round(reset / 3_600_000) * 3_600_000);
+      const hh = String(d.getHours()).padStart(2, '0');
+      const line = Number(w.usedPct) >= 100 ? s.backAt(d.getMonth() + 1, d.getDate(), hh) : s.resetAt(s.weekdays[d.getDay()], hh);
+      b += T(56, 104, 13, line, P.dim, { weight: 700, anchor: 'middle', fontId: bodyFontId });
+    }
+  }
+  return keySvg(b, keyPx);
 }
 
 function renderSideKey(slot, o) {
-  const { palette: P, brand } = o.look;
+  const { palette: P, brand, themed, cardRx, titleFontId, bodyFontId } = o.look;
   const s = o.look.s || deckStrings('ko');
-  const bg = P.bg;
-  let b = `<rect width="112" height="112" fill="${bg}"/>`;
-  const center = (y, size, text, color, weight = 800, font = SANS) => T(56, y, size, text, color, { weight, anchor: 'middle', font });
+  const keyPx = o.keyPx;
+  let b = `<rect width="112" height="112" fill="${P.bg}"/>`;
+  if (themed) b += themedCardFrame(o.look, P.rule, 1.6);
+  const center = (y, size, text, color, weight = 800, font = SANS, fontId = bodyFontId) => T(56, y, size, text, color, { weight, anchor: 'middle', font, fontId });
   if (slot === 'top') {
     if (o.picked) {
-      if (o.fromSide) return keySvg(b + center(52, 24, s.openAction, P.new) + center(80, 13, s.pressAgain, P.dim) + center(97, 13, s.naruOpenLine, P.dim));
-      return keySvg(b + center(44, 16, s.fromDeck, P.fg) + center(72, 24, s.hideAction, P.fg) + center(98, 13, s.staysInNaru, P.dim));
+      if (o.fromSide) return keySvg(b + center(52, 24, s.openAction, P.new, 800, SANS, titleFontId) + center(80, 13, s.pressAgain, P.dim) + center(97, 13, s.naruOpenLine, P.dim), keyPx);
+      return keySvg(b + center(44, 16, s.fromDeck, P.fg, 800, SANS, bodyFontId) + center(72, 24, s.hideAction, P.fg, 800, SANS, titleFontId) + center(98, 13, s.staysInNaru, P.dim), keyPx);
     }
     const c = o.counts || { wait: 0, new: 0, run: 0 };
     const run = c.run || 0;
     const see = (c.wait || 0) + (c.new || 0);
-    if (!run && !see) return keySvg(b + center(52, 20, brand ? s.calmBrand : s.calmPlain, P.dim, 700, brand ? o.look.titleFont : SANS) + center(80, 13, s.noWaitingWork, P.dim));
-    const row = (y, word, n, color) => T(12, y, 16, word, color, { weight: 800 }) + T(100, y + 1, 24, String(n), color, { weight: 800, anchor: 'end' });
+    if (!run && !see) return keySvg(b + center(52, 20, brand || themed ? s.calmBrand : s.calmPlain, P.dim, 700, brand ? o.look.titleFont : SANS, titleFontId) + center(80, 13, s.noWaitingWork, P.dim), keyPx);
+    const row = (y, word, n, color) => T(12, y, 16, word, color, { weight: 800, fontId: bodyFontId }) + T(100, y + 1, 24, String(n), color, { weight: 800, anchor: 'end', fontId: titleFontId });
     b += row(40, s.workingRow, run, run ? P.run : P.dim);
     b += `<rect x="12" y="52" width="88" height="1" fill="${P.rule}"/>`;
     b += row(78, s.toSeeRow, see, c.wait ? P.wait : see ? P.new : P.dim);
     b += center(102, 13, s.pressFirstToSee, P.dim, 700);
-    return keySvg(b);
+    return keySvg(b, keyPx);
   }
   if (o.picked) {
+    if (themed) {
+      b += `<rect x="20" y="16" width="72" height="62" rx="${Math.min(16, (cardRx || 8) + 2)}" fill="${P.accent || P.stop}"/>${T(56, 56, s.archiveSeal.length > 2 ? 19 : 24, s.archiveSeal, '#FFFFFF', { weight: 700, anchor: 'middle', fontId: titleFontId })}`;
+      return keySvg(b + center(100, 13, s.toNaruArchive, P.dim, 700), keyPx);
+    }
     b += `<g transform="rotate(-5 56 48)"><rect x="24" y="16" width="64" height="64" rx="5" fill="#a8392b"/>${T(56, 59, s.archiveSeal.length > 2 ? 20 : 26, s.archiveSeal, '#f6e7d8', { weight: 700, anchor: 'middle', font: BRUSH })}</g>`;
-    return keySvg(b + center(102, 13, s.toNaruArchive, P.dim, 700));
+    return keySvg(b + center(102, 13, s.toNaruArchive, P.dim, 700), keyPx);
   }
   return renderUsageKey(o.usage, o);
 }
@@ -307,13 +664,18 @@ function stripZones(model, o) {
   // A note's sheet (§6.3) reads like its banner in separate zones; there is no painting to show beside it.
   if (model.kind === 'sheet') model = { ...model, kind: 'banner', remaining: 0 };
   const P = o.look.palette;
-  const { brand, titleFont, gungseo } = o.look;
+  const { brand, themed, titleFont, titleFontId, bodyFontId, gungseo } = o.look;
   const s = o.look.s || deckStrings('ko');
   const headSize = gungseo ? 26 : 23;
-  const head = (x, y, text, lines = 2) => wrap(text, headSize, 152, lines, gungseo).map((line, i) => T(x, y + i * (headSize + 3), headSize, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont })).join('');
-  const body = (x, y, text, lines = 4) => wrap(text, 17, 152, lines).map((line, i) => T(x, y + i * 21, 17, line, P.fg, { weight: 600 })).join('');
-  const label = (x, y, text, color = P.dim) => T(x, y, 13, text, color, { weight: 800 });
-  const who = (x, y, row) => (brand ? seal(x, y - 15, 19, row.seal || '?', P.fg, false, P.zone) + T(x + 26, y, 16, row.computerName ? shortComputer(row.computerName) : '', P.fg, { weight: 800 }) : T(x, y, 16, row.computerName ? shortComputer(row.computerName) : '', P.fg, { weight: 800 }));
+  const head = (x, y, text, lines = 2) => wrap(text, headSize, 152, lines, gungseo, titleFontId).map((line, i) => T(x, y + i * (headSize + 3), headSize, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId })).join('');
+  const body = (x, y, text, lines = 4) => wrap(text, 17, 152, lines, false, bodyFontId).map((line, i) => T(x, y + i * 21, 17, line, P.fg, { weight: 600, fontId: bodyFontId })).join('');
+  const label = (x, y, text, color = P.dim) => T(x, y, 13, text, color, { weight: 800, fontId: bodyFontId });
+  const who = (x, y, row) => {
+    const where = row.computerName ? shortComputer(row.computerName) : '';
+    if (themed) return themedSeal(x, y - 15, 19, row.seal || '?', o.look, false) + T(x + 26, y, 16, where, P.fg, { weight: 800, fontId: bodyFontId });
+    if (brand) return seal(x, y - 15, 19, row.seal || '?', P.fg, false, P.zone) + T(x + 26, y, 16, where, P.fg, { weight: 800 });
+    return T(x, y, 16, where, P.fg, { weight: 800, fontId: bodyFontId });
+  };
   const accent = (state) => `<rect x="0" y="0" width="3" height="100" fill="${P[state]}"/>`;
   const zones = [zoneBase(P), zoneBase(P), zoneBase(P), zoneBase(P)];
 
@@ -327,13 +689,13 @@ function stripZones(model, o) {
     const c = model.counts;
     if (o.idleStrip === 'clock') {
       const d = new Date(o.now);
-      zones[0] += label(12, 32, o.look.words.wait) + T(12, 72, 30, String(c.wait), P.wait, { weight: 800 });
-      zones[1] += T(12, 70, 40, `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, P.fg, { weight: 800 });
+      zones[0] += label(12, 32, o.look.words.wait) + T(12, 72, 30, String(c.wait), P.wait, { weight: 800, fontId: titleFontId });
+      zones[1] += T(12, 70, 40, `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, P.fg, { weight: 800, fontId: titleFontId });
       zones[2] += body(12, 58, s.monthDay(d.getMonth() + 1, d.getDate()), 1);
-      zones[3] += label(12, 32, o.look.words.run) + T(12, 72, 30, String(c.run), P.run, { weight: 800 });
+      zones[3] += label(12, 32, o.look.words.run) + T(12, 72, 30, String(c.run), P.run, { weight: 800, fontId: titleFontId });
       return zones;
     }
-    const items = [['wait', o.look.words.wait, c.wait], ['run', brand ? s.onRiverBrand : o.look.words.run, c.run], [c.stop ? 'stop' : 'new', c.stop ? o.look.words.stop : o.look.words.new, c.stop || c.new], [null, brand ? s.todayBrand : s.todayPlain, c.today]];
+    const items = [['wait', o.look.words.wait, c.wait], ['run', brand || themed ? s.onRiverBrand : o.look.words.run, c.run], [c.stop ? 'stop' : 'new', c.stop ? o.look.words.stop : o.look.words.new, c.stop || c.new], [null, brand || themed ? s.todayBrand : s.todayPlain, c.today]];
     if (brand && o.idleStrip !== 'count') {
       const panels = o.look.ink ? ART.panelsInk : ART.panels;
       items.forEach(([state, word, n], i) => {
@@ -345,7 +707,7 @@ function stripZones(model, o) {
         zones[i] += T(state ? 34 : 16, 29, 17, text, state ? P[state] : P.fg, { weight: 800, font: state ? SANS : titleFont });
       });
     } else {
-      items.forEach(([state, word, n], i) => { zones[i] += label(12, 32, word) + T(12, 74, 30, String(n), state ? P[state] : P.fg, { weight: 800 }); });
+      items.forEach(([state, word, n], i) => { zones[i] += label(12, 32, word) + T(12, 74, 30, String(n), state ? P[state] : P.fg, { weight: 800, fontId: titleFontId }); });
     }
     return zones;
   }
@@ -354,15 +716,16 @@ function stripZones(model, o) {
   if (model.kind === 'banner') {
     const summarized = Boolean(row.deckLine);
     zones[0] += accent(st);
-    if (st === 'new' && brand) zones[0] += stamp(12, 14, 26, BRUSH, s.doneStamp);
+    if (st === 'new' && themed) zones[0] += doneBadge(12, 14, 26, o.look);
+    else if (st === 'new' && brand) zones[0] += stamp(12, 14, 26, BRUSH, s.doneStamp);
     else zones[0] += mark(st, 14, 18, 18, P[st], P.zone);
-    zones[0] += T(46, 37, 18, st === 'new' ? s.justDone : o.look.words[st], P[st], { weight: 900 });
+    zones[0] += T(46, 37, 18, st === 'new' ? s.justDone : o.look.words[st], P[st], { weight: 900, fontId: titleFontId });
     zones[0] += who(14, 78, row);
     zones[1] += label(12, 26, st === 'wait' ? (row.waiting === 'approval' ? s.approvalRequest : s.question) : summarized ? s.summary : s.sessionFallback) + head(12, 54, (st === 'wait' && row.waitingFor) || row.deckHead || row.title || s.sessionFallback);
     const line = st === 'wait' ? (row.waitingDetail || (row.waitingFor ? '' : row.deckLine || row.latest?.preview)) : st === 'stop' ? (row.deckLine || row.statusLine || row.latest?.preview) : (row.deckLine || row.latest?.preview);
     zones[2] += body(12, 30, line || '', summarized || st !== 'new' ? 4 : 3);
     if (!summarized && st === 'new') zones[2] += label(12, 92, s.writingSummary);
-    zones[3] += label(12, 26, s.elapsed) + T(12, 60, 30, turnLength(row, o.now, s) || '—', P.fg, { weight: 800 });
+    zones[3] += label(12, 26, s.elapsed) + T(12, 60, 30, turnLength(row, o.now, s) || '—', P.fg, { weight: 800, fontId: titleFontId });
     const meta = [row.latest?.files ? s.filesCount(row.latest.files) : null, row.latest?.commits ? s.commitsCount(row.latest.commits) : null].filter(Boolean).join(' · ');
     if (meta) zones[3] += label(12, 80, meta);
     zones[3] += `<rect x="12" y="88" width="140" height="4" rx="2" fill="${P.rule}"/><rect x="12" y="88" width="${Math.round(140 * (model.remaining ?? 1))}" height="4" rx="2" fill="${P.fg}"/>`;
@@ -370,18 +733,18 @@ function stripZones(model, o) {
   }
   const pages = pagesOf(row, s);
   const page = pages[(model.page ?? 0) % pages.length];
-  zones[0] += accent(st) + mark(st, 14, 17, 14, P[st], P.zone) + T(34, 30, 13, `${o.look.words[st]} · ${timeLabel(row, o.now, s)}`, P[st], { weight: 800 });
+  zones[0] += accent(st) + mark(st, 14, 17, 14, P[st], P.zone) + T(34, 30, 13, `${o.look.words[st]} · ${timeLabel(row, o.now, s)}`, P[st], { weight: 800, fontId: bodyFontId });
   zones[0] += who(14, 66, row);
   if (row.projectName) zones[0] += label(14, 88, row.projectName.slice(0, 18));
   let x = 12;
   pages.forEach((p, i) => {
-    zones[1] += T(x, 22, 13, p.tab, i === (model.page ?? 0) % pages.length ? P.fg : P.dim, { weight: 800 });
-    if (i === (model.page ?? 0) % pages.length) zones[1] += `<rect x="${x}" y="27" width="${Math.max(18, measure(p.tab, 13))}" height="3" fill="${P.fg}"/>`;
-    x += measure(p.tab, 13) + 12;
+    zones[1] += T(x, 22, 13, p.tab, i === (model.page ?? 0) % pages.length ? P.fg : P.dim, { weight: 800, fontId: bodyFontId });
+    if (i === (model.page ?? 0) % pages.length) zones[1] += `<rect x="${x}" y="27" width="${Math.max(18, measure(p.tab, 13, false, bodyFontId))}" height="3" fill="${P.fg}"/>`;
+    x += measure(p.tab, 13, false, bodyFontId) + 12;
   });
   zones[1] += head(12, 58, page.head || '');
   zones[2] += body(12, 30, page.body || '', 4);
-  zones[3] += label(12, 26, page.metaLabel || s.elapsed) + T(12, 60, 30, (page.metaBig === 'since' ? span(o.now - Date.parse(row.since), s) : page.metaBig) || turnLength(row, o.now, s) || '—', P.fg, { weight: 800 });
+  zones[3] += label(12, 26, page.metaLabel || s.elapsed) + T(12, 60, 30, (page.metaBig === 'since' ? span(o.now - Date.parse(row.since), s) : page.metaBig) || turnLength(row, o.now, s) || '—', P.fg, { weight: 800, fontId: titleFontId });
   if (page.meta) zones[3] += label(12, 79, page.meta);
   zones[3] += label(12, 96, page.hint, P.fg);
   return zones;
@@ -434,72 +797,74 @@ function stripPainting(now, count) {
 
 function stripJoined(model, o) {
   const P = o.look.palette;
-  const { brand, titleFont, gungseo } = o.look;
+  const { brand, themed, titleFont, titleFontId, bodyFontId, gungseo } = o.look;
   const s = o.look.s || deckStrings('ko');
-  const label = (x, y, text, color = P.dim) => T(x, y, 13, text, color, { weight: 800 });
-  const lines = (x, y, text, size, width, max, step, color = P.fg, weight = 600, font = SANS, brush = false) =>
-    wrap(text, size, width, max, brush).map((line, i) => T(x, y + i * step, size, line, color, { weight, font })).join('');
-  const title = (x, y, text, width, max = 1) => lines(x, y, text, gungseo ? 24 : 22, width, max, 27, P.fg, gungseo ? 400 : 800, titleFont, gungseo);
+  const label = (x, y, text, color = P.dim) => T(x, y, 13, text, color, { weight: 800, fontId: bodyFontId });
+  const lines = (x, y, text, size, width, max, step, color = P.fg, weight = 600, font = SANS, brush = false, fontId = bodyFontId) =>
+    wrap(text, size, width, max, brush, fontId).map((line, i) => T(x, y + i * step, size, line, color, { weight, font, fontId })).join('');
+  const title = (x, y, text, width, max = 1) => lines(x, y, text, gungseo ? 24 : 22, width, max, 27, P.fg, gungseo ? 400 : 800, titleFont, gungseo, titleFontId);
   let b = `<rect width="${STRIP_W}" height="100" fill="${P.zone}"/>`;
   const scene = () => {
-    if (!brand || !ART.scene) return '';
+    if (!brand || themed || !ART.scene) return '';
     const href = o.look.ink ? ART.sceneInk : ART.scene;
     return `<defs><linearGradient id="fade" x1="0" x2="1"><stop offset="0" stop-color="${P.zone}" stop-opacity="1"/><stop offset="1" stop-color="${P.zone}" stop-opacity="0"/></linearGradient></defs>`
       + image(href, 620, 0, 180, 100) + `<rect x="620" y="0" width="70" height="100" fill="url(#fade)"/>`;
   };
   const status = (row, word, hint) => {
     const st = row.state;
-    let out = `<rect x="0" y="0" width="4" height="100" fill="${P[st]}"/>`;
-    if (st === 'new' && brand && word) out += stamp(13, 9, 22, BRUSH, s.doneStamp);
+    let out = `<rect x="0" y="0" width="${themed ? 6 : 4}" height="100" fill="${P[st]}"/>`;
+    if (st === 'new' && themed) out += doneBadge(14, 9, 24, o.look);
+    else if (st === 'new' && brand && word) out += stamp(13, 9, 22, BRUSH, s.doneStamp);
     else out += mark(st, 14, 15, 15, P[st], P.zone);
-    out += T(40, 28, 16, word || o.look.words[st], P[st], { weight: 900 });
+    out += T(themed && st === 'new' ? 44 : 40, 28, 16, word || o.look.words[st], P[st], { weight: 900, fontId: titleFontId });
     out += label(14, 50, timeLabel(row, o.now, s));
     const where = row.computerName ? shortComputer(row.computerName) : '';
-    if (brand) out += seal(14, 59, 18, row.seal || '?', P.fg, false, P.zone) + T(38, 74, 16, where, P.fg, { weight: 800 });
-    else out += T(14, 74, 16, where, P.fg, { weight: 800 });
+    if (themed) out += themedSeal(14, 59, 18, row.seal || '?', o.look, false) + T(38, 74, 16, where, P.fg, { weight: 800, fontId: bodyFontId });
+    else if (brand) out += seal(14, 59, 18, row.seal || '?', P.fg, false, P.zone) + T(38, 74, 16, where, P.fg, { weight: 800 });
+    else out += T(14, 74, 16, where, P.fg, { weight: 800, fontId: bodyFontId });
     if (hint) out += label(14, 94, hint, P[st]);
-    else if (row.projectName) out += label(14, 94, wrap(row.projectName, 13, 116, 1)[0] || '');
+    else if (row.projectName) out += label(14, 94, wrap(row.projectName, 13, 116, 1, false, bodyFontId)[0] || '');
     return out;
   };
   const X = 142;
   const block = (head, body, W = STRIP_W - X - 14) => {
     const size = gungseo ? 24 : 22;
-    const heads = wrap(head, size, W, 2, gungseo);
-    const bodies = body ? wrap(body, 17, W, heads.length > 1 ? 1 : 2) : [];
+    const heads = wrap(head, size, W, 2, gungseo, titleFontId);
+    const bodies = body ? wrap(body, 17, W, heads.length > 1 ? 1 : 2, false, bodyFontId) : [];
     const height = heads.length * 27 + bodies.length * 21;
     let y = Math.round((100 - height) / 2) + 20;
     let out = '';
-    for (const line of heads) { out += T(X, y, size, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont }); y += 27; }
+    for (const line of heads) { out += T(X, y, size, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId }); y += 27; }
     y -= 2;
-    for (const line of bodies) { out += T(X, y, 17, line, P.fg, { weight: 600 }); y += 21; }
+    for (const line of bodies) { out += T(X, y, 17, line, P.fg, { weight: 600, fontId: bodyFontId }); y += 21; }
     return out;
   };
 
   if (model.kind === 'offline') {
-    b += T(16, 44, 22, s.naruOff, P.fg, { weight: 800, font: titleFont });
+    b += T(16, 44, 22, s.naruOff, P.fg, { weight: 800, font: titleFont, fontId: titleFontId });
     b += lines(150, 44, s.naruNotRespondingLine, 17, 450, 2, 22);
     return b + scene();
   }
 
   if (model.kind === 'idle') {
     const c = model.counts;
-    if (paints(o)) return b + painting(o, model.paintingOffset) + marksChip(model.marks, s);
+    if (paints(o)) return b + painting(o, model.paintingOffset) + marksChip(model.marks, s, o.look);
     if (o.idleStrip === 'clock') {
       const d = new Date(o.now);
-      b += T(16, 66, 44, `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, P.fg, { weight: 800 });
-      b += T(150, 44, 17, s.monthDay(d.getMonth() + 1, d.getDate()), P.dim, { weight: 700 });
-      b += T(150, 72, 17, s.summaryLine(c.wait, c.run, c.stop), P.fg, { weight: 700 });
+      b += T(16, 66, 44, `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, P.fg, { weight: 800, fontId: titleFontId });
+      b += T(150, 44, 17, s.monthDay(d.getMonth() + 1, d.getDate()), P.dim, { weight: 700, fontId: bodyFontId });
+      b += T(150, 72, 17, s.summaryLine(c.wait, c.run, c.stop), P.fg, { weight: 700, fontId: bodyFontId });
       return b + scene();
     }
-    const items = [['wait', o.look.words.wait, c.wait], ['run', brand ? s.onRiverBrand : o.look.words.run, c.run], ['stop', o.look.words.stop, c.stop], ['new', o.look.words.new, c.new]];
+    const items = [['wait', o.look.words.wait, c.wait], ['run', brand || themed ? s.onRiverBrand : o.look.words.run, c.run], ['stop', o.look.words.stop, c.stop], ['new', o.look.words.new, c.new]];
     let x = 16;
     for (const [state, word, n] of items) {
       b += mark(state, x, 17, 14, P[state], P.zone);
       const text = `${word} ${n}`;
-      b += T(x + 20, 30, 17, text, n ? P[state] : P.dim, { weight: 800 });
-      x += 20 + measure(text, 17) + 20;
+      b += T(x + 20, 30, 17, text, n ? P[state] : P.dim, { weight: 800, fontId: bodyFontId });
+      x += 20 + measure(text, 17, false, bodyFontId) + 20;
     }
-    b += T(x, 30, 17, `${brand ? s.todayBrand : s.todayPlain} ${c.today}`, P.dim, { weight: 700, font: brand ? titleFont : SANS });
+    b += T(x, 30, 17, `${brand || themed ? s.todayBrand : s.todayPlain} ${c.today}`, P.dim, { weight: 700, font: brand ? titleFont : SANS, fontId: bodyFontId });
     const top = model.top;
     if (top) {
       const head = (top.state === 'wait' && top.waitingFor) || top.deckHead || top.title || s.sessionFallback;
@@ -508,7 +873,7 @@ function stripJoined(model, o) {
       const line = top.state === 'wait' ? (top.waitingDetail || nextOf(top, s)) : (top.deckLine || top.latest?.preview || nextOf(top, s));
       b += lines(96, 88, `${top.computerName ? shortComputer(top.computerName) + ' · ' : ''}${line || ''}`, 16, 500, 1, 20, P.dim, 600);
     } else {
-      b += title(16, 70, brand ? s.calmStripBrand : s.calmStripPlain, 560);
+      b += title(16, 70, brand || themed ? s.calmStripBrand : s.calmStripPlain, 560);
     }
     return b + scene();
   }
@@ -536,28 +901,40 @@ function stripJoined(model, o) {
   return b + status(row, null, s.pressAgainOpen) + block(head, body);
 }
 
+function stripArtList(o) {
+  if (o.look.themed) {
+    if (!o.look.art) return null;
+    return o.look.ink ? (o.look.art.stripDark || o.look.art.strip) : o.look.art.strip;
+  }
+  if (o.look.plain) return null;
+  return ART.strip;
+}
+
 function paints(o) {
-  return !o.look.plain && Boolean(ART.strip?.length) && o.idleStrip !== 'count' && o.idleStrip !== 'clock';
+  const list = stripArtList(o);
+  return Boolean(list?.length) && o.idleStrip !== 'count' && o.idleStrip !== 'clock';
 }
 
 function painting(o, offset = 0) {
-  const n = ART.strip.length;
-  const pic = ART.strip[(((stripPainting(o.now, n) + offset) % n) + n) % n];
+  const list = stripArtList(o);
+  const n = list.length;
+  const pic = list[(((stripPainting(o.now, n) + offset) % n) + n) % n];
   return `<image x="0" y="0" width="${STRIP_W}" height="100" preserveAspectRatio="none" href="${pic}" xlink:href="${pic}"/>`;
 }
 
-function marksChip(marks, s = deckStrings('ko')) {
+function marksChip(marks, s = deckStrings('ko'), look = null) {
   if (!marks || (!marks.wait && !marks.new)) return '';
-  const P = HANJI;
+  const P = look?.themed ? look.palette : HANJI;
+  const fid = look?.bodyFontId || null;
   const parts = [marks.wait ? ['wait', `${s.words.wait} ${marks.wait}`] : null, marks.new ? ['new', `${s.doneBadge} ${marks.new}`] : null].filter(Boolean);
   let x = 18;
   let out = '';
-  const width = parts.reduce((w, [, text]) => w + 22 + measure(text, 15) + 10, 6);
+  const width = parts.reduce((w, [, text]) => w + 22 + measure(text, 15, false, fid) + 10, 6);
   out += `<rect x="10" y="9" width="${width}" height="26" rx="13" fill="${P.chip}" opacity="0.92"/>`;
   for (const [state, text] of parts) {
     out += `<circle cx="${x + 6}" cy="22" r="4.5" fill="${P[state]}"/>`;
-    out += T(x + 16, 27, 15, text, P.fg, { weight: 800 });
-    x += 22 + measure(text, 15) + 10;
+    out += T(x + 16, 27, 15, text, P.fg, { weight: 800, fontId: fid });
+    x += 22 + measure(text, 15, false, fid) + 10;
   }
   return out;
 }
@@ -570,8 +947,8 @@ function overlayOf(overlay, look) {
   const w = 176;
   const word = overlay.kind === 'bright' ? s.brightOverlay(overlay.value) : overlay.muted ? s.mutedOverlay : s.volumeOverlay(overlay.value);
   const level = overlay.muted ? 0 : Math.max(0, Math.min(100, overlay.value));
-  return `<rect x="${x0 - 6}" y="30" width="${w + 12}" height="52" rx="6" fill="${P.zone}" opacity="0.93"/>`
-    + T(x0, 54, 17, word, P.fg, { weight: 800 })
+  return `<rect x="${x0 - 6}" y="30" width="${w + 12}" height="52" rx="${look.themed ? Math.min(12, look.cardRx || 8) : 6}" fill="${P.zone}" opacity="0.93"/>`
+    + T(x0, 54, 17, word, P.fg, { weight: 800, fontId: look.titleFontId })
     + `<rect x="${x0}" y="66" width="${w}" height="4" rx="2" fill="${P.rule}"/><rect x="${x0}" y="66" width="${Math.round(w * level / 100)}" height="4" rx="2" fill="${P.fg}"/>`;
 }
 
@@ -586,4 +963,274 @@ function renderStrip(model, o) {
   return stripZones(model, o).map((body) => svg(200, 100, body));
 }
 
-module.exports = { lookOf, renderKey, renderSideKey, renderWindowKey, titleLines, renderHomeKey, renderUsageKey, renderStrip, stripJoined, stripPainting, nextOf, pagesOf, wrap, measure, span, ago, INK, HANJI, WORD };
+// ── D2: Virtual bottom strip (Mode B), Neo info bar (Mode C), Full overlay (Mode D) ──────
+
+/** Primary summary head & body extracted from a session row for compact/multi-key summaries. */
+function summaryContent(row, s) {
+  if (!row) return { head: '', body: '', meta: '' };
+  const page = pagesOf(row, s)[0] || {};
+  const title = row.deckHead || row.title || row.projectName || s.sessionFallback;
+  const head = row.state === 'wait' ? (row.waitingFor || title) : title;
+  const body = page.body || row.deckLine || row.statusLine || row.latest?.preview || nextOf(row, s);
+  return { head, body, meta: page.meta || '' };
+}
+
+/**
+ * Mode B (virtual-strip): renders one key of a 3–5 key virtual bottom strip on MK.2 / XL / Ulanzi.
+ * - Idle: bezel-gap compensated panorama mosaic (+ marks chip on slot 0), or clean count bar.
+ * - Banner / Sheet / Detail: bezel-safe per-key word wrap so letters never split across key gaps.
+ */
+function renderVirtualStripKey(slotIndex, totalCols, model, o) {
+  const { palette: P, brand, themed, titleFont, titleFontId, bodyFontId, gungseo, cardRx } = o.look;
+  const s = o.look.s || deckStrings('ko');
+  const compact = o.density === 'compact';
+  const keyPx = o.keyPx;
+  const cols = Math.max(3, Math.floor(Number(totalCols) || 5));
+  const gapRatio = Number.isFinite(o.bezelGapRatio) ? o.bezelGapRatio : 0.18;
+
+  if (!model || model.kind === 'offline') {
+    let b = `<rect width="112" height="112" fill="${P.zone}"/>`;
+    if (themed) b += themedCardFrame(o.look, P.rule, 1.4);
+    if (slotIndex === 0) b += T(56, 62, compact ? 18 : 16, s.naruOff, P.dim, { weight: 800, anchor: 'middle', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+    return keySvg(b, keyPx);
+  }
+
+  if (model.kind === 'idle') {
+    const list = stripArtList(o);
+    if (list?.length && o.idleStrip !== 'count' && o.idleStrip !== 'clock') {
+      // Bezel-compensated mosaic: skip bezel gap widths between neighboring keys.
+      const gap = Math.round(112 * gapRatio);
+      const totalW = cols * 112 + (cols - 1) * gap;
+      const offsetX = slotIndex * (112 + gap);
+      const pic = list[(((stripPainting(o.now || Date.now(), list.length)) % list.length) + list.length) % list.length];
+      let b = `<rect width="112" height="112" fill="${P.zone}"/>`;
+      b += `<image x="${-offsetX}" y="0" width="${totalW}" height="112" preserveAspectRatio="xMidYMid slice" href="${pic}" xlink:href="${pic}"/>`;
+      if (slotIndex === 0 && model.marks && (model.marks.wait || model.marks.new)) {
+        const badgeColor = model.marks.wait ? P.wait : (P.accent || P.new);
+        const count = (model.marks.wait || 0) + (model.marks.new || 0);
+        b += `<rect x="8" y="8" width="44" height="24" rx="12" fill="${P.chip}" opacity="0.93"/><circle cx="20" cy="20" r="5" fill="${badgeColor}"/>${T(36, 25, 14, String(count), P.fg, { weight: 800, anchor: 'middle', fontId: titleFontId })}`;
+      }
+      return keySvg(b, keyPx);
+    }
+    // Solid / count-only idle strip across the bottom row
+    let b = `<rect width="112" height="112" fill="${P.zone}"/>`;
+    if (themed) b += themedCardFrame(o.look, P.rule, 1.4);
+    if (slotIndex === 0) {
+      const c = model.counts || { wait: 0, run: 0, new: 0 };
+      const see = (c.wait || 0) + (c.new || 0);
+      b += T(56, 48, 26, String(see), c.wait ? P.wait : see ? P.new : P.dim, { weight: 800, anchor: 'middle', fontId: titleFontId });
+      b += T(56, 82, compact ? 16 : 14, s.toSeeRow, P.dim, { weight: 700, anchor: 'middle', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+    } else if (slotIndex === 1) {
+      const label = brand || themed ? s.calmStripBrand : s.calmStripPlain;
+      wrap(label, compact ? 17 : 15, 94, 3, false, bodyFontId).forEach((line, i) => {
+        b += T(10, 40 + i * 22, compact ? 17 : 15, line, P.dim, { weight: 700, fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+      });
+    }
+    return keySvg(b, keyPx);
+  }
+
+  // Active summary (banner / sheet / detail)
+  const row = model.row;
+  if (!row) return keySvg(`<rect width="112" height="112" fill="${P.zone}"/>`, keyPx);
+  const st = row.state;
+  const accentCol = st === 'wait' ? P.wait : st === 'new' ? (P.accent || P.new) : st === 'stop' ? P.stop : (P.primary || P.run);
+  const { head, body, meta } = summaryContent(row, s);
+  const isDetail = model.kind === 'detail';
+  const frame = (col = accentCol) => `<rect width="112" height="112" fill="${P.bg}"/>` + (themed ? themedCardFrame(o.look, col, 2) : `<rect x="0" y="0" width="112" height="112" fill="${P.zone}"/><rect x="0" y="0" width="112" height="4" fill="${col}"/>`);
+
+  // 3–4 column layout (e.g. Ulanzi D200 bottom 3 keys)
+  if (cols <= 4) {
+    if (slotIndex === 0) {
+      let b = frame();
+      if (themed) b += themedSeal(8, 8, 22, row.seal || '?', o.look, row.isHub);
+      else b += seal(8, 8, 22, row.seal || '?', P.fg, row.isHub, P.zone);
+      b += T(103, 24, 14, st === 'new' ? s.doneBadge : o.look.words[st], P[st], { weight: 800, anchor: 'end', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+      wrap(head, compact ? 19 : 17, 94, 3, gungseo, titleFontId).forEach((line, i) => {
+        b += T(9, 52 + i * 22, compact ? 19 : 17, line, P.fg, { weight: 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+      });
+      return keySvg(b, keyPx);
+    }
+    if (slotIndex === cols - 1) {
+      let b = frame(isDetail ? (P.new || accentCol) : accentCol);
+      const actLabel = isDetail ? s.openAction : s.confirmAction;
+      b += T(56, 56, compact ? 24 : 22, actLabel, isDetail ? (P.new || P.fg) : accentCol, { weight: 800, anchor: 'middle', fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+      b += T(56, 88, compact ? 15 : 13, isDetail ? s.hintOpen : s.pressAgainOpen, P.dim, { weight: 700, anchor: 'middle', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+      return keySvg(b, keyPx);
+    }
+    let b = frame(P.rule);
+    wrap(body || head, compact ? 17 : 15, 94, 4, false, bodyFontId).forEach((line, i) => {
+      b += T(9, 28 + i * 21, compact ? 17 : 15, line, P.fg, { weight: 700, fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+    });
+    return keySvg(b, keyPx);
+  }
+
+  // 5-column layout (MK.2 bottom 5 keys / XL bottom-left 5 keys):
+  // [0] status & seal · [1] title · [2] summary part 1 · [3] summary part 2 / meta · [4] open / confirm
+  const bodySize = compact ? 17 : 15;
+  const bodyLines = wrap(body, bodySize, 94, 8, false, bodyFontId);
+  if (slotIndex === 0) {
+    let b = frame();
+    if (st === 'new' && themed) b += doneBadge(40, 12, 32, o.look);
+    else if (st === 'new' && brand) b += stamp(40, 12, 32, BRUSH, s.doneStamp);
+    else b += mark(st, 42, 16, 28, P[st], P.zone);
+    b += T(56, 70, compact ? 19 : 17, st === 'new' ? s.doneBadge : o.look.words[st], P[st], { weight: 800, anchor: 'middle', fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+    b += T(56, 95, compact ? 15 : 13, row.computerName ? shortComputer(row.computerName) : (row.seal || ''), P.dim, { weight: 700, anchor: 'middle', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+    return keySvg(b, keyPx);
+  }
+  if (slotIndex === 1) {
+    let b = frame(P.rule);
+    const titleSize = compact ? 20 : 17;
+    wrap(head, titleSize, 94, compact ? 3 : 4, gungseo, titleFontId).forEach((line, i) => {
+      b += T(9, 32 + i * (titleSize + 5), titleSize, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+    });
+    return keySvg(b, keyPx);
+  }
+  if (slotIndex === 2) {
+    let b = frame(P.rule);
+    const perKey = compact ? 3 : 4;
+    bodyLines.slice(0, perKey).forEach((line, i) => {
+      b += T(9, 28 + i * (bodySize + 6), bodySize, line, P.fg, { weight: 700, fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+    });
+    return keySvg(b, keyPx);
+  }
+  if (slotIndex === 3) {
+    let b = frame(P.rule);
+    const perKey = compact ? 3 : 4;
+    const rest = bodyLines.slice(perKey, perKey * 2);
+    if (rest.length) {
+      rest.forEach((line, i) => {
+        b += T(9, 28 + i * (bodySize + 6), bodySize, line, P.fg, { weight: 700, fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+      });
+    } else {
+      const elapsed = turnLength(row, o.now || Date.now(), s) || timeLabel(row, o.now || Date.now(), s);
+      b += T(56, 48, 22, elapsed || '—', P.fg, { weight: 800, anchor: 'middle', fontId: titleFontId });
+      if (meta) b += T(56, 82, 13, meta.slice(0, 14), P.dim, { weight: 700, anchor: 'middle', fontId: bodyFontId });
+    }
+    return keySvg(b, keyPx);
+  }
+  // slotIndex === 4: Open / Confirm
+  let b = frame(isDetail ? (P.new || accentCol) : accentCol);
+  b += T(56, 54, compact ? 24 : 22, isDetail ? s.openAction : s.confirmAction, isDetail ? (P.new || P.fg) : accentCol, { weight: 800, anchor: 'middle', fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+  b += T(56, 86, compact ? 14 : 13, isDetail ? s.naruOpenLine : s.pressAgain, P.dim, { weight: 700, anchor: 'middle', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+  return keySvg(b, keyPx);
+}
+
+/**
+ * Mode C (infobar-overlay): renders the 232x50 Elgato Stream Deck Neo info bar.
+ */
+function renderInfobar(model, o) {
+  const { palette: P, themed, titleFontId, bodyFontId } = o.look;
+  const s = o.look.s || deckStrings('ko');
+  let b = `<rect width="232" height="50" fill="${P.zone}"/>`;
+  if (!model || model.kind === 'offline') {
+    b += T(116, 31, 15, s.naruOff, P.dim, { weight: 800, anchor: 'middle', fontId: bodyFontId });
+    return svg(232, 50, b);
+  }
+  if ((model.kind === 'banner' || model.kind === 'sheet' || model.kind === 'detail') && model.row) {
+    const row = model.row;
+    const st = row.state;
+    const col = st === 'wait' ? P.wait : st === 'new' ? (P.accent || P.new) : st === 'stop' ? P.stop : (P.primary || P.run);
+    const { head, body } = summaryContent(row, s);
+    b += `<rect x="0" y="0" width="5" height="50" fill="${col}"/>`;
+    b += `<circle cx="16" cy="17" r="4.5" fill="${col}"/>`;
+    const headLine = wrap(head, 14, 198, 1, false, titleFontId)[0] || '';
+    const bodyLine = wrap(body, 12, 206, 1, false, bodyFontId)[0] || '';
+    b += T(26, 22, 14, headLine, P.fg, { weight: 800, fontId: titleFontId });
+    if (bodyLine) b += T(14, 41, 12, bodyLine, P.dim, { weight: 700, fontId: bodyFontId });
+    return svg(232, 50, b);
+  }
+  // Idle status line
+  const c = model.counts || { wait: 0, run: 0, stop: 0, new: 0 };
+  const line = (c.wait || c.run || c.stop) ? s.summaryLine(c.wait, c.run, c.stop) : (themed ? s.calmStripBrand : s.calmStripPlain);
+  const accent = c.wait ? P.wait : c.run ? (P.primary || P.run) : (P.accent || P.new);
+  b += `<rect x="0" y="0" width="5" height="50" fill="${accent}"/>`;
+  b += T(14, 31, 14, wrap(line, 14, 208, 1, false, bodyFontId)[0] || '', P.fg, { weight: 800, fontId: bodyFontId });
+  return svg(232, 50, b);
+}
+
+/**
+ * Mode C detail / Mode D full-overlay: renders one key of the temporary summary overlay.
+ * Note: 'hide' and 'archive' roles are only produced by overlayPlan() on explicit user picks.
+ */
+function renderOverlayKey(slot, o) {
+  const { palette: P, brand, themed, titleFont, titleFontId, bodyFontId, gungseo, cardRx } = o.look;
+  const s = o.look.s || deckStrings('ko');
+  const compact = o.density === 'compact';
+  const keyPx = o.keyPx;
+  const role = slot?.role || 'blank';
+  const row = slot?.row || null;
+  const st = row?.state || 'new';
+  const accentCol = st === 'wait' ? P.wait : st === 'new' ? (P.accent || P.new) : st === 'stop' ? P.stop : (P.primary || P.run);
+  const frame = (col = P.rule, width = 2) => `<rect width="112" height="112" fill="${P.bg}"/>` + (themed ? themedCardFrame(o.look, col, width) : `<rect x="2" y="2" width="108" height="108" rx="6" fill="${P.card || P.zone}" stroke="${col}" stroke-width="${width}"/>`);
+
+  if (role === 'blank' || !row) return keySvg(frame(P.rule, 1.2), keyPx);
+
+  const { head, body } = summaryContent(row, s);
+  const bodySize = compact ? 18 : 15;
+  const bodyLines = wrap(body, bodySize, 94, 6, false, bodyFontId);
+
+  if (role === 'status') {
+    let b = frame(accentCol, 2.4);
+    if (st === 'new' && themed) b += doneBadge(40, 12, 32, o.look);
+    else if (st === 'new' && brand) b += stamp(40, 12, 32, BRUSH, s.doneStamp);
+    else b += mark(st, 42, 16, 28, P[st], P.card || P.zone);
+    b += T(56, 72, compact ? 20 : 17, st === 'new' ? s.doneBadge : o.look.words[st], P[st], { weight: 800, anchor: 'middle', fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+    b += T(56, 96, 14, row.computerName ? shortComputer(row.computerName) : (row.seal || ''), P.dim, { weight: 700, anchor: 'middle', fontId: bodyFontId });
+    return keySvg(b, keyPx);
+  }
+  if (role === 'title') {
+    let b = frame(accentCol, 2);
+    const sz = compact ? 21 : 18;
+    wrap(head, sz, 94, 3, gungseo, titleFontId).forEach((line, i) => {
+      b += T(9, 34 + i * (sz + 6), sz, line, P.fg, { weight: 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+    });
+    return keySvg(b, keyPx);
+  }
+  if (role === 'statusTitle') {
+    let b = frame(accentCol, 2.4);
+    if (themed) b += themedSeal(8, 8, 22, row.seal || '?', o.look, row.isHub);
+    else b += seal(8, 8, 22, row.seal || '?', P.fg, row.isHub, P.card || P.zone);
+    b += T(103, 25, 14, st === 'new' ? s.doneBadge : o.look.words[st], P[st], { weight: 800, anchor: 'end', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+    const sz = compact ? 20 : 17;
+    wrap(head, sz, 94, 2, gungseo, titleFontId).forEach((line, i) => {
+      b += T(9, 58 + i * (sz + 6), sz, line, P.fg, { weight: 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+    });
+    return keySvg(b, keyPx);
+  }
+  if (role === 'summary1' || role === 'summary2') {
+    let b = frame(P.rule, 1.8);
+    const per = compact ? 3 : 4;
+    const chunk = role === 'summary1' ? bodyLines.slice(0, per) : bodyLines.slice(per, per * 2);
+    (chunk.length ? chunk : [nextOf(row, s)]).forEach((line, i) => {
+      b += T(9, 30 + i * (bodySize + 6), bodySize, line, P.fg, { weight: 700, fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+    });
+    return keySvg(b, keyPx);
+  }
+  if (role === 'open') {
+    let b = frame(P.new || accentCol, 2.6);
+    b += T(56, 56, compact ? 26 : 23, s.openAction, P.new || accentCol, { weight: 800, anchor: 'middle', fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+    b += T(56, 88, 14, s.naruOpenLine, P.dim, { weight: 700, anchor: 'middle', fontId: bodyFontId });
+    return keySvg(b, keyPx);
+  }
+  if (role === 'close') {
+    let b = frame(P.rule, 1.8);
+    b += T(56, 62, compact ? 24 : 21, s.closeAction, P.fg, { weight: 800, anchor: 'middle', fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+    return keySvg(b, keyPx);
+  }
+  if (role === 'hide') {
+    let b = frame(P.dim, 1.8);
+    b += T(56, 54, compact ? 24 : 21, s.hideAction, P.fg, { weight: 800, anchor: 'middle', fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+    b += T(56, 86, 13, s.staysInNaru, P.dim, { weight: 700, anchor: 'middle', fontId: bodyFontId });
+    return keySvg(b, keyPx);
+  }
+  if (role === 'archive') {
+    let b = frame(P.stop, 2.2);
+    b += `<rect x="20" y="18" width="72" height="52" rx="${themed ? Math.min(14, (cardRx || 8) + 2) : 5}" fill="${themed ? (P.accent || P.stop) : '#a8392b'}"/>`;
+    b += T(56, 52, 22, s.archiveSeal, '#FFFFFF', { weight: 800, anchor: 'middle', fontId: titleFontId });
+    b += T(56, 94, 13, s.toNaruArchive, P.dim, { weight: 700, anchor: 'middle', fontId: bodyFontId });
+    return keySvg(b, keyPx);
+  }
+  return keySvg(frame(P.rule, 1.2), keyPx);
+}
+
+module.exports = { lookOf, renderKey, renderBackKey, renderSideKey, renderWindowKey, renderVirtualStripKey, renderInfobar, renderOverlayKey, titleLines, renderHomeKey, renderUsageKey, usageList, usageHeadline, usageWindows, renderStrip, stripJoined, stripPainting, nextOf, pagesOf, wrap, measure, span, ago, INK, HANJI, KITTY_LIGHT, KITTY_DARK, WORD };

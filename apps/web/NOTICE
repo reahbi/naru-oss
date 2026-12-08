@@ -4,7 +4,8 @@ Licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-
 Source code: https://github.com/reahbi/naru-oss
 
 naru is an independent project and is not affiliated with, endorsed by, or
-sponsored by Anthropic, OpenAI, Google, or Siteboon AI B.V. / CloudCLI.
+sponsored by Anthropic, OpenAI, Google, Siteboon AI B.V. / CloudCLI,
+Elgato / Corsair, Mirabox, or Ulanzi.
 
 ----------------------------------------------------------------------
 
@@ -54,7 +55,7 @@ show a font before it is downloaded. The fonts are the Google Fonts repository's
 (https://github.com/google/fonts, ofl/), each under the SIL Open Font License 1.1
 and © its authors; the full licence comes with each font when naru downloads it.
 
-public/fonts/ChosunGs.subset.woff2 and electron/naru/rail-seal.woff2 are subsets of
+public/fonts/ChosunGs.subset.woff2 is a subset of
 조선궁서체 (ChosunGs) by The Chosun Ilbo, distributed free of charge for personal and
 company use (https://noonnu.cc/en/font_page/798). It is not under the OFL; the font
 remains The Chosun Ilbo's and is not covered by this project's license. naru's owner
@@ -66,3 +67,30 @@ Built-in artwork & illustrations
 
 Built-in sumuk and warm theme illustrations shipped with naru were generated
 with Google Gemini and curated/edited for naru.
+
+----------------------------------------------------------------------
+
+Deck plugin & optional deck host ecosystem (apps/deck/)
+
+- DeckBridge (https://github.com/lukasMega/DeckBridge, deckbridge-v0.22.0)
+  Licensed under the MIT License (full license text kept in
+  apps/deck/deckbridge/LICENSE). naru ships an optional patch for unified
+  strip rendering on Mirabox N4 Pro devices.
+
+- Hellgato (https://github.com/restarea92/hellgato, commit 4f63ca7)
+  Licensed under the MIT License (full license text kept in
+  apps/deck/deckbridge/LICENSE-hellgato). Referenced optionally for advanced
+  10-key layout documentation; no compiled binaries are shipped in naru.
+
+- Fluent UI Emoji (https://github.com/microsoft/fluentui-emoji)
+  Licensed under the MIT License. Icon assets used by the deck plugin follow
+  Microsoft's MIT license terms.
+
+- OpenDeck (https://github.com/nekename/OpenDeck)
+  Licensed under the GNU General Public License v3.0 (GPL-3.0). OpenDeck is
+  NOT bundled, embedded, or linked by naru; users who choose OpenDeck install
+  it separately from upstream.
+
+Elgato, Stream Deck, Mirabox, and Ulanzi are trademarks of their respective
+owners. naru is not affiliated with, endorsed by, or sponsored by Elgato /
+Corsair, Mirabox, or Ulanzi.

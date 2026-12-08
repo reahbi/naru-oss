@@ -285,7 +285,7 @@
     "developer": {
       "section": "개발자 기능",
       "label": "개발자 기능 보기",
-      "description": "셸 · 파일 · 소스 관리 탭과 입력창 아래 토큰 표시 · 명령어 목록을 보여 줘요. 처음 설치하면 꺼져 있어요."
+      "description": "셸 · 파일 · 소스 관리 탭과 입력창 아래 명령어 목록을 보여 줘요. 처음 설치하면 꺼져 있어요."
     }
   },
   "mcpForm": {
@@ -1267,12 +1267,14 @@
       "notConnectedNoPlugin": "지금은 연결 안 됨",
       "look": "모양",
       "looks": {
+        "theme": "나루 테마",
         "plain": "일반",
         "hanji": "한지",
         "gungseo": "한지 궁서",
         "ink": "먹"
       },
       "lookHints": {
+        "theme": "나루에 입힌 테마를 따라갑니다. 수묵이면 한지 · 먹 판, 다른 테마면 그 테마 색. 테마 보드에서 바꾸면 덱도 같이 바뀝니다.",
         "plain": "그림·낙관 없이 어두운 바탕에 글자만.",
         "hanji": "한지 바탕에 산수화, 제목은 기존 글씨.",
         "gungseo": "한지 바탕에 산수화, 제목은 궁서.",
@@ -1280,6 +1282,8 @@
       },
       "nightInk": "밤에는 먹",
       "nightInkHint": "23시부터 7시까지 먹 바탕으로 바꿉니다.",
+      "nightDark": "밤에는 어둡게",
+      "nightDarkHint": "23시부터 7시까지 테마의 밤 색으로 바꿉니다. 처음부터 어두운 테마는 늘 어둡습니다.",
       "stripJoined": "띠를 한 장으로",
       "stripJoinedHint": "띠 네 칸을 이어 한 줄로 읽습니다(상태 · 한 일 · 다음). 고친 DeckBridge가 필요합니다 — 원래 DeckBridge면 끄세요.",
       "idleStrip": "쉴 때 띠",
@@ -1300,6 +1304,13 @@
       "hiddenCount_one": "{{count}}개",
       "hiddenCount_other": "{{count}}개",
       "unhideAll": "모두 다시 보이기",
+      "order": "키 순서",
+      "orders": {
+        "recent": "최근 끝난 순",
+        "urgent": "급한 순",
+        "recentHint": "왼쪽 위부터 가장 최근에 끝난 세션. 새로 끝나면 첫 키로 오고 나머지가 한 칸씩 밀립니다. 하는 중인 세션은 그 뒤에.",
+        "urgentHint": "정할 것 → 끝남 → 멈춤·예약 → 하는 중 → 본 것 순서로 섭니다."
+      },
       "keepSeats": "자리 유지",
       "keepSeatsHint": "세션이 한 번 앉은 키에서 움직이지 않습니다. 새 세션은 빈 키나 가장 덜 급한 키로 갑니다.",
       "scope": "보이는 세션",
@@ -1314,11 +1325,34 @@
       "sideBottom": "오른쪽 아래 키",
       "sideBottomHint": "DeckBridge 오른쪽 아래 키에 보이는 것.",
       "side": {
-        "usage": "남은 사용량",
+        "usage": "AI 사용량 (누르면 AI별로)",
         "clock": "시계",
         "running": "하는 중 개수",
         "blank": "비움"
-      }
+      },
+      "optionalTitle": "스트림덱 · Mirabox (선택)",
+      "optionalDescription": "물리 덱이 없어도 나루는 그대로 쓸 수 있어요. 덱이 있다면 연결해 보세요.",
+      "optionalBody": "Elgato Stream Deck이나 Mirabox를 꽂아 두면 세션 상태, 완료 요약, 나루 테마가 실물 버튼과 요약 띠에 함께 표시됩니다.",
+      "tier1Badge": "Mirabox N4 Pro · 실기 검증",
+      "tier2Badge": "Elgato 전 모델 · 실험",
+      "verifiedLabel": "실기 검증",
+      "experimentalLabel": "실험 지원",
+      "installPlugin": "플러그인 설치",
+      "installing": "설치 중…",
+      "installDone": "플러그인({{version}})을 설치했습니다. Elgato(또는 OpenDeck)를 다시 연 뒤 빈 칸에 'naru → 나루' 키를 끌어다 놓아 주세요.",
+      "installFailed": "플러그인을 설치하지 못했습니다. 채팅에서 AI에게 세팅을 맡겨 보세요.",
+      "aiSetupHint": "채팅에서 '내 덱 세팅해 줘'라고 말해도 AI가 도와줍니다.",
+      "summaryMode": "작업 완료 요약 방식",
+      "summaryModeHint": "이 컴퓨터에 꽂힌 기기 형태에 맞춰 요약을 보여 주는 방식입니다.",
+      "summaryModes": {
+        "auto": "기기 기본값 (자동)",
+        "physicalStrip": "물리 터치바 띠 (N4 Pro · +)",
+        "virtualStrip": "가상 하단 띠 (MK.2 · XL)",
+        "infobarOverlay": "Neo 인포바 + 펼침",
+        "fullOverlay": "6키 전면 펼침 (Mini)"
+      },
+      "pcToastOnPick": "덱에서 고를 때 화면 구석에도 요약 띄우기",
+      "pcToastOnPickHint": "작은 덱에서 세션 키를 한 번 누르면 PC 화면 구석에도 8초간 미니 요약을 함께 보여 줍니다."
     },
     "prefSync": {
       "title": "설정 함께 쓰기",
@@ -1484,7 +1518,32 @@
       "day": "낮",
       "night": "밤",
       "note": "미리 보기 — 고르기 전까지 나루는 지금 테마 그대로",
-      "iframeTitle": "테마 미리 보기"
+      "iframeTitle": "테마 미리 보기",
+      "deck": "덱",
+      "deckNote": "덱도 이 테마 색을 입습니다 — 예시 세션. 오른쪽 아래 사용량 키를 눌러 보세요.",
+      "deckSumuk": "수묵 테마에서는 덱이 한지(낮) · 먹(밤) 판을 씁니다 — 예시 세션. 오른쪽 아래 사용량 키를 눌러 보세요.",
+      "deckUsageHint": "누르면 Claude → Gemini → Codex",
+      "deckHomeKey": "메인 진입 버튼",
+      "deckError": "덱 미리 보기를 그리지 못했습니다.",
+      "deckDiscovery": "스트림덱 · Mirabox가 있다면 지금 만든 테마가 버튼과 요약 띠까지 함께 입혀져요. 덱이 없어도 앱 테마는 그대로 쓸 수 있어요.",
+      "deckConnected": "덱이 연결되어 있어요. [이대로 바꾸기]를 누르면 실물 덱도 바로 이 테마로 바뀝니다.",
+      "deckAutoBadge": "추가 생성 없이 자동 맞춤",
+      "deckGenStrip": "덱 띠 그림 따로 그리기",
+      "deckGenTiles": "빈 키 4컷 따로 그리기",
+      "deckGenReset": "자동 파생으로 되돌리기",
+      "deckGenWorking": "덱 그림 그리는 중…",
+      "deckDevice": {
+        "mirabox-n4pro": "N4 Pro / +",
+        "elgato-mk2": "MK.2 (15키)",
+        "elgato-mini": "Mini (6키)",
+        "elgato-neo": "Neo (인포바)",
+        "elgato-xl": "XL (32키)"
+      },
+      "deckState": {
+        "idle": "평소",
+        "banner": "완료 알림",
+        "detail": "세션 선택"
+      }
     },
     "slots": {
       "concept": {

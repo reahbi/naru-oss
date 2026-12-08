@@ -1,5 +1,5 @@
 // naru desktop (M3, multi-machine §3): every few seconds, each computer's
-// health and what is waiting on it, for the rail's dot and badge — also for
+// health and what is waiting on it, for the computer button's dot and badge — also for
 // computers whose tab was never opened.
 import { fetchJson } from './localServer.js';
 

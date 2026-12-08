@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DeckModel, SELECT_MS, BANNER_MS, STAY_MS } = require('../plugin/com.naru.deck.sdPlugin/bin/model');
+const { DeckModel, SELECT_MS, BANNER_MS, STAY_MS, USAGE_BACK_MS } = require('../plugin/com.naru.deck.sdPlugin/bin/model');
 const { T0, row } = require('./fixtures');
 
 function deck(rows) {
@@ -173,4 +173,47 @@ test('a title longer than three lines moves a line at a time; pauses while a key
   step(4_100); assert.equal(offset(), 0, 'after the last line, back to the start');
   m.keyDown(m.seats.findIndex((k) => k?.endsWith('/short')));
   step(4_100); assert.equal(offset(), 0, 'paused while picked');
+});
+
+test('order (§20.1): recent by default, a newly finished one takes the first key; urgent keeps seats', () => {
+  const { model, advance } = deck([row('a', 'new', 30), row('b', 'wait', 20), row('c', 'run', 5)]);
+  assert.deepEqual(model.seats.slice(0, 3).map((k) => k && k.split('/')[1]), ['b', 'a', 'c']);
+  advance(1000);
+  model.update({ sessions: [row('a', 'new', 30), row('b', 'wait', 20), { ...row('c', 'new', 0) }], online: true });
+  assert.deepEqual(model.seats.slice(0, 3).map((k) => k && k.split('/')[1]), ['c', 'b', 'a'], 'c just finished: first key, the rest move along');
+  // The top side key still shows the most urgent one (the question), not the latest.
+  model.side('top');
+  assert.equal(model.selected.key.split('/')[1], 'b');
+  const urgent = new DeckModel({ now: () => T0 });
+  urgent.update({ sessions: [row('a', 'new', 30), row('b', 'wait', 20), row('c', 'run', 5)], settings: { order: 'urgent' }, online: true });
+  assert.deepEqual(urgent.seats.slice(0, 3).map((k) => k && k.split('/')[1]), ['b', 'a', 'c']);
+});
+
+test('usage key (§20.2): every AI → each AI in turn → every AI; back after 30 s; archive wins while a key is picked', () => {
+  const { model, advance } = deck([row('a', 'new', 3)]);
+  const usages = [{ provider: 'claude', name: 'Claude', usage: { weekly: { usedPct: 21 }, models: [] } }, { provider: 'gemini', name: 'Gemini', usage: { fiveHour: { usedPct: 3 }, models: [] } }];
+  model.update({ usages, online: true });
+  assert.equal(model.usagePage, -1);
+  model.side('bottom');
+  assert.equal(model.usagePage, 0);
+  model.usageNext();
+  assert.equal(model.usagePage, 1);
+  model.usageNext();
+  assert.equal(model.usagePage, -1, 'after the last AI: every AI again');
+  model.usageNext();
+  advance(USAGE_BACK_MS + 1);
+  assert.equal(model.tick(), true);
+  assert.equal(model.usagePage, -1, 'back to every AI');
+  // An older desktop app sends Claude alone.
+  const old = new DeckModel({ now: () => T0 });
+  old.update({ usage: { weekly: { usedPct: 10 }, models: [] }, online: true, sessions: [] });
+  assert.deepEqual(old.usageList().map((u) => u.provider), ['claude']);
+  // A picked session: the bottom key archives it and does not step.
+  const archived = [];
+  const picked = new DeckModel({ now: () => T0, onArchive: (r) => archived.push(r.sessionId) });
+  picked.update({ sessions: [row('a', 'new', 3)], settings: {}, usages, online: true });
+  picked.keyDown(0);
+  picked.side('bottom');
+  assert.deepEqual(archived, ['a']);
+  assert.equal(picked.usagePage, -1);
 });

@@ -1,5 +1,7 @@
 import express from 'express';
 
+import { noteDeckThemeChanged } from '@/modules/deck/deck.service.js';
+
 import { readPreferenceApp, type createPreferenceSync } from './preferences.sync.js';
 import { readPreferenceUpdates, type createUserService } from './user.service.js';
 
@@ -64,9 +66,14 @@ export function createUserRouter(
 
   router.patch('/preferences', async (req, res, next) => {
     try {
-      res.json(preferenceSync
-        ? await preferenceSync.save(readUserId(req), appOf(req), readPreferenceUpdates(req.body))
-        : service.savePreferences(readUserId(req), req.body));
+      const updates = preferenceSync ? readPreferenceUpdates(req.body) : req.body;
+      const result = preferenceSync
+        ? await preferenceSync.save(readUserId(req), appOf(req), updates)
+        : service.savePreferences(readUserId(req), req.body);
+      if (req.body && typeof req.body === 'object' && typeof (req.body as { uiStyle?: unknown }).uiStyle === 'string') {
+        noteDeckThemeChanged((req.body as { uiStyle: string }).uiStyle);
+      }
+      res.json(result);
     } catch (error) {
       next(error);
     }

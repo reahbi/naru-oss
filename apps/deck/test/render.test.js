@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { lookOf, renderKey, renderStrip, renderWindowKey, wrap, measure, pagesOf } = require('../plugin/com.naru.deck.sdPlugin/bin/render');
+const { lookOf, renderKey, renderHomeKey, renderStrip, renderWindowKey, renderUsageKey, usageHeadline, usageWindows, wrap, measure, pagesOf } = require('../plugin/com.naru.deck.sdPlugin/bin/render');
 const { T0, row } = require('./fixtures');
 
 const decode = (uri) => decodeURIComponent(uri.replace(/^data:image\/svg\+xml;charset=utf8,/, ''));
@@ -137,4 +137,129 @@ test('deck strings: en and ko have identical key sets', () => {
   assert.deepEqual(Object.keys(STRINGS.ko).sort(), Object.keys(STRINGS.en).sort());
   assert.deepEqual(Object.keys(STRINGS.ko.words).sort(), Object.keys(STRINGS.en.words).sort());
   assert.deepEqual(Object.keys(STRINGS.ko.wordsPlain).sort(), Object.keys(STRINGS.en.wordsPlain).sort());
+});
+
+test('usage key (§20.5): only the windows an AI has; a model window leads only past 70%', () => {
+  const s = lookOf({ nightInk: false }, 12).s;
+  const claude = { fiveHour: null, weekly: { usedPct: 21, resetsAt: '2026-12-13T00:00:00Z' }, models: [{ name: 'Fable', usedPct: 1 }] };
+  const gemini = { fiveHour: { usedPct: 3 }, weekly: { usedPct: 21 }, models: [{ name: 'Claude & GPT', usedPct: 50 }] };
+  const codex = { fiveHour: null, weekly: null, models: [{ name: '30d', usedPct: 100, resetsAt: '2026-12-30T07:44:19Z' }] };
+  assert.equal(usageHeadline(claude, s)[0], '주간');
+  assert.equal(usageHeadline({ ...claude, models: [{ name: 'Fable', usedPct: 86 }] }, s)[0], 'Fable');
+  assert.equal(usageHeadline(gemini, s)[0], '주간', 'C·GPT at 50% stays out of the row');
+  assert.equal(usageHeadline(codex, s)[0], '30일');
+  assert.deepEqual(usageWindows(claude, s).map(([n]) => n), ['주간', 'Fable'], 'no 5-hour row when the plan has none');
+  assert.deepEqual(usageWindows(gemini, s).map(([n]) => n), ['5시간', '주간', 'C·GPT']);
+  const list = [{ provider: 'claude', name: 'Claude', usage: claude }, { provider: 'gemini', name: 'Gemini', usage: gemini }, { provider: 'codex', name: 'Codex', plan: 'Free', usage: codex }];
+  for (const settings of looks) {
+    const look = lookOf({ ...settings, nightInk: false }, 12);
+    const all = decode(renderUsageKey(list, { look }));
+    assert.match(all, /#D77655/, 'Claude mark');
+    assert.match(all, /naru-gemini/, 'Gemini mark');
+    assert.match(all, /다 씀/);
+    const one = decode(renderUsageKey(list, { look, usagePage: 2 }));
+    assert.doesNotMatch(one, /무료 요금제|Free/, 'no free-plan line');
+    assert.match(decode(renderUsageKey([{ ...list[2], plan: 'Plus' }], { look, usagePage: 0 })), /Plus 요금제/, 'a paid plan still shows');
+    assert.match(one, /12\/30 \d\d시 다시/);
+    assert.match(decode(renderUsageKey(list, { look, usagePage: 0 })), /Fable/);
+  }
+  // Claude alone from an older desktop app, and nothing at all.
+  assert.match(decode(renderUsageKey(claude, { look: lookOf({}, 12) })), /#D77655/);
+  assert.match(decode(renderUsageKey(null, { look: lookOf({}, 12) })), /사용량 —/);
+});
+
+test('kitty-coding theme: renders rounded pastel keys, paw badge, kitty home key, and 800x100 kitty strip', () => {
+  const { detectThemeFromLook } = require('../plugin/com.naru.deck.sdPlugin/bin/theme-state');
+  assert.deepEqual(detectThemeFromLook({ dark: false, colors: { background: '223 54% 97%', primary: '230 73% 66%' } }), { id: 'kitty-coding', dark: false });
+  assert.equal(detectThemeFromLook({ dark: false, colors: { background: '43 37% 93%', primary: '204 49% 28%' } }), null);
+
+  const lookLight = lookOf({ style: 'sumuk', ground: 'hanji', nightInk: false, lang: 'ko' }, 14, { id: 'kitty-coding', dark: false });
+  assert.equal(lookLight.themed, true);
+  assert.equal(lookLight.themeId, 'kitty-coding');
+  assert.equal(lookLight.palette.bg, '#F5F7FC');
+  assert.equal(lookLight.words.run, '꾹꾹이 중');
+  assert.equal(lookLight.words.seen, '낮잠 중');
+
+  const keyDone = decode(renderKey(row('k1', 'new', 1), { look: lookLight, now: T0, index: 0 }));
+  assert.match(keyDone, /#F5F7FC/);
+  assert.match(keyDone, /rx="14"/);
+  assert.match(keyDone, /#EB7D9B/);
+
+  const moreKey = decode(renderKey(null, { look: lookLight, now: T0, index: 7, more: 12 }));
+  assert.match(moreKey, /rx="14"/, '+N key uses unified themed card frame');
+  assert.match(moreKey, /#6B7FE8/);
+
+  const homeKey = decode(renderHomeKey({ wait: 2, new: 0, run: 1 }, { look: lookLight }));
+  assert.match(homeKey, /#F5F7FC/);
+  assert.match(homeKey, /#EB7D9B/);
+
+  const winKey = decode(renderWindowKey({ process: 'app.exe', label: '테스트' }, true));
+  assert.match(winKey, /#ecdcb0/, 'PC shortcut window key stays independent of active naru theme');
+  assert.doesNotMatch(winKey, /#F5F7FC/, 'window key never adopts naru theme background');
+  const darkWinKey = decode(renderWindowKey({ process: 'app.exe', label: '테스트', bg: '#1e1e1e' }, true));
+  assert.match(darkWinKey, /#1e1e1e/);
+  assert.match(darkWinKey, /#f1efe9/, 'dark shortcut bg picks light label automatically');
+
+  const stripIdle = renderStrip({ kind: 'idle', counts: { wait: 1, run: 1, stop: 0, new: 1, today: 3 }, marks: { wait: 1, new: 1 } }, { look: lookLight, now: T0, idleStrip: 'landscape', joined: true }).map(decode).join('');
+  assert.match(stripIdle, /data:image\/jpeg;base64,/);
+
+  const lookDark = lookOf({ style: 'sumuk', ground: 'hanji', nightInk: false, lang: 'ko' }, 14, { id: 'kitty-coding', dark: true });
+  assert.equal(lookDark.palette.bg, '#1B1926');
+  assert.equal(lookDark.ink, true);
+});
+
+test('generic custom theme (OSS): any theme pack drives home key, strip, cards, badge, and copy without hardcoding', () => {
+  const light = { bg: '#f2f8f5', card: '#fafdfb', fg: '#163026', dim: '#4d6b5e', wait: '#9e6200', run: '#1f6f58', new: '#22805f', seen: '#4d6b5e', stop: '#a13333', limit: '#6a4685', waitBg: '#f2f8f5', newBg: '#f2f8f5', stopBg: '#f2f8f5', zone: '#e3f0ea', rule: '#c5dcd1', sel: '#1f6f58', chip: '#fafdfb', primary: '#1f6f58', accent: '#d96b43' };
+  const dark = { ...light, bg: '#101d18', card: '#182a23', fg: '#e6f5ee', dim: '#8eb0a1', zone: '#0c1612', rule: '#243c32', sel: '#5cc9a3', chip: '#182a23', primary: '#5cc9a3', accent: '#f08b65' };
+  const fakeJpg = 'data:image/jpeg;base64,/9j/4AAQ';
+  const fakePng = 'data:image/png;base64,iVBORw0KGgo=';
+  const customTheme = {
+    id: 'moss-studio',
+    sumuk: false,
+    first: 'light',
+    light,
+    dark,
+    corners: 'soft',
+    words: { ko: { run: '자라는 중', seen: '쉬는 중', calmStrip: '숲이 고요해요', today: '숲 일지' }, en: { run: 'Growing', seen: 'Resting', calmStrip: 'The forest is quiet', today: 'Forest log' } },
+    art: { home: fakeJpg, homeDark: fakeJpg, strip: [fakeJpg], stripDark: [fakeJpg], badge: fakePng },
+  };
+  const look = lookOf({ style: 'theme', theme: customTheme, nightInk: false, lang: 'ko' }, 12);
+  assert.equal(look.themed, true);
+  assert.equal(look.cardRx, 8);
+  assert.equal(look.words.run, '자라는 중');
+  const homeSvg = decode(renderHomeKey({ wait: 3, new: 0, run: 1 }, { look }));
+  assert.match(homeSvg, /data:image\/jpeg;base64,/);
+  assert.match(homeSvg, /#d96b43/, 'home badge uses theme accent');
+  assert.match(homeSvg, />나루<\/text>/);
+  const doneSvg = decode(renderKey(row('m1', 'new', 1), { look, now: T0, index: 0 }));
+  assert.match(doneSvg, /rx="8"/);
+  assert.match(doneSvg, /data:image\/png;base64,/, 'uses custom derived badge');
+  const stripSvg = renderStrip({ kind: 'idle', counts: { wait: 0, run: 1, stop: 0, new: 0, today: 2 } }, { look, now: T0, idleStrip: 'landscape', joined: true }).map(decode).join('');
+  assert.match(stripSvg, /data:image\/jpeg;base64,/, 'idle strip draws custom theme panorama');
+
+  // Color-only custom theme (no art) draws themed home card & themed count strip without Sumuk leak.
+  const colorOnly = lookOf({ style: 'theme', theme: { ...customTheme, art: undefined }, nightInk: false, lang: 'en' }, 12);
+  assert.equal(colorOnly.plain, true);
+  const homeNoArt = decode(renderHomeKey({ wait: 1, new: 0, run: 0 }, { look: colorOnly }));
+  assert.match(homeNoArt, /#1f6f58/);
+  assert.match(homeNoArt, />Naru<\/text>/);
+  const stripNoArt = renderStrip({ kind: 'idle', counts: { wait: 0, run: 0, stop: 0, new: 0, today: 0 } }, { look: colorOnly, now: T0, idleStrip: 'landscape', joined: true }).map(decode).join('');
+  assert.match(stripNoArt, /The forest is quiet/);
+  assert.doesNotMatch(stripNoArt, /<image /, 'never leaks Sumuk paintings into non-Sumuk theme');
+});
+
+test('theme look (§21): another theme draws in its colours; 수묵 keeps the boards; odd colours fall back', () => {
+  const light = { bg: '#fbf6ee', fg: '#1d1a16', dim: '#5f574b', wait: '#7a4e00', run: '#1f4f78', new: '#1d6a46', seen: '#5f574b', stop: '#8a2f22', limit: '#5b3d6b', waitBg: '#fbf6ee', newBg: '#fbf6ee', stopBg: '#fbf6ee', zone: '#efe7d8', rule: '#ddd2bf', sel: '#1d1a16', chip: '#efe7d8' };
+  const dark = { ...light, bg: '#101420', fg: '#eef0f7', dim: '#a0a6b8', zone: '#1a2030', rule: '#2a3145', sel: '#eef0f7', chip: '#1a2030' };
+  const theme = { id: 'neon', sumuk: false, first: 'light', light, dark };
+  const day = lookOf({ style: 'theme', theme }, 12);
+  assert.equal(day.palette.bg, '#fbf6ee');
+  assert.equal(day.plain, true, 'no paintings or seals on a theme that is not 수묵');
+  assert.equal(lookOf({ style: 'theme', theme }, 2).palette.bg, '#101420', 'its dark side at night');
+  assert.equal(lookOf({ style: 'theme', theme: { ...theme, first: 'dark' } }, 12).palette.bg, '#101420', 'a dark theme stays dark by day');
+  assert.equal(lookOf({ style: 'theme', theme: { ...theme, light: { ...light, bg: 'red"/><script>' } } }, 12).palette.bg, '#ecdcb0', 'a bad colour falls back');
+  assert.equal(lookOf({ style: 'theme', theme: { id: 'sumuk', sumuk: true } }, 12).palette.name, 'hanji');
+  assert.equal(lookOf({ style: 'theme' }, 12).palette.name, 'hanji', 'no theme yet: the 수묵 boards');
+  const key = decode(renderKey(row('a', 'new', 3), { look: day, now: T0, index: 0 }));
+  assert.match(key, /#fbf6ee/);
 });

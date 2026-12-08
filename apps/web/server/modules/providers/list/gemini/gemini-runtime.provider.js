@@ -19,9 +19,11 @@ import {
 } from '@/modules/providers/list/gemini/gemini-sessions.provider.js';
 import { rememberGeminiAcpCommands } from '@/modules/providers/services/native-commands.service.js';
 import {
+  agyAutoCompactField,
   getReportedGeminiContextWindow,
   rememberGeminiContextWindow,
 } from '@/modules/providers/services/provider-token-usage.service.js';
+import { withAgyAutoCompactOverride } from '@/modules/providers/services/auto-compact-limit.js';
 import { resolveGeminiCliPath, withCliDirOnPath } from '@/shared/gemini-cli-path.js';
 import { resolveUserLanguage } from '@/modules/user/user-language.js';
 import { tr } from '@/shared/i18n/index.js';
@@ -237,6 +239,7 @@ export function createAcpMessageMapper({
   onCommands = (_commands) => {},
   onContextWindow = (_size) => {},
   answersForToolCall = (_toolCallId) => null,
+  model = null,
 }) {
   let segment = 0;
   let textOpen = false;
@@ -358,7 +361,7 @@ export function createAcpMessageMapper({
             ? reportedTotal
             : getReportedGeminiContextWindow(sessionId());
           if (Number.isFinite(used) && used > 0) {
-            out.push(base({ kind: 'status', text: 'token_budget', tokenBudget: { used, ...(Number.isFinite(total) && total > 0 ? { total } : {}) } }));
+            out.push(base({ kind: 'status', text: 'token_budget', tokenBudget: { used, ...(Number.isFinite(total) && total > 0 ? { total, ...agyAutoCompactField(total, model) } : {}) } }));
           }
           break;
         }
@@ -422,7 +425,8 @@ async function runGemini(command, options = {}, ws, context) {
 
   const workingDir = cwd || projectPath || process.cwd();
   const cliPath = resolveGeminiCliPath(process.env.AGY_PATH);
-  const env = withCliDirOnPath({ ...process.env }, cliPath);
+  // naru (2026-12-07): where the user set this model to compact, from the context meter's panel.
+  const env = withCliDirOnPath({ ...withAgyAutoCompactOverride(resolvedModel) }, cliPath);
   let capturedSessionId = providerSessionId;
   const socketSessionId = () => capturedSessionId || sessionId || null;
   const send = (message) => ws?.send(message);
@@ -475,6 +479,7 @@ async function runGemini(command, options = {}, ws, context) {
   const mapper = createAcpMessageMapper({
     runKey,
     sessionId: socketSessionId,
+    model: resolvedModel,
     onCommands: rememberGeminiAcpCommands,
     onContextWindow: (size) => {
       if (capturedSessionId) {

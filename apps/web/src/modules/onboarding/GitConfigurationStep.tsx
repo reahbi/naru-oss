@@ -1,21 +1,31 @@
-import { GitBranch, Mail, User } from 'lucide-react';
+import { Cloud, GitBranch, History, Mail, Smartphone, User } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import GithubAccountConnectCard from '@/modules/project-creation-wizard/GithubAccountConnectCard';
 import { useScenes } from '@/shared/context/UiStyleContext';
+import type { GithubAccountInfo, GithubConnectionStatus } from '@/shared/types';
 
 type GitConfigurationStepProps = {
   gitName: string;
   gitEmail: string;
   isSubmitting: boolean;
+  githubStatus: GithubConnectionStatus | null;
+  githubLoading: boolean;
+  onRefreshGithubStatus: () => Promise<void> | void;
+  onGithubConnected: (account: GithubAccountInfo) => void;
   onGitNameChange: (value: string) => void;
   onGitEmailChange: (value: string) => void;
 };
 
-/** Rendered by Onboarding as its first step, collecting the git identity used for commits. */
+/** Rendered by Onboarding as its second step, collecting optional GitHub connection and commit identity. */
 export default function GitConfigurationStep({
   gitName,
   gitEmail,
   isSubmitting,
+  githubStatus,
+  githubLoading,
+  onRefreshGithubStatus,
+  onGithubConnected,
   onGitNameChange,
   onGitEmailChange,
 }: GitConfigurationStepProps) {
@@ -34,6 +44,31 @@ export default function GitConfigurationStep({
           {t('onboarding.gitStepDescription')}
         </p>
       </div>
+
+      <div className="space-y-2 rounded-xl border border-border/70 bg-muted/25 p-3.5 text-xs text-muted-foreground" data-naru="onboarding-git-why">
+        <div className="font-semibold text-foreground">{t('onboarding.gitWhyTitle')}</div>
+        <ul className="space-y-1.5">
+          <li className="flex items-start gap-2">
+            <History className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+            <span>{t('onboarding.gitWhyUndo')}</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <Cloud className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+            <span>{t('onboarding.gitWhyBackup')}</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <Smartphone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+            <span>{t('onboarding.gitWhySync')}</span>
+          </li>
+        </ul>
+      </div>
+
+      <GithubAccountConnectCard
+        status={githubStatus}
+        loading={githubLoading}
+        onRefresh={onRefreshGithubStatus}
+        onConnected={onGithubConnected}
+      />
 
       <div className="space-y-4">
         <div>

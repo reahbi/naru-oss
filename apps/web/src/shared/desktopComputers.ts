@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 
 /**
  * naru (2026-11-27): the desktop app's computers, for the sidebar's computer
- * button that replaces the app's rail. Present only inside the naru desktop
- * app new enough to offer it (host-preload `naruDesktop.computers`); in a
- * browser, or an older app that still draws its rail, there is nothing here.
+ * button — the only way between computers in the app besides Ctrl/Cmd+1..9
+ * (the app's own rail went on 2026-12-06). Present only inside the naru desktop
+ * app (host-preload `naruDesktop.computers`); in a browser there is nothing here.
  */
 
 export type DesktopComputer = {
@@ -31,7 +31,6 @@ type ComputersBridge = {
   onState: (callback: (state: DesktopComputersState) => void) => () => void;
   select: (hostId: string) => Promise<void>;
   menu: (hostId: string) => Promise<void>;
-  add: () => Promise<void>;
   /** Version 2 (2026-12-01): a computer the page's naru added, into the app's list without switching to it. */
   addAddress?: (address: string) => Promise<{ ok?: boolean; error?: string } | undefined>;
   /** Version 3 (one-list): follow the hub's list now — added, removed, renamed, role changed. */
@@ -41,8 +40,6 @@ type ComputersBridge = {
 declare global {
   interface Window {
     naruDesktop?: { computers?: ComputersBridge };
-    /** Read by the desktop app: 1 while this page shows its own computer button, so the app hides its rail. */
-    __naruComputerSwitcher?: number;
   }
 }
 
@@ -52,9 +49,6 @@ const bridge = (): ComputersBridge | null => {
   return computers && typeof computers.getState === 'function' ? computers : null;
 };
 
-/** How many computer buttons are on screen; the flag is up while any is. */
-let mounted = 0;
-
 /** The computers the desktop app knows, and how to switch; null outside a desktop app that offers it. */
 export function useDesktopComputers() {
   const api = bridge();
@@ -63,27 +57,19 @@ export function useDesktopComputers() {
   useEffect(() => {
     if (!api) return undefined;
     let alive = true;
-    mounted += 1;
-    window.__naruComputerSwitcher = 1;
     void api.getState().then((next) => { if (alive) setState(next); }).catch(() => {});
     const stop = api.onState((next) => { if (alive) setState(next); });
     return () => {
       alive = false;
       stop();
-      mounted -= 1;
-      if (mounted <= 0) {
-        mounted = 0;
-        window.__naruComputerSwitcher = 0;
-      }
     };
   }, [api]);
 
   const select = useCallback((hostId: string) => { void api?.select(hostId); }, [api]);
   const menu = useCallback((hostId: string) => { void api?.menu(hostId); }, [api]);
-  const add = useCallback(() => { void api?.add(); }, [api]);
 
   if (!api) return null;
-  return { state, select, menu, add };
+  return { state, select, menu };
 }
 
 /**

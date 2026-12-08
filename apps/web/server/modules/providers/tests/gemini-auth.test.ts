@@ -312,6 +312,9 @@ test('GeminiProvider normalizes live agy stream-json events and reports tokens w
   assert.deepEqual(usage, {
     used: 15400,
     total: 1_000_000,
+    // naru: agy acp compacts near its ~512K server default (antigravity-cli#1812).
+    autoCompactAt: 512_000,
+    autoCompactEstimated: true,
     inputTokens: 15000,
     outputTokens: 400,
     cacheReadTokens: 3000,

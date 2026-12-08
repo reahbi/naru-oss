@@ -562,7 +562,9 @@
     "close": "Close",
     "tokensUsedShort": "{{tokens}} tokens",
     "tokensUsedOfLimit_one": "{{count}} token used of {{limit}} ({{pct}}%)",
-    "tokensUsedOfLimit_other": "{{count}} tokens used of {{limit}} ({{pct}}%)"
+    "tokensUsedOfLimit_other": "{{count}} tokens used of {{limit}} ({{pct}}%)",
+    "tokensUsedOfAutoCompact_one": "{{count}} token used of {{limit}} before auto-compact ({{pct}}%, model window {{window}})",
+    "tokensUsedOfAutoCompact_other": "{{count}} tokens used of {{limit}} before auto-compact ({{pct}}%, model window {{window}})"
   },
   "modelLibrary": {
     "effortLevels": "Reasoning levels",
@@ -957,5 +959,25 @@
     "pendingSwitchLong": "Switching after turn",
     "pendingSwitchShort": "after turn",
     "unchecked": "Not checked"
+  },
+  "contextPanel": {
+    "title": "Conversation length",
+    "chipCompact": "auto-compact",
+    "used": "Used now",
+    "compactAt": "Auto-compacts at",
+    "limit": "Limit",
+    "window": "Model's context window",
+    "explain": "When the conversation reaches this point, the AI summarises the earlier part and carries on. Lower it to summarise more often; raise it to remember more, at the cost of slower, pricier turns.",
+    "explainUnknown": "This AI doesn't say when it summarises the conversation, so the model's window is shown as the limit.",
+    "adjustTitle": "Compaction point",
+    "appliesTo": "{{model}} · from your next message",
+    "reset": "Use default",
+    "isDefault": "Default",
+    "notYet": "You can change this after the first reply.",
+    "cannotAdjust": "This AI's compaction point can't be changed.",
+    "details": "Show detailed token usage",
+    "compactAtEstimate": "Auto-compacts at (est.)",
+    "explainEstimate": "When the conversation gets this full, the AI summarises the earlier part. agy doesn't say when it compacts, so this is the point other users measured (about 512K).",
+    "cannotAdjustGemini": "agy doesn't accept this setting in the way naru connects to it yet, so it can't be changed."
   }
 }

@@ -58,6 +58,7 @@ STT_PROMPT_EN = "English dictation. Preserve software development, coding terms,
 LOCALE_STT_PROMPTS = {"ko": STT_PROMPT_KO, "en": STT_PROMPT_EN}
 STT_PROMPT = os.environ.get("NARU_STT_PROMPT")
 TTS_VOICE = os.environ.get("NARU_TTS_VOICE", "sohee")
+TTS_TONE = os.environ.get("NARU_TTS_TONE", "calm")
 LOCALE_TTS_VOICES = {"ko": "sohee", "korean": "sohee", "en": "ryan", "english": "ryan"}
 TTS_SPEED = float(os.environ.get("NARU_TTS_SPEED", "1.3"))
 TTS_MAX_CHARS = int(os.environ.get("NARU_TTS_MAX_CHARS", "20000"))
@@ -65,10 +66,18 @@ IDLE_UNLOAD_S = int(os.environ.get("NARU_TTS_IDLE_UNLOAD_S", "900"))
 MAX_UPLOAD = 25 * 1024 * 1024
 OWNERS = {s.strip().lower() for s in os.environ.get("NARU_OWNER_LOGINS", "").split(",") if s.strip()}
 QWEN3_VOICES = {"sohee", "vivian", "serena", "uncle_fu", "dylan", "eric", "ryan", "aiden", "ono_anna"}
+TONE_INSTRUCTS = {
+    "calm": "감정 기복 없이 차분하고 담백하게, 조금 낮은 톤으로 안정적이고 또렷하게 말해 주세요.",
+    "dry": "감정을 빼고 건조하고 간결하게, 안내 방송처럼 일정한 톤으로 또렷하게 읽어 주세요.",
+    "soft": "부드럽고 조용한 비서처럼 편안하고 차분하게 말해 주세요.",
+    "crisp": "뉴스 앵커처럼 또렷하고 막힘없이, 문장 중간에서는 쉬지 말고 자연스럽게 이어서 읽어 주세요.",
+}
 
 _tts_lock = threading.Lock()
 _tts_model = None
 _tts_last_used = 0.0
+_st_lock = threading.Lock()
+_st_model = None
 # Stream requests waiting for _tts_lock. A long /audio/speech steps aside for them
 # between chunk groups: its mp3 took 80-90 s and short lines missed the phone's
 # deadline behind it (voice-yield, 2026-11-27).
@@ -88,6 +97,25 @@ def tts_model():
         _tts_model = qwen3_tts.load()
         log(f"tts model loaded in {time.time() - started:.1f}s")
     return _tts_model
+
+
+def supertonic_model():
+    global _st_model
+    if _st_model is None:
+        import supertonic_tts
+        started = time.time()
+        _st_model = supertonic_tts.load()
+        log(f"supertonic model loaded in {time.time() - started:.1f}s")
+    return _st_model
+
+
+def _resolve_tts_instruct(request, lang_code):
+    if lang_code != "korean":
+        return None
+    tone = str(request.get("tone") or "").strip().lower()
+    if tone in TONE_INSTRUCTS:
+        return TONE_INSTRUCTS[tone]
+    return TONE_INSTRUCTS.get(TTS_TONE)
 
 
 def unload_when_idle():
@@ -390,10 +418,11 @@ def _default_stt_prompt(language):
 
 
 def _resolve_tts_lang_and_voice(request):
+    import supertonic_tts
     raw_lang = str(request.get("language") or "").strip()
     base = raw_lang.replace("_", "-").lower().split("-")[0] if raw_lang else ""
     req_voice = str(request.get("voice") or "").strip().lower()
-    if req_voice in QWEN3_VOICES:
+    if req_voice in QWEN3_VOICES or supertonic_tts.is_supertonic_voice(req_voice):
         voice = req_voice
     elif base in LOCALE_TTS_VOICES:
         voice = LOCALE_TTS_VOICES[base]
@@ -514,8 +543,35 @@ class Handler(BaseHTTPRequestHandler):
                 if not text.strip():
                     return self._json(400, {"error": "input is required"})
                 req_lang, voice = _resolve_tts_lang_and_voice(request)
+                import supertonic_tts
+                if supertonic_tts.is_supertonic_voice(voice):
+                    with _st_lock:
+                        started = time.time()
+                        model = supertonic_model()
+                        rate = supertonic_tts.STREAM_SAMPLE_RATE
+                        self.send_response(200)
+                        self.send_header("Content-Type", f"audio/L16; rate={rate}; channels=1")
+                        self.send_header("X-Sample-Rate", str(rate))
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                        first = None
+                        sent = 0
+                        try:
+                            for pcm in supertonic_tts.stream(model, text, voice=voice, language=req_lang or "ko"):
+                                if first is None:
+                                    first = time.time() - started
+                                self.wfile.write(pcm)
+                                self.wfile.flush()
+                                sent += len(pcm)
+                        except (BrokenPipeError, ConnectionResetError):
+                            log(f"supertonic stream: client left after {sent} bytes")
+                        self.close_connection = True
+                    log(f"supertonic stream {voice} {len(text)} chars -> {sent / 2 / rate:.1f}s audio, first {((first or 0) * 1000):.0f} ms, all {time.time() - started:.1f}s")
+                    return None
                 import qwen3_tts
                 lang_code = qwen3_tts.normalize_lang_code(req_lang, default="korean")
+                instruct = _resolve_tts_instruct(request, lang_code)
                 with stream_turn():
                     started = time.time()
                     model = tts_model()
@@ -528,7 +584,7 @@ class Handler(BaseHTTPRequestHandler):
                     first = None
                     sent = 0
                     try:
-                        for pcm in qwen3_tts.stream(model, text, voice=voice, language=lang_code):
+                        for pcm in qwen3_tts.stream(model, text, voice=voice, instruct=instruct, language=lang_code):
                             if first is None:
                                 first = time.time() - started
                             self.wfile.write(pcm)
@@ -538,7 +594,7 @@ class Handler(BaseHTTPRequestHandler):
                         log(f"tts stream: client left after {sent} bytes")
                     _tts_last_used = time.time()
                     self.close_connection = True
-                log(f"tts stream {len(text)} chars -> {sent / 2 / model.sample_rate:.1f}s audio, first {((first or 0) * 1000):.0f} ms, all {time.time() - started:.1f}s")
+                log(f"tts stream {voice} {len(text)} chars -> {sent / 2 / model.sample_rate:.1f}s audio, first {((first or 0) * 1000):.0f} ms, all {time.time() - started:.1f}s")
                 return None
             if path.endswith("/audio/speech"):
                 request = json.loads(self._body() or b"{}")
@@ -547,14 +603,27 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"error": "input is required"})
                 req_lang, voice = _resolve_tts_lang_and_voice(request)
                 speed = float(request.get("speed") or TTS_SPEED)
+                import supertonic_tts
+                if supertonic_tts.is_supertonic_voice(voice):
+                    with _st_lock:
+                        started = time.time()
+                        audio = supertonic_tts.synthesize(supertonic_model(), text, voice=voice, speed=speed, language=req_lang or "ko")
+                    log(f"supertonic {voice} {len(text)} chars -> {len(audio)} bytes in {time.time() - started:.1f}s")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "audio/mpeg")
+                    self.send_header("Content-Length", str(len(audio)))
+                    self.end_headers()
+                    self.wfile.write(audio)
+                    return None
                 import qwen3_tts
                 lang_code = qwen3_tts.normalize_lang_code(req_lang, default="korean")
+                instruct = _resolve_tts_instruct(request, lang_code)
                 with _tts_lock:
                     started = time.time()
                     audio = qwen3_tts.synthesize(tts_model(), text, voice=voice, speed=speed,
-                                                 between=yield_to_streams, language=lang_code)
+                                                 instruct=instruct, between=yield_to_streams, language=lang_code)
                     _tts_last_used = time.time()
-                log(f"tts {len(text)} chars -> {len(audio)} bytes in {time.time() - started:.1f}s")
+                log(f"tts {voice} {len(text)} chars -> {len(audio)} bytes in {time.time() - started:.1f}s")
                 self.send_response(200)
                 self.send_header("Content-Type", "audio/mpeg")
                 self.send_header("Content-Length", str(len(audio)))

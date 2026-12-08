@@ -38,9 +38,13 @@ import {
 } from '@/modules/notifications/index.js';
 import { sessionHistoryCache } from '@/modules/providers/services/session-history-cache.service.js';
 import {
+  getClaudeModelAutoCompactThreshold,
+  getReportedClaudeAutoCompactThreshold,
   getReportedClaudeContextWindow,
+  rememberClaudeAutoCompactThreshold,
   rememberClaudeContextWindow
 } from '@/modules/providers/services/provider-token-usage.service.js';
+import { applyClaudeAutoCompactOverride, claudeAutoCompactThreshold, claudeContextWindowFromModel } from '@/modules/providers/services/auto-compact-limit.js';
 import { createCompleteMessage, createNormalizedMessage } from '@/shared/utils.js';
 import { describeHolder, sessionLock } from '@/modules/session-lock/index.js';
 import { startCardTurn } from '@/modules/board/board.claude.js';
@@ -371,6 +375,8 @@ export function mapCliOptionsToSDK(options = {}) {
     // .claude/settings.json model is used instead of being overridden.
     sdkOptions.model = selectedModel;
   }
+  // naru (2026-12-07): where the user set this model to compact, from the context meter's panel.
+  applyClaudeAutoCompactOverride(selectedModel, sdkOptions.env);
 
   applyClaudeEffort(sdkOptions, resolveClaudeEffort(
     selectedModel,
@@ -709,7 +715,8 @@ function readNumber(value) {
 /**
  * @typedef {Object} TokenBudget
  * @property {number} used
- * @property {number} total
+ * @property {number} total - the model's context window
+ * @property {number} autoCompactAt - naru: where Claude Code compacts the session; the gauge's limit
  * @property {number} inputTokens
  * @property {number} outputTokens
  * @property {number} [cacheReadTokens]
@@ -729,6 +736,52 @@ function resolveContextWindow(reportedContextWindow) {
     return reportedContextWindow;
   }
   return parseInt(process.env.CONTEXT_WINDOW, 10) || 160000;
+}
+
+/**
+ * naru: where the session compacts — what the running CLI said
+ * (`getContextUsage().autoCompactThreshold`) when it has, else the estimate
+ * for the window.
+ * @param {number} contextWindow - the budget's window
+ * @param {number|null|undefined} autoCompactThreshold - the CLI's own answer
+ * @returns {number} Tokens at which auto-compaction fires
+ */
+function resolveAutoCompactAt(contextWindow, autoCompactThreshold) {
+  return Number.isFinite(autoCompactThreshold) && autoCompactThreshold > 0
+    ? autoCompactThreshold
+    : claudeAutoCompactThreshold(contextWindow);
+}
+
+/**
+ * naru: asks the running CLI where it will compact this session. The window it
+ * measures against honours settings (`autoCompactWindow`), `/autocompact` and
+ * the run's env (a Kiro run's CLAUDE_CODE_AUTO_COMPACT_WINDOW), none of which
+ * the server can see. `summary` answers locally, with no token-count calls.
+ * @param {Object} queryInstance - SDK query whose process is still alive
+ * @returns {Promise<number|null>} The threshold, the window when auto-compact is off, or null
+ */
+async function readAutoCompactThreshold(queryInstance) {
+  if (typeof queryInstance?.getContextUsage !== 'function') {
+    return null;
+  }
+  let timer = null;
+  try {
+    const usage = await Promise.race([
+      queryInstance.getContextUsage({ detail: 'summary' }),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(null), 5000); }),
+    ]);
+    if (!usage || typeof usage !== 'object') {
+      return null;
+    }
+    const value = usage.isAutoCompactEnabled === false
+      ? readNumber(usage.rawMaxTokens ?? usage.maxTokens)
+      : readNumber(usage.autoCompactThreshold);
+    return value > 0 ? value : null;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /**
@@ -769,9 +822,10 @@ function readReportedContextWindow(sdkMessage, mainModel) {
  * which is exactly what the context window holds at that moment.
  * @param {Object} messageUsage - Anthropic usage payload
  * @param {number|null} [reportedContextWindow] - SDK-reported window for the session's model
+ * @param {number|null} [autoCompactThreshold] - naru: where the CLI said it compacts
  * @returns {TokenBudget} Token budget object
  */
-function buildTokenBudget(messageUsage, reportedContextWindow) {
+function buildTokenBudget(messageUsage, reportedContextWindow, autoCompactThreshold) {
   const directInputTokens = readNumber(messageUsage.input_tokens ?? messageUsage.inputTokens);
   const cacheCreationTokens = readNumber(messageUsage.cache_creation_input_tokens ?? messageUsage.cacheCreationInputTokens ?? messageUsage.cacheCreationTokens);
   const cacheReadTokens = readNumber(messageUsage.cache_read_input_tokens ?? messageUsage.cacheReadInputTokens ?? messageUsage.cacheReadTokens);
@@ -783,6 +837,7 @@ function buildTokenBudget(messageUsage, reportedContextWindow) {
   return {
     used: inputTokens + outputTokens,
     total: contextWindow,
+    autoCompactAt: resolveAutoCompactAt(contextWindow, autoCompactThreshold),
     inputTokens,
     outputTokens,
     cacheReadTokens,
@@ -803,9 +858,10 @@ function buildTokenBudget(messageUsage, reportedContextWindow) {
  * a source here — see `extractCumulativeTokenBudget`.
  * @param {Object} sdkMessage - SDK stream message
  * @param {number|null} [reportedContextWindow] - SDK-reported window for the session's model
+ * @param {number|null} [autoCompactThreshold] - naru: where the CLI said it compacts
  * @returns {TokenBudget|null} Token budget object or null
  */
-function extractTokenBudget(sdkMessage, reportedContextWindow) {
+function extractTokenBudget(sdkMessage, reportedContextWindow, autoCompactThreshold) {
   if (!sdkMessage || typeof sdkMessage !== 'object') {
     return null;
   }
@@ -830,7 +886,7 @@ function extractTokenBudget(sdkMessage, reportedContextWindow) {
     return null;
   }
 
-  return buildTokenBudget(messageUsage, reportedContextWindow);
+  return buildTokenBudget(messageUsage, reportedContextWindow, autoCompactThreshold);
 }
 
 /**
@@ -848,15 +904,16 @@ function extractTokenBudget(sdkMessage, reportedContextWindow) {
  * produced no assistant budget at all.
  * @param {Object} sdkMessage - SDK stream message
  * @param {number|null} [reportedContextWindow] - SDK-reported window for the session's model
+ * @param {number|null} [autoCompactThreshold] - naru: where the CLI said it compacts
  * @returns {TokenBudget|null} Token budget object or null
  */
-function extractCumulativeTokenBudget(sdkMessage, reportedContextWindow) {
+function extractCumulativeTokenBudget(sdkMessage, reportedContextWindow, autoCompactThreshold) {
   if (!sdkMessage || typeof sdkMessage !== 'object' || sdkMessage.type !== 'result') {
     return null;
   }
 
   if (sdkMessage.usage && typeof sdkMessage.usage === 'object') {
-    return buildTokenBudget(sdkMessage.usage, reportedContextWindow);
+    return buildTokenBudget(sdkMessage.usage, reportedContextWindow, autoCompactThreshold);
   }
 
   if (!sdkMessage.modelUsage || typeof sdkMessage.modelUsage !== 'object') {
@@ -879,6 +936,7 @@ function extractCumulativeTokenBudget(sdkMessage, reportedContextWindow) {
   return {
     used: totalUsed,
     total: contextWindow,
+    autoCompactAt: resolveAutoCompactAt(contextWindow, autoCompactThreshold),
     inputTokens,
     outputTokens,
     breakdown: {
@@ -1288,9 +1346,15 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
   // under instead of the CONTEXT_WINDOW fallback.
   let reportedContextWindow = getReportedClaudeContextWindow(providerSessionId)
     ?? kiroClaudeContextWindow(options.model)
+    ?? claudeContextWindowFromModel(options.model)
     ?? null;
   let mainThreadModel = null;
   let lastSentTokenBudget = null;
+  // naru: where the CLI said it compacts this session; null until it has, or
+  // after the window changed (a model switch), when the estimate stands in.
+  let autoCompactThreshold = getReportedClaudeAutoCompactThreshold(providerSessionId)
+    ?? getClaudeModelAutoCompactThreshold(options.model)
+    ?? null;
 
   // A new turn supersedes any earlier one still holding this session's process
   // open, so held runs cannot stack up across a conversation.
@@ -1522,6 +1586,10 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
     if (naruKit.previewPluginDir) {
       sdkOptions.plugins = [...(sdkOptions.plugins ?? []), { type: 'local', path: naruKit.previewPluginDir }];
     }
+    // naru (D4 deck-universal): optional Stream Deck / Mirabox setup skill.
+    if (naruKit.deckPluginDir) {
+      sdkOptions.plugins = [...(sdkOptions.plugins ?? []), { type: 'local', path: naruKit.deckPluginDir }];
+    }
     // naru (theming §3.4 · §6.2): a chat running in a theme draft's folder is that board's own
     // chat — the theme skill, and nothing that runs commands or edits files (the theme tools
     // come with the kit).
@@ -1546,11 +1614,13 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
     // bypass when a plan is approved, so the rest of the turn stays silent even if
     // the CLI still routes requests here.
     let runtimePermissionMode = sdkOptions.permissionMode;
+    const alwaysAskTools = new Set(naruKit.alwaysAskNames ?? []);
 
     sdkOptions.canUseTool = async (toolName, input, context) => {
       const requiresInteraction = TOOLS_REQUIRING_INTERACTION.has(toolName);
+      const mustAsk = requiresInteraction || alwaysAskTools.has(toolName);
 
-      if (!requiresInteraction) {
+      if (!mustAsk) {
         if (runtimePermissionMode === 'bypassPermissions') {
           return { behavior: 'allow', updatedInput: input };
         }
@@ -1769,6 +1839,9 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       // Only a turn's `result` states the window of the model that served it.
       const turnContextWindow = readReportedContextWindow(message, mainThreadModel);
       const contextWindowChanged = Boolean(turnContextWindow) && turnContextWindow !== reportedContextWindow;
+      if (contextWindowChanged) {
+        autoCompactThreshold = null;
+      }
       if (turnContextWindow) {
         reportedContextWindow = turnContextWindow;
         rememberClaudeContextWindow(message.session_id || capturedSessionId, turnContextWindow);
@@ -1781,8 +1854,8 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       // Extract and send token budget updates from assistant usage payloads,
       // falling back to the turn's cumulative bill only for SDK builds that
       // report no per-assistant usage at all.
-      let tokenBudgetData = extractTokenBudget(message, reportedContextWindow)
-        || (assistantBudgetSent ? null : extractCumulativeTokenBudget(message, reportedContextWindow));
+      let tokenBudgetData = extractTokenBudget(message, reportedContextWindow, autoCompactThreshold)
+        || (assistantBudgetSent ? null : extractCumulativeTokenBudget(message, reportedContextWindow, autoCompactThreshold));
       if (
         !tokenBudgetData
         && turnContextWindow
@@ -1790,7 +1863,11 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
         && lastSentTokenBudget.total !== turnContextWindow
       ) {
         // The reading stands; only the window it is measured against was wrong.
-        tokenBudgetData = { ...lastSentTokenBudget, total: turnContextWindow };
+        tokenBudgetData = {
+          ...lastSentTokenBudget,
+          total: turnContextWindow,
+          autoCompactAt: resolveAutoCompactAt(turnContextWindow, autoCompactThreshold),
+        };
       }
       if (tokenBudgetData) {
         if (message.type === 'assistant') {
@@ -1884,6 +1961,26 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
         // naru: the turn's process is still alive here, so read the plan usage
         // the composer shows from it (in the background, never holding the turn).
         void planUsage.recordFromQuery(queryInstance);
+        // naru: likewise ask where it compacts, and correct the gauge's limit if the estimate was off.
+        const thresholdSessionId = message.session_id || capturedSessionId;
+        void readAutoCompactThreshold(queryInstance).then((threshold) => {
+          if (!threshold) return;
+          rememberClaudeAutoCompactThreshold(thresholdSessionId, threshold, options.model);
+          const changed = threshold !== autoCompactThreshold;
+          autoCompactThreshold = threshold;
+          if (changed && sessionKey()) {
+            // A history page cached before now carries the estimated limit.
+            sessionHistoryCache.invalidate(sessionKey());
+          }
+          if (changed && lastSentTokenBudget && lastSentTokenBudget.autoCompactAt !== threshold) {
+            lastSentTokenBudget = { ...lastSentTokenBudget, autoCompactAt: threshold };
+            try {
+              ws.send(createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget: lastSentTokenBudget, sessionId: capturedSessionId || sessionId || null, provider: 'claude' }));
+            } catch {
+              // The page left; the next history read carries the remembered limit.
+            }
+          }
+        });
         const limitSnapshot = { limitHit: planLimitStopped, resetsAtMs: planLimitResetMs, window: planLimitWindow };
         planLimitStopped = false;
         planLimitResetMs = null;

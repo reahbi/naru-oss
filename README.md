@@ -51,7 +51,7 @@ When finished, naru opens directly to **AI connection check** and a short walkth
 
 - **git**
 - **Node 22** (`apps/web/.nvmrc`). Other Node major versions fail tests.
-- **Claude Code** installed and signed in (`claude`, `claude auth login`). naru reuses this computer's Claude Code sign-in (or API key).
+- **At least one local AI CLI:** **Claude Code** (`claude`, `claude auth login`), **OpenAI Codex** (`codex`), or **Gemini** (`agy`). naru reuses your existing local sign-in (or API key). If none is installed yet, `--install-missing` installs Claude Code.
 - **Tailscale** (optional — only needed to access naru from your other devices).
 - Windows: Python and Visual Studio Build Tools if a native module needs compiling.
 
@@ -126,7 +126,7 @@ Every optional feature stays off until configured:
 | **Voice** (dictation & read-aloud on Mac) | Apple Silicon Mac + Homebrew (`whisper-cpp`, `ffmpeg`, `python@3.11`) | `scripts/naru-voice-launchd.sh install`, then set `VOICE_API_BASE_URL=http://127.0.0.1:3011/v1` in `.env` |
 | **Gemini chats** | Antigravity CLI `agy` installed & signed in | Pick Gemini in the provider selector |
 | **Claude via Kiro** | External Kiro gateway (e.g. `kiro-lb`) | Set `KIRO_CLAUDE_BASE_URL` and `KIRO_CLAUDE_AUTH_TOKEN` in `.env` |
-| **Deck** (Mirabox N4 Pro / Stream Deck) | Windows + Elgato Stream Deck app (DeckBridge for Mirabox) | Installed automatically on server start; see `apps/deck/deckbridge/README.md` |
+| **Deck** (Mirabox / Stream Deck, optional) | Mac or Windows + Elgato Stream Deck app (or separate OpenDeck install for Mirabox/Linux). Verified on Mirabox N4 Pro; experimental layouts for Stream Deck + / MK.2 / Mini / Neo / XL | Open **Settings › Computer › Deck**, tell naru `"Set up my deck"`, or run `scripts/install-deck-mac.sh` / `scripts\install-deck-windows.ps1`. Never touches existing profiles — just drag `"naru -> naru"` onto one empty slot. |
 | **Mailbox** (reviews/inquiries from your sites) | Cloudflare account (Workers + D1) | Deploy `apps/post` and connect via `POST /api/mailbox/config` |
 
 ## Data, updates, and uninstall
@@ -149,4 +149,4 @@ See [AGENTS.md](AGENTS.md) for contribution guidelines.
 
 ## License
 
-Licensed under [AGPL-3.0-or-later](LICENSE). `apps/web` is a modified fork of [CloudCLI UI](https://github.com/siteboon/claudecodeui) (`80fbeac`) and preserves its Section 7 additional terms and `apps/web/NOTICE`. naru is an independent project and is not affiliated with Anthropic, OpenAI, Google, or Siteboon AI B.V. / CloudCLI.
+Licensed under [AGPL-3.0-or-later](LICENSE). `apps/web` is a modified fork of [CloudCLI UI](https://github.com/siteboon/claudecodeui) (`80fbeac`) and preserves its Section 7 additional terms and `apps/web/NOTICE`. naru is an independent project and is not affiliated with Anthropic, OpenAI, Google, Siteboon AI B.V. / CloudCLI, Elgato / Corsair, Mirabox, or Ulanzi.

@@ -30,6 +30,8 @@ export type KitRun = {
   appSessionId: string;
   tools: NaruTool[];
   autoAllowNames: string[];
+  /** Full `mcp__naru__…` names that MUST ask the user even in bypassPermissions / skipPermissions. */
+  alwaysAskNames?: string[];
   /** The run's writer: approval cards go out on the run's own stream. */
   writer: ProviderRuntimeWriter;
   /** The run's permission mode; `bypassPermissions` (or the global skip switch) never asks. */
@@ -139,8 +141,9 @@ export function createKitBridge(options: { now?: () => number; graceMs?: number;
       if (!tool) return fail(`Unknown naru tool: ${name}`);
       const parsed = z.object(tool.inputSchema ?? {}).safeParse(args ?? {});
       if (!parsed.success) return fail(`Invalid arguments for ${name}: ${parsed.error.message}`);
-      const bypass = run.skipPermissions || run.permissionMode === 'bypassPermissions';
-      if (!bypass && !run.autoAllowNames.includes(fullName(tool))) {
+      const alwaysAsk = Boolean(run.alwaysAskNames?.includes(fullName(tool)));
+      const bypass = !alwaysAsk && (run.skipPermissions || run.permissionMode === 'bypassPermissions');
+      if (alwaysAsk || (!bypass && !run.autoAllowNames.includes(fullName(tool)))) {
         const decision = await ask(run, tool, parsed.data);
         if (!decision) return fail('The user did not answer the approval request; not done.');
         if (!decision.allow) return fail(decision.message || 'The user declined this action.');

@@ -2,7 +2,7 @@ import { Check, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { LLMProvider } from '@/shared/types';
+import type { GithubAccountInfo, GithubConnectionStatus, LLMProvider } from '@/shared/types';
 import { api, readApiErrorMessage } from '@/shared/api';
 import { ProviderLoginModal, useProviderAuthStatus } from '@/modules/provider-auth';
 import AgentConnectionsStep from '@/modules/onboarding/AgentConnectionsStep';
@@ -34,6 +34,8 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   const [currentStep, setCurrentStep] = useState(0);
   const [gitName, setGitName] = useState('');
   const [gitEmail, setGitEmail] = useState('');
+  const [githubStatus, setGithubStatus] = useState<GithubConnectionStatus | null>(null);
+  const [githubLoading, setGithubLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [activeLoginProvider, setActiveLoginProvider] = useState<LLMProvider | null>(null);
@@ -64,10 +66,33 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
     }
   }, []);
 
+  const applyGithubAccountToIdentity = useCallback((account: GithubAccountInfo) => {
+    setGitName((prev) => (prev.trim() ? prev : (account.name || account.login)));
+    setGitEmail((prev) => (prev.trim() ? prev : (account.email || prev)));
+  }, []);
+
+  const loadGithubStatus = useCallback(async () => {
+    setGithubLoading(true);
+    try {
+      const response = await api.github.status();
+      if (!response.ok) return;
+      const payload = (await response.json()) as GithubConnectionStatus;
+      setGithubStatus(payload);
+      if (payload.connected && payload.account) {
+        applyGithubAccountToIdentity(payload.account);
+      }
+    } catch {
+      // Optional during onboarding — older servers or offline machines simply skip.
+    } finally {
+      setGithubLoading(false);
+    }
+  }, [applyGithubAccountToIdentity]);
+
   useEffect(() => {
     void loadGitConfig();
+    void loadGithubStatus();
     void refreshProviderAuthStatuses();
-  }, [loadGitConfig, refreshProviderAuthStatuses]);
+  }, [loadGitConfig, loadGithubStatus, refreshProviderAuthStatuses]);
 
   useEffect(() => {
     const previousProvider = previousActiveLoginProviderRef.current;
@@ -199,6 +224,10 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                 gitName={gitName}
                 gitEmail={gitEmail}
                 isSubmitting={isSubmitting}
+                githubStatus={githubStatus}
+                githubLoading={githubLoading}
+                onRefreshGithubStatus={loadGithubStatus}
+                onGithubConnected={applyGithubAccountToIdentity}
                 onGitNameChange={setGitName}
                 onGitEmailChange={setGitEmail}
               />

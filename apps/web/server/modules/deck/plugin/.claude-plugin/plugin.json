@@ -1,0 +1,6 @@
+{
+  "name": "naru-deck",
+  "version": "1.0.0",
+  "description": "naru deck: set up and customize Elgato Stream Deck or Mirabox controllers with theme sync and safe custom keys.",
+  "author": { "name": "naru" }
+}

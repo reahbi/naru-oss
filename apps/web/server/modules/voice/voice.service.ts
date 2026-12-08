@@ -14,7 +14,10 @@ type VoiceServiceDependencies = {
     sttModel: string;
     ttsModel: string;
     ttsVoice: string;
+    ttsTone?: string;
   };
+  /** Dynamic TTS defaults (e.g. from secretary voice settings) when the request sends no override. */
+  getDefaults?: () => { ttsVoice?: string; ttsTone?: string } | null;
   timeoutMs: number;
   fetchBackend(url: string, options: RequestInit): Promise<Response>;
   /**
@@ -35,13 +38,15 @@ type ResolvedVoiceConfig = VoiceServiceDependencies['defaults'] & {
 function resolveVoiceConfig(
   defaults: VoiceServiceDependencies['defaults'],
   overrides: VoiceRequestOverrides,
+  dynamic?: { ttsVoice?: string; ttsTone?: string } | null,
 ): ResolvedVoiceConfig {
   return {
     baseUrl: defaults.baseUrl,
     apiKey: overrides.apiKey || defaults.apiKey,
     sttModel: overrides.sttModel || defaults.sttModel,
     ttsModel: overrides.ttsModel || defaults.ttsModel,
-    ttsVoice: overrides.ttsVoice || defaults.ttsVoice,
+    ttsVoice: overrides.ttsVoice || dynamic?.ttsVoice || defaults.ttsVoice,
+    ttsTone: overrides.ttsTone || dynamic?.ttsTone || defaults.ttsTone || undefined,
     ttsFormat: overrides.ttsFormat?.trim() ?? '',
     language: overrides.language?.trim() || undefined,
     sttPrompt: overrides.sttPrompt?.trim() || undefined,
@@ -233,7 +238,7 @@ export function createVoiceService(dependencies: VoiceServiceDependencies): Voic
     },
 
     async synthesizeSpeech(input) {
-      const config = resolveVoiceConfig(dependencies.defaults, input.overrides);
+      const config = resolveVoiceConfig(dependencies.defaults, input.overrides, dependencies.getDefaults?.());
       const configurationFailure = validateConfiguredBackend(config);
       if (configurationFailure) {
         return configurationFailure;
@@ -250,6 +255,7 @@ export function createVoiceService(dependencies: VoiceServiceDependencies): Voic
             model: config.ttsModel,
             voice: config.ttsVoice,
             input: input.text,
+            ...(config.ttsTone ? { tone: config.ttsTone } : {}),
             ...(config.ttsFormat ? { response_format: config.ttsFormat } : {}),
             ...(config.language
               ? {

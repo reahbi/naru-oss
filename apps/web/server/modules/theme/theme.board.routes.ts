@@ -3,6 +3,8 @@ import path from 'node:path';
 
 import express from 'express';
 
+import { normalizePreviewDevice, normalizePreviewState, renderDeckPreview, resolveDeckThemeOfPack } from '@/modules/deck/deck.theme.js';
+import { deckStatus, noteDeckThemeChanged, writeDeckSettings } from '@/modules/deck/deck.service.js';
 import { resolveOwnerLanguage, resolveUserLanguage } from '@/modules/user/user-language.js';
 import { tr } from '@/shared/i18n/index.js';
 import { APP_ICON_FILES, appIconFor } from './theme.appicon.js';
@@ -12,10 +14,10 @@ import { readBoardChat, sendBoardMessage } from './theme.chat.js';
 import type { BoardMessage } from './theme.chat.js';
 import {
   SLOTS, addOption, applyDraft, assetPath, colorVariants, conceptSummary, createDraft, deleteDraft, draftPackDir, listDrafts, pickOption, readAsset, readDraft,
-  packName, photoPalette, refillConcept, seedsFromPalette, setPinned, storeAsset, undoDraft, updateDraftInfo,
+  packName, photoPalette, refillConcept, seedsFromPalette, setPinned, storeAsset, undoDraft, updateDraftDeck, updateDraftInfo,
 } from './theme.drafts.js';
-import type { ConceptValue, Draft, Slot } from './theme.drafts.js';
-import { generationStatus } from './theme.generate.js';
+import type { CharacterValue, ConceptValue, Draft, Slot } from './theme.drafts.js';
+import { cropDeckStrip, generate, generationStatus, splitDeckTiles } from './theme.generate.js';
 import { readPicture, sealMark } from './theme.images.js';
 import { readPack, themesDir } from './theme.packs.js';
 import { packStyleAnswer } from './theme.routes.js';
@@ -378,7 +380,106 @@ export function createThemeBoardRouter(options: {
 
   router.post('/drafts/:id/apply', (request, response) => {
     try {
-      response.json({ id: applyDraft(String(request.params.id), dir()) });
+      const id = applyDraft(String(request.params.id), dir());
+      // The deck wears the theme too (deck.md §21): the board's "이대로 바꾸기" sets it to follow naru's theme.
+      try { writeDeckSettings({ style: 'theme' }); } catch { /* no deck settings store: nothing to follow */ }
+      noteDeckThemeChanged(id);
+      response.json({ id });
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+
+  // The deck as this draft would dress it across supported devices & states (deck-universal §5.3).
+  router.get('/drafts/:id/deck', async (request, response) => {
+    try {
+      const draft = readDraft(String(request.params.id), dir());
+      const packDir = draftPackDir(draft.id, dir());
+      const theme = await resolveDeckThemeOfPack(readPack(draft.packId, packDir), packDir);
+      const page = Number.parseInt(String(request.query.page ?? '-1'), 10);
+      const device = normalizePreviewDevice(request.query.device);
+      const state = normalizePreviewState(request.query.state);
+      const gen = await generationStatus().catch(() => ({ available: false }));
+      const status = deckStatus();
+      response.json({
+        theme,
+        deckConnected: status.connected,
+        generationAvailable: gen.available,
+        hasCustomStrip: Boolean(draft.deck?.stripAssetId),
+        hasCustomTiles: Boolean(draft.deck?.tileAssetIds?.length),
+        ...renderDeckPreview(theme, {
+          night: request.query.night === '1',
+          usagePage: Number.isInteger(page) ? page : -1,
+          lang: resolveUserLanguage(options.userIdOf(request)),
+          device,
+          state,
+        }),
+      });
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+
+  // D3 (deck-universal §5.4): opt-in button-triggered deck artwork generation (21:9->8:1 strip, fixed 2x2 tiles, or reset to 0-cost auto derivation).
+  router.post('/drafts/:id/deck-art', async (request, response) => {
+    try {
+      const id = String(request.params.id);
+      const kind = String(request.body?.kind ?? '');
+      if (kind !== 'strip' && kind !== 'tiles' && kind !== 'reset') {
+        throw new Error('kind must be strip, tiles or reset');
+      }
+      if (kind === 'reset') {
+        const updated = updateDraftDeck(id, { stripAssetId: null, stripNightAssetId: null, tileAssetIds: null }, dir());
+        response.json(view(updated));
+        return;
+      }
+      const gen = await generationStatus();
+      if (!gen.available) {
+        throw Object.assign(new Error(gen.why || 'image generation is not available on this computer'), { statusCode: 400 });
+      }
+      const draft = readDraft(id, dir());
+      const conceptOpt = draft.slots.concept.options.find((o) => o.id === draft.slots.concept.picked)?.value as ConceptValue | undefined;
+      const charOpt = draft.slots.character.options.find((o) => o.id === draft.slots.character.picked)?.value as CharacterValue | undefined;
+      const references: Buffer[] = [];
+      if (charOpt?.kind === 'asset' && charOpt.assetId) {
+        try {
+          const charNote = readAsset(id, charOpt.assetId, dir());
+          const file = assetPath(id, charNote.file, dir());
+          if (fs.existsSync(file)) references.push(fs.readFileSync(file));
+        } catch { /* reference optional */ }
+      }
+      const themeDesc = [
+        draft.name.en || draft.name.ko,
+        draft.materials.concept,
+        conceptOpt ? `palette ground ${conceptOpt.seed.ground}, primary ${conceptOpt.seed.primary}, accent ${conceptOpt.seed.accent}` : '',
+      ].filter(Boolean).join('. ');
+
+      if (kind === 'strip') {
+        const prompt = `${themeDesc}. Wide cozy atmospheric illustration matching this theme${references.length ? ', featuring the reference character naturally in the scene' : ''}`;
+        const made = await generate({ prompt, aspectRatio: '21:9', references, purpose: { as: 'deck-strip' } });
+        const stripWebp = await cropDeckStrip(made.image);
+        const note = await storeAsset(id, {
+          kind: 'deck-strip',
+          file: stripWebp,
+          source: 'generated',
+          credit: { service: made.service, prompt: made.prompt, date: made.date.slice(0, 10) },
+        }, dir());
+        const updated = updateDraftDeck(id, { stripAssetId: note.id }, dir());
+        response.json(view(updated));
+        return;
+      }
+
+      const prompt = `${themeDesc}. Four cohesive square mini-scenes matching this theme${references.length ? ', keeping the exact reference character' : ''}`;
+      const made = await generate({ prompt, aspectRatio: '1:1', references, purpose: { as: 'deck-idle-tiles' } });
+      const tiles = await splitDeckTiles(made.image);
+      const notes = await Promise.all(tiles.map((file) => storeAsset(id, {
+        kind: 'deck-tile',
+        file,
+        source: 'generated',
+        credit: { service: made.service, prompt: made.prompt, date: made.date.slice(0, 10) },
+      }, dir())));
+      const updated = updateDraftDeck(id, { tileAssetIds: notes.map((n) => n.id) }, dir());
+      response.json(view(updated));
     } catch (error) {
       fail(response, error);
     }

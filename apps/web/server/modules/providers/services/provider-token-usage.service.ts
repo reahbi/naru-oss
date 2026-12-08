@@ -9,6 +9,12 @@ import { sessionsDb } from '@/modules/database/index.js';
 import type { AnyRecord } from '@/shared/types.js';
 import { AppError, getOpenCodeDatabasePath } from '@/shared/utils.js';
 import { kiroClaudeContextWindow } from '@/modules/providers/list/claude/kiro-claude-gateway.js';
+import {
+  agyAcpAutoCompactAt,
+  claudeAutoCompactThreshold,
+  claudeContextWindowFromModel,
+  codexAutoCompactLimit,
+} from '@/modules/providers/services/auto-compact-limit.js';
 
 type SessionRow = NonNullable<ReturnType<typeof sessionsDb.getSessionById>>;
 
@@ -28,13 +34,19 @@ type ProviderTokenUsageServiceDependencies = {
   readTextFileTail: (filePath: string, maxBytes: number) => Promise<FileTail>;
   getClaudeContextWindow: () => string | undefined;
   getReportedClaudeContextWindow: (providerSessionId: string) => number | undefined;
+  getReportedClaudeAutoCompactThreshold: (providerSessionId: string, model?: string | null) => number | undefined;
   getReportedGeminiContextWindow: (providerSessionId: string) => number | undefined;
   isProviderSessionSuperseded: (providerSessionId: string, provider: string) => boolean;
 };
 
 type TokenUsageResult = {
   used: number;
+  /** The model's context window. */
   total?: number;
+  /** naru: where the session's AI compacts it; the gauge's limit. Absent when the AI does not say. */
+  autoCompactAt?: number;
+  /** naru: the point is an estimate (agy does not say where it compacts). */
+  autoCompactEstimated?: boolean;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens?: number;
@@ -96,6 +108,8 @@ const defaultDependencies: ProviderTokenUsageServiceDependencies = {
   },
   getClaudeContextWindow: () => process.env.CONTEXT_WINDOW,
   getReportedClaudeContextWindow: (providerSessionId) => getReportedClaudeContextWindow(providerSessionId),
+  getReportedClaudeAutoCompactThreshold: (providerSessionId, model) => getReportedClaudeAutoCompactThreshold(providerSessionId)
+    ?? getClaudeModelAutoCompactThreshold(model),
   getReportedGeminiContextWindow: (providerSessionId) => getReportedGeminiContextWindow(providerSessionId),
   isProviderSessionSuperseded: (providerSessionId, provider) =>
     sessionsDb.isProviderSessionSuperseded(providerSessionId, provider),
@@ -145,6 +159,90 @@ export function rememberClaudeContextWindow(providerSessionId: string, contextWi
  */
 export function getReportedClaudeContextWindow(providerSessionId: string | null | undefined): number | undefined {
   return providerSessionId ? reportedClaudeContextWindows.get(providerSessionId) : undefined;
+}
+
+/**
+ * naru: where Claude Code said it will compact each session
+ * (`getContextUsage().autoCompactThreshold`), which also reflects settings,
+ * `/autocompact` and per-run env the server's own estimate cannot see.
+ * Process memory, like the windows above.
+ */
+const reportedClaudeAutoCompactThresholds = new Map<string, number>();
+
+export function rememberClaudeAutoCompactThreshold(
+  providerSessionId: string,
+  threshold: number,
+  model?: string | null,
+): void {
+  if (!Number.isFinite(threshold) || threshold <= 0) {
+    return;
+  }
+  rememberClaudeModelAutoCompactThreshold(model, threshold);
+  if (!providerSessionId) {
+    return;
+  }
+  reportedClaudeAutoCompactThresholds.delete(providerSessionId);
+  reportedClaudeAutoCompactThresholds.set(providerSessionId, threshold);
+  if (reportedClaudeAutoCompactThresholds.size > MAX_REPORTED_CLAUDE_CONTEXT_WINDOWS) {
+    const oldestSessionId = reportedClaudeAutoCompactThresholds.keys().next().value;
+    if (oldestSessionId !== undefined) {
+      reportedClaudeAutoCompactThresholds.delete(oldestSessionId);
+    }
+  }
+}
+
+export function getReportedClaudeAutoCompactThreshold(providerSessionId: string | null | undefined): number | undefined {
+  return providerSessionId ? reportedClaudeAutoCompactThresholds.get(providerSessionId) : undefined;
+}
+
+/**
+ * naru: the last threshold the CLI stated per model id naru runs it with
+ * (`opus[1m]`, `haiku`…), kept in a small file beside the database so a
+ * session opened right after a restart, or a new one, starts from the real
+ * point. Claude Code's own per-model policy is not "window minus 33K": in
+ * naru on 2026-12-06 Opus 1M, Sonnet and Haiku all answered 367K.
+ */
+const CLAUDE_MODEL_THRESHOLDS_FILE = 'claude-autocompact.json';
+let claudeModelThresholds: Map<string, number> | null = null;
+
+function claudeModelThresholdsPath(): string {
+  const databasePath = process.env.DATABASE_PATH || path.join(os.homedir(), '.cloudcli', 'auth.db');
+  return path.join(path.dirname(databasePath), CLAUDE_MODEL_THRESHOLDS_FILE);
+}
+
+function loadClaudeModelThresholds(): Map<string, number> {
+  if (claudeModelThresholds) return claudeModelThresholds;
+  claudeModelThresholds = new Map();
+  try {
+    const stored = JSON.parse(fsSync.readFileSync(claudeModelThresholdsPath(), 'utf8')) as AnyRecord;
+    for (const [model, value] of Object.entries(stored?.models ?? {})) {
+      const threshold = Number(value);
+      if (Number.isFinite(threshold) && threshold > 0) claudeModelThresholds.set(model, threshold);
+    }
+  } catch {
+    // No file yet, or an unreadable one: the estimate stands in until a turn ends.
+  }
+  return claudeModelThresholds;
+}
+
+function rememberClaudeModelAutoCompactThreshold(model: string | null | undefined, threshold: number): void {
+  const key = String(model ?? '').trim();
+  if (!key) return;
+  const thresholds = loadClaudeModelThresholds();
+  if (thresholds.get(key) === threshold) return;
+  thresholds.set(key, threshold);
+  try {
+    const filePath = claudeModelThresholdsPath();
+    fsSync.mkdirSync(path.dirname(filePath), { recursive: true });
+    fsSync.writeFileSync(filePath, JSON.stringify({ models: Object.fromEntries(thresholds) }, null, 2));
+  } catch {
+    // Memory still has it for this run.
+  }
+}
+
+export function getClaudeModelAutoCompactThreshold(model: string | null | undefined): number | undefined {
+  const key = String(model ?? '').trim();
+  return key ? loadClaudeModelThresholds().get(key) : undefined;
 }
 
 /**
@@ -269,11 +367,25 @@ export function extractGeminiEntryTokenUsage(
   return {
     used,
     total,
+    ...agyAutoCompactField(total, options.model ?? entryModel),
     inputTokens,
     outputTokens,
     ...(cacheReadTokens > 0 ? { cacheReadTokens, cacheTokens: cacheReadTokens } : {}),
     breakdown: { input: inputTokens, output: outputTokens },
   };
+}
+
+/**
+ * naru: where agy compacts a session naru runs (`agy acp`), estimated: it
+ * ignores AGY_CLI_AUTO_COMPACT_OVERRIDE there and compacts near its server
+ * default (see agyAcpAutoCompactAt).
+ */
+export function agyAutoCompactField(
+  contextWindow: number,
+  _model?: string | null,
+): { autoCompactAt?: number; autoCompactEstimated?: boolean } {
+  const autoCompactAt = agyAcpAutoCompactAt(contextWindow);
+  return autoCompactAt > 0 ? { autoCompactAt, autoCompactEstimated: true } : {};
 }
 
 function findGeminiTokenUsage(
@@ -299,10 +411,11 @@ function findGeminiTokenUsage(
   return null;
 }
 
-function emptyGeminiTokenUsage(total: number): TokenUsageResult {
+function emptyGeminiTokenUsage(total: number, model?: string | null): TokenUsageResult {
   return {
     used: 0,
     total,
+    ...agyAutoCompactField(total, model),
     inputTokens: 0,
     outputTokens: 0,
     breakdown: { input: 0, output: 0 },
@@ -346,32 +459,45 @@ async function findCodexSessionFile(
   return null;
 }
 
-/** Newest `token_count` snapshot in the given JSONL text, or null when it has none. */
-function findCodexTokenUsage(fileContent: string): TokenUsageResult | null {
+/**
+ * Newest `token_count` snapshot in the given JSONL text, or null when it has none.
+ *
+ * naru: `last_token_usage` is the newest request — what the context holds now,
+ * the number Codex itself compacts on. `total_token_usage` is the session's
+ * running bill, so a long session read from it showed many times its context.
+ */
+export function findCodexTokenUsage(fileContent: string, codexHome?: string): TokenUsageResult | null {
   const lines = fileContent.trim().split('\n');
+  let usage: TokenUsageResult | null = null;
+  let window = 0;
 
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     try {
       const entry = JSON.parse(lines[index]) as AnyRecord;
-      const tokenInfo = entry.type === 'event_msg' && entry.payload?.type === 'token_count'
+      if (usage && entry.type === 'turn_context' && typeof entry.payload?.model === 'string') {
+        // The model the newest turn ran: it decides the compaction limit.
+        return withCodexAutoCompact(usage, entry.payload.model, window, codexHome);
+      }
+      const tokenInfo = !usage && entry.type === 'event_msg' && entry.payload?.type === 'token_count'
         ? entry.payload.info
         : null;
       if (!tokenInfo) {
         continue;
       }
 
+      const snapshot = tokenInfo.last_token_usage ?? tokenInfo.total_token_usage;
       let inputTokens = 0;
       let outputTokens = 0;
       let totalTokens = 0;
-      if (tokenInfo.total_token_usage) {
-        inputTokens = readUsageNumber(tokenInfo.total_token_usage.input_tokens);
-        outputTokens = readUsageNumber(tokenInfo.total_token_usage.output_tokens);
-        totalTokens = readUsageNumber(tokenInfo.total_token_usage.total_tokens)
-          || inputTokens + outputTokens;
+      if (snapshot) {
+        inputTokens = readUsageNumber(snapshot.input_tokens);
+        outputTokens = readUsageNumber(snapshot.output_tokens);
+        totalTokens = readUsageNumber(snapshot.total_tokens) || inputTokens + outputTokens;
       }
-      return {
+      window = readUsageNumber(tokenInfo.model_context_window);
+      usage = {
         used: totalTokens,
-        total: readUsageNumber(tokenInfo.model_context_window) || 200_000,
+        total: window || 200_000,
         inputTokens,
         outputTokens,
         breakdown: { input: inputTokens, output: outputTokens },
@@ -381,7 +507,18 @@ function findCodexTokenUsage(fileContent: string): TokenUsageResult | null {
     }
   }
 
-  return null;
+  return usage ? withCodexAutoCompact(usage, null, window, codexHome) : null;
+}
+
+function withCodexAutoCompact(
+  usage: TokenUsageResult,
+  model: string | null,
+  window: number,
+  codexHome?: string,
+): TokenUsageResult {
+  const env = codexHome ? { ...process.env, CODEX_HOME: codexHome } : process.env;
+  const autoCompactAt = codexAutoCompactLimit(model, window || null, env);
+  return autoCompactAt > 0 ? { ...usage, autoCompactAt } : usage;
 }
 
 function emptyCodexTokenUsage(): TokenUsageResult {
@@ -414,6 +551,7 @@ export function summarizeClaudeTokenUsage(
   entries: AnyRecord[],
   configuredContextWindow: string | undefined = process.env.CONTEXT_WINDOW,
   reportedContextWindow?: number,
+  reportedAutoCompactThreshold?: number,
 ): TokenUsageResult {
   let inputTokens = 0;
   let outputTokens = 0;
@@ -471,6 +609,10 @@ export function summarizeClaudeTokenUsage(
   return {
     used: inputTokens + outputTokens,
     total: contextWindow,
+    // naru: the gauge's limit — where Claude Code compacts, as it last said or as estimated.
+    autoCompactAt: reportedAutoCompactThreshold && reportedAutoCompactThreshold > 0
+      ? reportedAutoCompactThreshold
+      : claudeAutoCompactThreshold(contextWindow),
     inputTokens,
     outputTokens,
     cacheReadTokens,
@@ -651,7 +793,7 @@ export function createProviderTokenUsageService(
             : null;
 
         if (!sessionFilePath) {
-          return emptyGeminiTokenUsage(fallbackWindow);
+          return emptyGeminiTokenUsage(fallbackWindow, session.model);
         }
 
         const usageOptions = {
@@ -662,11 +804,11 @@ export function createProviderTokenUsageService(
         const tail = await dependencies.readTextFileTail(sessionFilePath, TOKEN_USAGE_TAIL_BYTES);
         const tailUsage = findGeminiTokenUsage(tail.content, usageOptions);
         if (tailUsage || tail.isComplete) {
-          return tailUsage ?? emptyGeminiTokenUsage(fallbackWindow);
+          return tailUsage ?? emptyGeminiTokenUsage(fallbackWindow, session.model);
         }
 
         return findGeminiTokenUsage(await dependencies.readTextFile(sessionFilePath), usageOptions)
-          ?? emptyGeminiTokenUsage(fallbackWindow);
+          ?? emptyGeminiTokenUsage(fallbackWindow, session.model);
       }
 
       if (session.provider === 'codex') {
@@ -687,14 +829,16 @@ export function createProviderTokenUsageService(
         }
 
         const tail = await dependencies.readTextFileTail(sessionFilePath, TOKEN_USAGE_TAIL_BYTES);
-        const tailUsage = findCodexTokenUsage(tail.content);
+        // The same Codex home the rollout was found under holds its config.
+        const codexHome = path.join(dependencies.getHomeDirectory(), '.codex');
+        const tailUsage = findCodexTokenUsage(tail.content, codexHome);
         if (tailUsage || tail.isComplete) {
           return tailUsage ?? emptyCodexTokenUsage();
         }
 
         // A tail this large with no token_count row is pathological, but the
         // whole file is still authoritative when it happens.
-        return findCodexTokenUsage(await dependencies.readTextFile(sessionFilePath))
+        return findCodexTokenUsage(await dependencies.readTextFile(sessionFilePath), codexHome)
           ?? emptyCodexTokenUsage();
       }
 
@@ -741,7 +885,9 @@ export function createProviderTokenUsageService(
         entries,
         dependencies.getClaudeContextWindow(),
         dependencies.getReportedClaudeContextWindow(providerSessionId)
-          ?? kiroClaudeContextWindow(session.model),
+          ?? kiroClaudeContextWindow(session.model)
+          ?? claudeContextWindowFromModel(session.model),
+        dependencies.getReportedClaudeAutoCompactThreshold(providerSessionId, session.model),
       );
     },
   };

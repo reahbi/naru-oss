@@ -30,6 +30,25 @@ export type ColorVariant = { index: number; name: string; line: string; chip: Co
 export type DraftView = { draft: Draft; assets: Record<string, AssetNote>; concepts: Record<string, ConceptChip>; variants?: ColorVariant[]; basedOnName?: { ko: string; en: string } | null };
 export type ChatLine = { role: 'user' | 'assistant'; kind: string; text: string; at: string };
 export type BoardChat = { sessionId: string | null; running: boolean; messages: ChatLine[] };
+export type PreviewDeviceId = 'mirabox-n4pro' | 'elgato-mk2' | 'elgato-mini' | 'elgato-neo' | 'elgato-xl';
+export type PreviewState = 'idle' | 'banner' | 'detail';
+export type DeckPreview = {
+  theme: { id: string; sumuk: boolean };
+  device?: PreviewDeviceId;
+  cols?: number;
+  rows?: number;
+  summaryMode?: string;
+  deckConnected?: boolean;
+  generationAvailable?: boolean;
+  hasCustomStrip?: boolean;
+  hasCustomTiles?: boolean;
+  keys: string[];
+  home?: string;
+  strip: string[];
+  infobar?: string | null;
+  usageKeyIndex?: number;
+  usagePages: number;
+};
 export type DraftSummary = { id: string; name: { ko: string; en: string }; packId: string; basedOn: string | null; basedOnName?: { ko: string; en: string } | null; from?: string | null; updatedAt: string };
 
 async function call<T>(path: string, init?: Parameters<typeof authenticatedFetch>[1]): Promise<T> {
@@ -57,6 +76,11 @@ export const boardApi = {
   ask: (id: string, slot: SlotName, text: string) => post<DraftView>(`/drafts/${id}/ask`, { slot, text }),
   chat: (id: string, text: string) => post<DraftView>(`/drafts/${id}/chat`, { text }),
   readChat: (id: string) => call<BoardChat>(`/drafts/${id}/chat`),
+  /** The deck as this draft would dress it across supported devices & states (deck-universal §5.3). */
+  readDeck: (id: string, night: boolean, page: number, device: PreviewDeviceId = 'mirabox-n4pro', state: PreviewState = 'idle') =>
+    call<DeckPreview>(`/drafts/${id}/deck?night=${night ? 1 : 0}&page=${page}&device=${encodeURIComponent(device)}&state=${encodeURIComponent(state)}`),
+  /** Optional button-triggered deck artwork generation or reset back to 0-cost auto derivation. */
+  generateDeckArt: (id: string, kind: 'strip' | 'tiles' | 'reset') => post<DraftView>(`/drafts/${id}/deck-art`, { kind }),
   apply: (id: string) => post<{ id: string }>(`/drafts/${id}/apply`),
   remove: (id: string) => call<{ deleted: boolean }>(`/drafts/${id}`, { method: 'DELETE' }),
   /** Editing a slot by hand (no AI): the user's own value, picture or seal goes on and pins the slot. */

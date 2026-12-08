@@ -200,12 +200,15 @@ export function buildDeckSessions(input: { boardSnapshot: (sessionId: string) =>
  * into every computer's summarizer `onFinish` (§7), since each computer summarizes its own.
  */
 export type DeckSettings = {
-  style: 'sumuk' | 'plain';
+  /** theme (§21) = naru's theme: 수묵 wears the 한지 / 먹 boards below, any other theme its own colours. */
+  style: 'theme' | 'sumuk' | 'plain';
   ground: 'hanji' | 'ink';
   titleFont: 'sans' | 'gungseo';
   nightInk: boolean;
   idleStrip: 'landscape' | 'count' | 'clock';
   scope: 'all' | 'local';
+  /** Key order (§20.1): recent = latest finished first (default since 2026-12-07); urgent = 정할 것 first, seats kept. */
+  order: 'recent' | 'urgent';
   keepSeats: boolean;
   seenHours: 1 | 3 | 24;
   finishBanner: boolean;
@@ -220,12 +223,13 @@ export type DeckSettings = {
 };
 
 export const DEFAULT_DECK_SETTINGS: DeckSettings = {
-  style: 'sumuk',
+  style: 'theme',
   ground: 'hanji',
   titleFont: 'sans',
   nightInk: true,
   idleStrip: 'landscape',
   scope: 'all',
+  order: 'recent',
   keepSeats: true,
   seenHours: 3,
   finishBanner: true,
@@ -256,12 +260,13 @@ function hiddenList(value: unknown): DeckSettings['hidden'] {
 export function normalizeDeckSettings(value: Partial<Record<keyof DeckSettings, unknown>>): DeckSettings {
   const d = DEFAULT_DECK_SETTINGS;
   return {
-    style: oneOf(value.style, ['sumuk', 'plain'] as const, d.style),
+    style: oneOf(value.style, ['theme', 'sumuk', 'plain'] as const, d.style),
     ground: oneOf(value.ground, ['hanji', 'ink'] as const, d.ground),
     titleFont: oneOf(value.titleFont, ['sans', 'gungseo'] as const, d.titleFont),
     nightInk: bool(value.nightInk, d.nightInk),
     idleStrip: oneOf(value.idleStrip, ['landscape', 'count', 'clock'] as const, d.idleStrip),
     scope: oneOf(value.scope, ['all', 'local'] as const, d.scope),
+    order: oneOf(value.order, ['recent', 'urgent'] as const, d.order),
     keepSeats: bool(value.keepSeats, d.keepSeats),
     seenHours: oneOf(Number(value.seenHours), [1, 3, 24] as const, d.seenHours),
     finishBanner: bool(value.finishBanner, d.finishBanner),
@@ -296,14 +301,41 @@ export function deckPluginDir(): string {
   return path.join(os.homedir(), 'Library', 'Application Support', 'com.elgato.StreamDeck', 'Plugins', id);
 }
 
+/** OpenDeck's plugin folder on this computer (optional GPL-3.0 host, installed separately by the user). */
+export function openDeckPluginDir(): string {
+  const id = 'com.naru.deck.sdPlugin';
+  if (process.platform === 'win32') return path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'me.amankhanna.opendeck', 'plugins', id);
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'me.amankhanna.opendeck', 'plugins', id);
+  return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'me.amankhanna.opendeck', 'plugins', id);
+}
+
 let deckSeenAt: number | null = null;
 /** The desktop app's deck link reads the settings only while the plugin is connected to it. */
 export function noteDeckSeen(now = Date.now()): void {
   deckSeenAt = now;
 }
 
+let deckThemeSeq = 0;
+let deckThemeTag = '0';
+/**
+ * D3 (deck-universal §5.1): bumped whenever a theme is applied or uiStyle changes so every
+ * connected computer's DeckLink detects the change on its next 3 s tick instead of waiting 15 s.
+ */
+export function noteDeckThemeChanged(themeId?: string | null): string {
+  deckThemeSeq += 1;
+  deckThemeTag = `${deckThemeSeq}:${themeId || 'default'}`;
+  return deckThemeTag;
+}
+
+export function getDeckThemeVersion(): string {
+  return deckThemeTag;
+}
+
 export function deckStatus(now = Date.now()): { pluginInstalled: boolean; seenAt: string | null; connected: boolean } {
   let pluginInstalled = false;
-  try { pluginInstalled = fs.existsSync(path.join(deckPluginDir(), 'manifest.json')); } catch { /* not there */ }
+  try {
+    pluginInstalled = fs.existsSync(path.join(deckPluginDir(), 'manifest.json'))
+      || fs.existsSync(path.join(openDeckPluginDir(), 'manifest.json'));
+  } catch { /* not there */ }
   return { pluginInstalled, seenAt: deckSeenAt ? new Date(deckSeenAt).toISOString() : null, connected: deckSeenAt !== null && now - deckSeenAt < 60_000 };
 }

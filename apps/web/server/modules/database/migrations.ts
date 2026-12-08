@@ -748,8 +748,21 @@ export const runMigrations = (db: Database) => {
         addColumnToTableIfNotExists(db, 'secretary_orch_runs', orchCols, 'scope', "TEXT NOT NULL DEFAULT '[]'");
         addColumnToTableIfNotExists(db, 'secretary_orch_runs', orchCols, 'asked_at', 'TEXT');
       }
+      // sec-ledger-alert(naru-android 계획 2026-12-06-sec-brain B6): 약속의 때 · 소리로 꺼낸 때 · 꺼낸 수
+      {
+        const itemCols = (db.prepare('PRAGMA table_info(secretary_items)').all() as { name: string }[]).map((c) => c.name);
+        addColumnToTableIfNotExists(db, 'secretary_items', itemCols, 'due_at', 'TEXT');
+        addColumnToTableIfNotExists(db, 'secretary_items', itemCols, 'nudged_at', 'TEXT');
+        addColumnToTableIfNotExists(db, 'secretary_items', itemCols, 'nudges', 'INTEGER NOT NULL DEFAULT 0');
+      }
+      // phone-isolation(2026-12-08): 비서 말 한 줄의 폰 · 레인 — 시험 폰의 말을 실사용 기록에서 뺀다
+      {
+        const turnCols = (db.prepare('PRAGMA table_info(secretary_turns)').all() as { name: string }[]).map((c) => c.name);
+        addColumnToTableIfNotExists(db, 'secretary_turns', turnCols, 'device', 'TEXT');
+        addColumnToTableIfNotExists(db, 'secretary_turns', turnCols, 'lane', 'TEXT');
+      }
     }
-    // sec-devices(secretary.md §기기): 허브의 기기 목록 · 새 기기 코드 — 폐기된 기기 토큰은 받지 않는다
+    // sec-devices(secretary.md §기기): 허브의 기기 목록 · 새 기기 코드 — 폐기된 기기 토큰은 받지 않는다. 시험 폰이 만든 세션(phone-isolation)도 여기
     db.exec(NARU_DEVICES_TABLES_SCHEMA_SQL);
     // naru (docs/specs/claude-tools.md §2.3): notes Claude sessions leave each other.
     db.exec(NARU_PEER_NOTES_TABLES_SCHEMA_SQL);

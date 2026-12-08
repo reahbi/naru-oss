@@ -47,7 +47,7 @@ export { sideViewDb } from './repositories/side-view.db.js';
 // secretaryDb: the voice secretary's turn log (docs/specs/secretary.md).
 export { secretaryDb, secretaryDispatchDb, secretaryItemDb, secretaryOrchDb, secretaryReportDb } from './repositories/secretary.db.js';
 // devicesDb: 허브의 기기 목록 · 새 기기 코드(sec-devices, docs/specs/secretary.md §기기).
-export { devicesDb } from './repositories/devices.db.js';
+export { devicesDb, testSessionsDb } from './repositories/devices.db.js';
 export type { DeviceRow, PairingRow } from './repositories/devices.db.js';
 export type { SecretaryDispatchRow, SecretaryItemRow, SecretaryOrchRunRow, SecretaryReportRow, SecretaryTurnRow } from './repositories/secretary.db.js';
 export type { SessionTabOwner, SessionTabRow, SessionViewRow } from './repositories/side-view.db.js';

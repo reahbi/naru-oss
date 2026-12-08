@@ -81,13 +81,18 @@ const GOOD = { id: 'neon-rain', name: { ko: '비 오는 네온', en: 'Neon Rain'
 test('pack schema: accepts a good pack and fills defaults', () => {
   const pack = validatePack({ ...GOOD, seed: { ground: '#000000', ink: '#ffffff', primary: '#ff0000', accent: '#00ff00' } });
   assert.deepEqual([pack.seed.first, pack.seed.corners, pack.seed.surface], ['light', 'soft', 'paper']);
-  assert.equal(validatePack({ ...GOOD, icon: { mark: 'character' }, credits: [] }).id, 'neon-rain', 'later sections are accepted');
+  assert.equal(validatePack({ ...GOOD, icon: { mark: 'character' }, credits: [], deck: { stripMode: 'art', stripArt: 'art/deck-strip.webp', idleTiles: ['art/deck-tile-1.webp', 'art/deck-tile-2.webp'], keyCorners: 'round', nightDark: true } }).deck?.stripArt, 'art/deck-strip.webp', 'valid deck section accepted');
+  assert.equal(validatePack({ ...GOOD, futureSection: { version: 2 } }).id, 'neon-rain', 'D3-pre: unknown data sections from newer versions are ignored rather than dropping the pack');
   assert.deepEqual(validatePack(GOOD).scenes, {}, 'scenes left out stay the base\'s');
 });
 
 test('pack schema: refuses anything that is not plain data', () => {
   const refuse = (raw: unknown, pattern: RegExp) => assert.throws(() => validatePack(raw), pattern);
   refuse({ ...GOOD, css: 'body{}' }, /unknown field "css"/);
+  refuse({ ...GOOD, script: { src: 'x.js' } }, /unknown field "script"/);
+  refuse({ ...GOOD, deck: { stripArt: 'art/deck-strip.jpg' } }, /webp or \.png/);
+  refuse({ ...GOOD, deck: { idleTiles: ['art/a.webp', 'art/b.webp', 'art/c.webp', 'art/d.webp', 'art/e.webp'] } }, /at most 4/);
+  refuse({ ...GOOD, deck: { unknownProp: true } }, /unknown deck field/);
   refuse({ ...GOOD, id: '../x' }, /id must be/);
   refuse({ ...GOOD, id: 'sumuk' }, /built-in/);
   refuse({ ...GOOD, base: 'neon' }, /base must be/);
@@ -156,10 +161,12 @@ test('folders on disk: good packs listed, broken ones reported with why, and the
 
 test('scenes: a pack names only what it changes; the rest is its base\'s, and a bad value is refused', () => {
   const pack = validatePack({ ...GOOD, base: 'sumuk', scenes: { tabs: 'pill', providerLogo: 'colour' } });
-  assert.deepEqual(resolveScenes(pack.base, pack.scenes), { firstScreen: 'landscape', wordmark: 'brush', flowMap: 'river', tabs: 'pill', rail: 'seal', providerLogo: 'colour' });
+  assert.deepEqual(resolveScenes(pack.base, pack.scenes), { firstScreen: 'landscape', wordmark: 'brush', flowMap: 'river', tabs: 'pill', providerLogo: 'colour' });
   assert.deepEqual(resolveScenes('warm', {}), BUILTIN_SCENES.warm);
   assert.throws(() => validatePack({ ...GOOD, scenes: { tabs: 'glow' } }), /scenes.tabs/);
   assert.throws(() => validatePack({ ...GOOD, scenes: { sidebar: 'left' } }), /unknown scene/);
+  // A pack from before 2026-12-06 may still name the desktop rail's scene: kept working, ignored.
+  assert.deepEqual(validatePack({ ...GOOD, scenes: { rail: 'plain', tabs: 'pill' } }).scenes, { tabs: 'pill' });
   assert.equal(sceneAttribute('firstScreen'), 'data-naru-scene-first-screen');
 });
 

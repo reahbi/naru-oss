@@ -1,8 +1,8 @@
 # Install naru on this Windows PC, start to finish (README "Install with Claude", INSTALL.md).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -CheckOnly        only report what is there / missing
-#   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1                   install naru (needs git, Node 22, claude)
-#   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -InstallMissing   first install missing git / Node 22 / Claude Code with winget
+#   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1                   install naru (needs git, Node 22, and at least one AI CLI: claude, codex, or agy)
+#   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -InstallMissing   first install missing git / Node 22 (and Claude Code if no AI CLI is present) with winget
 #   ... -Language en|ko                                                                      default language (auto-detected from Windows when omitted)
 #   ... -SkipAside -SkipDesktop -SkipVoice                                                   leave out Aside / the desktop app / dictation
 #
@@ -36,11 +36,22 @@ function FindClaude {
   }
   $c = Find 'claude.exe'; if (-not $c) { $c = Find 'claude' }; return $c
 }
-function NodeMajor {
-  $node = Find 'node.exe'
-  if (-not $node) { return $null }
-  # `node --version` (v22.22.3): Windows PowerShell 5.1 strips quotes inside arguments to native programs.
-  try { return [int](((& $node.Source --version) | Select-Object -First 1).TrimStart('v').Split('.')[0]) } catch { return $null }
+function FindNode22 {
+  $candidates = @()
+  if ($env:NARU_NODE_DIR) { $candidates += (Join-Path $env:NARU_NODE_DIR 'node.exe') }
+  $candidates += 'C:\nvm4w\nodejs\node.exe'
+  $fromPath = Find 'node.exe'
+  if ($fromPath) { $candidates += $fromPath.Source }
+  $firstFound = $null
+  foreach ($exe in ($candidates | Select-Object -Unique)) {
+    if (-not $exe -or -not (Test-Path $exe)) { continue }
+    try {
+      $maj = [int](((& $exe --version) | Select-Object -First 1).TrimStart('v').Split('.')[0])
+      if (-not $firstFound) { $firstFound = @{ Source = $exe; Major = $maj } }
+      if ($maj -eq 22) { return @{ Source = $exe; Major = 22 } }
+    } catch {}
+  }
+  return $firstFound
 }
 function Winget-Install($id) {
   if (-not (Find 'winget.exe')) { throw "winget is not available. Install $id by hand (see README), then run this again." }
@@ -53,12 +64,19 @@ function Winget-Install($id) {
 Refresh-Path
 Say 'prerequisites'
 $git = Find 'git.exe'
-$major = NodeMajor
+$nodeInfo = FindNode22
+$major = if ($nodeInfo) { $nodeInfo.Major } else { $null }
 $claude = FindClaude
+$codex = Find 'codex.exe'; if (-not $codex) { $codex = Find 'codex' }
+$gemini = Find 'agy.exe'; if (-not $gemini) { $gemini = Find 'agy' }
+$hasAnyAi = [bool]($claude -or $codex -or $gemini)
 $winget = Find 'winget.exe'
 Write-Output ("  git:         " + $(if ($git) { $git.Source } else { 'MISSING  (winget install --id Git.Git -e)' }))
-Write-Output ("  node:        " + $(if ($major -eq 22) { "v22 ($((Find 'node.exe').Source))" } elseif ($major) { "v$major - naru needs Node 22  (winget install --id OpenJS.NodeJS.22 -e)" } else { 'MISSING  (winget install --id OpenJS.NodeJS.22 -e)' }))
-Write-Output ("  claude:      " + $(if ($claude) { $claude.Source } else { 'MISSING  (winget install --id Anthropic.ClaudeCode -e)' }))
+Write-Output ("  node:        " + $(if ($major -eq 22) { "v22 ($($nodeInfo.Source))" } elseif ($major) { "v$major - naru needs Node 22  (winget install --id OpenJS.NodeJS.22 -e, or set NARU_NODE_DIR)" } else { 'MISSING  (winget install --id OpenJS.NodeJS.22 -e)' }))
+Write-Output ("  claude:      " + $(if ($claude) { $claude.Source } else { 'not installed (optional if using Codex or Gemini)' }))
+Write-Output ("  codex:       " + $(if ($codex) { $codex.Source } else { 'not installed (optional)' }))
+Write-Output ("  gemini agy:  " + $(if ($gemini) { $gemini.Source } else { 'not installed (optional)' }))
+if (-not $hasAnyAi) { Write-Output '  AI CLI:      MISSING - install at least one: Claude Code (winget install --id Anthropic.ClaudeCode -e), Codex, or Gemini (agy)' }
 Write-Output ("  winget:      " + $(if ($winget) { 'yes' } else { 'no' }))
 Write-Output ("  tailscale:   " + $(if (Find 'tailscale.exe') { 'yes' } else { 'no (only needed to reach naru from other devices)' }))
 $asideCmd = Find 'aside.exe'; if (-not $asideCmd) { $asideCmd = Find 'aside' }
@@ -78,13 +96,14 @@ if ($CheckOnly) { exit 0 }
 
 if ($InstallMissing) {
   if (-not $git) { Winget-Install 'Git.Git'; $git = Find 'git.exe' }
-  if (-not $major) { Winget-Install 'OpenJS.NodeJS.22'; $major = NodeMajor }
-  if (-not $claude) { Winget-Install 'Anthropic.ClaudeCode'; $claude = FindClaude }
+  if (-not $major) { Winget-Install 'OpenJS.NodeJS.22'; $nodeInfo = FindNode22; $major = if ($nodeInfo) { $nodeInfo.Major } else { $null } }
+  if (-not $hasAnyAi) { Winget-Install 'Anthropic.ClaudeCode'; $claude = FindClaude; $hasAnyAi = [bool]$claude }
 }
 if (-not $git) { throw 'git is missing (winget install --id Git.Git -e), then open a new PowerShell and run this again.' }
-if ($major -ne 22) { throw "naru needs Node 22 (found: $(if ($major) { "v$major" } else { 'none' })). Install it (winget install --id OpenJS.NodeJS.22 -e), open a new PowerShell, run this again." }
-if (-not $claude) { throw 'Claude Code is missing (winget install --id Anthropic.ClaudeCode -e), then open a new PowerShell and run this again.' }
-$nodeDir = Split-Path -Parent (Find 'node.exe').Source
+if ($major -ne 22) { throw "naru needs Node 22 (found: $(if ($major) { "v$major" } else { 'none' })). Install it (winget install --id OpenJS.NodeJS.22 -e) or set NARU_NODE_DIR, open a new PowerShell, and run this again." }
+if (-not $hasAnyAi) { throw 'No supported AI CLI found (install Claude Code, Codex, or Gemini agy - e.g. winget install --id Anthropic.ClaudeCode -e), then open a new PowerShell and run this again.' }
+$nodeDir = Split-Path -Parent $nodeInfo.Source
+$env:Path = "$nodeDir;" + $env:Path
 
 # 2. packages and screen
 Push-Location $Web
@@ -117,7 +136,7 @@ if ((Test-Path $envFile) -and -not (Select-String -Path $envFile -Pattern '^NARU
   Add-Content -Path $envFile -Value "NARU_DEFAULT_LANGUAGE=$DefaultLang" -Encoding ascii
   Say "NARU_DEFAULT_LANGUAGE=$DefaultLang"
 }
-if ((Test-Path $envFile) -and -not (Select-String -Path $envFile -Pattern '^CLAUDE_CLI_PATH=' -Quiet)) {
+if ($claude -and (Test-Path $envFile) -and -not (Select-String -Path $envFile -Pattern '^CLAUDE_CLI_PATH=' -Quiet)) {
   Add-Content -Path $envFile -Value "CLAUDE_CLI_PATH=$($claude.Source)" -Encoding ascii
   Say "CLAUDE_CLI_PATH=$($claude.Source)"
 }
@@ -133,8 +152,7 @@ if (-not $SkipAside) {
     & $asideCmd.Source skills install
     Write-Output '  If Aside is not signed in yet: sign in in the Aside app, then run "aside login" and confirm the code in Aside > Settings > Account > Devices.'
   } else {
-    Say 'Aside is not installed: opening its download page (optional - install it, sign in, then run this script again to connect it)'
-    Start-Process 'https://aside.com/download'
+    Say 'Aside is not installed (optional - naru works with its built-in side browser; install from https://aside.com/download if you want it)'
   }
 }
 
@@ -162,5 +180,5 @@ if (-not $SkipDesktop) {
 Say 'naru-doctor'
 & node (Join-Path $PSScriptRoot 'naru-doctor.mjs')
 Write-Output ''
-Write-Output 'naru is running. Create your account on the first screen (http://localhost:3001).'
+Write-Output 'naru is running. Open http://localhost:3001 - no password is needed on this computer (optional lock in Settings > Security).'
 if (-not $openedApp) { Start-Process 'http://localhost:3001' }

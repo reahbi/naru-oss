@@ -61,6 +61,7 @@ export function createProjectCloneRouter(dependencies: ProjectCloneRouterDepende
         githubUrl: typeof requestBody.githubUrl === 'string' ? requestBody.githubUrl : '',
         githubTokenId: typeof requestBody.githubTokenId === 'number' ? requestBody.githubTokenId : null,
         newGithubToken: typeof requestBody.newGithubToken === 'string' ? requestBody.newGithubToken : null,
+        ...(requestBody.useConnectedGithub === true ? { useConnectedGithub: true } : {}),
       });
 
       res.json({ cloneId });

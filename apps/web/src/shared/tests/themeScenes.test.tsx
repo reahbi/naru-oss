@@ -28,7 +28,7 @@ const STYLE = {
   first: 'light',
   css: ':root[data-naru-ui="snow-photo"] { --background: 0 0% 100%; }',
   terminal: { light: { minimumContrastRatio: 4.5, theme: {} }, dark: { minimumContrastRatio: 1, theme: {} }, black: { minimumContrastRatio: 1, theme: {} } },
-  scenes: { firstScreen: 'landscape', wordmark: 'tile', flowMap: 'list', tabs: 'stroke', rail: 'plain', providerLogo: 'colour' },
+  scenes: { firstScreen: 'landscape', wordmark: 'tile', flowMap: 'list', tabs: 'stroke', providerLogo: 'colour' },
   words: { ko: { verses: [['젖은 길 위에', '불빛이 번진다']], listLabel: '불 켜진 창', flowQuietCount: '꺼진 창 {{count}}' } },
   art: { landscape: { mode: 'photo', anchor: 'bottom', width: 1600, height: 900, veil: { light: 0, dark: 0.7 } }, boat: { width: 108, height: 124 } },
 };

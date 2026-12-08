@@ -66,7 +66,8 @@
       "unavailable": "%s 세션 ID를 가져올 수 없습니다",
       "retry": "눌러서 다시 시도"
     },
-    "workTreeHint": "워크트리 {{name}}에서 작업 중 · 브랜치 {{branch}}\n{{path}}"
+    "workTreeHint": "워크트리 {{name}}에서 작업 중 · 브랜치 {{branch}}\n{{path}}",
+    "backgroundShort": "백그라운드"
   },
   "tooltips": {
     "viewEnvironments": "환경 보기",

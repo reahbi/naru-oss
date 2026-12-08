@@ -2,8 +2,8 @@
 # Install naru on this Mac, start to finish (README "Claude에게 맡기기", INSTALL.md).
 #
 #   scripts/install-mac.sh --check-only        only report what is there / missing
-#   scripts/install-mac.sh                     install naru (needs git, Node 22, claude)
-#   scripts/install-mac.sh --install-missing   first install missing Node 22 / Claude Code with Homebrew
+#   scripts/install-mac.sh                     install naru (needs git, Node 22, and at least one AI CLI: claude, codex, or agy)
+#   scripts/install-mac.sh --install-missing   first install missing Node 22 (and Claude Code if no AI CLI is present) with Homebrew
 #   ... --language en|ko                       default server language (auto-detected from macOS when omitted)
 #   ... --skip-aside --skip-desktop            leave out Aside / the desktop app
 #
@@ -45,15 +45,25 @@ node22() {
 
 say prerequisites
 NODE="$(node22 || true)"
+CLAUDE_BIN="$(command -v claude || true)"
+CODEX_BIN="$(command -v codex || true)"
+GEMINI_BIN="$(command -v agy || true)"
+HAS_ANY_AI=0
+[ -n "$CLAUDE_BIN" ] || [ -n "$CODEX_BIN" ] || [ -n "$GEMINI_BIN" ] && HAS_ANY_AI=1
 echo "  git:        $(command -v git || echo 'MISSING  (xcode-select --install)')"
 echo "  node 22:    ${NODE:-MISSING  (brew install node@22)}"
-echo "  claude:     $(command -v claude || echo 'MISSING  (brew install --cask claude-code, or see code.claude.com)')"
+echo "  claude:     ${CLAUDE_BIN:-not installed  (optional if using Codex or Gemini)}"
+echo "  codex:      ${CODEX_BIN:-not installed  (optional)}"
+echo "  gemini agy: ${GEMINI_BIN:-not installed  (optional)}"
+if [ "$HAS_ANY_AI" = 0 ]; then
+  echo "  AI CLI:     MISSING — install at least one: Claude Code (brew install --cask claude-code), Codex, or Gemini (agy)"
+fi
 echo "  homebrew:   $(command -v brew || echo no)"
 echo "  tailscale:  $(command -v tailscale || { [ -d /Applications/Tailscale.app ] && echo /Applications/Tailscale.app; } || echo 'no (only needed to reach naru from other devices)')"
 echo "  aside:      $(command -v aside || echo 'no (optional: your own browser agent, https://aside.com/download)')"
 APP_DIR=""; for d in /Applications/naru.app "$HOME/Applications/naru.app"; do [ -d "$d" ] && APP_DIR="$d"; done
 echo "  desktop app: ${APP_DIR:-not installed}"
-if command -v claude >/dev/null; then
+if [ -n "$CLAUDE_BIN" ]; then
   claude auth status --json 2>/dev/null | grep -q '"loggedIn": *true' && echo "  claude login: yes" || echo "  claude login: NO — run \`claude\` once and log in"
 fi
 case "$REPO" in "$HOME/Documents"*|"$HOME/Desktop"*|"$HOME/Downloads"*)
@@ -65,11 +75,16 @@ lsof -nP -iTCP:3001 -sTCP:LISTEN 2>/dev/null | tail -n +2 | head -1 | sed 's/^/ 
 if [ "$INSTALL_MISSING" = 1 ]; then
   command -v brew >/dev/null || { echo "Homebrew is needed for --install-missing (https://brew.sh)" >&2; exit 1; }
   [ -n "$NODE" ] || { say "brew install node@22"; brew install node@22; NODE="$(node22 || true)"; }
-  command -v claude >/dev/null || { say "brew install --cask claude-code"; brew install --cask claude-code; }
+  if [ "$HAS_ANY_AI" = 0 ]; then
+    say "brew install --cask claude-code"
+    brew install --cask claude-code
+    CLAUDE_BIN="$(command -v claude || true)"
+    [ -n "$CLAUDE_BIN" ] && HAS_ANY_AI=1
+  fi
 fi
 command -v git >/dev/null || { echo "git is missing: xcode-select --install" >&2; exit 1; }
 [ -n "$NODE" ] || { echo "naru needs Node 22: brew install node@22 (or set NARU_NODE_BIN)" >&2; exit 1; }
-command -v claude >/dev/null || { echo "Claude Code is missing: brew install --cask claude-code" >&2; exit 1; }
+[ "$HAS_ANY_AI" = 1 ] || { echo "No supported AI CLI found (install Claude Code, Codex, or Gemini agy — e.g. brew install --cask claude-code)" >&2; exit 1; }
 export PATH="$(dirname "$NODE"):$PATH"
 export NARU_NODE_BIN="$(dirname "$NODE")"
 
@@ -77,17 +92,16 @@ say "npm ci (a few minutes)"
 (cd "$WEB" && npm ci --no-audit --no-fund)
 say "build the screen"
 (cd "$WEB" && npm run build:client)
-say "LaunchAgent com.claude.naru"
-"$REPO/scripts/naru-server-launchd.sh" install
+# Write default language before starting LaunchAgent so the server only starts once.
 if [ -f "$WEB/.env" ] && ! grep -q '^NARU_DEFAULT_LANGUAGE=' "$WEB/.env"; then
   printf '\nNARU_DEFAULT_LANGUAGE=%s\n' "$DEFAULT_LANG" >> "$WEB/.env"
   say "NARU_DEFAULT_LANGUAGE=$DEFAULT_LANG"
-  "$REPO/scripts/naru-server-launchd.sh" install
 elif [ ! -f "$WEB/.env" ]; then
   printf 'NARU_DEFAULT_LANGUAGE=%s\n' "$DEFAULT_LANG" > "$WEB/.env"
   say "NARU_DEFAULT_LANGUAGE=$DEFAULT_LANG"
-  "$REPO/scripts/naru-server-launchd.sh" install
 fi
+say "LaunchAgent com.claude.naru"
+"$REPO/scripts/naru-server-launchd.sh" install
 # Aside (optional): the user's own signed-in browser for web work. naru works without it.
 if [ "$SKIP_ASIDE" = 0 ]; then
   if command -v aside >/dev/null; then
@@ -95,8 +109,7 @@ if [ "$SKIP_ASIDE" = 0 ]; then
     aside skills install || true
     echo "  If Aside is not signed in yet: sign in in the Aside app, then run 'aside login' and confirm the code in Aside > Settings > Account > Devices."
   else
-    say "Aside is not installed: opening its download page (optional — install it, sign in, then run this script again)"
-    open "https://aside.com/download" || true
+    say "Aside is not installed (optional — naru works with its built-in side browser; install from https://aside.com/download if you want it)"
   fi
 fi
 
@@ -121,5 +134,5 @@ fi
 say naru-doctor
 node "$REPO/scripts/naru-doctor.mjs" || true
 echo
-echo "naru is running. Create your account on the first screen (http://localhost:3001)."
+echo "naru is running. Open http://localhost:3001 — no password is needed on this computer (optional lock in Settings > Security)."
 if [ -n "$APP_DIR" ] && [ "$SKIP_DESKTOP" = 0 ]; then open "$APP_DIR" || open "http://localhost:3001"; else open "http://localhost:3001"; fi

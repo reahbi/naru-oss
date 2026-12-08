@@ -94,9 +94,23 @@ check('tailscale funnel is off', !funnel, funnel ? 'FUNNEL ON — naru is reacha
 const handlers = serve?.Web ? Object.values(serve.Web).flatMap((web) => Object.entries(web.Handlers || {}).map(([p, h]) => `${p}->${h.Proxy}`)) : [];
 check('tailscale serve proxies to the local server', handlers.some((h) => h.startsWith('/->') && h.includes(`127.0.0.1:${port}`)), handlers.join(', ') || 'none', `${isWin ? 'tailscale' : tsBin} serve --bg ${port}`, !tsWanted);
 
-// 5. claude login
-const auth = (() => { try { return JSON.parse(run('claude', ['auth', 'status', '--json'], { shell: isWin }) || 'null'); } catch { return null; } })();
-check('Claude Code logged in', auth?.loggedIn === true, auth ? (auth.loggedIn ? 'ok' : 'logged out') : 'claude not found', 'claude auth login');
+// 5. AI CLI availability (at least one of Claude Code, Codex, or Gemini agy)
+const claudeAuth = (() => { try { return JSON.parse(run('claude', ['auth', 'status', '--json'], { shell: isWin }) || 'null'); } catch { return null; } })();
+const claudeOk = claudeAuth?.loggedIn === true;
+const codexVer = (run('codex', ['--version'], { shell: isWin }) || '').trim().split(/\r?\n/)[0] || '';
+const agyVer = (run('agy', ['--version'], { shell: isWin }) || '').trim().split(/\r?\n/)[0] || '';
+const readyAis = [
+  ...(claudeOk ? ['Claude Code (logged in)'] : []),
+  ...(codexVer ? [`Codex (${codexVer})`] : []),
+  ...(agyVer ? [`Gemini (${agyVer})`] : []),
+];
+const aiDetail = readyAis.length
+  ? readyAis.join(', ')
+  : claudeAuth ? 'Claude Code logged out; no Codex or Gemini CLI found' : 'none found (claude / codex / agy)';
+check('at least one AI CLI ready (Claude, Codex, or Gemini)', readyAis.length > 0, aiDetail, 'sign in to Claude Code (`claude auth login`), or install Codex / Gemini (`agy`)');
+if (claudeAuth && !claudeOk && readyAis.length > 0) {
+  check('Claude Code logged in', false, 'installed but logged out', 'claude auth login', true);
+}
 
 // 6. voice backend
 if (env.VOICE_API_BASE_URL) {

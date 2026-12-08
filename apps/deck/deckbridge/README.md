@@ -25,7 +25,7 @@ cd ts && npm ci && npm run build          # → ts/dist/bundle.js 외 워커 파
 
 ## Windows에서 돌리기
 
-`C:\Users\alex\elgato\deckbridge-naru\`에 `dist\`(위 결과), `tjs.exe`(txiki.js slim-ffi Windows
+`%LOCALAPPDATA%\deckbridge-naru\`에 `dist\`(위 결과), `tjs.exe`(txiki.js slim-ffi Windows
 `slim-v26.6.0-9`, 원래 DeckBridge가 쓰는 런타임), `run-naru.cmd`·`run-naru-hidden.vbs`(이 폴더 사본)를 둔다.
 `run-naru.cmd`는 원래 DeckBridge를 끄고, 원래 설치의 네이티브 DLL로 고친 판을 `127.0.0.1`에만 연다.
 **창 없이 띄운다:** `run-naru.cmd`를 그냥 실행하면 검은 명령 창 안에서 돌고, 그 창을 닫으면 DeckBridge도 꺼져 덱이 빈다(2026-11-15 실제로 겪음, 종료 코드 0xC000013A). `run-naru-hidden.vbs`(같은 폴더)로 띄운다. 재부팅하면 원래 DeckBridge(`start-deckbridge.vbs`, Run 키)가 다시 뜬다 — 고친 판을 계속 쓰려면

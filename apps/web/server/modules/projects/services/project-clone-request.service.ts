@@ -5,6 +5,7 @@ export type PendingCloneRequest = {
   githubUrl: string;
   githubTokenId: number | null;
   newGithubToken: string | null;
+  useConnectedGithub?: boolean;
 };
 
 export type PendingCloneRequests = {

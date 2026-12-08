@@ -1389,6 +1389,51 @@ export type FolderSuggestion = {
   name: string;
   path: string;
   type?: string;
+  isGitRepo?: boolean;
+  isRegistered?: boolean;
+};
+
+export type GithubAuthSource = 'gh' | 'token' | 'none';
+
+export type GithubAccountInfo = {
+  login: string;
+  name: string | null;
+  email: string | null;
+  avatarUrl: string | null;
+};
+
+export type GithubConnectionStatus = {
+  ghInstalled: boolean;
+  gitInstalled: boolean;
+  connected: boolean;
+  authSource: GithubAuthSource;
+  account: GithubAccountInfo | null;
+  gitIdentity: { name: string | null; email: string | null };
+  defaultWorkspaceDir: string;
+  savedTokenCount: number;
+  installHint: string;
+};
+
+export type GithubRepoListItem = {
+  fullName: string;
+  name: string;
+  owner: string;
+  private: boolean;
+  description: string | null;
+  cloneUrl: string;
+  htmlUrl: string;
+  defaultBranch: string;
+  updatedAt: string;
+  localProject: { projectId: string; path: string } | null;
+  localFolder: string | null;
+};
+
+export type LocalGitRepoListItem = {
+  path: string;
+  name: string;
+  remoteUrl: string | null;
+  remoteName: string | null;
+  branch: string | null;
 };
 
 /** A stored GitHub token credential as returned by the credentials endpoint, listed so the user can pick which token authenticates a clone. */

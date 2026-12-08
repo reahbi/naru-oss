@@ -3,6 +3,14 @@ import path from 'node:path';
 import { BROWSER_LOGIN_TOOL, browserLoginInstructions, createRequestBrowserLoginTool, isAsideAvailable, resolveLiveTab } from '@/modules/browser-live/index.js';
 import { PANE_TOOL_INSTRUCTIONS, browserToolInstructions, browserUseService, createBrowserTools, hasPaneLink } from '@/modules/browser-use/index.js';
 import { createDeviceTools, DEVICE_INSTRUCTIONS, DEVICE_READ_TOOL_NAMES } from '@/modules/device-connect/device-connect.tool.js';
+import {
+  createDeckTools,
+  DECK_INSTRUCTIONS_CLAUDE,
+  DECK_INSTRUCTIONS_OTHER,
+  DECK_PLUGIN_DIR,
+  DECK_READ_TOOL_NAMES,
+  DECK_WRITE_TOOL_NAMES,
+} from '@/modules/deck/deck.tool.js';
 import { PREVIEW_INSTRUCTIONS_CLAUDE, PREVIEW_INSTRUCTIONS_OTHER, PREVIEW_PLUGIN_DIR } from '@/modules/side-view/side-view.skill.js';
 import { createMailboxTools, MAILBOX_INSTRUCTIONS, MAILBOX_PLUGIN_DIR, MAILBOX_TOOL_NAMES } from '@/modules/mailbox/mailbox.tool.js';
 import { createPeerTools, PEER_NOTE_INSTRUCTIONS, PEER_TOOL_INSTRUCTIONS } from '@/modules/peer-notes/index.js';
@@ -53,6 +61,8 @@ export type NaruKit = {
   tools: NaruTool[];
   /** Full `mcp__naru__…` names that run without asking (Claude's allowedTools); the rest ask in modes that ask. */
   autoAllowNames: string[];
+  /** Full `mcp__naru__…` names that ALWAYS show a user confirmation card, even in bypassPermissions. */
+  alwaysAskNames: string[];
   instructions: string[];
   /** The mailbox's 통로 skill as a Claude plugin folder; null off the hub. */
   mailboxPluginDir: string | null;
@@ -62,6 +72,8 @@ export type NaruKit = {
   themePluginDir: string | null;
   /** While a browser can show it: the test-server skill as a Claude plugin folder (Claude only); null otherwise. */
   previewPluginDir: string | null;
+  /** The optional Stream Deck / Mirabox setup skill as a Claude plugin folder (Claude only). */
+  deckPluginDir: string | null;
 };
 
 /**
@@ -132,22 +144,27 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
   // naru (theming §3.4 · §6.2): a chat running in a theme draft's folder is that board's own
   // chat — the theme tools. Every other chat on the hub (where drafts live) can only open a board.
   const themeDraft = themeDraftForCwd(cwd);
+  const deckTools = themeDraft ? [] : createDeckTools({ appSessionId, runOptions, language });
   const themeTools = themeDraft ? createThemeTools({ cwd, userId }) : [];
   const themeOpen = !themeDraft && !hubOrigin() ? [createThemeOpenTool({ language })] : [];
 
   const tools: NaruTool[] = [
     createSendFileTool(cwd), browserLoginTool, ...browserTools, ...scheduleTools, ...mailboxTools, ...deviceTools,
-    ...themeTools, ...themeOpen, ...peerTools, ...(context.extraTools ?? []),
+    ...deckTools, ...themeTools, ...themeOpen, ...peerTools, ...(context.extraTools ?? []),
   ];
   const autoAllowNames = [
     SEND_FILE_TOOL, BROWSER_LOGIN_TOOL,
     ...(scheduleTools.length ? SCHEDULE_TOOL_NAMES : []),
     ...(mailboxTools.length ? MAILBOX_TOOL_NAMES : []),
     ...(deviceTools.length ? DEVICE_READ_TOOL_NAMES : []),
+    ...(deckTools.length ? [...DECK_READ_TOOL_NAMES] : []),
     ...(themeTools.length ? [...THEME_TOOL_NAMES, 'mcp__naru__theme_board_pick'] : []),
     ...(themeOpen.length ? [THEME_OPEN_TOOL] : []),
     ...peerTools.map((peerTool) => `mcp__naru__${peerTool.name}`),
     ...(context.extraToolNames ?? []),
+  ];
+  const alwaysAskNames = [
+    ...(deckTools.length ? [...DECK_WRITE_TOOL_NAMES] : []),
   ];
   const instructions = [
     SEND_FILE_INSTRUCTIONS,
@@ -168,6 +185,7 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
         : MAILBOX_INSTRUCTIONS.replace('use the naru-mailbox:mailbox-channel skill', `read ${MAILBOX_SKILL_FILE} and follow it`)]
       : []),
     ...(deviceTools.length ? [DEVICE_INSTRUCTIONS] : []),
+    ...(deckTools.length ? [isClaude ? DECK_INSTRUCTIONS_CLAUDE : DECK_INSTRUCTIONS_OTHER] : []),
     ...(themeTools.length ? [THEME_CHAT_INSTRUCTIONS] : []),
     ...(themeOpen.length ? [THEME_OPEN_INSTRUCTIONS] : []),
     ...(context.extraInstructions ?? []),
@@ -176,11 +194,13 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
   return {
     tools,
     autoAllowNames,
+    alwaysAskNames,
     instructions,
     mailboxPluginDir: isClaude && mailboxTools.length ? MAILBOX_PLUGIN_DIR : null,
     hasScheduleTools: scheduleTools.length > 0,
     themePluginDir: isClaude && themeDraft ? THEME_PLUGIN_DIR : null,
     previewPluginDir: isClaude && chromeEnabled && !themeDraft ? PREVIEW_PLUGIN_DIR : null,
+    deckPluginDir: isClaude && deckTools.length ? DECK_PLUGIN_DIR : null,
   };
 }
 

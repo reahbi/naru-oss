@@ -8,6 +8,7 @@ import type { RemoteComputer } from './hub.registry.js';
 const owners = new Map<string, string>(); // projectId | sessionId -> computerId
 const folders = new Map<string, string>(); // project folder -> computerId
 const misses = new Map<string, number>(); // ids known not to be remote, with expiry
+const projectFolders = new Map<string, string>(); // remote projectId -> its folder (phone-isolation: is it a test project?)
 
 export const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
@@ -37,6 +38,11 @@ export function ownerOfPath(candidate: string): string | null {
   return best ? best[1] : null;
 }
 
+/** Another computer's project folder by its id (from the gathered project lists), or null. */
+export function remoteProjectFolder(projectId: string): string | null {
+  return projectFolders.get(projectId.toLowerCase()) ?? null;
+}
+
 export function noteMiss(id: string, ttlMs = 30_000) {
   misses.set(id.toLowerCase(), Date.now() + ttlMs);
 }
@@ -51,6 +57,7 @@ export function indexRemoteProjects(computer: RemoteComputer, projects: Array<Re
   for (const project of projects) {
     rememberOwner(project.projectId, computer.id);
     rememberFolder(project.fullPath || project.path, computer.id);
+    if (project.projectId && (project.fullPath || project.path)) projectFolders.set(String(project.projectId).toLowerCase(), String(project.fullPath || project.path));
     for (const session of Array.isArray(project.sessions) ? project.sessions : []) rememberOwner(session.id || session.sessionId, computer.id);
   }
 }

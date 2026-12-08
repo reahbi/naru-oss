@@ -215,7 +215,7 @@ export function createThemeTools(context: { cwd: string | null | undefined; user
         query: z.string().max(200).optional().describe('find: English search words'),
         found: z.record(z.string(), z.unknown()).optional().describe('from_found: one result object from find, as returned'),
         prompt: z.string().max(2000).optional().describe('generate: English — the subject and the style (medium, palette, line); not the layout, background or "no text" rules, which the server adds'),
-        aspect: z.enum(['16:9', '1:1', '4:3', '3:4', '9:16']).optional(),
+        aspect: z.enum(['16:9', '21:9', '1:1', '4:3', '3:4', '9:16']).optional(),
         sheet: z.boolean().optional(),
         reference: z.string().optional().describe('generate: an asset id to keep the same figure (poses, boat)'),
         mode: z.enum(['colour', 'mask']).optional().describe('character/mark: as drawn, or one ink colour'),
@@ -324,18 +324,22 @@ export function createThemeTools(context: { cwd: string | null | undefined; user
 /** The look and its history, written as the client writes them (shared preferences on the hub). */
 export async function setUserLook(userId: number, id: string): Promise<void> {
   const { userPreferencesDb } = await import('@/modules/database/index.js');
+  const { noteDeckThemeChanged } = await import('@/modules/deck/deck.service.js');
   const prefs = userPreferencesDb.getPreferences(userId) as { uiStyle?: string; themeHistory?: { id: string; at: string }[] };
   const current = typeof prefs.uiStyle === 'string' ? prefs.uiStyle : 'sumuk';
   if (current === id) return;
   const history = [{ id: current, at: new Date().toISOString() }, ...(Array.isArray(prefs.themeHistory) ? prefs.themeHistory : []).filter((entry) => entry.id !== current)].slice(0, 10);
   userPreferencesDb.savePreferences(userId, { uiStyle: id, themeHistory: history });
+  noteDeckThemeChanged(id);
 }
 
 export async function undoUserLook(userId: number): Promise<string | null> {
   const { userPreferencesDb } = await import('@/modules/database/index.js');
+  const { noteDeckThemeChanged } = await import('@/modules/deck/deck.service.js');
   const prefs = userPreferencesDb.getPreferences(userId) as { themeHistory?: { id: string; at: string }[] };
   const [previous, ...rest] = Array.isArray(prefs.themeHistory) ? prefs.themeHistory : [];
   if (!previous) return null;
   userPreferencesDb.savePreferences(userId, { uiStyle: previous.id, themeHistory: rest });
+  noteDeckThemeChanged(previous.id);
   return previous.id;
 }

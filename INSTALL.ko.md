@@ -10,7 +10,7 @@
 - `git clone https://github.com/reahbi/naru-oss.git <받을 곳>`.
 - 이후 명령은 모두 그 폴더에서 돌린다.
 
-**나루는 Claude Code로 일한다.** 이 문서를 읽는 AI가 Claude Code가 아니어도(Codex 등) 나루를 위해 Claude Code가 깔리고 로그인돼 있어야 한다. 없으면 아래 '빠진 것 설치' 단계가 깐다. 로그인이 안 돼 있으면 사용자에게 "새 터미널에서 `claude`를 실행해 브라우저로 로그인해 주세요"라고 한다. 지금 이 AI가 Claude Code라면 이미 로그인된 것이다.
+**나루는 이 컴퓨터의 로컬 AI CLI(Claude Code · OpenAI Codex · Gemini `agy`) 중 하나 이상으로 일한다.** 셋 중 하나라도 이미 깔려 있으면 그대로 설치된다. 아무것도 없으면 아래 '빠진 것 설치' 단계가 Claude Code를 깐다. Claude Code가 깔려 있지만 로그인이 안 돼 있으면 사용자에게 "새 터미널에서 `claude`를 실행해 브라우저로 로그인해 주세요"라고 한다. 지금 이 AI가 그 컴퓨터에서 실행 중이라면 이미 로그인된 것이다.
 
 ## 말하는 법
 - 단계마다 무엇을 하는지 한 문장으로 알린다("나루를 내려받아 준비하고 있어요, 몇 분 걸려요").
@@ -54,7 +54,7 @@ Windows의 Claude Code는 명령을 Git Bash로 돌리기도 한다. 아래 명�
    ```
    `npm ci`(몇 분) → 화면 빌드 → 작업 스케줄러 `naru`(로그온 때 시작, 꺼지면 다시 켬) → **말로 입력 엔진**(아래) → `.env`에 claude 위치 → **Aside**(아래) → **데스크톱 앱 설치 마법사** → 점검 → 나루 열기.
    - **말로 입력 엔진**(받아쓰기, 약 600MB를 한 번 받는다): 작업 스케줄러 `naru-voice`가 이 컴퓨터 안(127.0.0.1)에서만 돈다. 그래픽카드는 필요 없다. 받기가 실패해도 나루는 그대로 설치되니, 나중에 `scripts\naru-voice-windows.ps1 install`로 다시 하면 된다. 사용자가 원치 않으면 `-SkipVoice`.
-   - **Aside**(선택, 사용자의 로그인된 브라우저로 웹 일을 하는 앱): 없으면 내려받기 페이지가 열린다. 사용자에게 "설치하고 Aside 앱에서 로그인한 뒤 알려 주세요"라고 한다(계정 · 요금은 사용자가 알아서). 그다음 `aside login`을 실행하고 사용자에게 "Aside 앱의 설정 › 계정 › 기기에서 코드를 확인해 주세요", 끝나면 `aside skills install`. 사용자가 원치 않으면 건너뛴다(`-SkipAside`) — 나루는 Aside 없이도 사이드 브라우저로 웹 일을 한다.
+   - **Aside**(선택, 사용자의 로그인된 브라우저로 웹 일을 하는 앱): 이미 깔려 있으면 자동으로 연결하고, 없으면 설치 주소만 안내하고 건너뛴다(강제로 브라우저 창을 띄우지 않는다). 사용자가 원할 때만 설치해 로그인한 뒤 `aside login` → `aside skills install`을 진행한다 — 나루는 Aside 없이도 내장 사이드 브라우저로 웹 일을 한다.
    - **데스크톱 앱**: 설치 마법사가 뜨면 사용자에게 "다음 → 설치를 눌러 주세요, '알 수 없는 게시자' 경고가 나오면 추가 정보 → 실행"이라고 한다. 빌드가 실패해도 나루는 브라우저로 쓸 수 있다.
 5. **처음 열기**: 나루 앱(또는 브라우저의 http://localhost:3001)을 열면 아이디·비밀번호 없이 바로 **AI 연결 확인** 화면이 나온다. 다음 단계의 작업 기록 이름(git)은 건너뛰어도 된다고 알려 준다. 끝나면 짧은 둘러보기가 뜬다(잠금이 필요하면 나중에 설정 › 보안에서 비밀번호만 켤 수 있다).
 6. **끝 확인**: `node scripts/naru-doctor.mjs` — ✗가 없으면 끝. ⚠는 있으면 좋은 것(백업, 잠자기 끄기, Tailscale)이다.
@@ -90,6 +90,6 @@ Windows의 Claude Code는 명령을 Git Bash로 돌리기도 한다. 아래 명�
 - `tailscale serve`를 직접 돌리지 않는다(단추가 한다). 단추가 계속 실패할 때만 README "다른 기기에서 접속"의 손으로 하는 순서를 따른다. `tailscale funnel`은 어떤 경우에도 쓰지 않는다.
 
 ## 다음 (사용자가 원할 때)
-- 데스크톱 앱, 선택 기능(음성 · Gemini · Kiro · 덱 · 우체통): README의 각 절
+- 데스크톱 앱, 선택 기능(음성 · Gemini · Kiro · 덱 · 우체통): README의 각 절. Stream Deck / Mirabox 덱은 사용자가 먼저 꺼내기 전에는 설치 끝에 굳이 묻지 않는다 — 덱이 있는 사용자는 나중에 **설정 › 컴퓨터 › 덱**이나 `"내 덱 세팅해 줘"` 한마디, 또는 `scripts/install-deck-mac.sh` · `scripts\install-deck-windows.ps1`로 언제든 연결할 수 있다.
 - 업데이트: 나루 화면의 설정 › 업데이트, 또는 `node scripts/naru-update.mjs --ref origin/main --fetch`
 - 끄기: Windows `scripts\naru-server-windows.ps1 uninstall`, Mac `scripts/naru-server-launchd.sh uninstall`

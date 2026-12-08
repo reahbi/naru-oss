@@ -63,6 +63,7 @@ const fileTreeFileSystem: FileTreeFileSystem = {
  */
 const fileTreeProjects: FileTreeProjectGateway = {
   getProjectPathById: (projectId) => projectsDb.getProjectPathById(projectId),
+  listRegisteredProjectPaths: () => projectsDb.getProjectPaths().map((row) => row.project_path),
 };
 
 /**

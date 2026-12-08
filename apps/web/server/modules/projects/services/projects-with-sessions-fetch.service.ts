@@ -28,6 +28,12 @@ type SessionSummary = {
   summary: string;
   messageCount: number;
   lastActivity: string;
+  /**
+   * naru: the model the session last ran with (`sessions.model`, written on every send), so a list
+   * row can say "Opus" or "Fable" without opening the session. `default` means the provider default
+   * at the time; absent when nothing was recorded (old rows, sessions started outside naru).
+   */
+  model?: string;
   /** naru (M11, everyday-flow §5.2): status and the one line under the title. Absent from old servers. */
   flow?: SessionFlow;
   /** naru: the git worktree the conversation works in, when not its project folder. Absent from old servers. */
@@ -67,6 +73,7 @@ type SessionRepositoryRow = {
   provider: string;
   session_id: string;
   custom_name?: string | null;
+  model?: string | null;
   updated_at?: string | null;
   created_at?: string | null;
 };
@@ -201,6 +208,7 @@ function mapSessionRowToSummary(row: SessionRepositoryRow): SessionSummary {
     summary: row.custom_name || '',
     messageCount: 0,
     lastActivity: row.updated_at ?? row.created_at ?? new Date().toISOString(),
+    ...(row.model?.trim() ? { model: row.model.trim() } : {}),
   };
 }
 

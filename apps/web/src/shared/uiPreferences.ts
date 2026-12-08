@@ -29,7 +29,8 @@ export type UiPreferences = {
   sidebarRailNames: boolean;
   /**
    * naru (2026-11-28, landing review): hide the developer surfaces (Shell, Files and
-   * Git tabs, the token meter) for someone who is not a developer. Off unless the
+   * Git tabs, the commands list) for someone who is not a developer. The context meter
+   * stays (2026-12-06): how full a conversation is matters to everyone. Off unless the
    * first setup turned it on, so installs set up before it keep everything.
    */
   simpleMode: boolean;

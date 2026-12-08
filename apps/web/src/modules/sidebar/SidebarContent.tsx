@@ -278,6 +278,7 @@ export default function SidebarContent({
               <SidebarWorkingNow
                 projects={projectListProps.projects}
                 activeSessions={projectListProps.activeSessions}
+                backgroundSessionIds={projectListProps.backgroundSessionIds}
                 status={computerStatus}
                 selectedSessionId={selectedSessionId}
                 currentTime={projectListProps.currentTime}
@@ -595,6 +596,7 @@ export default function SidebarContent({
                 <SidebarWorkingNow
                   projects={projectListProps.projects}
                   activeSessions={projectListProps.activeSessions}
+                  backgroundSessionIds={projectListProps.backgroundSessionIds}
                   status={computerStatus}
                   selectedSessionId={selectedSessionId}
                   currentTime={projectListProps.currentTime}

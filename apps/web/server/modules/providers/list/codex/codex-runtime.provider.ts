@@ -34,6 +34,7 @@ import { resolveUserLanguage } from '@/modules/user/user-language.js';
 import { tr } from '@/shared/i18n/index.js';
 import { getLocaleMeta } from '../../../../../shared/locales.js';
 import { wrapNaruContext } from '@/shared/naru-context.js';
+import { codexAutoCompactLimit, getAutoCompactOverride } from '@/modules/providers/services/auto-compact-limit.js';
 import {
   startCodexAppServerRun,
   toAppServerInput,
@@ -86,7 +87,7 @@ function readUsageNumber(value: unknown) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function extractCodexTokenBudget(event: AnyRecord) {
+function extractCodexTokenBudget(event: AnyRecord, model: string | null = null) {
   const info = event?.info || event?.payload?.info || event?.usage?.info;
   const usage = info?.total_token_usage || event?.usage?.total_token_usage || event?.usage;
   if (!usage || typeof usage !== 'object') {
@@ -97,9 +98,13 @@ function extractCodexTokenBudget(event: AnyRecord) {
   const outputTokens = readUsageNumber(usage.output_tokens);
   const used = readUsageNumber(usage.total_tokens) || inputTokens + outputTokens;
 
+  const window = readUsageNumber(info?.model_context_window || event?.usage?.model_context_window);
+  // naru: the gauge's limit is where Codex compacts, not the window itself.
+  const autoCompactAt = codexAutoCompactLimit(model, window || null);
   return {
     used,
-    total: readUsageNumber(info?.model_context_window || event?.usage?.model_context_window) || 200000,
+    total: window || 200000,
+    ...(autoCompactAt > 0 ? { autoCompactAt } : {}),
     inputTokens,
     outputTokens,
     breakdown: {
@@ -422,6 +427,7 @@ async function queryCodex(
       };
     }
 
+    const compactAt = getAutoCompactOverride('codex', resolvedModel);
     run = await startRun({
       env: kitOptions?.env ?? process.env,
       threadId: providerSessionId || null,
@@ -430,7 +436,14 @@ async function queryCodex(
         model: resolvedModel,
         approvalPolicy,
         sandbox: sandboxMode,
-        ...(kitOptions ? { config: { mcp_servers: kitOptions.config.mcp_servers }, developerInstructions: kitOptions.config.developer_instructions } : {}),
+        ...(kitOptions ? { developerInstructions: kitOptions.config.developer_instructions } : {}),
+        ...((kitOptions || compactAt) ? {
+          config: {
+            ...(kitOptions ? { mcp_servers: kitOptions.config.mcp_servers } : {}),
+            // naru (2026-12-07): where the user set this model to compact, from the context meter's panel.
+            ...(compactAt ? { model_auto_compact_token_limit: compactAt } : {}),
+          },
+        } : {}),
       },
       action,
       onApproval: (request) => askCodexApproval(request, ws, appSessionId()),
@@ -528,7 +541,7 @@ async function queryCodex(
 
       // Extract and send token usage if available (normalized to match Claude format)
       if (event.type === 'turn.completed') {
-        const tokenBudget = extractCodexTokenBudget(event);
+        const tokenBudget = extractCodexTokenBudget(event, resolvedModel ?? null);
         if (tokenBudget) {
           sendMessage(ws, createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
         }

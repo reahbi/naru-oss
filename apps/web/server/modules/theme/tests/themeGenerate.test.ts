@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import sharp from 'sharp';
 
-import { buildPrompt, generate, generationStatus, resetGenerationCache, splitSheet } from '../theme.generate.js';
+import { buildPrompt, cropDeckStrip, generate, generationStatus, resetGenerationCache, splitDeckTiles, splitSheet } from '../theme.generate.js';
 import type { ExecLike } from '../theme.generate.js';
 
 // naru (docs/specs/theming.md §4.3 — P2): generation through Vertex AI, offline with fake exec/fetch.
@@ -170,4 +170,50 @@ test('splitSheet: four cells in reading order, trimmed, even when the gutters ar
     const mid = ((info.height >> 1) * info.width + (info.width >> 1)) * info.channels;
     assert.deepEqual([data[mid], data[mid + 1], data[mid + 2]], colour, `cell ${i} colour`);
   }
+});
+
+test('D3 cropDeckStrip & splitDeckTiles: 21:9->8:1 center crop WebP and filled-background 2x2 fixed quadrant split', async () => {
+  // 21:9 image with bright middle horizontal band -> center 8:1 crop keeps the middle band
+  const wide = await sharp(Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="720">'
+    + '<rect width="1680" height="720" fill="#101010"/>'
+    + '<rect x="0" y="240" width="1680" height="240" fill="#5a78d6"/>'
+    + '</svg>',
+  )).png().toBuffer();
+  const strip = await cropDeckStrip(wide);
+  const stripMeta = await sharp(strip).metadata();
+  assert.equal(stripMeta.format, 'webp');
+  assert.equal(stripMeta.width, 1600);
+  assert.equal(stripMeta.height, 200);
+  const { data: sData, info: sInfo } = await sharp(strip).raw().toBuffer({ resolveWithObject: true });
+  const centerIdx = (100 * sInfo.width + 800) * sInfo.channels;
+  assert.ok(sData[centerIdx + 2] > 180, 'center strip keeps blue middle band');
+
+  // Filled-background 2x2 sheet (4 solid colours, no blank gutters) -> splitDeckTiles preserves each filled quadrant
+  const filledSheet = await sharp(Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024">'
+    + '<rect x="0" y="0" width="512" height="512" fill="#d94f4f"/>'
+    + '<rect x="512" y="0" width="512" height="512" fill="#4fb868"/>'
+    + '<rect x="0" y="512" width="512" height="512" fill="#4f74d9"/>'
+    + '<rect x="512" y="512" width="512" height="512" fill="#d9b44f"/>'
+    + '</svg>',
+  )).png().toBuffer();
+  const tiles = await splitDeckTiles(filledSheet);
+  assert.equal(tiles.length, 4);
+  for (const [i, tile] of tiles.entries()) {
+    const meta = await sharp(tile).metadata();
+    assert.equal(meta.format, 'webp', `tile ${i} is webp`);
+    assert.equal(meta.width, 512);
+    assert.equal(meta.height, 512);
+  }
+  const sampleCenter = async (buf: Buffer) => {
+    const { data, info } = await sharp(buf).raw().toBuffer({ resolveWithObject: true });
+    const k = (256 * info.width + 256) * info.channels;
+    return [data[k], data[k + 1], data[k + 2]];
+  };
+  const [c0, c1, c2, c3] = await Promise.all(tiles.map(sampleCenter));
+  assert.ok(c0[0] > 180 && c0[1] < 110, 'top-left red preserved');
+  assert.ok(c1[1] > 150 && c1[0] < 110, 'top-right green preserved');
+  assert.ok(c2[2] > 180 && c2[0] < 110, 'bottom-left blue preserved');
+  assert.ok(c3[0] > 180 && c3[1] > 150, 'bottom-right gold preserved');
 });

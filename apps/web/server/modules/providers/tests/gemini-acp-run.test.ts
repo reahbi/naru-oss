@@ -135,7 +135,7 @@ test('ACP updates become the chat rows history draws: text, tool card with its r
   assert.equal((rows[2] as any).toolName, 'Bash');
   assert.deepEqual((rows[2] as any).toolInput, { command: 'ls' });
   assert.ok(!String((rows[3] as any).content).includes('Created At'), 'agy\'s timing header is left out');
-  assert.deepEqual((rows[5] as any).tokenBudget, { used: 1200, total: 1048576 });
+  assert.deepEqual((rows[5] as any).tokenBudget, { used: 1200, total: 1048576, autoCompactAt: 512_000, autoCompactEstimated: true });
   assert.deepEqual(windows, [1048576]);
   assert.equal((rows[0] as any).sessionId, 'app-1');
   assert.deepEqual(commands, [{ name: 'goal' }]);

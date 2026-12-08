@@ -4,7 +4,7 @@ What a theme pack (`theme.json`) holds and what you decide in it. Empty fields c
 
 ## Colours — `seed` (you), everything else (server)
 
-You give four colours and three choices; the server computes all 19 colour tokens for day and night, the colour steps behind every badge and status chip (7 families × 11 steps + white + river), the terminal colours, the desktop rail and the window colour, and fixes contrast to WCAG AA.
+You give four colours and three choices; the server computes all 19 colour tokens for day and night, the colour steps behind every badge and status chip (7 families × 11 steps + white + river), the terminal colours and the window colour, and fixes contrast to WCAG AA.
 
 | Field | What it is |
 |---|---|
@@ -30,7 +30,6 @@ Layout variants that already exist in naru. A theme cannot make new layouts.
 | `wordmark` | `brush` (brush lettering + character) · `tile` (logo tile + text) | brush / tile |
 | `flowMap` | `river` (river, boats, computer seals) · `list` | river / list |
 | `tabs` | `stroke` (brush-stroke underline) · `pill` | stroke / pill |
-| `rail` | `seal` (seal buttons) · `plain` | seal / plain |
 | `providerLogo` | `mono` · `colour` | mono / colour |
 
 Name only the scenes you change; the rest come from `base`. A photo-led theme usually wants `firstScreen: landscape`. With `centered`, `art.landscape` is not shown.

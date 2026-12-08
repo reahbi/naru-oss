@@ -90,12 +90,14 @@ export type DesktopSendOptions = {
    * connect to every computer themselves, the phone app only to the hub.
    */
   platforms?: string[] | null;
+  /** naru phone-isolation: only these endpoints (a test session's notification skips the real phones). */
+  endpointFilter?: ((endpointId: string) => boolean) | null;
 };
 
 export function sendDesktopNotification(
   userId: unknown,
   payload: unknown,
-  { platforms = null }: DesktopSendOptions = {},
+  { platforms = null, endpointFilter = null }: DesktopSendOptions = {},
 ): { attempted: number; sent: number } {
   const normalizedUserId = normalizeUserId(userId);
   if (!normalizedUserId) return { attempted: 0, sent: 0 };
@@ -120,6 +122,7 @@ export function sendDesktopNotification(
   for (const [endpointId, ws] of clients.entries()) {
     if (!enabledEndpointIds.has(endpointId)) continue;
     if (platforms && !platforms.includes(clientBySocket.get(ws)?.platform ?? '')) continue;
+    if (endpointFilter && !endpointFilter(endpointId)) continue;
     attempted += 1;
     if (ws.readyState !== ws.OPEN) {
       unregisterDesktopNotificationClient(ws);

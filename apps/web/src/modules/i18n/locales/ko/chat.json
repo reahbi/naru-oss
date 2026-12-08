@@ -552,7 +552,8 @@
     "escClosesModal": "Esc를 누르면 창이 닫힙니다.",
     "close": "닫기",
     "tokensUsedShort": "{{tokens}} 토큰",
-    "tokensUsedOfLimit_other": "토큰 {{count}}개 사용 · 한도 {{limit}} 중 {{pct}}%"
+    "tokensUsedOfLimit_other": "토큰 {{count}}개 사용 · 한도 {{limit}} 중 {{pct}}%",
+    "tokensUsedOfAutoCompact_other": "토큰 {{count}}개 사용 · 자동 압축 {{limit}} 중 {{pct}}% (모델 창 {{window}})"
   },
   "modelLibrary": {
     "effortLevels": "추론 수준",
@@ -931,5 +932,25 @@
     "pendingSwitchLong": "턴 후 전환 예약",
     "pendingSwitchShort": "턴 후 전환",
     "unchecked": "미조회"
+  },
+  "contextPanel": {
+    "title": "대화 길이",
+    "chipCompact": "자동 압축",
+    "used": "지금 쓴 양",
+    "compactAt": "자동 압축 지점",
+    "limit": "한도",
+    "window": "모델이 담을 수 있는 양",
+    "explain": "압축 지점까지 차면 AI가 앞 대화를 요약해 줄이고 이어서 일합니다. 낮추면 더 자주 요약하고, 높이면 더 길게 기억하지만 한 턴이 느리고 비싸집니다.",
+    "explainUnknown": "이 AI는 언제 앞 대화를 요약하는지 알려 주지 않아, 모델이 담을 수 있는 양을 한도로 보여 줍니다.",
+    "adjustTitle": "압축 지점 바꾸기",
+    "appliesTo": "{{model}} · 다음 메시지부터",
+    "reset": "기본값으로",
+    "isDefault": "기본값",
+    "notYet": "대화를 한 번 주고받으면 바꿀 수 있어요.",
+    "cannotAdjust": "이 AI는 압축 지점을 바꿀 수 없어요.",
+    "details": "자세한 토큰 사용량 보기",
+    "compactAtEstimate": "자동 압축 지점(추정)",
+    "explainEstimate": "이 정도까지 차면 AI가 앞 대화를 요약해 줄입니다. agy는 언제 압축하는지 알려 주지 않아, 다른 사용자들이 잰 값(약 512K)을 보여 줍니다.",
+    "cannotAdjustGemini": "agy가 나루 연결 방식에서는 이 설정을 아직 받지 않아 바꿀 수 없어요."
   }
 }

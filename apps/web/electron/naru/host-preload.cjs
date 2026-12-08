@@ -11,16 +11,16 @@ const on = (channel) => (callback) => {
 
 contextBridge.exposeInMainWorld('naruDesktop', {
   setLanguage: (language) => ipcRenderer.send('naru:language', language),
-  // naru (2026-11-27): the sidebar's computer button — the rail's list, switch, add and right-click menu.
+  // naru (2026-11-27): the sidebar's computer button — the app's computers, switch and right-click menu.
   computers: {
     // 2: addAddress — a computer the page's naru added, into the app's list without switching to it.
     // 3: refresh — follow the hub's list now (one-list: added, removed, renamed, role changed).
-    version: 3,
+    // 4 (2026-12-06): no add() any more — the page has its own add window, and the app has no rail.
+    version: 4,
     getState: () => ipcRenderer.invoke('naru-computers:get'),
     onState: on('naru-computers:state'),
     select: (hostId) => ipcRenderer.invoke('naru-computers:select', hostId),
     menu: (hostId) => ipcRenderer.invoke('naru-computers:menu', hostId),
-    add: () => ipcRenderer.invoke('naru-computers:add'),
     addAddress: (address) => ipcRenderer.invoke('naru-computers:add-address', address),
     refresh: () => ipcRenderer.invoke('naru-computers:refresh'),
   },

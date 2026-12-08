@@ -96,7 +96,7 @@ export default function AppearanceSettingsTab({
         <SettingsCard divided>
           <SettingsRow
             label={t('appearanceSettings.developer.label', { defaultValue: 'Show developer features' })}
-            description={t('appearanceSettings.developer.description', { defaultValue: 'Shell, Files and Git tabs, plus the token meter and command list under the message box.' })}
+            description={t('appearanceSettings.developer.description', { defaultValue: 'Shell, Files and Git tabs, plus the command list under the message box.' })}
           >
             <SettingsToggle
               checked={!preferences.simpleMode}

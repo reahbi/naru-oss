@@ -10,7 +10,7 @@ import { authenticatedFetch } from '@/shared/api';
 import { cn } from '@/shared/utils';
 import { SlotHandTools } from '@/modules/theme-board/SlotHandTools';
 import { SLOT_ORDER, assetUrl, boardApi, fileToBase64, loadMakerChoices, splitMaker } from '@/modules/theme-board/themeBoardApi';
-import type { BoardChat, DraftOption, DraftSummary, DraftView, MakerChoice, SlotName } from '@/modules/theme-board/themeBoardApi';
+import type { BoardChat, DeckPreview as DeckPreviewData, DraftOption, DraftSummary, DraftView, MakerChoice, PreviewDeviceId, PreviewState, SlotName } from '@/modules/theme-board/themeBoardApi';
 import { FONT_ROLES, FONT_ROLE_KEYS, fetchFontStatus, installCatalogFont, loadCatalogFont, readFontOverride } from '@/shared/fontChoice';
 import { FontPicker } from '@/modules/theme-board/FontPicker';
 import { findFont, fontFamilyName } from '@shared/fontCatalog';
@@ -353,7 +353,7 @@ function Preview({ draftId, round }: { draftId: string; round: number }) {
   const { t } = useTranslation('settings');
   const frame = useRef<HTMLIFrameElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const [page, setPage] = useState<'home' | 'chat'>('home');
+  const [page, setPage] = useState<'home' | 'chat' | 'deck'>('home');
   const [dark, setDark] = useState(false);
   const [scale, setScale] = useState(0.5);
   const [sessionPath, setSessionPath] = useState<string | null>(null);
@@ -391,8 +391,8 @@ function Preview({ draftId, round }: { draftId: string; round: number }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        {(['home', 'chat'] as const).map((p) => (
-          <button key={p} type="button" onClick={() => setPage(p)} disabled={p === 'chat' && !sessionPath} className={cn('rounded-md px-2.5 py-1', page === p ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent')}>{p === 'home' ? t('themeBoard.preview.home') : t('themeBoard.preview.chat')}</button>
+        {(['home', 'chat', 'deck'] as const).map((p) => (
+          <button key={p} type="button" onClick={() => setPage(p)} disabled={p === 'chat' && !sessionPath} data-naru="board-preview-page" data-page={p} className={cn('rounded-md px-2.5 py-1', page === p ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent')}>{t(`themeBoard.preview.${p}`)}</button>
         ))}
         <span className="mx-1 h-4 w-px bg-border" />
         <button type="button" onClick={() => setDark(false)} className={cn('inline-flex items-center gap-1 rounded-md px-2.5 py-1', !dark ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent')}><Sun className="h-3.5 w-3.5" />{t('themeBoard.preview.day')}</button>
@@ -400,8 +400,155 @@ function Preview({ draftId, round }: { draftId: string; round: number }) {
         <span className="ml-auto text-muted-foreground">{t('themeBoard.preview.note')}</span>
       </div>
       <div ref={box} className="relative w-full overflow-hidden rounded-xl border border-border bg-muted" style={{ height: PREVIEW_H * scale }}>
-        <iframe ref={frame} key={src} src={src} title={t('themeBoard.preview.iframeTitle')} onLoad={paint} data-naru="board-preview"
-          className="pointer-events-none absolute left-0 top-0 origin-top-left border-0" style={{ width: PREVIEW_W, height: PREVIEW_H, transform: `scale(${scale})` }} />
+        {page === 'deck' ? <DeckPreview draftId={draftId} round={round} night={dark} /> : (
+          <iframe ref={frame} key={src} src={src} title={t('themeBoard.preview.iframeTitle')} onLoad={paint} data-naru="board-preview"
+            className="pointer-events-none absolute left-0 top-0 origin-top-left border-0" style={{ width: PREVIEW_W, height: PREVIEW_H, transform: `scale(${scale})` }} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+const DECK_DEVICES: PreviewDeviceId[] = ['mirabox-n4pro', 'elgato-mk2', 'elgato-mini', 'elgato-neo', 'elgato-xl'];
+const DECK_STATES: PreviewState[] = ['idle', 'banner', 'detail'];
+
+/**
+ * The deck in the draft's colours across devices & states (deck-universal §5.3):
+ * uses the plugin's own renderer, never burdens users without a deck ("optional bonus").
+ */
+function DeckPreview({ draftId, round, night }: { draftId: string; round: number; night: boolean }) {
+  const { t } = useTranslation('settings');
+  const [usagePage, setUsagePage] = useState(-1);
+  const [device, setDevice] = useState<PreviewDeviceId>('mirabox-n4pro');
+  const [state, setState] = useState<PreviewState>('idle');
+  const [deck, setDeck] = useState<DeckPreviewData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [genBusy, setGenBusy] = useState<'strip' | 'tiles' | 'reset' | null>(null);
+  const [localRound, setLocalRound] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    boardApi.readDeck(draftId, night, usagePage, device, state)
+      .then((next) => { if (alive) { setDeck(next); setError(null); } })
+      .catch(() => { if (alive) setError(t('themeBoard.preview.deckError')); });
+    return () => { alive = false; };
+  }, [draftId, round, localRound, night, usagePage, device, state, t]);
+
+  const step = () => setUsagePage((page) => (page + 1 >= (deck?.usagePages ?? 3) ? -1 : page + 1));
+  const triggerArt = async (kind: 'strip' | 'tiles' | 'reset') => {
+    setGenBusy(kind);
+    setError(null);
+    try {
+      await boardApi.generateDeckArt(draftId, kind);
+      setLocalRound((n) => n + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('themeBoard.preview.deckError'));
+    } finally {
+      setGenBusy(null);
+    }
+  };
+
+  const cols = deck?.cols ?? 5;
+  const usageIdx = deck?.usageKeyIndex ?? 9;
+  const frameMaxW = cols === 8 ? 'max-w-[760px]' : cols === 3 ? 'max-w-[340px]' : cols === 4 ? 'max-w-[460px]' : 'max-w-[660px]';
+
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-between gap-2 overflow-auto bg-muted p-3" data-naru="board-deck">
+      {/* Gentle user-journey banner: discovery for non-deck users, live-sync reassurance for deck owners */}
+      <div className="flex w-full max-w-[940px] flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/80 px-3 py-1.5 text-[11px]">
+        <span className="text-muted-foreground">
+          {deck?.deckConnected ? t('themeBoard.preview.deckConnected') : t('themeBoard.preview.deckDiscovery')}
+        </span>
+        {deck && !deck.theme.sumuk && !deck.hasCustomStrip && !deck.hasCustomTiles && (
+          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+            {t('themeBoard.preview.deckAutoBadge')}
+          </span>
+        )}
+      </div>
+
+      {/* Device selector & preview state toggle */}
+      <div className="flex w-full max-w-[940px] flex-wrap items-center justify-center gap-1.5 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1" data-naru="board-deck-devices">
+          {DECK_DEVICES.map((id) => (
+            <button key={id} type="button" onClick={() => setDevice(id)} data-device={id}
+              className={cn('rounded-md px-2 py-0.5 transition-colors', device === id ? 'bg-primary text-primary-foreground' : 'bg-background/70 text-muted-foreground hover:bg-accent')}>
+              {t(`themeBoard.preview.deckDevice.${id}`)}
+            </button>
+          ))}
+        </div>
+        <span className="mx-1 h-3.5 w-px bg-border" />
+        <div className="flex items-center gap-1" data-naru="board-deck-states">
+          {DECK_STATES.map((st) => (
+            <button key={st} type="button" onClick={() => setState(st)} data-state={st}
+              className={cn('rounded-md px-2 py-0.5 transition-colors', state === st ? 'bg-primary text-primary-foreground' : 'bg-background/70 text-muted-foreground hover:bg-accent')}>
+              {t(`themeBoard.preview.deckState.${st}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error && <p className="text-xs text-destructive">{error}</p>}
+
+      {deck && (
+        <div className="flex w-full max-w-[940px] items-center justify-center gap-4">
+          {deck.home && (
+            <div className="flex w-[98px] flex-shrink-0 flex-col items-center gap-1.5">
+              <div className="w-full rounded-[16px] bg-[#121110] p-2 shadow-lg">
+                <div className="aspect-square overflow-hidden rounded-[12%]" data-naru="board-deck-home">
+                  <img src={deck.home} alt="" className="h-full w-full" />
+                </div>
+              </div>
+              <span className="text-center text-[10px] text-muted-foreground">{t('themeBoard.preview.deckHomeKey')}</span>
+            </div>
+          )}
+          <div className={cn('min-w-0 flex-1 rounded-[20px] bg-[#121110] p-[2.4%] shadow-lg', frameMaxW)}>
+            <div className="grid gap-[2.2%]" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+              {deck.keys.map((src, index) => (index === usageIdx ? (
+                <button key={index} type="button" onClick={step} title={t('themeBoard.preview.deckUsageHint')} data-naru="board-deck-usage"
+                  className="aspect-square overflow-hidden rounded-[12%] outline outline-2 outline-offset-2 outline-amber-400/80 focus-visible:outline-primary">
+                  <img src={src} alt="" className="h-full w-full" />
+                </button>
+              ) : (
+                <div key={index} className="aspect-square overflow-hidden rounded-[12%]"><img src={src} alt="" className="h-full w-full" /></div>
+              )))}
+            </div>
+            {deck.strip.length > 0 && (
+              <div className="mt-[2.4%] flex overflow-hidden rounded-lg" style={{ aspectRatio: '8 / 1' }}>
+                {deck.strip.map((src, index) => <img key={index} src={src} alt="" className="h-full w-1/4" />)}
+              </div>
+            )}
+            {deck.infobar && (
+              <div className="mx-auto mt-[3%] w-[56%] overflow-hidden rounded-md border border-white/10" style={{ aspectRatio: '232 / 50' }} data-naru="board-deck-infobar">
+                <img src={deck.infobar} alt="" className="h-full w-full" />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Opt-in art generation buttons (0 extra AI calls by default) + footer note */}
+      <div className="flex w-full max-w-[940px] flex-wrap items-center justify-between gap-2 text-[11px]">
+        <p className="text-muted-foreground">{deck?.theme.sumuk ? t('themeBoard.preview.deckSumuk') : t('themeBoard.preview.deckNote')}</p>
+        {deck && !deck.theme.sumuk && deck.generationAvailable && (
+          <div className="flex flex-wrap items-center gap-1.5" data-naru="board-deck-gen">
+            <button type="button" disabled={genBusy !== null} onClick={() => { void triggerArt('strip'); }}
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] hover:bg-accent disabled:opacity-50">
+              {genBusy === 'strip' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+              {genBusy === 'strip' ? t('themeBoard.preview.deckGenWorking') : t('themeBoard.preview.deckGenStrip')}
+            </button>
+            <button type="button" disabled={genBusy !== null} onClick={() => { void triggerArt('tiles'); }}
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] hover:bg-accent disabled:opacity-50">
+              {genBusy === 'tiles' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+              {genBusy === 'tiles' ? t('themeBoard.preview.deckGenWorking') : t('themeBoard.preview.deckGenTiles')}
+            </button>
+            {(deck.hasCustomStrip || deck.hasCustomTiles) && (
+              <button type="button" disabled={genBusy !== null} onClick={() => { void triggerArt('reset'); }}
+                className="rounded-md px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent disabled:opacity-50">
+                {t('themeBoard.preview.deckGenReset')}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

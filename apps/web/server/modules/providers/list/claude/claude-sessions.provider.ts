@@ -35,9 +35,18 @@ import {
   truncateSubagentActivity,
 } from '@/shared/utils.js';
 import { sessionsDb } from '@/modules/database/index.js';
+import { kiroClaudeContextWindow } from '@/modules/providers/list/claude/kiro-claude-gateway.js';
+import { claudeContextWindowFromModel } from '@/modules/providers/services/auto-compact-limit.js';
+
+/** naru: a session's window before any turn reported one since the server started. */
+function claudeWindowForModel(model: string | null | undefined): number | undefined {
+  return kiroClaudeContextWindow(model) ?? claudeContextWindowFromModel(model);
+}
 import { getClaudeSDKSessionStartTime } from '@/modules/providers/list/claude/claude-runtime.provider.js';
 import {
   getReportedClaudeContextWindow,
+  getReportedClaudeAutoCompactThreshold,
+  getClaudeModelAutoCompactThreshold,
   summarizeClaudeTokenUsage,
 } from '@/modules/providers/services/provider-token-usage.service.js';
 
@@ -2076,6 +2085,7 @@ export class ClaudeSessionsProvider implements IProviderSessions {
     const normalizedLimit = limit === null ? null : Math.max(0, limit);
     const { page, hasMore } = sliceTailPage(transcript, normalizedLimit, normalizedOffset);
 
+    const sessionModel = sessionsDb.getSessionById(sessionId)?.model;
     return {
       messages: page,
       total,
@@ -2088,7 +2098,10 @@ export class ClaudeSessionsProvider implements IProviderSessions {
       tokenUsage: summarizeClaudeTokenUsage(
         rawMessages,
         undefined,
-        getReportedClaudeContextWindow(providerSessionId),
+        getReportedClaudeContextWindow(providerSessionId)
+          ?? claudeWindowForModel(sessionModel),
+        getReportedClaudeAutoCompactThreshold(providerSessionId)
+          ?? getClaudeModelAutoCompactThreshold(sessionModel),
       ),
     };
   }

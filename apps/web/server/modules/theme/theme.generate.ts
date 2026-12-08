@@ -30,7 +30,7 @@ const SINGLE = 'single image, no collage, no grid';
 const SHEET = 'Four separate figures arranged two by two on the same background, each centred in its own quarter with wide empty space around it; no grid, no panels, no lines, frames, boxes, dividers or numbers anywhere.';
 
 /** What the picture is for (theme_asset `as`) and how it is painted. */
-export type Purpose = { as: 'landscape-photo' | 'landscape-mask' | 'chat-photo' | 'character' | 'boat' | 'mark'; mode?: 'colour' | 'mask' };
+export type Purpose = { as: 'landscape-photo' | 'landscape-mask' | 'chat-photo' | 'character' | 'boat' | 'mark' | 'deck-strip' | 'deck-idle-tiles'; mode?: 'colour' | 'mask' };
 
 const GREEN = 'on a flat, bright pure green (#00ff00) background — the same bright green everywhere, whatever the style or mood; no green and no shadow on the subject';
 const INK = 'black ink only on plain white paper, open line work, no colour, no grey wash in the background, no red seal stamp, no calligraphy';
@@ -55,6 +55,10 @@ export function recipeFor(purpose: Purpose | undefined): string {
       return `One small boat or vehicle seen from the side, two or three big shapes, thick even outlines, flat colours, readable when tiny, centred with empty margin, ${mask ? INK : GREEN}.`;
     case 'mark':
       return `One subject, centred with empty margin, two or three big shapes, thick even outlines, flat colours, readable when tiny, ${mask ? INK : GREEN}.`;
+    case 'deck-strip':
+      return 'Ultra-wide 21:9 panoramic scene filling the frame edge to edge. Place all main subjects and story elements evenly across the middle horizontal third (vertical center 33% band) from left to right so an 8:1 center horizontal crop captures every subject cleanly; leave the upper and lower thirds as calm matching sky, mist, water or ground extension. Keep the left quarter slightly calmer for a small status badge.';
+    case 'deck-idle-tiles':
+      return 'Four filled square scenes arranged in a strict 2x2 quadrant grid edge to edge with zero gaps, no borders, no lines, no frames, no dividers and no text: three close-up scenes of the character (filling 65% of each quadrant, readable at 72px) and one cozy themed prop scene, each with its own soft filled background matching the theme palette.';
     default:
       return '';
   }
@@ -69,7 +73,7 @@ const sizeOf = (env: NodeJS.ProcessEnv, request: { sheet?: boolean; purpose?: Pu
   const set = (env.NARU_THEME_IMAGE_SIZE ?? '').trim().toUpperCase();
   if (set === 'OFF') return null;
   if (['1K', '2K', '4K'].includes(set)) return set;
-  const small = !request.sheet && request.purpose && request.purpose.as !== 'landscape-photo' && request.purpose.as !== 'landscape-mask';
+  const small = !request.sheet && request.purpose && request.purpose.as !== 'landscape-photo' && request.purpose.as !== 'landscape-mask' && request.purpose.as !== 'deck-strip' && request.purpose.as !== 'deck-idle-tiles';
   return small ? '1K' : '2K';
 };
 
@@ -306,4 +310,53 @@ export async function splitSheet(image: Buffer): Promise<Buffer[]> {
     }
     return sharp(image).rotate().extract(box).png().toBuffer();
   }));
+}
+
+/**
+ * D3 (deck-universal §5.4): extracts an 8:1 panoramic deck strip from a 21:9 image
+ * using a fixed vertical center crop and saves it as 1600x200 WebP (no .jpg in packs).
+ */
+export async function cropDeckStrip(image: Buffer): Promise<Buffer> {
+  const meta = await sharp(image, { limitInputPixels: 60_000_000 }).rotate().metadata();
+  const w = meta.width ?? 1600;
+  const h = meta.height ?? 686;
+  const targetH = Math.max(1, Math.min(h, Math.round(w / 8)));
+  const top = Math.max(0, Math.floor((h - targetH) / 2));
+  return sharp(image, { limitInputPixels: 60_000_000 })
+    .rotate()
+    .extract({ left: 0, top, width: w, height: targetH })
+    .resize(1600, 200, { fit: 'cover', position: 'centre' })
+    .webp({ quality: 86 })
+    .toBuffer();
+}
+
+/**
+ * D3 (deck-universal §5.4): splits a filled-background 2x2 tile sheet into four 512x512 WebP
+ * key tiles using fixed quadrant geometry + 3% inner safety inset (never runs background removal
+ * or blank-gutter trimming, which would destroy filled-background tiles).
+ */
+export async function splitDeckTiles(image: Buffer): Promise<Buffer[]> {
+  const meta = await sharp(image, { limitInputPixels: 60_000_000 }).rotate().metadata();
+  const w = meta.width ?? 1024;
+  const h = meta.height ?? 1024;
+  const halfW = Math.floor(w / 2);
+  const halfH = Math.floor(h / 2);
+  const insetX = Math.max(0, Math.round(halfW * 0.03));
+  const insetY = Math.max(0, Math.round(halfH * 0.03));
+  const quadrants = [
+    { left: insetX, top: insetY, width: Math.max(1, halfW - insetX * 2), height: Math.max(1, halfH - insetY * 2) },
+    { left: halfW + insetX, top: insetY, width: Math.max(1, w - halfW - insetX * 2), height: Math.max(1, halfH - insetY * 2) },
+    { left: insetX, top: halfH + insetY, width: Math.max(1, halfW - insetX * 2), height: Math.max(1, h - halfH - insetY * 2) },
+    { left: halfW + insetX, top: halfH + insetY, width: Math.max(1, w - halfW - insetX * 2), height: Math.max(1, h - halfH - insetY * 2) },
+  ];
+  return Promise.all(
+    quadrants.map((box) =>
+      sharp(image, { limitInputPixels: 60_000_000 })
+        .rotate()
+        .extract(box)
+        .resize(512, 512, { fit: 'cover', position: 'centre' })
+        .webp({ quality: 86 })
+        .toBuffer(),
+    ),
+  );
 }

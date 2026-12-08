@@ -283,6 +283,26 @@ export class AppIconSync {
     return this.running;
   }
 
+  /** The theme icon this computer wore last time (downloaded before), or null for naru's own. */
+  async cachedFile() {
+    const state = await this.readState();
+    if (!state.version) return null;
+    const file = this.cachePath(state.version);
+    return (await fs.stat(file).then((s) => s.size > 0, () => false)) ? file : null;
+  }
+
+  /**
+   * 2026-12-06: wear that icon at once on start (the dock on macOS, the window on Windows),
+   * instead of naru's own until this computer's server has answered (up to 15 s, or never
+   * when it is off). The next refresh corrects it if the theme changed meanwhile.
+   */
+  async wearCached() {
+    const file = await this.cachedFile();
+    if (!file) return;
+    this.setRuntimeIcon(file);
+    this.runtimeVersion = (await this.readState()).version;
+  }
+
   async readState() {
     try { return normalizeState(JSON.parse(await fs.readFile(this.stateFile, 'utf8'))); } catch { return emptyState(); }
   }

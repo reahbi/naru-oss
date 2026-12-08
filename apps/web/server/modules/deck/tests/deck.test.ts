@@ -148,3 +148,93 @@ test('settings: unknown values fall back; the route round-trips', async () => {
     }
   });
 });
+
+test('deck theme (§21): built-in looks and packs give readable palettes; 수묵 keeps the boards', async () => {
+  const { deckThemeOf, renderDeckPreview, setDeckAppRoot } = await import('../deck.theme.js');
+  const { contrast } = await import('../../theme/theme.colors.js');
+  assert.equal(deckThemeOf('sumuk').sumuk, true);
+  assert.equal(deckThemeOf(null).sumuk, true, 'no look chosen: 수묵');
+  assert.equal(deckThemeOf('no-such-pack').sumuk, true);
+  for (const look of ['warm', 'classic', 'kitty-coding']) {
+    const theme = deckThemeOf(look);
+    assert.equal(theme.sumuk, false, look);
+    for (const side of ['light', 'dark'] as const) {
+      const P = theme[side]!;
+      assert.ok(contrast(P.fg, P.bg) >= 7, `${look} ${side} text`);
+      for (const key of ['dim', 'wait', 'run', 'new', 'stop', 'limit'] as const) assert.ok(contrast(P[key], P.bg) >= 4.5, `${look} ${side} ${key}`);
+    }
+  }
+  assert.equal(normalizeDeckSettings({}).style, 'theme', 'a new deck follows the theme');
+  assert.equal(normalizeDeckSettings({ style: 'sumuk' }).style, 'sumuk', 'a deck set to 수묵 stays');
+  setDeckAppRoot(path.resolve(import.meta.dirname, '..', '..', '..', '..'));
+  const preview = renderDeckPreview(deckThemeOf('warm'), { night: false, usagePage: 1, lang: 'ko' });
+  assert.equal(preview.keys.length, 10);
+  assert.equal(preview.strip.length, 4);
+  assert.match(decodeURIComponent(preview.home), /#/, 'home key preview included');
+  const usage = decodeURIComponent(preview.keys[9].replace(/^data:image\/svg\+xml;charset=utf8,/, ''));
+  assert.match(usage, /Gemini/, 'the usage key at page 1 is Gemini');
+  assert.match(usage, new RegExp(deckThemeOf('warm').light!.bg), 'in the theme colours');
+
+  // Auto-derived deck artwork from shipped kitty-coding pack (and works identically for any custom OSS pack).
+  const { resolveDeckTheme } = await import('../deck.theme.js');
+  const kitty = await resolveDeckTheme('kitty-coding');
+  assert.equal(kitty.corners, 'round');
+  assert.equal(kitty.fonts?.heading, 'jua');
+  assert.equal(kitty.words?.ko?.run, '꾹꾹이 중');
+  assert.match(kitty.art?.home ?? '', /^data:image\/jpeg;base64,/);
+  assert.match(kitty.art?.homeDark ?? '', /^data:image\/jpeg;base64,/);
+  assert.match(kitty.art?.strip?.[0] ?? '', /^data:image\/jpeg;base64,/);
+  assert.match(kitty.art?.badge ?? '', /^data:image\/png;base64,/);
+  const stripRawBytes = Buffer.from((kitty.art?.strip?.[0] ?? '').replace(/^data:image\/jpeg;base64,/, ''), 'base64').length;
+  assert.ok(stripRawBytes > 1000 && stripRawBytes <= 9500, `strip JPEG must fit Mirabox 10KB USB cap (got ${stripRawBytes})`);
+  const kittyPreview = renderDeckPreview(kitty, { night: false, usagePage: -1, lang: 'ko' });
+  assert.match(decodeURIComponent(kittyPreview.home), /data:image\/jpeg;base64,/, 'preview home key wears derived character art');
+  assert.match(decodeURIComponent(kittyPreview.strip[0]), /data:image\/jpeg;base64,/, 'preview strip wears derived 800x100 panorama');
+
+  // D3: multi-device & state previews (MK.2 15-key virtual strip, Mini 6-key non-destructive banner vs detail, Neo infobar, XL 32-key)
+  const warm = deckThemeOf('warm');
+  const mk2 = renderDeckPreview(warm, { device: 'elgato-mk2', state: 'detail', lang: 'ko' });
+  assert.equal(mk2.cols, 5);
+  assert.equal(mk2.rows, 3);
+  assert.equal(mk2.keys.length, 15);
+  assert.equal(mk2.strip.length, 0);
+  assert.match(decodeURIComponent(mk2.keys[14]), /열기/, 'MK.2 virtual strip renders Open slot on detail state');
+
+  const miniBanner = renderDeckPreview(warm, { device: 'elgato-mini', state: 'banner', lang: 'ko' });
+  assert.equal(miniBanner.keys.length, 6);
+  const miniBannerXml = miniBanner.keys.map((k) => decodeURIComponent(k)).join('');
+  assert.doesNotMatch(miniBannerXml, /숨기기|보관/, 'Mini auto-banner preview never exposes hide/archive');
+  const miniDetail = renderDeckPreview(warm, { device: 'elgato-mini', state: 'detail', lang: 'ko' });
+  const miniDetailXml = miniDetail.keys.map((k) => decodeURIComponent(k)).join('');
+  assert.match(miniDetailXml, /숨기기|보관/, 'Mini explicit detail preview exposes hide/archive');
+
+  const neo = renderDeckPreview(kitty, { device: 'elgato-neo', state: 'banner', lang: 'ko' });
+  assert.equal(neo.keys.length, 8);
+  assert.ok(neo.infobar && /width="232" height="50"/.test(decodeURIComponent(neo.infobar)), 'Neo renders 232x50 infobar');
+  const neoKey0 = decodeURIComponent(neo.keys[0]);
+  assert.match(neoKey0, /rx="14"/, 'kitty-coding renders rounded pastel card on multi-device preview');
+  assert.ok(/<path |설정 화면/.test(neoKey0), 'kitty-coding renders fontkit outlines (or clean text fallback when font is not downloaded yet)');
+
+  const xl = renderDeckPreview(kitty, { device: 'elgato-xl', state: 'idle', lang: 'ko' });
+  assert.equal(xl.keys.length, 32);
+
+  // D3: themeVersion bumps immediately on noteDeckThemeChanged + sync includes deck art files
+  const { getDeckThemeVersion, noteDeckThemeChanged } = await import('../deck.service.js');
+  const beforeVer = getDeckThemeVersion();
+  const afterVer = noteDeckThemeChanged('kitty-coding');
+  assert.notEqual(afterVer, beforeVer);
+  assert.equal(getDeckThemeVersion(), afterVer);
+
+  const { packFilePaths } = await import('@/modules/theme/theme.sync.js');
+  const { validatePack } = await import('@/modules/theme/theme.packs.js');
+  const packWithDeck = validatePack({
+    id: 'my-deck-pack',
+    name: { ko: '내 덱 테마', en: 'My Deck Theme' },
+    base: 'warm',
+    seed: { ground: '#f5f5f0', ink: '#222222', primary: '#3366cc', accent: '#cc5544' },
+    deck: { stripArt: 'art/deck-strip.webp', idleTiles: ['art/deck-tile-1.webp', 'art/deck-tile-2.webp'] },
+  });
+  const synced = packFilePaths(packWithDeck, {});
+  assert.ok(synced.includes('art/deck-strip.webp'), 'theme sync includes custom deck strip');
+  assert.ok(synced.includes('art/deck-tile-1.webp') && synced.includes('art/deck-tile-2.webp'), 'theme sync includes custom deck tiles');
+});

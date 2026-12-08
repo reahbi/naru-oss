@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { test } from 'vitest';
 
 import '@/modules/i18n';
-import TokenUsageSummary from '@/modules/chat/composer/TokenUsageSummary';
+import TokenUsageSummary, { autoCompactRange } from '@/modules/chat/composer/TokenUsageSummary';
+import { autoCompactSendOption, readAutoCompactOverrides } from '@/shared/autoCompactOverrides';
+import { writeUserPreference } from '@/shared/userSettings';
 
 /** naru: the composer's token count also shows how big this session's context window is. */
 
@@ -26,4 +28,85 @@ test('turns amber, then red, as the window fills', () => {
 test('without a reported window it shows the count alone', () => {
   const { getByRole } = render(<TokenUsageSummary usage={{ used: 5_000 }} />);
   assert.doesNotMatch(getByRole('button').textContent ?? '', /\//);
+});
+
+test('measures against where the AI compacts, not the raw window, when the server says', () => {
+  const { getByRole } = render(
+    <TokenUsageSummary usage={{ used: 483_500, total: 1_000_000, autoCompactAt: 967_000 }} />,
+  );
+  const button = getByRole('button');
+  assert.match(button.textContent ?? '', /484K \/ 967K/);
+  assert.match(button.getAttribute('title') ?? '', /of 967K before auto-compact \(50%, model window 1\.0M\)/);
+});
+
+/* naru (2026-12-07): clicking the meter explains it and moves the compaction point. */
+
+test('the compaction point can move within what each AI accepts', () => {
+  // Claude: a 100K–1M compaction window, 33K above the point.
+  assert.deepEqual(autoCompactRange('claude', 1_000_000), { min: 70_000, max: 967_000 });
+  // Codex: up to 90% of the resolved window, which the reported one is 95% of.
+  assert.deepEqual(autoCompactRange('codex', 258_400), { min: 50_000, max: 240_000 });
+  // agy acp ignores the override (antigravity-cli#1812): not adjustable.
+  assert.equal(autoCompactRange('gemini', 1_048_576), null);
+  assert.equal(autoCompactRange('cursor', 200_000), null);
+  assert.equal(autoCompactRange('claude', 0), null);
+});
+
+test('the panel shows used, compaction point and window, and a pick is kept per model', async () => {
+  writeUserPreference('autoCompactOverrides', {});
+  const { getByRole, findByRole, getByText } = render(
+    <TokenUsageSummary
+      usage={{ used: 297_000, total: 1_000_000, autoCompactAt: 367_000 }}
+      provider="claude"
+      model="opus[1m]"
+      modelLabel="Opus 5.5 (1M)"
+    />,
+  );
+  const button = getByRole('button');
+  assert.match(button.textContent ?? '', /297K \/ 367K/);
+  assert.match(button.textContent ?? '', /auto-compact/);
+  fireEvent.click(button);
+  const panel = await findByRole('menu');
+  assert.match(panel.textContent ?? '', /Auto-compacts at\s*367K/);
+  assert.match(panel.textContent ?? '', /Model's context window\s*1\.0M/);
+  assert.ok(getByText(/Opus 5\.5 \(1M\) · from your next message/));
+
+  const slider = getByRole('slider');
+  fireEvent.change(slider, { target: { value: '600000' } });
+  assert.deepEqual(readAutoCompactOverrides(), { 'claude:opus[1m]': 600_000 });
+  // The chip measures against the pick before the next turn reports it.
+  assert.match(button.textContent ?? '', /297K \/ 600K/);
+
+  fireEvent.click(getByRole('button', { name: 'Use default' }));
+  assert.deepEqual(readAutoCompactOverrides(), {});
+  assert.equal(autoCompactSendOption('claude', 'opus[1m]'), 0);
+  assert.equal(autoCompactSendOption('cursor', 'auto'), undefined);
+});
+
+test('an AI that cannot move its compaction point says so', async () => {
+  const { getByRole, findByRole } = render(
+    <TokenUsageSummary usage={{ used: 10_000, total: 200_000 }} provider="cursor" model="auto" />,
+  );
+  fireEvent.click(getByRole('button'));
+  const panel = await findByRole('menu');
+  assert.match(panel.textContent ?? '', /can't be changed/);
+  assert.equal(panel.querySelector('input[type="range"]'), null);
+});
+
+test('Gemini shows agy\'s estimated compaction point and says why it cannot move', async () => {
+  const { getByRole, findByRole } = render(
+    <TokenUsageSummary
+      usage={{ used: 493_000, total: 1_048_576, autoCompactAt: 512_000, autoCompactEstimated: true }}
+      provider="gemini"
+      model="gemini-4-neon"
+    />,
+  );
+  const button = getByRole('button');
+  assert.match(button.textContent ?? '', /493K \/ ~512K/);
+  fireEvent.click(button);
+  const panel = await findByRole('menu');
+  assert.match(panel.textContent ?? '', /Auto-compacts at \(est\.\)\s*~512K/);
+  assert.match(panel.textContent ?? '', /doesn't accept this setting/);
+  assert.equal(panel.querySelector('input[type="range"]'), null);
+  assert.equal(autoCompactSendOption('gemini', 'gemini-4-neon'), undefined);
 });

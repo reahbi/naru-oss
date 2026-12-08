@@ -14,6 +14,7 @@ type CloneProjectInput = {
   githubUrl: string;
   githubTokenId?: number | null;
   newGithubToken?: string | null;
+  useConnectedGithub?: boolean;
   userId: number | string;
 };
 
@@ -44,6 +45,8 @@ type CloneProjectDependencies = {
     tokenId: number,
     userId: number,
   ) => Promise<{ github_token: string } | null>;
+  resolveConnectedGithubToken?: (userId: number) => Promise<string | null>;
+  rememberWorkspaceDir?: (workspaceDir: string) => Promise<void>;
   spawnGitClone: (
     cloneUrl: string,
     clonePath: string,
@@ -151,6 +154,23 @@ const defaultDependencies: CloneProjectDependencies = {
       | { github_token: string }
       | null;
     return tokenRow;
+  },
+  resolveConnectedGithubToken: async (userId: number): Promise<string | null> => {
+    try {
+      const { githubAuthService } = await import('@/modules/github/index.js');
+      const { token } = await githubAuthService.resolveAuth(userId);
+      return token;
+    } catch {
+      return null;
+    }
+  },
+  rememberWorkspaceDir: async (workspaceDir: string): Promise<void> => {
+    try {
+      const { githubReposService } = await import('@/modules/github/index.js');
+      await githubReposService.rememberDefaultWorkspaceDir(workspaceDir);
+    } catch {
+      // Best-effort workspace memory.
+    }
   },
   spawnGitClone: (
     cloneUrl: string,
@@ -284,6 +304,12 @@ export async function startCloneProject(
     githubToken = token.github_token;
   } else if (input.newGithubToken && input.newGithubToken.trim().length > 0) {
     githubToken = input.newGithubToken.trim();
+  } else if (input.useConnectedGithub && /^https:\/\/github\.com\//i.test(normalizedGithubUrl)) {
+    const numericUserId =
+      typeof input.userId === 'number' ? input.userId : Number.parseInt(String(input.userId), 10);
+    if (!Number.isNaN(numericUserId) && dependencies.resolveConnectedGithubToken) {
+      githubToken = await dependencies.resolveConnectedGithubToken(numericUserId);
+    }
   }
 
   const sanitizedGithubUrl = normalizedGithubUrl.replace(/\/+$/, '').replace(/\.git$/, '');
@@ -330,6 +356,7 @@ export async function startCloneProject(
       if (code === 0) {
         try {
           const createdProject = await dependencies.registerProject(clonePath, repoName);
+          await dependencies.rememberWorkspaceDir?.(absolutePath);
           handlers.onComplete({
             project: createdProject.project,
             message: 'Repository cloned successfully',

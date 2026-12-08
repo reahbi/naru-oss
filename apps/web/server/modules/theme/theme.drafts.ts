@@ -57,7 +57,7 @@ export type AssetNote = {
   id: string;
   file: string;
   small?: string;
-  kind: 'photo' | 'landscape-photo' | 'landscape-mask' | 'chat-photo' | 'character' | 'boat' | 'mark';
+  kind: 'photo' | 'landscape-photo' | 'landscape-mask' | 'chat-photo' | 'character' | 'boat' | 'mark' | 'deck-strip' | 'deck-tile';
   width: number;
   height: number;
   source: 'user' | 'found' | 'generated' | 'seal' | 'server';
@@ -65,6 +65,16 @@ export type AssetNote = {
   mono?: boolean;
   credit?: { by?: string | null; title?: string | null; license?: string | null; url?: string | null; service?: string | null; prompt?: string | null; date: string };
   check?: unknown;
+};
+
+export type DraftDeckConfig = {
+  stripAssetId?: string | null;
+  stripNightAssetId?: string | null;
+  tileAssetIds?: string[] | null;
+  idleBackground?: 'tiles' | 'mosaic' | 'solid';
+  stripMode?: 'art' | 'count' | 'clock';
+  keyCorners?: 'inherit' | 'square' | 'soft' | 'round';
+  nightDark?: boolean;
 };
 
 export type Draft = {
@@ -101,6 +111,8 @@ export type Draft = {
   applied?: { packId: string; at: string } | null;
   /** When [고치기] last reopened the kept board (the create route then starts no AI turn). */
   reopened?: string | null;
+  /** Optional custom deck assets & preferences (deck-universal §5.2, §5.4). */
+  deck?: DraftDeckConfig | null;
 };
 
 const DRAFT_ID = /^d[0-9a-f]{10}$/;
@@ -475,6 +487,36 @@ export function composeDraftPack(draft: Draft, dir?: string): string {
     }
   }
   if (words.kind === 'own') raw.words = words.words;
+  if (draft.deck) {
+    const deckSection: Record<string, unknown> = {};
+    if (draft.deck.stripAssetId) {
+      const note = readAsset(draft.id, draft.deck.stripAssetId, dir);
+      const file = copy(note.file, `art/deck-strip.${note.file.split('.').pop()}`);
+      deckSection.stripArt = file;
+      credit(note, file);
+    }
+    if (draft.deck.stripNightAssetId) {
+      const note = readAsset(draft.id, draft.deck.stripNightAssetId, dir);
+      const file = copy(note.file, `art/deck-strip-night.${note.file.split('.').pop()}`);
+      deckSection.stripArtNight = file;
+      credit(note, file);
+    }
+    if (Array.isArray(draft.deck.tileAssetIds) && draft.deck.tileAssetIds.length) {
+      const tiles: string[] = [];
+      draft.deck.tileAssetIds.slice(0, 4).forEach((assetId, idx) => {
+        const note = readAsset(draft.id, assetId, dir);
+        const file = copy(note.file, `art/deck-tile-${idx + 1}.${note.file.split('.').pop()}`);
+        tiles.push(file);
+        credit(note, file);
+      });
+      if (tiles.length) deckSection.idleTiles = tiles;
+    }
+    if (draft.deck.idleBackground) deckSection.idleBackground = draft.deck.idleBackground;
+    if (draft.deck.stripMode) deckSection.stripMode = draft.deck.stripMode;
+    if (draft.deck.keyCorners) deckSection.keyCorners = draft.deck.keyCorners;
+    if (typeof draft.deck.nightDark === 'boolean') deckSection.nightDark = draft.deck.nightDark;
+    if (Object.keys(deckSection).length) raw.deck = deckSection;
+  }
   if (credits.length) raw.credits = credits;
 
   validatePack(raw, draft.packId);
@@ -805,7 +847,54 @@ export async function createDraft(
   }
   draft.slots.icon.picked = draft.slots.icon.options[0].id;
 
+  // Preserve optional custom deck assets & preferences when editing or copying a pack.
+  if (own?.deck) {
+    const deckCfg: DraftDeckConfig = {
+      ...(own.deck.idleBackground ? { idleBackground: own.deck.idleBackground } : {}),
+      ...(own.deck.stripMode ? { stripMode: own.deck.stripMode } : {}),
+      ...(own.deck.keyCorners ? { keyCorners: own.deck.keyCorners } : {}),
+      ...(typeof own.deck.nightDark === 'boolean' ? { nightDark: own.deck.nightDark } : {}),
+    };
+    const stripBytes = ownFile(own.deck.stripArt);
+    if (stripBytes) {
+      const note = await storeAsset(id, { kind: 'deck-strip', file: stripBytes, source: 'server' }, dir);
+      deckCfg.stripAssetId = note.id;
+    }
+    const stripNightBytes = ownFile(own.deck.stripArtNight);
+    if (stripNightBytes) {
+      const note = await storeAsset(id, { kind: 'deck-strip', file: stripNightBytes, source: 'server' }, dir);
+      deckCfg.stripNightAssetId = note.id;
+    }
+    if (own.deck.idleTiles?.length) {
+      const tileIds: string[] = [];
+      for (const tilePath of own.deck.idleTiles.slice(0, 4)) {
+        const bytes = ownFile(tilePath);
+        if (!bytes) continue;
+        const note = await storeAsset(id, { kind: 'deck-tile', file: bytes, source: 'server' }, dir);
+        tileIds.push(note.id);
+      }
+      if (tileIds.length) deckCfg.tileAssetIds = tileIds;
+    }
+    if (Object.keys(deckCfg).length) draft.deck = deckCfg;
+  }
+
   saveDraft(draft, { dir });
+  return draft;
+}
+
+/** Updates optional deck assets/preferences on a draft and recomposes the preview pack. */
+export function updateDraftDeck(id: string, patch: Partial<DraftDeckConfig> | null, dir?: string): Draft {
+  const draft = readDraft(id, dir);
+  if (patch === null) {
+    draft.deck = null;
+  } else {
+    const next: DraftDeckConfig = { ...(draft.deck ?? {}), ...patch };
+    if (next.stripAssetId === null) delete next.stripAssetId;
+    if (next.stripNightAssetId === null) delete next.stripNightAssetId;
+    if (next.tileAssetIds === null || (Array.isArray(next.tileAssetIds) && next.tileAssetIds.length === 0)) delete next.tileAssetIds;
+    draft.deck = Object.keys(next).length ? next : null;
+  }
+  saveDraft(draft, { dir, undoable: true });
   return draft;
 }
 

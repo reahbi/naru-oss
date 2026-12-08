@@ -22,11 +22,14 @@ function parseVoiceOverrides(request: express.Request): VoiceRequestOverrides {
   const bodyLang = typeof request.body?.language === 'string' ? request.body.language.trim() : undefined;
   const headerLang = readHeaderValue(request.headers['x-voice-language']);
   const language = headerLang || bodyLang || resolveUserLanguage(userId);
+  const bodyVoice = typeof request.body?.voice === 'string' ? request.body.voice.trim() : undefined;
+  const bodyTone = typeof request.body?.tone === 'string' ? request.body.tone.trim() : undefined;
   return {
     apiKey: readHeaderValue(request.headers['x-voice-api-key']),
     sttModel: readHeaderValue(request.headers['x-voice-stt-model']),
     ttsModel: readHeaderValue(request.headers['x-voice-tts-model']),
-    ttsVoice: readHeaderValue(request.headers['x-voice-tts-voice']),
+    ttsVoice: readHeaderValue(request.headers['x-voice-tts-voice']) || bodyVoice || undefined,
+    ttsTone: readHeaderValue(request.headers['x-voice-tts-tone']) || bodyTone || undefined,
     ttsFormat: readHeaderValue(request.headers['x-voice-tts-format']),
     language,
     sttPrompt: readHeaderValue(request.headers['x-voice-stt-prompt']),

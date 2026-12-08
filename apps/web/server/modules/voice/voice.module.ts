@@ -9,6 +9,11 @@ const voiceTimeoutMs = Number.isFinite(parsedTimeoutMs) && parsedTimeoutMs > 0
   ? parsedTimeoutMs
   : DEFAULT_VOICE_TIMEOUT_MS;
 
+let dynamicDefaults: (() => { ttsVoice?: string; ttsTone?: string } | null) | null = null;
+export function setVoiceDefaults(source: (() => { ttsVoice?: string; ttsTone?: string } | null) | null): void {
+  dynamicDefaults = source;
+}
+
 const voiceService = createVoiceService({
   defaults: {
     // The server-controlled URL is intentional: frontend-configured custom
@@ -19,6 +24,7 @@ const voiceService = createVoiceService({
     ttsModel: process.env.VOICE_TTS_MODEL || 'tts-1',
     ttsVoice: process.env.VOICE_TTS_VOICE || 'alloy',
   },
+  getDefaults: () => dynamicDefaults?.() ?? null,
   timeoutMs: voiceTimeoutMs,
   fitContext: process.env.VOICE_STT_FIT_CONTEXT === '1',
   speech: process.env.VOICE_TTS !== 'off',

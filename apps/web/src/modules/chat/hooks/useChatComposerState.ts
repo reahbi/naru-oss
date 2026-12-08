@@ -46,6 +46,7 @@ import { useInputHistory } from '@/modules/chat/hooks/useInputHistory';
 import { useSlashCommands } from '@/modules/chat/hooks/useSlashCommands';
 import { COMPOSER_ADD_EVENT, type ComposerAddDetail } from '@/shared/composerEvents';
 import { COMPOSER_SEND_EVENT, takeComposerExtras, type ComposerExtras } from '@/shared/composerExtras';
+import { autoCompactSendOption } from '@/shared/autoCompactOverrides';
 
 type UseChatComposerStateArgs = {
   selectedProject: Project | null;
@@ -810,6 +811,8 @@ export function useChatComposerState({
     return {
       model: currentProviderModel,
       effort: currentProviderEffort,
+      // naru (2026-12-07): where this model compacts, picked in the context meter's panel.
+      autoCompactAt: autoCompactSendOption(provider, currentProviderModel),
       permissionMode: resolvePermissionModeForProvider(provider, permissionModeOverrideRef.current ?? permissionMode),
       toolsSettings,
       skipPermissions: toolsSettings?.skipPermissions || false,

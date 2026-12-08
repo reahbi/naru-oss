@@ -4,7 +4,7 @@
   "Author": "naru",
   "Description": "Every computer's naru sessions on the keys; finished work on the strip; press twice to open it in naru.",
   "Icon": "imgs/plugin",
-  "Version": "0.7.4.0",
+  "Version": "0.8.3.0",
   "CodePath": "bin/plugin.js",
   "UUID": "com.naru.deck",
   "Category": "naru",
@@ -160,12 +160,68 @@
           "Image": "imgs/key"
         }
       ]
+    },
+    {
+      "UUID": "com.naru.deck.back",
+      "Name": "Back to main",
+      "Icon": "imgs/action",
+      "Tooltip": "Return from the naru deck screen to your previous profile (for decks without knobs).",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
+    },
+    {
+      "UUID": "com.naru.deck.infobar",
+      "Name": "Info bar",
+      "Icon": "imgs/action",
+      "Tooltip": "Compact status and finished-work summary on the Stream Deck Neo info bar.",
+      "Controllers": [
+        "Neo"
+      ],
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
     }
   ],
   "Profiles": [
     {
       "Name": "profiles/naru",
       "DeviceType": 7,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": true,
+      "AutoInstall": false
+    },
+    {
+      "Name": "profiles/naru-mk2",
+      "DeviceType": 0,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": true,
+      "AutoInstall": false
+    },
+    {
+      "Name": "profiles/naru-mini",
+      "DeviceType": 1,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": true,
+      "AutoInstall": false
+    },
+    {
+      "Name": "profiles/naru-xl",
+      "DeviceType": 2,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": true,
+      "AutoInstall": false
+    },
+    {
+      "Name": "profiles/naru-neo",
+      "DeviceType": 9,
       "Readonly": false,
       "DontAutoSwitchWhenInstalled": true,
       "AutoInstall": false

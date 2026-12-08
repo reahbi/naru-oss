@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>naru</title>
+  <link rel="stylesheet" href="frame.css" />
+</head>
+<body>
+  <!-- The window's own page, under the computer views. It shows only when no view is: -->
+  <!-- the open computer did not answer (cover), or a computer is being renamed. -->
+  <main id="cover" hidden>
+    <div class="card">
+      <div class="seal" id="cover-seal" aria-hidden="true"></div>
+      <h1 id="cover-title"></h1>
+      <p id="cover-body"></p>
+      <div class="actions"><button type="button" id="cover-retry" class="primary"></button></div>
+      <div id="cover-others-block" hidden>
+        <p id="cover-others-label" class="label"></p>
+        <div id="cover-others"></div>
+      </div>
+    </div>
+  </main>
+  <section id="rename-panel" hidden>
+    <form id="rename-form" class="card">
+      <h1 id="rename-title"></h1>
+      <p id="rename-body"></p>
+      <input id="rename-seal" type="text" autocomplete="off" spellcheck="false" />
+      <p id="rename-error" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="rename-cancel" class="secondary"></button>
+        <button type="submit" id="rename-save" class="primary"></button>
+      </div>
+    </form>
+  </section>
+  <script src="frame.js"></script>
+</body>
+</html>

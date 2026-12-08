@@ -15,6 +15,7 @@ const WINDOWS_EXAMPLE = typeof navigator !== 'undefined' && /Windows/i.test(navi
 type WorkspacePathFieldProps = {
   value: string;
   disabled?: boolean;
+  initialBrowsePath?: string;
   onChange: (path: string) => void;
   onAdvanceToConfirm: () => void;
 };
@@ -23,6 +24,7 @@ type WorkspacePathFieldProps = {
 export default function WorkspacePathField({
   value,
   disabled = false,
+  initialBrowsePath,
   onChange,
   onAdvanceToConfirm,
 }: WorkspacePathFieldProps) {
@@ -130,6 +132,7 @@ export default function WorkspacePathField({
       <FolderBrowserModal
         isOpen={showFolderBrowser}
         autoAdvanceOnSelect={false}
+        initialPath={value.trim() || initialBrowsePath}
         onClose={() => setShowFolderBrowser(false)}
         onFolderSelected={handleFolderSelected}
       />

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Eye, EyeOff, FolderOpen, FolderPlus, Loader2, Plus, X } from 'lucide-react';
+import { Eye, EyeOff, FolderOpen, FolderPlus, GitBranch, Loader2, Plus, X } from 'lucide-react';
 
 import { Button, Input } from '@/shared/ui';
 import { browseFilesystemFolders, createFolderInFilesystem } from '@/modules/project-creation-wizard/utils/workspaceApi';
@@ -10,6 +10,7 @@ import type { FolderSuggestion } from '@/shared/types';
 type FolderBrowserModalProps = {
   isOpen: boolean;
   autoAdvanceOnSelect: boolean;
+  initialPath?: string;
   onClose: () => void;
   onFolderSelected: (folderPath: string, advanceToConfirm: boolean) => void;
 };
@@ -18,6 +19,7 @@ type FolderBrowserModalProps = {
 export default function FolderBrowserModal({
   isOpen,
   autoAdvanceOnSelect,
+  initialPath,
   onClose,
   onFolderSelected,
 }: FolderBrowserModalProps) {
@@ -59,8 +61,8 @@ export default function FolderBrowserModal({
     if (!isOpen) {
       return;
     }
-    void loadFoldersRef.current?.('~');
-  }, [isOpen]);
+    void loadFoldersRef.current?.(initialPath?.trim() || '~');
+  }, [initialPath, isOpen]);
 
   const visibleFolders = useMemo(
     () =>
@@ -219,10 +221,21 @@ export default function FolderBrowserModal({
                       onClick={() => loadFolders(folder.path)}
                       className="flex flex-1 items-center gap-3 rounded-lg px-4 py-3 text-left hover:bg-gray-100 dark:hover:bg-gray-700"
                     >
-                      <FolderPlus className="h-5 w-5 text-blue-500" />
-                      <span className="font-medium text-gray-900 dark:text-white">
+                      <FolderPlus className="h-5 w-5 shrink-0 text-blue-500" />
+                      <span className="truncate font-medium text-gray-900 dark:text-white">
                         {folder.name}
                       </span>
+                      {folder.isGitRepo && (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                          <GitBranch className="h-3 w-3" />
+                          {t('folderBrowser.gitBadge')}
+                        </span>
+                      )}
+                      {folder.isRegistered && (
+                        <span className="inline-flex shrink-0 items-center rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                          {t('folderBrowser.registeredBadge')}
+                        </span>
+                      )}
                     </button>
                     <Button
                       variant="ghost"

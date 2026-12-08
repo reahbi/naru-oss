@@ -285,7 +285,7 @@
     "developer": {
       "section": "Developer features",
       "label": "Show developer features",
-      "description": "Shell, Files and Source control tabs, plus the token meter and command list under the message box. Off on a new install."
+      "description": "Shell, Files and Source control tabs, plus the command list under the message box. Off on a new install."
     }
   },
   "mcpForm": {
@@ -1270,12 +1270,14 @@
       "notConnectedNoPlugin": "Not connected now",
       "look": "Look",
       "looks": {
+        "theme": "naru theme",
         "plain": "Plain",
         "hanji": "Hanji",
         "gungseo": "Hanji brush",
         "ink": "Ink"
       },
       "lookHints": {
+        "theme": "Follows the theme naru wears: Ink wash gives the paper and ink boards, any other theme its own colours. Changing the theme on the board changes the deck too.",
         "plain": "Text on a dark ground, no pictures or seals.",
         "hanji": "Hanji paper with landscape art, regular titles.",
         "gungseo": "Hanji paper with landscape art, brush titles.",
@@ -1283,6 +1285,8 @@
       },
       "nightInk": "Ink at night",
       "nightInkHint": "Switches to the ink ground from 23:00 to 07:00.",
+      "nightDark": "Dark at night",
+      "nightDarkHint": "Switches to the theme's night colours from 23:00 to 07:00. A dark theme stays dark.",
       "stripJoined": "One-piece strip",
       "stripJoinedHint": "Reads the four strip zones as one line (status · done · next). Needs the patched DeckBridge; turn off with the stock one.",
       "idleStrip": "Idle strip",
@@ -1303,6 +1307,13 @@
       "hiddenCount_one": "{{count}} session",
       "hiddenCount_other": "{{count}} sessions",
       "unhideAll": "Show all again",
+      "order": "Key order",
+      "orders": {
+        "recent": "Latest finished",
+        "urgent": "Most urgent",
+        "recentHint": "Top left is the session that finished last. A newly finished one takes the first key and the rest move along one. Working sessions come after.",
+        "urgentHint": "Needs input → done → stopped or scheduled → working → seen."
+      },
       "keepSeats": "Keep seats",
       "keepSeatsHint": "A session stays on its key. A new one takes an empty key or the least urgent one.",
       "scope": "Sessions shown",
@@ -1317,11 +1328,34 @@
       "sideBottom": "Bottom side key",
       "sideBottomHint": "What the DeckBridge bottom-right key shows.",
       "side": {
-        "usage": "Usage left",
+        "usage": "AI usage (press for each)",
         "clock": "Clock",
         "running": "Running count",
         "blank": "Blank"
-      }
+      },
+      "optionalTitle": "Stream Deck · Mirabox (optional)",
+      "optionalDescription": "No physical deck is needed to use naru — connect one anytime if you have one.",
+      "optionalBody": "Plug in an Elgato Stream Deck or Mirabox to see live session status, finished summaries, and your naru theme right on physical keys.",
+      "tier1Badge": "Mirabox N4 Pro · Hardware verified",
+      "tier2Badge": "Elgato models · Experimental",
+      "verifiedLabel": "Verified",
+      "experimentalLabel": "Experimental",
+      "installPlugin": "Install plugin",
+      "installing": "Installing…",
+      "installDone": "Installed plugin ({{version}}). Restart Stream Deck (or OpenDeck), then drag 'naru → naru' onto one empty slot.",
+      "installFailed": "Couldn't install the plugin. Ask naru in chat to help set up your deck.",
+      "aiSetupHint": "Or just say 'set up my deck' in chat.",
+      "summaryMode": "Finished summary mode",
+      "summaryModeHint": "How finished-work summaries appear on the deck plugged into this computer.",
+      "summaryModes": {
+        "auto": "Device default (auto)",
+        "physicalStrip": "Physical touch strip (N4 Pro · +)",
+        "virtualStrip": "Virtual bottom strip (MK.2 · XL)",
+        "infobarOverlay": "Neo Info Bar + overlay",
+        "fullOverlay": "6-key full overlay (Mini)"
+      },
+      "pcToastOnPick": "Also show a corner summary toast on screen",
+      "pcToastOnPickHint": "When picking a session on a small deck, show a brief non-focusing summary card in the corner of your screen."
     },
     "prefSync": {
       "title": "Shared settings",
@@ -1487,7 +1521,32 @@
       "day": "Light",
       "night": "Dark",
       "note": "Preview — naru keeps your current theme until you apply",
-      "iframeTitle": "Theme preview"
+      "iframeTitle": "Theme preview",
+      "deck": "Deck",
+      "deckNote": "The deck wears this theme too — example sessions. Press the usage key at the bottom right.",
+      "deckSumuk": "With Ink wash the deck uses its paper (day) and ink (night) boards — example sessions. Press the usage key at the bottom right.",
+      "deckUsageHint": "Press: Claude → Gemini → Codex",
+      "deckHomeKey": "Main entry key",
+      "deckError": "Couldn't draw the deck preview.",
+      "deckDiscovery": "Have a Stream Deck or Mirabox? Your theme dresses its keys and summary strip too — no deck needed to use this theme in naru.",
+      "deckConnected": "Your deck is connected — pressing Apply updates the physical deck right away too.",
+      "deckAutoBadge": "Auto-matched (no extra generation)",
+      "deckGenStrip": "Draw custom strip",
+      "deckGenTiles": "Draw 4 idle tiles",
+      "deckGenReset": "Use auto-derived",
+      "deckGenWorking": "Drawing deck art…",
+      "deckDevice": {
+        "mirabox-n4pro": "N4 Pro / +",
+        "elgato-mk2": "MK.2 (15 keys)",
+        "elgato-mini": "Mini (6 keys)",
+        "elgato-neo": "Neo (Info Bar)",
+        "elgato-xl": "XL (32 keys)"
+      },
+      "deckState": {
+        "idle": "Idle",
+        "banner": "Finished alert",
+        "detail": "Picked"
+      }
     },
     "slots": {
       "concept": {

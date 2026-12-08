@@ -4,3 +4,4 @@ export { createDevices, parseDeviceInfo, normalizeCode, DeviceError, ROLES, ROLE
 export type { Devices, DeviceStore, DeviceInfo } from './devices.service.js';
 export { createDeviceSockets, DEVICE_REVOKED_CLOSE } from './devices.sockets.js';
 export { createDevicesRouter, createDevicePairRouter } from './devices.routes.js';
+export { allTestDeviceNames, blocksSessionWrite, isRealPhoneDeviceId, isTestDeviceId, isTestDeviceName, isTestProject, isTestSession, noteSessionCreated, realPhoneNames, secretaryNameOfDevice, testDeviceNames, testProjectNames, TEST_DEVICE_CODE, TEST_DEVICE_MESSAGE, TEST_DEVICE_SETTINGS_CODE, TEST_DEVICE_SETTINGS_MESSAGE } from './test-device.js';

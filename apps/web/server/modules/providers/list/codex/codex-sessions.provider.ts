@@ -9,6 +9,7 @@ import { parseFilesInputTag, toImageAttachments } from '@/shared/image-attachmen
 import type { IProviderSessions } from '@/shared/interfaces.js';
 import { prepareTranscriptMessages } from '@/shared/message-unification.js';
 import { stripNaruContext } from '@/shared/naru-context.js';
+import { codexAutoCompactLimit } from '@/modules/providers/services/auto-compact-limit.js';
 import type {
   AnyRecord,
   FetchHistoryOptions,
@@ -1293,6 +1294,8 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
 
   const messages: AnyRecord[] = [];
   let tokenUsage: AnyRecord | null = null;
+  // naru: the model the newest turn ran, which decides where Codex compacts.
+  let lastTurnModel: string | null = null;
 
   /** Call ids whose orchestration wrapper must never reach the transcript. */
   const ignoredToolCallIds = new Set<string>();
@@ -1355,14 +1358,25 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
     // that produce no transcript entry of their own, and each of those
     // branches ends in a `continue`.
     turns.observe(entry.type, payload);
+    if (entry.type === 'turn_context' && typeof payload.model === 'string') {
+      lastTurnModel = payload.model;
+    }
 
     // ── event_msg ──────────────────────────────────────────────────────────
     if (entry.type === 'event_msg') {
       if (payload.type === 'token_count' && payload.info) {
         const info = payload.info as AnyRecord;
-        if (info.total_token_usage) {
-          const usage = info.total_token_usage as AnyRecord;
-          tokenUsage = { used: usage.total_tokens || 0, total: info.model_context_window || 200000 };
+        // naru: `last_token_usage` is what the context holds now; `total_token_usage`
+        // is the session's running bill, many times the context in a long session.
+        const usage = (info.last_token_usage ?? info.total_token_usage) as AnyRecord | undefined;
+        if (usage) {
+          const window = Number(info.model_context_window) || 0;
+          const autoCompactAt = codexAutoCompactLimit(lastTurnModel, window || null);
+          tokenUsage = {
+            used: usage.total_tokens || 0,
+            total: window || 200000,
+            ...(autoCompactAt > 0 ? { autoCompactAt } : {}),
+          };
         }
         continue;
       }

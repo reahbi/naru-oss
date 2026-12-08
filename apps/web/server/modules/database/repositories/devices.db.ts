@@ -7,7 +7,10 @@ import { getConnection } from '@/modules/database/connection.js';
  * `revoked_at`이 차면 그 기기 토큰(JWT `dev` 칸)은 받지 않는다(허브 쪽 폐기).
  * `naru_device_pairings`: 새 기기 코드 하나에 한 줄. 코드 · 확인 비밀은 해시만 남긴다.
  *
- * Additive: 새 표 둘(migrations.ts).
+ * `naru_test_sessions`(phone-isolation, 2026-12-08): 시험 폰이 만든 세션(새 세션 · 갈래 · 일정 새 대화) 하나에 한 줄. 시험 폰은 이 세션과
+ * 시험 프로젝트(naru-scratch)의 세션에만 쓴다(test-device.ts).
+ *
+ * Additive: 새 표 셋(migrations.ts).
  */
 export const NARU_DEVICES_TABLES_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS naru_devices (
@@ -40,6 +43,11 @@ CREATE TABLE IF NOT EXISTS naru_device_pairings (
     role TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_naru_device_pairings_state ON naru_device_pairings(state, created_at);
+CREATE TABLE IF NOT EXISTS naru_test_sessions (
+    session_id TEXT PRIMARY KEY,
+    device_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 `;
 
 export type DeviceRow = {
@@ -107,5 +115,15 @@ export const devicesDb = {
   },
   updatePairing(id: string, patch: Partial<PairingRow>): void {
     update('naru_device_pairings', PAIRING_COLS, id, patch);
+  },
+};
+
+/** 시험 폰이 만든 세션(phone-isolation). 지우지 않는다 — 세션 id는 다시 쓰이지 않는다. */
+export const testSessionsDb = {
+  add(sessionId: string, deviceId: string, at = new Date().toISOString()): void {
+    getConnection().prepare('INSERT OR IGNORE INTO naru_test_sessions (session_id, device_id, created_at) VALUES (?, ?, ?)').run(sessionId, deviceId, at);
+  },
+  has(sessionId: string): boolean {
+    return Boolean(getConnection().prepare('SELECT 1 FROM naru_test_sessions WHERE session_id = ?').get(sessionId));
   },
 };
