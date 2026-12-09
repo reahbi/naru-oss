@@ -1,4 +1,3 @@
-// Ported from claude-slack `d2b2572` (src/core/turns/voiceSpeechLexicon.js) for naru M5 — unchanged except this header.
 // @ts-nocheck
 /**
  * Rewrites Latin-script developer jargon into spoken Korean.
@@ -207,7 +206,6 @@ const SPOKEN_TERMS = [
   ["python", "파이썬"],
   ["python3", "파이썬"],
   ["sqlite", "데이터베이스"],
-  ["discord", "디스코드"],
   ["claude", "클로드"]
 ];
 

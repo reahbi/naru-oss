@@ -4,8 +4,6 @@ import test from 'node:test';
 import { checklistFromTodoWrite, compactTitle, createBoardService, createTaskChecklist, renderCardContext } from '@/modules/board/board.service.js';
 import type { Card, CardStore } from '@/modules/board/board.service.js';
 
-// Ported from claude-slack test/board.test.ts and purposeBoard.test.ts (`d2b2572`),
-// with the Slack conversation key replaced by the app session id.
 function memoryStore() {
   const cards = new Map<string, Card>();
   const transitions: Array<{ sessionId: string; from: string | null; to: string; cause: string }> = [];

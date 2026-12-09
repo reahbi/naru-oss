@@ -7,7 +7,7 @@
 #   scripts/naru-server-launchd.sh print       show which node and claude it would use
 #
 # launchd starts /bin/bash, which runs node as a child (no exec), so macOS
-# privacy (TCC) grants stay with /bin/bash like claude-slack's supervisor.
+# privacy (TCC) grants stay with /bin/bash.
 # The server reads apps/web/.env itself; nothing secret goes into the plist.
 # Label com.claude.naru is naru's (docs/PORT_BASE.md). macOS only.
 set -euo pipefail

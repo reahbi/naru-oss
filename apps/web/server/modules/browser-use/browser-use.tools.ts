@@ -7,7 +7,7 @@ import { browserUseService } from './browser-use.service.js';
  * naru (M13, docs/specs/browser-login.md §6.3): the browser tools on naru's own
  * in-process SDK MCP server (`mcp__naru__browser_*`), added to a turn only while
  * Settings > Browser is on. They replace the user-scope `naru-browser` stdio
- * server, which reached every Claude on the computer (terminal, claude-slack) and
+ * server, which reached every Claude on the computer (terminal too) and
  * called back into this server over HTTP with a bearer token.
  *
  * Same tools and arguments as upstream's stdio server (browser-use-mcp.ts,

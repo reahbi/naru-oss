@@ -1,8 +1,7 @@
 /**
  * naru: how much of the Claude plan is left on this computer's account — the
  * 5-hour and weekly windows (plus per-model weekly windows when the plan has
- * them). claude-slack shows the same numbers under each reply
- * (`claudeProvider.js` budget status); naru shows them in the composer.
+ * them), shown in the composer.
  *
  * The numbers come from the SDK's `/usage` control request, which only a
  * running Claude process can answer. They are read at the end of every turn

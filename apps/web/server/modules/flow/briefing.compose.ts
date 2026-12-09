@@ -1,4 +1,4 @@
-// The same spoken-term rules the voice replies use (ported from the bridge).
+// The same spoken-term rules the voice replies use.
 import { koreanizeSpeechTerms } from '@/modules/voice-reply/index.js';
 import { attachDetachedParticles } from '@/shared/korean/particles.js';
 import { pickLocale, type LocaleMap } from '../../../shared/locales.js';

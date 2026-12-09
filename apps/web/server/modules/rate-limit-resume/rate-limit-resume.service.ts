@@ -2,8 +2,7 @@
  * naru: when a claude.ai plan limit stops a turn, schedule "continue" for the
  * moment the limit resets (MILESTONES M2). Only structured SDK data is used:
  *  - the stop signal is the main thread's assistant frame flagged
- *    `error: "rate_limit"` (verified in claude-slack transcripts,
- *    claude-slack:src/core/claude/planLimit.js);
+ *    `error: "rate_limit"` (verified in real transcripts);
  *  - the reset time comes from a `rate_limit_event` with `status: "rejected"`
  *    and `resetsAt` in epoch seconds. A rejected event without the error frame
  *    was served from overage, so nothing is scheduled.

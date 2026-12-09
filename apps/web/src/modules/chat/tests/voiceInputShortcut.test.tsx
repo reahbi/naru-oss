@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, test, vi } from 'vitest';
 
 import { i18n } from '@/modules/i18n';
+import { useChatComposerState } from '@/modules/chat/hooks/useChatComposerState';
 import { useVoiceInput } from '@/modules/chat/hooks/useVoiceInput';
 import { useVoiceRecordingKeys } from '@/modules/chat/hooks/useVoiceRecordingKeys';
 import VoiceRecordingBar from '@/modules/chat/composer/VoiceRecordingBar';
 import { resetAllShortcuts, useShortcut, useShortcutLabel } from '@/shared/shortcuts';
+import type { PermissionMode, Project } from '@/shared/types';
 
 class FakeMediaRecorder {
   static isTypeSupported = () => true;
@@ -83,6 +85,9 @@ beforeEach(async () => {
     if (url.includes('/api/voice/transcribe')) {
       return new Response(JSON.stringify({ text: '오늘 할 일 정리해 줘' }), { status: 200 });
     }
+    if (url.includes('/files')) {
+      return new Response('[]', { status: 200 });
+    }
     return new Response('{}', { status: 200 });
   });
 });
@@ -138,4 +143,42 @@ test('Escape while recording discards audio without transcribing and does not pr
   assert.equal(onDocumentEscape.mock.calls.length, 0);
   const transcribeCalls = fetchUrls.filter((url) => url.includes('/api/voice/transcribe'));
   assert.equal(transcribeCalls.length, 0);
+});
+
+test('desktop dictation send does not set naruVoiceTurn on chat.send', async () => {
+  const sent: Array<{ type: string; content?: string; options?: Record<string, unknown> }> = [];
+  const project: Project = { projectId: 'project-1', displayName: 'Project One', fullPath: '/tmp/project-one' };
+  const { result } = renderHook(() =>
+    useChatComposerState({
+      selectedProject: project,
+      selectedSession: { id: 'session-existing' },
+      currentSessionId: 'session-existing',
+      provider: 'claude',
+      permissionMode: 'default',
+      cyclePermissionMode: () => undefined,
+      resolvePermissionModeForProvider: () => 'default' as PermissionMode,
+      currentProviderModel: 'test-model',
+      currentProviderEffort: 'medium',
+      isLoading: false,
+      canAbortSession: false,
+      tokenBudget: null,
+      sendMessage: (message) => {
+        sent.push(message as { type: string; content?: string; options?: Record<string, unknown> });
+      },
+      onSessionEstablished: () => undefined,
+      scrollToBottom: () => undefined,
+      addMessage: () => undefined,
+      setIsUserScrolledUp: () => undefined,
+      setPendingPermissionRequests: () => undefined,
+    }));
+
+  await act(async () => {
+    result.current.handleVoiceTranscript('받아쓰기로 보낸 질문', true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  await waitFor(() => assert.equal(sent.filter((m) => m.type === 'chat.send').length, 1));
+  const chatSend = sent.find((m) => m.type === 'chat.send');
+  assert.equal(chatSend?.content, '받아쓰기로 보낸 질문');
+  assert.equal('naruVoiceTurn' in (chatSend?.options ?? {}), false);
 });

@@ -17,6 +17,8 @@ type SessionRow = {
   effort: string | null;
   /** The app session this one was branched from; NULL unless it is a fork. */
   forked_from_session_id: string | null;
+  /** naru: 1 until the first message (a session opened before anything was typed); see schema. */
+  is_draft: number;
   isArchived: number;
   created_at: string;
   updated_at: string;
@@ -36,7 +38,7 @@ type RecentSessionsPage = {
 export type SessionNameSource = 'manual' | 'card' | 'auto';
 
 const SESSION_ROW_COLUMNS =
-  'session_id, provider, provider_session_id, project_path, jsonl_path, custom_name, name_source, model, effort, forked_from_session_id, isArchived, created_at, updated_at';
+  'session_id, provider, provider_session_id, project_path, jsonl_path, custom_name, name_source, model, effort, forked_from_session_id, is_draft, isArchived, created_at, updated_at';
 
 const SQLITE_UTC_TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
@@ -204,6 +206,7 @@ export const sessionsDb = {
     provider: string,
     projectPath: string,
     customName?: string,
+    draft = false,
   ): string {
     const db = getConnection();
     const normalizedProjectPath = normalizeProjectPathForProvider(provider, projectPath);
@@ -213,9 +216,9 @@ export const sessionsDb = {
     // naru: the first-prompt name is only a placeholder ('auto') until Claude
     // writes an ai-title or a card title.
     db.prepare(
-      `INSERT INTO sessions (session_id, provider, provider_session_id, custom_name, name_source, project_path, jsonl_path, isArchived, created_at, updated_at)
-       VALUES (?, ?, NULL, ?, 'auto', ?, NULL, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
-    ).run(sessionId, provider, customName ?? null, normalizedProjectPath);
+      `INSERT INTO sessions (session_id, provider, provider_session_id, custom_name, name_source, project_path, jsonl_path, is_draft, isArchived, created_at, updated_at)
+       VALUES (?, ?, NULL, ?, 'auto', ?, NULL, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+    ).run(sessionId, provider, customName ?? null, normalizedProjectPath, draft ? 1 : 0);
 
     return sessionId;
   },
@@ -477,6 +480,20 @@ export const sessionsDb = {
   },
 
   /**
+   * naru: gives `name` (source 'auto') to a session that has none yet — empty
+   * or an "Untitled …" placeholder — unless someone chose it. True when changed.
+   */
+  nameUntitledSession(sessionId: string, name: string): boolean {
+    const result = getConnection().prepare(
+      `UPDATE sessions SET custom_name = ?, name_source = 'auto'
+       WHERE session_id = ?
+         AND (name_source IS NULL OR name_source = 'auto')
+         AND (custom_name IS NULL OR trim(custom_name) = '' OR custom_name LIKE 'Untitled %')`
+    ).run(name, sessionId);
+    return result.changes > 0;
+  },
+
+  /**
    * naru: a short title from the work card (no caller since update_card left
    * the turn on 2026-11-02; kept for the rebuilt kanban). Never replaces a name the
    * user set. Takes the app id or the provider id (a card is keyed by either)
@@ -598,6 +615,7 @@ export const sessionsDb = {
          WHERE provider = ?
            AND project_path = ?
            AND provider_session_id IS NULL
+           AND is_draft = 0
            AND isArchived = 0
          ORDER BY datetime(COALESCE(updated_at, created_at)) DESC, session_id DESC
          LIMIT 1`
@@ -613,7 +631,7 @@ export const sessionsDb = {
       .prepare(
         `SELECT ${SESSION_ROW_COLUMNS}
          FROM sessions
-         WHERE isArchived = 0`
+         WHERE isArchived = 0 AND is_draft = 0`
       )
       .all() as SessionRow[];
 
@@ -632,6 +650,7 @@ export const sessionsDb = {
     const db = getConnection();
     const visibilityClause = `
       sessions.isArchived = 0
+      AND sessions.is_draft = 0
       AND (projects.isArchived IS NULL OR projects.isArchived = 0)
       AND ${registeredProjectClause('projects')}
     `;
@@ -671,7 +690,7 @@ export const sessionsDb = {
       .prepare(
         `SELECT ${SESSION_ROW_COLUMNS}
          FROM sessions
-         WHERE isArchived = 1
+         WHERE isArchived = 1 AND is_draft = 0
          ORDER BY datetime(COALESCE(updated_at, created_at)) DESC, session_id DESC`
       )
       .all() as SessionRow[];
@@ -687,6 +706,7 @@ export const sessionsDb = {
         `SELECT ${SESSION_ROW_COLUMNS}
          FROM sessions
          WHERE project_path = ?
+           AND is_draft = 0
            AND isArchived = 0`
       )
       .all(normalizedProjectPath) as SessionRow[];
@@ -720,6 +740,7 @@ export const sessionsDb = {
         `SELECT ${SESSION_ROW_COLUMNS}
          FROM sessions
          WHERE project_path = ?
+           AND is_draft = 0
            AND isArchived = 0
          ORDER BY datetime(COALESCE(updated_at, created_at)) DESC, session_id DESC
          LIMIT ? OFFSET ?`
@@ -738,6 +759,7 @@ export const sessionsDb = {
         `SELECT COUNT(*) AS count
          FROM sessions
          WHERE project_path = ?
+           AND is_draft = 0
            AND isArchived = ?`
       )
       .get(normalizedProjectPath, archived ? 1 : 0) as { count: number } | undefined;
@@ -793,6 +815,7 @@ export const sessionsDb = {
         `SELECT session_id
          FROM sessions
          WHERE isArchived = 0
+           AND is_draft = 0
            AND COALESCE(updated_at, created_at) IS NOT NULL
            AND julianday('now') - julianday(COALESCE(updated_at, created_at)) >= ?
          ORDER BY julianday(COALESCE(updated_at, created_at)) ASC`
@@ -823,6 +846,24 @@ export const sessionsDb = {
     })();
 
     return archived;
+  },
+
+  /** naru: a draft gets its first message — it becomes a conversation. True when it was a draft. */
+  publishDraftSession(sessionId: string): boolean {
+    return getConnection()
+      .prepare('UPDATE sessions SET is_draft = 0 WHERE session_id = ? AND is_draft = 1')
+      .run(sessionId).changes > 0;
+  },
+
+  /** naru: drafts nobody sent anything to for `olderThanHours` — the draft sweep deletes them. */
+  getAbandonedDraftSessionIds(olderThanHours: number): string[] {
+    return (getConnection()
+      .prepare(
+        `SELECT session_id FROM sessions
+         WHERE is_draft = 1
+           AND (julianday('now') - julianday(COALESCE(updated_at, created_at))) * 24 >= ?`
+      )
+      .all(olderThanHours) as Array<{ session_id: string }>).map((row) => row.session_id);
   },
 
   deleteSessionById(sessionId: string): boolean {

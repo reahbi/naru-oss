@@ -20,7 +20,6 @@ import {
 } from '@/modules/providers/index.js';
 import { chatRunRegistry, createWebSocketServer, handleChatConnection, runDetachedChatTurn } from '@/modules/websocket/index.js';
 import { createAccessGuardMiddleware, createAccessPolicy } from '@/modules/access-guard/index.js';
-import { createSessionLockRouter, sessionLock } from '@/modules/session-lock/index.js';
 import { codexPlanUsage, createPlanUsageRouter, geminiPlanUsage, planUsage } from '@/modules/plan-usage/index.js';
 import { setPlanUsageRecordedListener } from '@/modules/plan-usage/plan-usage.instance.js';
 import { createProviderAccountsRouter, providerAccountsService } from '@/modules/provider-accounts/index.js';
@@ -791,12 +790,6 @@ setHandoffQueueKick(() => {
         console.warn('[browser-login] queued dispatch failed:', error instanceof Error ? error.message : error);
     });
 });
-// naru: is another bridge (claude-slack) driving this session right now? (PLAN D8)
-app.use('/api/session-locks', authenticateToken, createSessionLockRouter({
-    lock: sessionLock,
-    resolveProviderSessionId: (sessionId) => sessionsDb.getSessionById(sessionId)?.provider_session_id ?? null,
-}));
-
 // naru: multi-account credential vault, quota/reset lookup, and rotation policy (docs/specs/multi-account.md)
 setPlanUsageRecordedListener('gemini', (usage) => providerAccountsService.recordActiveAccountUsage('gemini', usage));
 setPlanUsageRecordedListener('claude', (usage) => providerAccountsService.recordActiveAccountUsage('claude', usage));

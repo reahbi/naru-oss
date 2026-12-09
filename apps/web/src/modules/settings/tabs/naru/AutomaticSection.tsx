@@ -64,11 +64,9 @@ export default function AutomaticSection() {
             disabled={resumeAfterWeekly === null}
           />
         </SettingsRow>
-        {(['turnRecovery', 'sessionLock'] as const).map((key) => (
-          <SettingsRow key={key} label={t(`naru.work.automatic.${key}.label`)} description={t(`naru.work.automatic.${key}.description`)}>
-            {alwaysOn}
-          </SettingsRow>
-        ))}
+        <SettingsRow label={t('naru.work.automatic.turnRecovery.label')} description={t('naru.work.automatic.turnRecovery.description')}>
+          {alwaysOn}
+        </SettingsRow>
       </SettingsCard>
     </SettingsSection>
   );

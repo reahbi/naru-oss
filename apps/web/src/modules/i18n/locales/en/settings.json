@@ -1130,10 +1130,6 @@
         "turnRecovery": {
           "label": "Continue after a restart",
           "description": "A turn cut off by a server restart is continued when the server is back."
-        },
-        "sessionLock": {
-          "label": "One app per session",
-          "description": "A session running in another bridge is not run from naru at the same time, and the other way round."
         }
       },
       "quickAskTitle": "Quick ask (Alt+Space)",

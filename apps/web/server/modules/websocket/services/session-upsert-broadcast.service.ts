@@ -46,14 +46,15 @@ async function buildSessionUpsertedEvent(
   // existed — both lookups land on the same row anyway.
   const row = sessionsDb.getSessionByProviderSessionId(sessionIdOrProviderSessionId)
     ?? sessionsDb.getSessionById(sessionIdOrProviderSessionId);
-  if (!row || row.isArchived) {
+  // naru: a draft (no message yet) is in no list, so it is not announced either.
+  if (!row || row.isArchived || row.is_draft) {
     return null;
   }
 
   const projectPath = row.project_path;
   const project = projectPath ? projectsDb.getProjectPath(projectPath) : null;
-  // naru (M3): a session in a folder the user never added (claude-slack, a
-  // terminal) does not push itself into the sidebar.
+  // naru (M3): a session in a folder the user never added (say, a terminal
+  // run) does not push itself into the sidebar.
   if (readProjectDiscovery() === 'registered' && !(project && Number(project.isRegistered) === 1)) {
     return null;
   }

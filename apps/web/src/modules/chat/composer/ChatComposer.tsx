@@ -15,7 +15,6 @@ import { PaperclipIcon, MessageSquareIcon, XIcon, Loader2, ArrowUpIcon, PencilIc
 
 import { readShrinkUploads, writeShrinkUploads } from '@/modules/chat/utils/attachmentUpload';
 
-import type { ExternalSessionLock } from '@/modules/chat/hooks/useSessionLock';
 import { useVoiceInput } from '@/modules/chat/hooks/useVoiceInput';
 import { useVoiceAvailable } from '@/modules/chat/hooks/useVoiceAvailable';
 import { useVoiceRecordingKeys } from '@/modules/chat/hooks/useVoiceRecordingKeys';
@@ -62,8 +61,6 @@ type MentionableFile = {
 type ChatComposerProps = {
   /** naru (M17 §15.4): the open conversation, for what waits to go with its next message (side-view memos). */
   extrasSessionId?: string | null;
-  /** naru: another bridge is driving this session; the composer is read-only until it finishes. */
-  externalLock?: ExternalSessionLock | null;
   pendingPermissionRequests: PendingPermissionRequest[];
   handlePermissionDecision: (
     requestIds: string | string[],
@@ -167,7 +164,6 @@ type ChatComposerProps = {
  */
 export default function ChatComposer({
   extrasSessionId = null,
-  externalLock = null,
   pendingPermissionRequests,
   handlePermissionDecision,
   handleGrantToolPermission,
@@ -338,7 +334,6 @@ export default function ChatComposer({
   useEffect(() => {
     if (!onVoiceTranscript) return undefined;
     const onVoiceShortcut = () => {
-      if (externalLock) return;
       if (!voiceAvailable) {
         handleVoiceError(
           voiceEnabled
@@ -351,7 +346,7 @@ export default function ChatComposer({
     };
     window.addEventListener(COMPOSER_VOICE_TOGGLE_EVENT, onVoiceShortcut);
     return () => window.removeEventListener(COMPOSER_VOICE_TOGGLE_EVENT, onVoiceShortcut);
-  }, [externalLock, handleVoiceError, onVoiceTranscript, t, voiceAvailable, voiceEnabled, voiceToggle]);
+  }, [handleVoiceError, onVoiceTranscript, t, voiceAvailable, voiceEnabled, voiceToggle]);
 
   // Detect if the AskUserQuestion interactive panel is active
   const hasQuestionPanel = pendingPermissionRequests.some(
@@ -453,20 +448,6 @@ export default function ChatComposer({
         </div>
       )}
 
-      {externalLock && (
-        <div
-          role="status"
-          className="mx-auto mb-2 flex max-w-[var(--naru-chat-width)] items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
-        >
-          <LockIcon className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-          <span className="min-w-0 flex-1">
-            {t('composer.sessionLock.title', { holder: externalLock.holder })}
-            {' — '}
-            <span className="text-muted-foreground">{t('composer.sessionLock.detail')}</span>
-          </span>
-        </div>
-      )}
-
       {queuedDraft && (
         <QueuedMessageCard
           content={queuedDraft.content}
@@ -523,9 +504,7 @@ export default function ChatComposer({
         />
 
         <PromptInput
-          onSubmit={(externalLock
-            ? (event: FormEvent<HTMLFormElement>) => event.preventDefault()
-            : onSubmit) as (event: FormEvent<HTMLFormElement>) => void}
+          onSubmit={onSubmit as (event: FormEvent<HTMLFormElement>) => void}
           status={isLoading ? 'streaming' : 'ready'}
           className={[
             isTextareaExpanded ? 'chat-input-expanded' : '',
@@ -574,7 +553,7 @@ export default function ChatComposer({
 
           {ExtrasSlot && extrasSessionId && (
             <PromptInputHeader>
-              <ExtrasSlot sessionId={extrasSessionId} onSend={sendExtras} disabled={Boolean(externalLock)} />
+              <ExtrasSlot sessionId={extrasSessionId} onSend={sendExtras} />
             </PromptInputHeader>
           )}
 
@@ -659,7 +638,6 @@ export default function ChatComposer({
               onBlur={() => onInputFocusChange?.(false)}
               onInput={onTextareaInput}
               placeholder={placeholder}
-              disabled={Boolean(externalLock)}
             />
         </PromptInputBody>
 
@@ -783,9 +761,7 @@ export default function ChatComposer({
                         : undefined
                 }
                 disabled={
-                  externalLock
-                    ? true
-                    : isLoading
+                  isLoading
                     ? false
                     : isRecording
                       ? false
@@ -808,7 +784,7 @@ export default function ChatComposer({
                 ) : undefined}
               </PromptInputSubmit>
 
-              {canQueueDraft && !externalLock && (
+              {canQueueDraft && (
                 <ComposerSendModeMenu
                   sendMode={sendMode}
                   sendByCtrlEnter={sendByCtrlEnter}

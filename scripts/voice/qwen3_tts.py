@@ -1,8 +1,7 @@
-"""Qwen3-TTS (mlx-audio) for naru's voice wrapper. Ported from the bridge
-(claude-slack:scripts/local-voice-tts-qwen3.py): same chunking, batch generation,
-regeneration of implausible chunks, pause caps and mp3 encoding. Changed for
-naru: the model is loaded once and kept by the server (naru_voice_server.py)
-instead of loading per request, and synthesize() returns mp3 bytes.
+"""Qwen3-TTS (mlx-audio) for naru's voice wrapper: chunking, batch generation,
+regeneration of implausible chunks, pause caps and mp3 encoding. The model is
+loaded once and kept by the server (naru_voice_server.py), and synthesize()
+returns mp3 bytes.
 Pipeline: split the script into paragraph chunks -> batch_generate all chunks
 at once (much faster than one-by-one on Apple Silicon) -> regenerate chunks
 whose length looks truncated or rambling -> cap pauses (Qwen3 pauses at many

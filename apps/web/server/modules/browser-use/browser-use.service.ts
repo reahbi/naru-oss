@@ -24,7 +24,7 @@ import { onPaneLinkChange, paneLinkFor, waitForPaneIdle, type PaneLink } from '@
  *  - sessions belong to the naru conversation that made them (upstream: the
  *    constant 'agent'), so the three-session limit and the list are per conversation;
  *  - the tools are not registered as a user-scope MCP server in ~/.claude.json
- *    (that put them into terminal and claude-slack sessions too): the naru SDK MCP
+ *    (that put them into terminal sessions too): the naru SDK MCP
  *    server carries them (browser-use.tools.ts). An old `naru-browser` entry is
  *    removed at startup;
  *  - every page action, the agent's and the person's (panel input, the live view),

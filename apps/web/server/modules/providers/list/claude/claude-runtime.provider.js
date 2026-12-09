@@ -46,7 +46,6 @@ import {
 } from '@/modules/providers/services/provider-token-usage.service.js';
 import { applyClaudeAutoCompactOverride, claudeAutoCompactThreshold, claudeContextWindowFromModel } from '@/modules/providers/services/auto-compact-limit.js';
 import { createCompleteMessage, createNormalizedMessage } from '@/shared/utils.js';
-import { describeHolder, sessionLock } from '@/modules/session-lock/index.js';
 import { startCardTurn } from '@/modules/board/board.claude.js';
 import { modelWindowFromRateLimitEvent, planUsage } from '@/modules/plan-usage/index.js';
 import { isAsideAvailable } from '@/modules/browser-live/index.js';
@@ -1418,27 +1417,6 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
   // The decision and the "이어서" schedule are the turn skeleton's (naru-turn T5-3):
   // this turn's `result` hands it the stop and the reset time gathered above.
 
-  // naru: another bridge (claude-slack) may be driving this session right now
-  // (PLAN D8). Refuse the turn instead of resuming the same JSONL twice.
-  let lockedSessionId = null;
-  if (providerSessionId) {
-    const lockResult = await sessionLock.acquire(providerSessionId, options.projectPath || options.cwd || null);
-    if (!lockResult.ok) {
-      const holder = describeHolder(lockResult);
-      ws.send(createNormalizedMessage({
-        kind: 'error',
-        content: `This session is running in ${holder} right now. Wait until that turn finishes, then send again.`,
-        sessionId: sessionId || providerSessionId,
-        provider: 'claude',
-      }));
-      ws.send(createCompleteMessage({ provider: 'claude', sessionId: sessionId || providerSessionId, exitCode: 1 }));
-      // naru-turn: refused before it ran — nothing to report.
-      context?.turn?.settled({ outcome: 'silent' });
-      return;
-    }
-    lockedSessionId = providerSessionId;
-  }
-
   // naru (M2 turn recovery): the in-flight record is the turn skeleton's now
   // (naru-turn T5-2): written as the run starts, cleared at the first `result`.
   const carriedRunOptions = {};
@@ -1770,11 +1748,6 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
 
         capturedSessionId = message.session_id;
         addSession(sessionKey(), queryInstance, ws, releasePromptStream, heldPrompt.push, reopenHeldTurn);
-        // naru: a brand-new session is ours from its first message on.
-        if (!lockedSessionId) {
-          lockedSessionId = capturedSessionId;
-          void sessionLock.acquire(capturedSessionId, options.projectPath || options.cwd || null);
-        }
 
         // Set session ID on writer
         if (ws.setSessionId && typeof ws.setSessionId === 'function') {
@@ -2192,9 +2165,6 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       idleReleaseTimer = null;
     }
     releasePromptStream();
-    if (lockedSessionId) {
-      void sessionLock.release(lockedSessionId);
-    }
   }
 }
 

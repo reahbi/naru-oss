@@ -41,7 +41,7 @@ const fullInput = (): BriefingInput => ({
     { name: 'mainbridge', computerName: null, line: '흐름 보기 전환을 더하고 /Users/alex/x.md 를 정리했다', activity: 30 },
     { name: 'naru-android', computerName: null, line: '서랍 목록 줄 추가', activity: 12 },
     { name: 'naru-scratch', computerName: 'RM', line: 'Windows 경로 C:\\Users\\alex\\naru 시험', activity: 8 },
-    { name: 'claude-drive', computerName: null, line: '읽기만 함', activity: 2 },
+    { name: 'ledger', computerName: null, line: '읽기만 함', activity: 2 },
   ],
   offline: ['DESKTOP'],
   mine: [
@@ -61,9 +61,9 @@ test('compose: the short script is for the ear, under a minute, top three projec
   assert.match(script, /먼저 어제 한 일이에요\. 어제는 .*흐름 화면을 고치고/);
   assert.match(script, /mainbridge에서는 흐름 보기 전환을 더하고/);
   assert.match(script, /RM의 naru-scratch에서는/, 'another computer is named');
-  assert.doesNotMatch(script, /claude-drive에서는/, 'the fourth project waits for 더 자세히');
+  assert.doesNotMatch(script, /ledger에서는/, 'the fourth project waits for 더 자세히');
   assert.match(script, /그 밖에 프로젝트 한 곳에서도 일했어요\./);
-  assert.match(longScript, /claude-drive에서는 읽기만 함\./);
+  assert.match(longScript, /ledger에서는 읽기만 함\./);
   assert.match(script, /DESKTOP 컴퓨터는 꺼져 있어서 빠졌어요\./);
   assert.match(script, /지금 내 차례가 두 개 있어요\. 배포 확인에서 질문에 답을 기다리고 있어요\. RM의 권한 요청에서 승인을 기다리고 있어요\./);
   assert.match(script, /밤사이 끝난 일이 세 개 있어요\./);

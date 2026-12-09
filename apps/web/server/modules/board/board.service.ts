@@ -1,10 +1,8 @@
 /**
  * naru (M4, docs/specs/kanban.md): work cards, one per session naru ran.
- * Ported from claude-slack `d2b2572` `src/app/board/boardService.js`:
- * automatic state transitions, per-field locks, completion proposals,
- * auto-complete with evidence, ordering. Slack calls (session status, rename,
- * permalink), the `[Slack 작업 카드]` wording and the hidden BRIDGE_CARD marker
- * are gone — Claude updates a card with the `update_card` tool instead.
+ * Automatic state transitions, per-field locks, completion proposals,
+ * auto-complete with evidence, ordering. Claude updates a card with the
+ * `update_card` tool.
  */
 
 export const BOARD_STATES = Object.freeze({

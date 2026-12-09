@@ -85,7 +85,7 @@ function MemoRow({ sessionId, memo }: { sessionId: string; memo: TrayMemo }) {
   );
 }
 
-export function MemoTrayChip({ sessionId, onSend, disabled }: ComposerSlotProps) {
+export function MemoTrayChip({ sessionId, onSend }: ComposerSlotProps) {
   const { t } = useTranslation('chat');
   const memos = useTrayMemos(sessionId);
   const [open, setOpen] = useState(false);
@@ -112,7 +112,6 @@ export function MemoTrayChip({ sessionId, onSend, disabled }: ComposerSlotProps)
           size="sm"
           className="h-7 shrink-0 gap-1 px-2.5 text-xs"
           onClick={onSend}
-          disabled={disabled}
           title={t('naruSideView.memo.sendAllTitle')}
           data-naru="memo-tray-send"
         >

@@ -12,7 +12,7 @@ import {
   readUserPreference,
   writeUserPreferences,
 } from '@/shared/userSettings';
-import { useProviderAuthStatus } from '@/modules/provider-auth';
+import { useLoginWindowRecheck, useProviderAuthStatus } from '@/modules/provider-auth';
 import { resolveSettingsTarget, writeLastSettingsTab } from '@/modules/settings/settingsNavigation';
 import type { AgentProvider, ClaudePermissionsState, CodeEditorSettingsState, CodexPermissionMode, CursorPermissionsState, NotificationPreferencesState, ProjectSortOrder, SettingsMainTab } from '@/shared/types';
 
@@ -250,6 +250,38 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
     setShowLoginModal(true);
   }, []);
 
+  // naru (2026-12-08): `claude /login` stays open after a successful sign-in, so
+  // the shell never exits and handleLoginComplete never runs; closing the window
+  // with X then left Settings saying "not connected". Re-check while the login
+  // window is open (useLoginWindowRecheck), and once more when it closes.
+  const closeLoginModal = useCallback(() => {
+    setShowLoginModal(false);
+    if (loginProvider) {
+      void checkProviderAuthStatus(loginProvider, { quiet: true });
+    }
+  }, [checkProviderAuthStatus, loginProvider]);
+
+  useLoginWindowRecheck(showLoginModal ? loginProvider : null, checkProviderAuthStatus);
+
+  // A login done elsewhere (the Shell tab, a terminal) shows up when the user
+  // comes back to this window.
+  useEffect(() => {
+    if (!isOpen) {
+      return undefined;
+    }
+    const recheck = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshProviderAuthStatuses(undefined, { quiet: true });
+      }
+    };
+    window.addEventListener('focus', recheck);
+    document.addEventListener('visibilitychange', recheck);
+    return () => {
+      window.removeEventListener('focus', recheck);
+      document.removeEventListener('visibilitychange', recheck);
+    };
+  }, [isOpen, refreshProviderAuthStatuses]);
+
   const handleLoginComplete = useCallback((exitCode: number) => {
     if (!loginProvider) {
       return;
@@ -446,6 +478,7 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
     showLoginModal,
     setShowLoginModal,
     loginProvider,
+    closeLoginModal,
     handleLoginComplete,
   };
 }

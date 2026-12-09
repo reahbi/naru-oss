@@ -13,7 +13,7 @@ import { firstMessage, type MailboxItemView, type MailboxService } from '@/modul
  * naru (M16, docs/specs/channels.md §5): the mailbox tools in naru's own SDK MCP
  * server. Claude reads the mailbox ("bookshop에 새 검수 답 있어?") and opens channels
  * for the "통로 붙이기" skill, which ships beside these tools as a local plugin
- * so terminal and claude-slack sessions never see it. Only a server connected to
+ * so terminal sessions never see it. Only a server connected to
  * the mailbox (the hub) hands these out.
  */
 

@@ -1347,14 +1347,12 @@ export function useChatComposerState({
         content: messageContent,
         options: {
           ...(queuedSubmission?.options ?? buildSendOptions(messageContent)),
-          ...(voiceTurnRef.current ? { naruVoiceTurn: true } : {}),
           attachments: uploadedAttachments,
           ...(mode === 'interrupt' ? { interrupt: true } : {}),
         },
       });
       if (extras) extras.delivered = true;
       setEditingAnchorId(null);
-      voiceTurnRef.current = false;
 
       // Recorded under the (possibly just-allocated) session id, so the first
       // message of a new chat lands in the history of the session the user is
@@ -1704,14 +1702,13 @@ export function useChatComposerState({
   // A voice transcript either fills the input (to edit before sending) or, when the
   // user tapped "stop and send", is submitted straight away. Mirror the value into
   // inputValueRef synchronously so handleSubmit reads the new text, not the stale state.
-  const voiceTurnRef = useRef(false);
+  // naru: desktop voice input is dictation-only — spoken summary turns belong to the
+  // Android app and voice secretary, so desktop sends never set `naruVoiceTurn`.
   const handleVoiceTranscript = useCallback((text: string, send?: boolean) => {
     const base = inputValueRef.current.trim();
     const next = base ? `${base} ${text}` : text;
     setInput(next);
     inputValueRef.current = next;
-    // naru (M5): this message came in by voice, so its answer is spoken.
-    voiceTurnRef.current = true;
     if (send) handleSubmitRef.current?.(createFakeSubmitEvent());
   }, [setInput]);
 

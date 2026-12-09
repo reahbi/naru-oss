@@ -30,7 +30,7 @@ export type ComposerExtrasSource = {
   Slot: ComponentType<ComposerSlotProps>;
 };
 
-export type ComposerSlotProps = { sessionId: string; onSend: () => void; disabled: boolean };
+export type ComposerSlotProps = { sessionId: string; onSend: () => void };
 
 let source: ComposerExtrasSource | null = null;
 

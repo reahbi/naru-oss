@@ -28,8 +28,8 @@ async function withDb(run: (dir: string) => void | Promise<void>) {
 
 test('a folder known only from its sessions stays out of the list and recents', async () => {
   await withDb((dir) => {
-    const stray = path.join(dir, 'slack-hub');
-    sessionsDb.createSession('stray-1', 'claude', stray, 'from claude-slack', new Date().toISOString(), new Date().toISOString());
+    const stray = path.join(dir, 'terminal-run');
+    sessionsDb.createSession('stray-1', 'claude', stray, 'from a terminal', new Date().toISOString(), new Date().toISOString());
     assert.equal(projectsDb.getProjectPaths().length, 0, 'not in the sidebar');
     assert.equal(sessionsDb.getRecentSessionsPage(10, 0).total, 0, 'not in recent conversations');
     assert.deepEqual(projectsDb.getDiscoveredProjects().map((row) => row.project_path), [stray], 'offered in the wizard instead');

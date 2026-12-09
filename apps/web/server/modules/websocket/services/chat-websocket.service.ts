@@ -7,6 +7,7 @@ import { sessionsDb } from '@/modules/database/index.js';
 import { recordTurnStop } from '@/modules/flow/work-log.service.js';
 import { providerModelsService, sessionsService } from '@/modules/providers/index.js';
 import { chatRunRegistry } from '@/modules/websocket/services/chat-run-registry.service.js';
+import { broadcastSessionUpsertedBatch } from '@/modules/websocket/services/session-upsert-broadcast.service.js';
 import { clientDevices, connectedClients, WS_OPEN_STATE } from '@/modules/websocket/services/websocket-state.service.js';
 import { isTestDeviceId, isTestSession, TEST_DEVICE_CODE, TEST_DEVICE_MESSAGE } from '@/modules/devices/test-device.js';
 import {
@@ -778,6 +779,15 @@ async function dispatchRun(
   // naru (2026-12-07): the compaction point picked in the context meter's panel, kept on this
   // computer so turns from the phone or the server compact at the same point.
   recordAutoCompactOverrideFromTurn(provider, clientOptions);
+
+  // naru (2026-12-08): a session opened before its first message (the phone's
+  // "새 작업") is a draft in no list; this message makes it a conversation,
+  // named from the message, and every list learns of it now.
+  const published = sessionsDb.publishDraftSession(sessionId);
+  const named = sessionsService.nameUntitledSession(sessionId, command);
+  if (published || named) {
+    void broadcastSessionUpsertedBatch([sessionId]).catch(() => {});
+  }
 
   const { attachments: uniqueAttachments, images, files } = resolveVerifiedAttachments(clientOptions);
 

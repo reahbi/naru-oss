@@ -468,6 +468,34 @@ const addSessionNameSourceColumn = (db: Database): void => {
 };
 
 /**
+ * naru (2026-12-08): adds `is_draft`. Returns true when the column is new, so
+ * the sessions left empty before it (see markEmptySessionsAsDrafts) are
+ * swept up once.
+ */
+const addSessionDraftColumn = (db: Database): boolean => {
+  const columnNames = getTableInfo(db, 'sessions').map((column) => column.name);
+  if (columnNames.includes('is_draft')) return false;
+  addColumnToTableIfNotExists(db, 'sessions', columnNames, 'is_draft', 'INTEGER NOT NULL DEFAULT 0');
+  return true;
+};
+
+/**
+ * naru (2026-12-08): conversations that were opened and never sent anything —
+ * no transcript, no turn, still "Untitled …" — become drafts, so they leave the
+ * lists and the draft sweep deletes them a day later. The phone made one each
+ * time "새 작업" was pressed and left (90 on the hub that day).
+ */
+const markEmptySessionsAsDrafts = (db: Database): number =>
+  db.prepare(
+    `UPDATE sessions SET is_draft = 1
+     WHERE provider IN ('claude', 'codex', 'gemini')
+       AND (jsonl_path IS NULL OR jsonl_path = '')
+       AND (custom_name IS NULL OR trim(custom_name) = '' OR custom_name LIKE 'Untitled %')
+       AND forked_from_session_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM work_log WHERE work_log.session_id = sessions.session_id)`
+  ).run().changes;
+
+/**
  * Adds the `model` column that records which model each session runs with.
  *
  * Left NULL for pre-existing rows on purpose: the model resolver falls back to
@@ -686,6 +714,7 @@ export const runMigrations = (db: Database) => {
     addSessionEffortColumn(db);
     addForkedFromSessionIdColumn(db);
     addSessionNameSourceColumn(db);
+    const draftColumnAdded = addSessionDraftColumn(db);
     ensureProjectsForSessionPaths(db);
     addNaruProjectColumns(db);
     db.exec(SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL);
@@ -693,6 +722,10 @@ export const runMigrations = (db: Database) => {
     db.exec(NARU_INFLIGHT_TURNS_TABLE_SCHEMA_SQL);
     db.exec(NARU_BOARD_TABLES_SCHEMA_SQL);
     db.exec(NARU_WORK_LOG_TABLES_SCHEMA_SQL);
+    if (draftColumnAdded) {
+      const drafts = markEmptySessionsAsDrafts(db);
+      if (drafts > 0) console.log(`[naru] ${drafts} empty session(s) became drafts`);
+    }
     // M10 step 2: the text rule's "asks the user" flag. Logs made before it are
     // read once more from the start (the summarizer's columns are kept).
     const workLogColumns = (db.prepare('PRAGMA table_info(work_log)').all() as { name: string }[]).map((column) => column.name);

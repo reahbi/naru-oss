@@ -5,10 +5,9 @@ import { useWebSocket } from '@/shared/context/WebSocketContext';
 import { voicePlayer } from '@/modules/chat/utils/voicePlayer';
 
 /**
- * naru (M5): spoken answers. The server says `speech_ready` when a voice reply's
- * audio is made; the tab showing that session plays it at once (and tells the
- * server, so no "voice reply ready" push goes out). A push tap opens the session
- * with ?play=<speechId>.
+ * naru (M5): spoken answers produced on Android or by the voice secretary.
+ * On desktop this store only tracks live readiness (`speech_ready` / `speech_failed`)
+ * so VoiceReplyCard can be played on demand; desktop never auto-plays spoken replies.
  */
 export type SpeechStatus = 'waiting' | 'pending' | 'ready' | 'failed' | 'cancelled' | 'missing';
 type SpeechState = { status: SpeechStatus; sessionId?: string; error?: string };
@@ -34,23 +33,15 @@ export function markSpeechPlayed(speechId: string) {
   void authenticatedFetch(`/api/voice-reply/${encodeURIComponent(speechId)}/played`, { method: 'POST', body: '{}' }).catch(() => {});
 }
 
-export function playSpeech(speechId: string): Promise<void> {
-  markSpeechPlayed(speechId);
-  return voicePlayer.playRemote(speechPlayerId(speechId), fetchSpeech(speechId));
-}
-
 export function toggleSpeech(speechId: string) {
   markSpeechPlayed(speechId);
   voicePlayer.toggleRemote(speechPlayerId(speechId), fetchSpeech(speechId));
 }
 
-const viewedSessionId = () => window.location.pathname.match(/\/session\/([^/?#]+)/)?.[1] ?? null;
-
-/** Mounted once with the workspace. */
+/** Mounted once with the workspace to keep VoiceReplyCard readiness in sync without auto-playing. */
 export function useSpeechSync(): void {
   const { subscribe } = useWebSocket();
   useEffect(() => {
-    // Opened from a "voice reply ready" push.
     const params = new URLSearchParams(window.location.search);
     const fromPush = params.get('play');
     if (fromPush) {
@@ -59,7 +50,6 @@ export function useSpeechSync(): void {
       window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
       speeches.set(fromPush, { status: 'ready' });
       emit();
-      void playSpeech(fromPush);
     }
     return subscribe((event) => {
       const message = event as { kind?: string; sessionId?: string; speechId?: string; error?: string; reason?: string };
@@ -67,9 +57,6 @@ export function useSpeechSync(): void {
       if (message.kind === 'speech_ready') {
         speeches.set(message.speechId, { status: 'ready', sessionId: message.sessionId });
         emit();
-        if (message.sessionId && message.sessionId === viewedSessionId() && document.visibilityState === 'visible') {
-          void playSpeech(message.speechId);
-        }
       } else if (message.kind === 'speech_failed') {
         const status: SpeechStatus = message.reason === 'cancelled' ? 'cancelled' : 'failed';
         speeches.set(message.speechId, { status, sessionId: message.sessionId, error: message.error });
@@ -114,6 +101,11 @@ export function probeSpeech(speechId: string) {
     }
 
     const statusRes = await authenticatedFetch(`/api/voice-reply/${encodeURIComponent(speechId)}/status`).catch(() => null);
+    const afterFetch = speeches.get(speechId)?.status;
+    if (afterFetch && TERMINAL_STATUSES.has(afterFetch)) {
+      probing.delete(speechId);
+      return;
+    }
     if (statusRes?.ok) {
       const body = await statusRes.json().catch(() => null) as { status?: unknown } | null;
       const serverStatus = isValidLookupStatus(body?.status) ? body.status : null;

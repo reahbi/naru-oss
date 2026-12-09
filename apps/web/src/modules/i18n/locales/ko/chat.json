@@ -190,10 +190,6 @@
       "filesNotReverted": "이미 변경된 파일은 되돌리지 않습니다",
       "cancel": "취소"
     },
-    "sessionLock": {
-      "title": "{{holder}}에서 이 세션을 실행 중입니다",
-      "detail": "그 작업이 끝나면 다시 보낼 수 있습니다"
-    },
     "favorites": "자주 찾는 모델"
   },
   "providerSelection": {

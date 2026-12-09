@@ -112,9 +112,14 @@ type SessionDetails = {
 
 const MAX_CLOUDCLI_SESSION_NAME_WORDS = 4;
 
+/** naru: a session name from a message's first four whole words, or null when it has no text (empty, pictures only). */
+export function sessionNameFromMessage(message: string): string | null {
+  const words = message.trim().split(/\s+/).filter(Boolean);
+  return words.slice(0, MAX_CLOUDCLI_SESSION_NAME_WORDS).join(' ') || null;
+}
+
 function buildCloudCliSessionName(initialMessage: string): string {
-  const words = initialMessage.trim().split(/\s+/).filter(Boolean);
-  return words.slice(0, MAX_CLOUDCLI_SESSION_NAME_WORDS).join(' ') || 'Untitled Session';
+  return sessionNameFromMessage(initialMessage) ?? 'Untitled Session';
 }
 
 /**
@@ -332,7 +337,10 @@ export const sessionsService = {
 
     const sessionId = randomUUID();
     const sessionName = buildCloudCliSessionName(initialMessage);
-    sessionsDb.createAppSession(sessionId, provider, normalizedProjectPath, sessionName);
+    // naru (2026-12-08): opened before anything was typed (the phone's "새 작업")
+    // — a draft, in no list until its first message (chat-websocket dispatchRun).
+    const draft = sessionNameFromMessage(initialMessage) === null;
+    sessionsDb.createAppSession(sessionId, provider, normalizedProjectPath, sessionName, draft);
 
     return {
       sessionId,
@@ -340,6 +348,20 @@ export const sessionsService = {
       projectPath: normalizedProjectPath,
       sessionName,
     };
+  },
+
+  /**
+   * naru (2026-12-08): names a session from the message that starts its first
+   * turn when it still has no name of its own. The phone opens "새 작업" before
+   * anything is typed, so the gateway could only call it "Untitled Session",
+   * and that stayed in every list until a provider title arrived — for ever on
+   * Codex, whose sync keeps an app session's name. The name is 'auto', so
+   * Claude's ai-title or the work card's title still replaces it. Returns true
+   * when the name changed.
+   */
+  nameUntitledSession(sessionId: string, message: string): boolean {
+    const name = sessionNameFromMessage(message);
+    return name ? sessionsDb.nameUntitledSession(sessionId, name) : false;
   },
 
   /**
@@ -775,6 +797,14 @@ export const sessionsService = {
         code: 'SESSION_NOT_FOUND',
         statusCode: 404,
       });
+    }
+
+    // naru (2026-12-08): a draft never held a conversation, so putting it away
+    // deletes it instead of filling the archive with empty "Untitled" rows
+    // (the phone archives the one it leaves when the new chat's AI changes).
+    if (session.is_draft) {
+      sessionsDb.deleteSessionById(sessionId);
+      return { sessionId, action: 'deleted', deletedFromDisk: false };
     }
 
     if (!options.force) {

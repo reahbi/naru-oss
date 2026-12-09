@@ -1,4 +1,3 @@
-// Ported from claude-slack `d2b2572` (src/core/turns/voiceSpeechSummary.js) for naru M5 — unchanged except this header.
 // @ts-nocheck
 import { koreanizeSpeechTerms } from "./voiceSpeechLexicon.js";
 

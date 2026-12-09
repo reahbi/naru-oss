@@ -57,6 +57,16 @@ type UseProviderAuthStatusOptions = {
   initialLoading?: boolean;
 };
 
+/**
+ * naru (2026-12-08): `quiet` re-checks without the loading flash and keeps the
+ * last known status when the check itself fails. Used while a login window is
+ * open and when the user comes back to the window, so a finished login shows up
+ * on its own without the rows blinking every few seconds.
+ */
+type CheckProviderAuthOptions = {
+  quiet?: boolean;
+};
+
 export function useProviderAuthStatus(
   { initialLoading = true }: UseProviderAuthStatusOptions = {},
 ) {
@@ -82,13 +92,22 @@ export function useProviderAuthStatus(
     }));
   }, []);
 
-  const checkProviderAuthStatus = useCallback(async (provider: LLMProvider): Promise<ProviderAuthStatus> => {
-    setProviderLoading(provider);
+  const checkProviderAuthStatus = useCallback(async (
+    provider: LLMProvider,
+    { quiet = false }: CheckProviderAuthOptions = {},
+  ): Promise<ProviderAuthStatus> => {
+    if (!quiet) {
+      setProviderLoading(provider);
+    }
 
     try {
       const response = await api.providers.authStatus(provider);
 
       if (!response.ok) {
+        if (quiet) {
+          return { authenticated: false, email: null, method: null, loading: false, error: FALLBACK_STATUS_ERROR };
+        }
+
         const status: ProviderAuthStatus = {
           authenticated: false,
           email: null,
@@ -105,6 +124,9 @@ export function useProviderAuthStatus(
       setProviderStatus(provider, status);
       return status;
     } catch (caughtError) {
+      if (quiet) {
+        return { authenticated: false, email: null, method: null, loading: false, error: toErrorMessage(caughtError) };
+      }
       console.error(`Error checking ${provider} auth status:`, caughtError);
       const status: ProviderAuthStatus = {
         authenticated: false,
@@ -118,8 +140,11 @@ export function useProviderAuthStatus(
     }
   }, [setProviderLoading, setProviderStatus]);
 
-  const refreshProviderAuthStatuses = useCallback(async (providers: LLMProvider[] = CLI_PROVIDERS) => {
-    await Promise.all(providers.map((provider) => checkProviderAuthStatus(provider)));
+  const refreshProviderAuthStatuses = useCallback(async (
+    providers: LLMProvider[] = CLI_PROVIDERS,
+    options: CheckProviderAuthOptions = {},
+  ) => {
+    await Promise.all(providers.map((provider) => checkProviderAuthStatus(provider, options)));
   }, [checkProviderAuthStatus]);
 
   return {

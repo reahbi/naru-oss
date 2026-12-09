@@ -10,17 +10,15 @@ import { pickLocale, type LocaleMap } from '../../../shared/locales.js';
  * naru (M5, FEATURE_MAP "음성 답"): a turn that came in by voice is answered out
  * loud. Claude writes a script for the ear and hands it over with the in-process
  * `speak` tool (never in the reply text, so nothing to filter from the chat); if it
- * does not, the bridge's heuristic summary of the answer is spoken instead. The mp3
+ * does not, a heuristic summary of the answer is spoken instead. The mp3
  * goes into the attachment store and `speech_ready` tells open tabs to play it; when
  * no tab says it played within a few seconds, a "voice reply ready" push goes out.
  */
 export const SPEAK_TOOL = 'mcp__naru__speak';
 
 /**
- * The narration rules are the bridge's wording (`claude-slack:src/core/attachments/inputBuilder.js`,
- * `buildAudiobookScriptInstruction`) — keep them in sync, since the voice people hear in the car
- * comes from that prompt. Only the delivery differs: the bridge appends a marked block to the reply
- * text and strips it, naru takes the script through the in-process `speak` tool instead.
+ * The narration rules for the voice people hear in the car. Claude hands the script to the
+ * in-process `speak` tool.
  *
  * naru (2026-11-18): after `speak`, one short line — not nothing. A turn whose last message
  * has no text gets "[Your previous response had no visible output…]" from the CLI, and
@@ -275,7 +273,7 @@ export function createVoiceReplyService(deps: VoiceReplyDependencies) {
     whenDone(speechId: string): Promise<'ready' | 'failed'> | null {
       return outcomes.get(speechId) ?? null;
     },
-    /** The bridge's fallback when Claude wrote no script. */
+    /** The fallback when Claude wrote no script. */
     summaryScript(answerText: string): string {
       return createSpeechSummaryForTts(answerText, { maxInputChars: maxChars, speed: 1.3, charsPerSecond: 9.5 }) as string;
     },

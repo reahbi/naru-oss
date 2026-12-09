@@ -377,7 +377,7 @@ function broadcastProgress(progress: ProgressUpdate) {
  * (0.02 s) and the scan runs behind it, at most once per this interval.
  *
  * The scan still matters: the file watcher only follows registered Claude
- * project folders, so a conversation started from a terminal or claude-slack
+ * project folders, so a conversation started from a terminal or another tool
  * in a new folder reaches the index only through it, and deleted transcripts
  * are pruned only by it. When the scan finds, prunes or repoints anything it
  * sends `projects_refresh`, and open screens (the hub's too, which relays

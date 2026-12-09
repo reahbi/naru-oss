@@ -285,6 +285,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     -- a placeholder). NULL on rows from before the column; the Claude
     -- synchronizer classifies those on its next pass.
     name_source TEXT,
+    -- naru (2026-12-08): 1 while a session made before its first message (the
+    -- phone's "새 작업") has not been sent anything. A draft is in no list and
+    -- is deleted, not archived; the first message turns it into a conversation.
+    is_draft INTEGER NOT NULL DEFAULT 0,
     project_path TEXT,
     jsonl_path TEXT,
     -- Model and reasoning effort this session runs with. Written when the user

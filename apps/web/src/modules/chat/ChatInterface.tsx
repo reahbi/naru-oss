@@ -43,7 +43,6 @@ import { worktreeLabel } from '@/shared/worktreeProjects';
 import WorktreeBar from '@/modules/chat/WorktreeBar';
 import { cn } from '@/shared/utils';
 import ChatComposer from '@/modules/chat/composer/ChatComposer';
-import { useSessionLock } from '@/modules/chat/hooks/useSessionLock';
 import { usePlanUsageOverview, type OverviewProviderId } from '@/modules/chat/hooks/usePlanUsage';
 import { switchProviderAccount } from '@/modules/provider-auth/hooks/useProviderAccounts';
 import PlanUsageOverviewStrip from '@/modules/chat/composer/PlanUsageOverviewStrip';
@@ -556,10 +555,6 @@ function ChatInterface({
             ? t('messageTypes.gemini', { defaultValue: 'Gemini' })
             : t('messageTypes.claude');
 
-  // naru (PLAN D8): read-only while claude-slack (or another bridge) drives this session.
-  // Checked even while the session shows as running: stock CloudCLI also marks a
-  // session another bridge is running as busy, and naru's own lock never reports locked.
-  const externalSessionLock = useSessionLock(selectedSession?.id ?? null, true);
   const planUsageOverview = usePlanUsageOverview({
     enabled: Boolean(selectedProject),
     activeProvider: provider,
@@ -701,7 +696,6 @@ function ChatInterface({
 
           <ChatComposer
           extrasSessionId={selectedSession?.id || currentSessionId || null}
-          externalLock={externalSessionLock}
           pendingPermissionRequests={pendingPermissionRequests}
           handlePermissionDecision={handlePermissionDecision}
           handleGrantToolPermission={handleGrantToolPermission}

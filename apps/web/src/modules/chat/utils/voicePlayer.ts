@@ -78,18 +78,13 @@ class VoicePlayer {
     this.unlocked = true;
   }
 
-  /** naru (M5): play/stop ready-made audio (a voice reply) through the same player. */
+  /** naru (M5): play/stop ready-made audio (a voice reply) through the same player on demand. */
   toggleRemote(id: string, fetcher: (signal: AbortSignal) => Promise<Response>) {
     if (this.currentId === id && (this.state === 'playing' || this.state === 'loading')) {
       this.stop();
       return;
     }
     void this.play(id, '', fetcher);
-  }
-
-  /** naru (M5): start ready-made audio (auto-play of a voice reply). */
-  playRemote(id: string, fetcher: (signal: AbortSignal) => Promise<Response>): Promise<void> {
-    return this.play(id, '', fetcher);
   }
 
   toggle(content: string) {

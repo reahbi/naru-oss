@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { GithubAccountInfo, GithubConnectionStatus, LLMProvider } from '@/shared/types';
 import { api, readApiErrorMessage } from '@/shared/api';
-import { ProviderLoginModal, useProviderAuthStatus } from '@/modules/provider-auth';
+import { ProviderLoginModal, useLoginWindowRecheck, useProviderAuthStatus } from '@/modules/provider-auth';
 import AgentConnectionsStep from '@/modules/onboarding/AgentConnectionsStep';
 import GitConfigurationStep from '@/modules/onboarding/GitConfigurationStep';
 import OnboardingStepProgress from '@/modules/onboarding/OnboardingStepProgress';
@@ -46,6 +46,8 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   } = useProviderAuthStatus();
 
   const previousActiveLoginProviderRef = useRef<LLMProvider | null | undefined>(undefined);
+  // A finished login shows up while the window is still open (naru 2026-12-08).
+  useLoginWindowRecheck(activeLoginProvider, checkProviderAuthStatus);
 
   const loadGitConfig = useCallback(async () => {
     try {

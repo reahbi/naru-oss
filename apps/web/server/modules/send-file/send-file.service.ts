@@ -33,8 +33,7 @@ function blockedRoots(home: string): string[] {
 }
 
 /**
- * File names that are secrets wherever they live (the bridge's default deny list,
- * claude-slack:src/core/attachments/service.js). Checked on every part of the path,
+ * File names that are secrets wherever they live. Checked on every part of the path,
  * before and after links are followed.
  */
 const DENIED_NAME = /^(\.env.*|.*\.pem.*|.*\.key.*|id_rsa.*|id_ed25519.*|id_ecdsa.*|.*\.p12.*|\.npmrc|\.netrc|.*credential.*|.*secret.*|state\.sqlite.*|auth\.db.*)$/i;

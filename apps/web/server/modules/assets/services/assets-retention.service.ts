@@ -9,8 +9,7 @@ import { getGlobalImageAssetsDir } from '@/shared/image-attachments.js';
  *
  * Nothing used to delete a stored asset. Every turn of a voice reply left an
  * mp3 behind and every send_file copied up to 100MB in, so the folder only ever
- * grew. The Slack bridge had a 7-day sweep, but it was dropped as a Slack-quota
- * feature (FEATURE_MAP §7) and nothing replaced it.
+ * grew.
  *
  * Decision §7 (a): chat attachments are worth keeping for a month so photos in
  * an older session still open, voice replies are listened to once, and a total

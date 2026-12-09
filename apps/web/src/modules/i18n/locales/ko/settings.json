@@ -1127,10 +1127,6 @@
         "turnRecovery": {
           "label": "재시작 뒤 이어 하기",
           "description": "서버 재시작으로 끊긴 턴은 서버가 다시 켜지면 이어서 진행합니다."
-        },
-        "sessionLock": {
-          "label": "세션당 앱 하나",
-          "description": "다른 브릿지에서 돌고 있는 세션은 naru에서 동시에 돌리지 않고, 반대도 마찬가지입니다."
         }
       },
       "quickAskTitle": "빠른 입력 (Alt+Space)",

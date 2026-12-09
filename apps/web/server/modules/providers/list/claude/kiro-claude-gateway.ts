@@ -16,7 +16,7 @@ import { readObjectRecord, readOptionalString } from '@/shared/utils.js';
  * ordinary Claude session in the same app still uses the Claude subscription —
  * and a global `~/.claude/settings.json` edit (what the gateway's own client
  * setup does) would instead redirect every Claude session on this machine,
- * including the terminal and the Slack bridge.
+ * including the terminal.
  *
  * Nothing is offered unless both `KIRO_CLAUDE_BASE_URL` and
  * `KIRO_CLAUDE_AUTH_TOKEN` are set, so an install without a gateway behaves

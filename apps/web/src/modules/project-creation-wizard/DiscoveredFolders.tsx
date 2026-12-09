@@ -20,7 +20,7 @@ type DiscoveredFoldersProps = {
 
 /**
  * naru (M3, docs/specs/multi-machine.md §4): folders Claude has sessions in
- * that are not projects yet (claude-slack hubs, terminal runs). Picking one
+ * that are not projects yet (terminal runs, other tools). Picking one
  * fills the path; adding it brings its existing sessions along.
  */
 export default function DiscoveredFolders({ workspacePath, disabled, onSelect }: DiscoveredFoldersProps) {

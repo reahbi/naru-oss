@@ -96,6 +96,24 @@ export function archiveIdleSessions(): { idleDays: number; archived: string[] } 
   return { idleDays, archived: candidates };
 }
 
+/** naru (2026-12-08): how long a draft (opened, nothing sent) may wait for its first message. */
+export const DRAFT_TTL_HOURS = 24;
+
+/**
+ * Deletes drafts nobody sent anything to within DRAFT_TTL_HOURS. They were in
+ * no list, so nothing is announced. Runs whatever the idle window is.
+ */
+export function deleteAbandonedDrafts(): string[] {
+  const ids = sessionsDb
+    .getAbandonedDraftSessionIds(DRAFT_TTL_HOURS)
+    .filter((sessionId) => !chatRunRegistry.getRun(sessionId));
+  const deleted = ids.filter((sessionId) => sessionsDb.deleteSessionById(sessionId));
+  if (deleted.length > 0) {
+    console.log(`[naru] draft sweep deleted ${deleted.length} session(s) never sent a message`);
+  }
+  return deleted;
+}
+
 /**
  * Starts the sweep, and runs one pass now so sessions that went idle while the
  * server was down are hidden on the first start rather than half an hour in.
@@ -107,6 +125,7 @@ export function initializeIdleSessionArchiver(): void {
 
   const sweep = () => {
     try {
+      deleteAbandonedDrafts();
       archiveIdleSessions();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

@@ -36,9 +36,10 @@ vi.mock('@/shared/api', async (importOriginal) => ({
   },
 }));
 
-vi.mock('@/modules/provider-auth', () => ({
+vi.mock('@/modules/provider-auth', async () => ({
   ProviderLoginModal: () => null,
   useProviderAuthStatus: () => providerAuth,
+  useLoginWindowRecheck: (await import('@/modules/provider-auth/hooks/useLoginWindowRecheck')).useLoginWindowRecheck,
 }));
 
 const { Onboarding } = await import('@/modules/onboarding');

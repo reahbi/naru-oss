@@ -196,10 +196,6 @@
       "filesNotReverted": "files the agent already changed are not reverted",
       "cancel": "Cancel"
     },
-    "sessionLock": {
-      "title": "{{holder}} is running this session",
-      "detail": "you can send again when that turn finishes"
-    },
     "favorites": "Favorites"
   },
   "providerSelection": {

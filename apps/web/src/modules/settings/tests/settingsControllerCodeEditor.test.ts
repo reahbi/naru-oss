@@ -56,7 +56,7 @@ vi.mock('@/modules/provider-auth', () => {
     checkProviderAuthStatus: () => Promise.resolve({ authenticated: false }),
     refreshProviderAuthStatuses: () => Promise.resolve(),
   };
-  return { useProviderAuthStatus: () => authStatus };
+  return { useProviderAuthStatus: () => authStatus, useLoginWindowRecheck: () => undefined };
 });
 
 /** The single localStorage blob the preference store mirrors the server into. */

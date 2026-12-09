@@ -136,7 +136,7 @@ export function handsDecisionBack(last: StatusTurn | null): boolean {
 
 /**
  * Where the session stands. A session naru is running follows the board's
- * events; otherwise (finished naru turns, terminal, claude-slack) it is read
+ * events; otherwise (finished naru turns, terminal) it is read
  * from the transcript — question and approval waits show only while the tool
  * call is still open (§5.1).
  *

@@ -61,7 +61,7 @@ export function startVoiceTurn(input: {
     }
   };
   // Text since the last tool call: the final answer, not the progress notes
-  // written between tool calls (the bridge summarises the reply, never the work log).
+  // written between tool calls (the summary covers the reply, never the work log).
   let answer = '';
   let earlier = '';
   /** 이번 턴에 `speak`를 불렀나. */

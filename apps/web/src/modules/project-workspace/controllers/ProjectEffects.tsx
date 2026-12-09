@@ -5,7 +5,6 @@ import { writeSelectedProvider } from '@/shared/selectedProvider';
 import { useProjectCommandState, useProjectEffectsState } from '@/modules/project-workspace/context/ProjectsStateContext';
 import { revealSessionInSidebar } from '@/modules/sidebar/utils/revealSession';
 import type { LLMProvider, ProjectWorkspaceShellProps } from '@/shared/types';
-import { playSpeech } from '@/modules/voice-reply';
 
 declare global {
   interface Window {
@@ -56,8 +55,6 @@ export default function ProjectEffects({
       void refreshProjectsSilently().catch(() => {}).finally(() => {
         if (typeof message.sessionId === 'string' && message.sessionId) {
           navigate(`/session/${message.sessionId}`);
-          // naru (M5): "voice reply ready" push — play it.
-          if (typeof message.speechId === 'string' && message.speechId) void playSpeech(message.speechId);
           return;
         }
         navigate('/');

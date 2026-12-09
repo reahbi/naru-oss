@@ -198,7 +198,7 @@ class PromptEcho(unittest.TestCase):
         import naru_voice_server
         self.drop = naru_voice_server.drop_prompt_echo
         self.prompt = naru_voice_server.STT_PROMPT
-        self.hints = "나루, 메인브릿지, 나루 안드로이드, 클로드 드라이브"
+        self.hints = "나루, 메인브릿지, 나루 안드로이드, 클로드"
 
     def test_echo_of_default_prompt_is_dropped(self):
         self.assertEqual(self.drop("개발/코딩 용어와 고유명사를 보존한다.", self.prompt), "")

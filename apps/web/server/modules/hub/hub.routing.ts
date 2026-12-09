@@ -78,7 +78,7 @@ export async function remoteTargetFor(request: express.Request): Promise<RemoteC
 }
 
 /** Paths that are always this computer's (login, hub admin, its own identity, notifications). */
-const LOCAL_ONLY = /^\/(auth|hub|mailbox|computer|naru-update|notification-snooze|notifications|settings|user|voice|voice-reply|assets|plugins|browser-use|session-locks|shared-settings)(\/|$)/;
+const LOCAL_ONLY = /^\/(auth|hub|mailbox|computer|naru-update|notification-snooze|notifications|settings|user|voice|voice-reply|assets|plugins|browser-use|shared-settings)(\/|$)/;
 
 export function createHubRoutingMiddleware(authenticate: express.RequestHandler): express.RequestHandler {
   return (request, response, next) => {
