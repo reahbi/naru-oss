@@ -199,6 +199,8 @@ type ScheduleTimingBody = {
   repeatEveryMinutes?: number;
   repeat?: ScheduleRepeatRule;
   maxRuns?: number | null;
+  sessionMode?: 'same' | 'fresh';
+  worktreeEnabled?: boolean;
 };
 
 const post = withBody('POST');
@@ -367,6 +369,20 @@ export const api = {
     get(`/api/providers/sessions/${encodeURIComponent(sessionId)}/cross-agents`),
   stopCrossAgent: (sessionId: string, runId: string) =>
     post(`/api/providers/sessions/${encodeURIComponent(sessionId)}/cross-agents/${encodeURIComponent(runId)}/stop`),
+  deleteCrossAgentBranch: (sessionId: string, runId: string) =>
+    del(`/api/providers/sessions/${encodeURIComponent(sessionId)}/cross-agents/${encodeURIComponent(runId)}/branch`),
+  // naru (T7-3): ephemeral `[잠깐 묻기]` side chat.
+  sideChat: {
+    ask: (sessionId: string, question: string, sideSessionId?: string | null) =>
+      post(`/api/providers/sessions/${encodeURIComponent(sessionId)}/side-chat/ask`, {
+        question,
+        ...(sideSessionId ? { sideSessionId } : {}),
+      }),
+    promote: (sessionId: string, sideSessionId: string) =>
+      post(`/api/providers/sessions/${encodeURIComponent(sessionId)}/side-chat/${encodeURIComponent(sideSessionId)}/promote`, {}),
+    close: (sessionId: string, sideSessionId: string) =>
+      del(`/api/providers/sessions/${encodeURIComponent(sessionId)}/side-chat/${encodeURIComponent(sideSessionId)}`),
+  },
   workflowAgentActivity: (sessionId: string, runId: string, agentId: string) =>
     get(`/api/providers/sessions/${encodeURIComponent(sessionId)}/workflows/${encodeURIComponent(runId)}/agents/${encodeURIComponent(agentId)}`),
 
@@ -389,6 +405,10 @@ export const api = {
     saveSettings: (body: ScheduleModelSettings) => put('/api/scheduled-messages/settings', body),
     setPaused: (id: string, paused: boolean) =>
       post(`/api/scheduled-messages/${encodeURIComponent(id)}/pause`, { paused }),
+    runs: (id: string, limit = 15) =>
+      get(`/api/scheduled-messages/${encodeURIComponent(id)}/runs${query({ limit })}`),
+    runNow: (id: string) =>
+      post(`/api/scheduled-messages/${encodeURIComponent(id)}/run-now`, {}),
     cancel: (id: string) => del(`/api/scheduled-messages/${encodeURIComponent(id)}`),
   },
 
@@ -791,6 +811,27 @@ export const api = {
     tts: (text: string, options: ApiRequestOptions = {}) => post('/api/voice/tts', { text }, options),
   },
 
+  sideViewComments: {
+    list: (sessionId: string, url?: string, status: 'open' | 'resolved' | 'all' = 'all') =>
+      get(`/api/side-view/sessions/${encodeURIComponent(sessionId)}/comments${query({ url: url || undefined, status })}`),
+    create: (sessionId: string, body: { url: string; note: string; selector?: string | null; xPct?: number | null; yPct?: number | null }) =>
+      post(`/api/side-view/sessions/${encodeURIComponent(sessionId)}/comments`, body),
+    update: (sessionId: string, commentId: string, body: { note?: string; reply?: string | null; status?: 'open' | 'resolved' }) =>
+      patch(`/api/side-view/sessions/${encodeURIComponent(sessionId)}/comments/${encodeURIComponent(commentId)}`, body),
+    remove: (sessionId: string, commentId: string) =>
+      del(`/api/side-view/sessions/${encodeURIComponent(sessionId)}/comments/${encodeURIComponent(commentId)}`),
+  },
+
+  phoneScreen: {
+    status: () => get('/api/side-view/phone/status'),
+    setEnabled: (enabled: boolean) => put('/api/side-view/phone/enabled', { enabled }),
+    bootAvd: (avdName: string) => post('/api/side-view/phone/avd/boot', { avdName }),
+    stopAvd: (serial: string) => post('/api/side-view/phone/avd/stop', { serial }),
+    frame: (serial: string) => get(`/api/side-view/phone/${encodeURIComponent(serial)}/frame`),
+    input: (serial: string, payload: Record<string, unknown>) =>
+      post(`/api/side-view/phone/${encodeURIComponent(serial)}/input`, payload),
+  },
+
   system: {
     update: () => post('/api/system/update'),
   },
@@ -820,7 +861,11 @@ export function voiceConfigSignature(): string {
  * Transcribes recorded audio, posting directly to the user's configured OpenAI-compatible
  * endpoint when one is set and otherwise going through the naru voice proxy.
  */
-export function transcribeVoice(blob: Blob, filename: string): Promise<Response> {
+export function transcribeVoice(
+  blob: Blob,
+  filename: string,
+  context?: { source?: string; projectId?: string | null; projectName?: string | null },
+): Promise<Response> {
   const config = readVoiceConfig();
   const body = new FormData();
 
@@ -835,7 +880,13 @@ export function transcribeVoice(blob: Blob, filename: string): Promise<Response>
   }
 
   body.append('audio', blob, filename);
-  return api.voice.transcribe(body, voiceConfigHeaders());
+  const headers: Record<string, string> = {
+    ...voiceConfigHeaders(),
+    'x-voice-source': context?.source || 'composer',
+  };
+  if (context?.projectId) headers['x-voice-project-id'] = context.projectId;
+  if (context?.projectName) headers['x-voice-project-name'] = encodeURIComponent(context.projectName);
+  return api.voice.transcribe(body, headers);
 }
 
 /**

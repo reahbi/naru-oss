@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Bot, Clock, Plus, Repeat, User, X } from 'lucide-react';
+import { AlertTriangle, Bot, Clock, GitBranch, History, Play, Plus, Repeat, User, X } from 'lucide-react';
 
 import { api } from '@/shared/api';
-import type { ScheduledMessage } from '@/shared/types';
+import type { ScheduledMessage, ScheduledMessageRun } from '@/shared/types';
 import { Button, Dialog, DialogContent, DialogTitle } from '@/shared/ui';
 import { cn } from '@/shared/utils';
 import ComputerChip from '@/modules/hub/ComputerChip';
@@ -54,11 +54,15 @@ export function ScheduleCreatorMark({ message, className }: { message: Pick<Sche
   );
 }
 
-function ScheduleRow({ message, now, onOpen, onEdit, catalogs }: { message: ScheduledMessage; now: Date; onOpen: (message: ScheduledMessage) => void; onEdit: (message: ScheduledMessage) => void; catalogs: ModelCatalogs }) {
+function ScheduleRow({ message, now, onOpen, onOpenSessionId, onEdit, catalogs }: { message: ScheduledMessage; now: Date; onOpen: (message: ScheduledMessage) => void; onOpenSessionId: (sessionId: string) => void; onEdit: (message: ScheduledMessage) => void; catalogs: ModelCatalogs }) {
   const { t, i18n } = useTranslation('chat');
   // naru (2026-12-10, §5.4.1): the model it runs on, when one is set for it (else the conversation's).
   const model = scheduleModelOf(message.options, message.provider);
   const [busy, setBusy] = useState(false);
+  const [runNowFeedback, setRunNowFeedback] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [runs, setRuns] = useState<ScheduledMessageRun[] | null>(null);
+  const [loadingRuns, setLoadingRuns] = useState(false);
   const isMissed = message.status === 'missed';
   const when = formatScheduleWhen(isMissed ? (message.missedAt ?? message.scheduledFor) : message.scheduledFor, now, i18n.language, t);
   const rule = formatRepeatLabel(message, t);
@@ -86,6 +90,53 @@ function ScheduleRow({ message, now, onOpen, onEdit, catalogs }: { message: Sche
     setBusy(false);
   };
 
+  const runNow = async () => {
+    setBusy(true);
+    setRunNowFeedback(null);
+    try {
+      const response = await api.scheduledMessages.runNow(message.id);
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: string; code?: string } | null;
+        setRunNowFeedback(
+          body?.code === 'SCHEDULE_SESSION_BUSY'
+            ? t('schedule.runNowBusy', { defaultValue: 'The chat is currently busy.' })
+            : (body?.error || t('schedule.runNowFailed', { defaultValue: 'Could not run right now.' })),
+        );
+      } else {
+        setRunNowFeedback(t('schedule.runNowStarted', { defaultValue: 'Started now.' }));
+        if (historyOpen) void loadRuns();
+      }
+    } catch (error) {
+      console.error('Failed to run schedule now:', error);
+      setRunNowFeedback(t('schedule.runNowFailed', { defaultValue: 'Could not run right now.' }));
+    }
+    announceSchedulesChanged();
+    setBusy(false);
+  };
+
+  const loadRuns = async () => {
+    setLoadingRuns(true);
+    try {
+      const response = await api.scheduledMessages.runs(message.id, 15);
+      if (response.ok) {
+        const body = await response.json() as { data?: ScheduledMessageRun[] };
+        setRuns(Array.isArray(body?.data) ? body.data : []);
+      }
+    } catch (error) {
+      console.error('Failed to load schedule runs:', error);
+    } finally {
+      setLoadingRuns(false);
+    }
+  };
+
+  const toggleHistory = () => {
+    const next = !historyOpen;
+    setHistoryOpen(next);
+    if (next && runs === null) {
+      void loadRuns();
+    }
+  };
+
   const cancel = async () => {
     setBusy(true);
     try {
@@ -104,65 +155,146 @@ function ScheduleRow({ message, now, onOpen, onEdit, catalogs }: { message: Sche
       data-schedule-id={message.id}
       data-status={message.status}
       data-paused={paused || undefined}
-      className={cn('flex items-start gap-2 rounded-lg px-2 py-2 hover:bg-accent/40', (isMissed || paused) && 'opacity-75')}
+      className={cn('rounded-lg px-2 py-2 hover:bg-accent/40', (isMissed || paused) && 'opacity-75')}
     >
-      {isMissed
-        ? <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden />
-        : rule
-          ? <Repeat className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          : <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />}
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <p className="min-w-0 truncate text-sm font-medium text-foreground" title={message.content} data-naru="schedule-title">{scheduleTitle(message)}</p>
-          <ScheduleCreatorMark message={message} className="ml-auto" />
+      <div className="flex items-start gap-2">
+        {isMissed
+          ? <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden />
+          : rule
+            ? <Repeat className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            : <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <p className="min-w-0 truncate text-sm font-medium text-foreground" title={message.content} data-naru="schedule-title">{scheduleTitle(message)}</p>
+            <ScheduleCreatorMark message={message} className="ml-auto" />
+          </div>
+          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="shrink-0 tabular-nums" data-naru="schedule-when">{when}</span>
+            {rule && <span className="truncate" data-naru="schedule-rule">· {rule}</span>}
+            {model && <span className="truncate" data-naru="schedule-model">· {choiceLabel(model, catalogs)}</span>}
+            {message.sessionMode === 'fresh' && <span className="shrink-0 rounded bg-muted px-1 py-px text-[10px]">{t('schedule.freshBadge', { defaultValue: 'Fresh chat' })}</span>}
+            {message.worktreeEnabled && (
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-muted px-1 py-px text-[10px]">
+                <GitBranch className="h-2.5 w-2.5" aria-hidden />
+                {t('schedule.worktreeBadge', { defaultValue: 'Worktree' })}
+              </span>
+            )}
+            {message.maxRuns ? <span className="shrink-0 tabular-nums">· {t('schedule.runsLeft', { done: message.runCount ?? 0, max: message.maxRuns, defaultValue: '{{done}}/{{max}} runs' })}</span> : null}
+            {paused && <span className="shrink-0 font-medium text-amber-700 dark:text-amber-400" data-naru="schedule-paused">· {t('schedule.paused', { defaultValue: 'Paused' })}</span>}
+          </div>
+          {isMissed && (
+            <p className="text-[11px] text-amber-700 dark:text-amber-400">
+              {t('schedule.missedReason', { defaultValue: 'The computer was off' })}
+            </p>
+          )}
+          {missedLast && (
+            <p className="text-[11px] text-amber-700 dark:text-amber-400">
+              {t('schedule.missedLast', { when: missedLast, defaultValue: 'Missed {{when}} — the computer was off' })}
+            </p>
+          )}
+          {runNowFeedback && (
+            <p className="mt-0.5 text-[11px] text-primary" data-naru="schedule-run-now-feedback">{runNowFeedback}</p>
+          )}
+          <button
+            type="button"
+            onClick={() => onOpen(message)}
+            className="mt-0.5 flex max-w-full items-center gap-1 text-left text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+            data-naru="schedule-open-session"
+          >
+            <ComputerChip name={message.computerName} />
+            <span className="truncate">{sessionTitle}</span>
+            {message.projectName && <span className="shrink-0 truncate opacity-70">· {message.projectName}</span>}
+          </button>
         </div>
-        <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="shrink-0 tabular-nums" data-naru="schedule-when">{when}</span>
-          {rule && <span className="truncate" data-naru="schedule-rule">· {rule}</span>}
-          {model && <span className="truncate" data-naru="schedule-model">· {choiceLabel(model, catalogs)}</span>}
-          {message.maxRuns ? <span className="shrink-0 tabular-nums">· {t('schedule.runsLeft', { done: message.runCount ?? 0, max: message.maxRuns, defaultValue: '{{done}}/{{max}} runs' })}</span> : null}
-          {paused && <span className="shrink-0 font-medium text-amber-700 dark:text-amber-400" data-naru="schedule-paused">· {t('schedule.paused', { defaultValue: 'Paused' })}</span>}
+        <div className="flex shrink-0 items-center gap-1">
+          {message.status === 'pending' && (
+            <button
+              type="button"
+              onClick={() => void runNow()}
+              disabled={busy}
+              className={cn(actionClass, 'inline-flex items-center gap-1')}
+              data-naru="schedule-run-now"
+              title={t('schedule.runNow', { defaultValue: 'Run now' })}
+            >
+              <Play className="h-2.5 w-2.5" aria-hidden />
+              {t('schedule.runNow', { defaultValue: 'Run now' })}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={toggleHistory}
+            className={cn(actionClass, 'inline-flex items-center gap-1', historyOpen && 'bg-muted text-foreground')}
+            data-naru="schedule-history-toggle"
+            title={t('schedule.history', { defaultValue: 'History' })}
+          >
+            <History className="h-2.5 w-2.5" aria-hidden />
+          </button>
+          {canPause && (
+            <button type="button" onClick={() => void togglePause()} disabled={busy} className={actionClass} data-naru="schedule-pause">
+              {paused ? t('schedule.resume', { defaultValue: 'Resume' }) : t('schedule.pause', { defaultValue: 'Pause' })}
+            </button>
+          )}
+          {message.status === 'pending' && (
+            <button type="button" onClick={() => onEdit(message)} disabled={busy} className={actionClass} data-naru="schedule-edit">
+              {t('schedule.edit', { defaultValue: 'Edit' })}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void cancel()}
+            disabled={busy}
+            className={actionClass}
+            data-naru="schedule-cancel"
+          >
+            {busy ? <X className="h-3 w-3 animate-pulse" aria-hidden /> : cancelLabel}
+          </button>
         </div>
-        {isMissed && (
-          <p className="text-[11px] text-amber-700 dark:text-amber-400">
-            {t('schedule.missedReason', { defaultValue: 'The computer was off' })}
-          </p>
-        )}
-        {missedLast && (
-          <p className="text-[11px] text-amber-700 dark:text-amber-400">
-            {t('schedule.missedLast', { when: missedLast, defaultValue: 'Missed {{when}} — the computer was off' })}
-          </p>
-        )}
-        <button
-          type="button"
-          onClick={() => onOpen(message)}
-          className="mt-0.5 flex max-w-full items-center gap-1 text-left text-[11px] text-muted-foreground hover:text-foreground hover:underline"
-          data-naru="schedule-open-session"
-        >
-          <ComputerChip name={message.computerName} />
-          <span className="truncate">{sessionTitle}</span>
-          {message.projectName && <span className="shrink-0 truncate opacity-70">· {message.projectName}</span>}
-        </button>
       </div>
-      {canPause && (
-        <button type="button" onClick={() => void togglePause()} disabled={busy} className={actionClass} data-naru="schedule-pause">
-          {paused ? t('schedule.resume', { defaultValue: 'Resume' }) : t('schedule.pause', { defaultValue: 'Pause' })}
-        </button>
+      {historyOpen && (
+        <div className="ml-5 mt-2 rounded-md border border-border/60 bg-background/70 p-2 text-xs" data-naru="schedule-history-list">
+          {loadingRuns ? (
+            <p className="text-[11px] text-muted-foreground">{t('schedule.loading', { defaultValue: 'Loading…' })}</p>
+          ) : !runs || runs.length === 0 ? (
+            <p className="text-[11px] text-muted-foreground">{t('schedule.historyEmpty', { defaultValue: 'No past runs yet.' })}</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {runs.map((run) => (
+                <li key={run.id} className="flex items-center gap-2 text-[11px]">
+                  <span
+                    className={cn(
+                      'shrink-0 rounded px-1.5 py-0.5 font-medium',
+                      run.status === 'succeeded' && 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                      run.status === 'failed' && 'bg-red-500/15 text-red-700 dark:text-red-300',
+                      run.status === 'running' && 'bg-primary/15 text-primary',
+                      run.status === 'missed' && 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+                    )}
+                  >
+                    {t(`schedule.runStatus.${run.status}`, { defaultValue: run.status })}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-muted-foreground">
+                    {formatScheduleWhen(run.started_at, now, i18n.language, t)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-foreground">
+                    {run.summary || run.error || ''}
+                  </span>
+                  {run.worktree_branch && (
+                    <span className="shrink-0 rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+                      {run.worktree_branch}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenSessionId(run.session_id)}
+                    className="shrink-0 text-primary hover:underline"
+                  >
+                    {t('schedule.openRunSession', { defaultValue: 'Open' })}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
-      {message.status === 'pending' && (
-        <button type="button" onClick={() => onEdit(message)} disabled={busy} className={actionClass} data-naru="schedule-edit">
-          {t('schedule.edit', { defaultValue: 'Edit' })}
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={() => void cancel()}
-        disabled={busy}
-        className={actionClass}
-        data-naru="schedule-cancel"
-      >
-        {busy ? <X className="h-3 w-3 animate-pulse" aria-hidden /> : cancelLabel}
-      </button>
     </li>
   );
 }
@@ -188,10 +320,11 @@ export default function SchedulesPanel({ open, onOpenChange }: SchedulesPanelPro
   const { pending, missed } = useMemo(() => groupSchedules(rows, now), [rows, now]);
   const catalogs = useProviderCatalogs(open);
 
-  const openSession = (message: ScheduledMessage) => {
+  const openSessionId = (sessionId: string) => {
     onOpenChange(false);
-    navigate(`/session/${message.sessionId}`);
+    navigate(`/session/${sessionId}`);
   };
+  const openSession = (message: ScheduledMessage) => openSessionId(message.sessionId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -234,7 +367,7 @@ export default function SchedulesPanel({ open, onOpenChange }: SchedulesPanelPro
                   : t('schedule.loading', { defaultValue: 'Loading…' })}
               </p>
             ) : (
-              <ul>{pending.map((message) => <ScheduleRow key={`${message.computerId ?? 'local'}:${message.id}`} message={message} now={now} onOpen={openSession} onEdit={setForm} catalogs={catalogs} />)}</ul>
+              <ul>{pending.map((message) => <ScheduleRow key={`${message.computerId ?? 'local'}:${message.id}`} message={message} now={now} onOpen={openSession} onOpenSessionId={openSessionId} onEdit={setForm} catalogs={catalogs} />)}</ul>
             )}
           </section>
           {missed.length > 0 && (
@@ -242,7 +375,7 @@ export default function SchedulesPanel({ open, onOpenChange }: SchedulesPanelPro
               <h3 className="px-2 pb-1 pt-1 text-[11px] font-semibold text-muted-foreground">
                 {t('schedule.groupMissed', { count: missed.length, defaultValue: 'Not sent (last 7 days) · {{count}}' })}
               </h3>
-              <ul>{missed.map((message) => <ScheduleRow key={`${message.computerId ?? 'local'}:${message.id}`} message={message} now={now} onOpen={openSession} onEdit={setForm} catalogs={catalogs} />)}</ul>
+              <ul>{missed.map((message) => <ScheduleRow key={`${message.computerId ?? 'local'}:${message.id}`} message={message} now={now} onOpen={openSession} onOpenSessionId={openSessionId} onEdit={setForm} catalogs={catalogs} />)}</ul>
             </section>
           )}
         </div>}

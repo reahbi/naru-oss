@@ -10,6 +10,7 @@ export {
   // naru (claude-tools.md §2.4): a hand-off "now" goes without waiting for the next poll.
   dispatchDueScheduledMessages,
   pokeScheduledMessageDispatcher,
+  runScheduleNow,
 } from './services/scheduled-message-dispatcher.service.js';
 
 // naru (claude-tools.md §2.4): work one conversation hands another is a schedule due now.

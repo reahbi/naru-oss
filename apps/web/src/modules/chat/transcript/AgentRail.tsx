@@ -42,6 +42,7 @@ type AgentRailProps = {
   crossAgents?: CrossAgentRun[];
   onOpenCrossAgentChat?: (sessionId: string) => void;
   onStopCrossAgent?: (runId: string) => void;
+  onDeleteCrossAgentBranch?: (runId: string) => void;
 };
 
 /** How long a panel whose work all finished stays up, so the finish is seen. */
@@ -299,7 +300,7 @@ function ChangedFilesCard({ files, onFileOpen, onShowChanges }: { files: Changed
  * icons. It appears while work runs and leaves shortly after it all finishes
  * (it stays while anything failed, until the next message).
  */
-export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendMessage, createDiff, selectedProject, schedules, onCancelSchedule, changedFiles = [], onFileOpen, onShowChanges, crossAgents = [], onOpenCrossAgentChat, onStopCrossAgent }: AgentRailProps) => {
+export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendMessage, createDiff, selectedProject, schedules, onCancelSchedule, changedFiles = [], onFileOpen, onShowChanges, crossAgents = [], onOpenCrossAgentChat, onStopCrossAgent, onDeleteCrossAgentBranch }: AgentRailProps) => {
   const { t } = useTranslation();
   const { t: tChat } = useTranslation('chat');
   const scheduleCards = useMemo(() => orderScheduleCards(schedules ?? []), [schedules]);
@@ -543,6 +544,7 @@ export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendM
               withHeading={agentsVisible}
               onOpenChat={(id) => onOpenCrossAgentChat?.(id)}
               onStop={(id) => onStopCrossAgent?.(id)}
+              onDeleteBranch={onDeleteCrossAgentBranch}
               // The same frame the chat's approval card sends; requestId routes it to the sub-agent's run.
               onAnswer={(requestId, allow) => sendMessage({ type: 'chat.permission-response', requestId, allow })}
             />

@@ -52,6 +52,13 @@ import { useRecentSessionsSource } from '@/modules/command-palette/hooks/useRece
 import { useGitActions } from '@/modules/command-palette/hooks/useGitActions';
 import ComputerChip from '@/modules/hub/ComputerChip';
 import { QUICK_ASK_EVENT, setPendingQuickAsk } from '@/modules/command-palette/quickAsk';
+import {
+  hasActiveChatSnapshotReceiver,
+  setPendingWindowSnapshot,
+  takePendingWindowSnapshot,
+  WINDOW_SNAPSHOT_EVENT,
+  type WindowSnapshotPayload,
+} from '@/modules/command-palette/windowSnapshot';
 import { resolveQuickAskProject, useQuickAskProjectId } from '@/shared/quickAskTarget';
 
 type Page = 'actions' | 'files' | 'sessions' | 'commits' | 'branches';
@@ -271,6 +278,38 @@ function CommandPalette({
     }
     return () => window.removeEventListener(QUICK_ASK_EVENT, handleQuickAsk);
   }, [triggerPaletteVoice, voiceStop]);
+
+  // naru (T1 SnapShots): if a window capture arrives while no chat view is open
+  // (e.g. Flow/Home), route to the most recent local project (or quick-ask project)
+  // in a new chat so ChatInterface attaches the image on mount.
+  React.useEffect(() => {
+    const routeSnapshot = (payload: WindowSnapshotPayload | null | undefined) => {
+      if (!payload || hasActiveChatSnapshotReceiver()) return;
+      const fallback = selectedProject
+        || (() => {
+          const local = projects.filter((p) => !p.computerId);
+          const pool = local.length > 0 ? local : projects;
+          let latest: Project | null = null;
+          for (const p of pool) {
+            if (!latest || projectActivity(p) > projectActivity(latest)) latest = p;
+          }
+          return latest;
+        })()
+        || quickProject;
+      if (!fallback) return;
+      setPendingWindowSnapshot(payload);
+      onStartNewChat(fallback);
+    };
+    const handleSnapshot = (event: Event) => {
+      routeSnapshot((event as CustomEvent<WindowSnapshotPayload | null>).detail);
+    };
+    window.addEventListener(WINDOW_SNAPSHOT_EVENT, handleSnapshot);
+    if (!hasActiveChatSnapshotReceiver()) {
+      const pending = takePendingWindowSnapshot();
+      if (pending) routeSnapshot(pending);
+    }
+    return () => window.removeEventListener(WINDOW_SNAPSHOT_EVENT, handleSnapshot);
+  }, [selectedProject, projects, quickProject, onStartNewChat]);
 
   React.useEffect(() => {
     if (!open || !pendingVoiceStartRef.current) return;

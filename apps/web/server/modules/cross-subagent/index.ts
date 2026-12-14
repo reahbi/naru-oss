@@ -7,6 +7,7 @@ export {
   watchSubagentRuns,
   REPORT_MARK,
   stopSubagentRun,
+  deleteSubagentBranch,
 } from './cross-subagent.service.js';
 export type { CrossSubagentDeps, SubagentNotice, SubagentWork } from './cross-subagent.service.js';
 export {

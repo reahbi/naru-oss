@@ -1,6 +1,6 @@
 import { createContext, memo, useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CircleAlert, CircleCheck, CircleDashed, CornerUpLeft, Loader2, Share2, X } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleDashed, CornerUpLeft, GitBranch, Loader2, Share2, Trash2, X } from 'lucide-react';
 
 import { api } from '@/shared/api';
 import type { CrossAgentRun, LLMProvider, SubagentReportItem } from '@/shared/types';
@@ -80,11 +80,17 @@ export function useCrossAgents(sessionId: string | null) {
     void load();
   }, [sessionId, load]);
 
+  const deleteBranch = useCallback(async (runId: string) => {
+    if (!sessionId) return;
+    await api.deleteCrossAgentBranch(sessionId, runId).catch(() => null);
+    void load();
+  }, [sessionId, load]);
+
   const now = Date.now();
   const visible = runs.filter((run) => run.status === 'running'
     || !run.finishedAt
     || now - Date.parse(run.finishedAt) < FINISHED_SHOWN_MS);
-  return { runs: visible, parentSessionId, stop };
+  return { runs: visible, parentSessionId, stop, deleteBranch };
 }
 
 function RunStatusIcon({ run }: { run: CrossAgentRun }) {
@@ -129,9 +135,10 @@ function ApprovalRow({ request, onAnswer }: { request: { requestId: string; tool
   );
 }
 
-const CrossAgentCard = memo(({ run, now, onOpenChat, onStop, onAnswer }: CardProps) => {
+const CrossAgentCard = memo(({ run, now, onOpenChat, onStop, onDeleteBranch, onAnswer }: CardProps & { onDeleteBranch?: (runId: string) => void }) => {
   const { t } = useTranslation('chat');
   const [open, setOpen] = useState(false);
+  const [deletingBranch, setDeletingBranch] = useState(false);
   const started = Date.parse(run.startedAt);
   const ended = run.finishedAt ? Date.parse(run.finishedAt) : now;
   const elapsed = Number.isFinite(started) ? Math.max(0, ended - started) : undefined;
@@ -168,10 +175,20 @@ const CrossAgentCard = memo(({ run, now, onOpenChat, onStop, onAnswer }: CardPro
           <span className="flex-shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">{formatRailElapsed(elapsed)}</span>
         )}
       </div>
-      <div className="mt-0.5 flex min-w-0 items-center gap-1 pl-5 text-[11px] text-muted-foreground">
+      <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1 pl-5 text-[11px] text-muted-foreground">
         <LLMProviderLogo provider={run.provider as LLMProvider} className="h-3 w-3 flex-shrink-0" />
         <span className="truncate">{badgeOf(run)}</span>
         <span className="flex-shrink-0">· {statusText}{run.reported && run.status !== 'running' ? ` · ${t('crossAgent.reported')}` : ''}</span>
+        {run.worktreeBranch && (
+          <span
+            data-naru="cross-agent-branch"
+            className="inline-flex max-w-full items-center gap-0.5 truncate rounded bg-muted px-1.5 py-px font-mono text-[10px] text-foreground/80"
+            title={run.worktreeDiffStat || run.worktreeBranch}
+          >
+            <GitBranch className="h-2.5 w-2.5 flex-shrink-0" aria-hidden />
+            <span className="truncate">{run.worktreeBranch}</span>
+          </span>
+        )}
       </div>
       {line && !open && (
         <p className={cn('mt-0.5 truncate pl-5 text-[11px] text-foreground/80', step && 'font-mono')} title={line}>{line}</p>
@@ -218,6 +235,22 @@ const CrossAgentCard = memo(({ run, now, onOpenChat, onStop, onAnswer }: CardPro
                 {t('crossAgent.stop')}
               </button>
             )}
+            {run.status !== 'running' && run.worktreeBranch && onDeleteBranch && (
+              <button
+                type="button"
+                disabled={deletingBranch}
+                data-naru="cross-agent-delete-branch"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setDeletingBranch(true);
+                  void Promise.resolve(onDeleteBranch(run.id)).finally(() => setDeletingBranch(false));
+                }}
+                className="inline-flex items-center gap-1 rounded border border-border/70 bg-background px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-red-600 disabled:opacity-50"
+              >
+                <Trash2 className="h-2.5 w-2.5" aria-hidden />
+                {t('crossAgent.deleteBranch', { defaultValue: 'Delete branch' })}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -227,10 +260,11 @@ const CrossAgentCard = memo(({ run, now, onOpenChat, onStop, onAnswer }: CardPro
 CrossAgentCard.displayName = 'CrossAgentCard';
 
 /** The "다른 AI에게 맡긴 일" section of the agent rail. */
-export function CrossAgentSection({ runs, onOpenChat, onStop, onAnswer, withHeading }: {
+export function CrossAgentSection({ runs, onOpenChat, onStop, onDeleteBranch, onAnswer, withHeading }: {
   runs: CrossAgentRun[];
   onOpenChat: (sessionId: string) => void;
   onStop: (runId: string) => void;
+  onDeleteBranch?: (runId: string) => void;
   onAnswer?: (requestId: string, allow: boolean) => void;
   withHeading: boolean;
 }) {
@@ -251,7 +285,7 @@ export function CrossAgentSection({ runs, onOpenChat, onStop, onAnswer, withHead
         </h3>
       )}
       {runs.map((run) => (
-        <CrossAgentCard key={run.id} run={run} now={now} onOpenChat={onOpenChat} onStop={onStop} onAnswer={onAnswer} />
+        <CrossAgentCard key={run.id} run={run} now={now} onOpenChat={onOpenChat} onStop={onStop} onDeleteBranch={onDeleteBranch} onAnswer={onAnswer} />
       ))}
     </section>
   );

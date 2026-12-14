@@ -7,6 +7,7 @@ import { authenticatedFetch } from '@/shared/api';
 import { cn } from '@/shared/utils';
 import { BrowserLiveViewer, controlLabel, LiveStage, useBrowserLive } from '@/modules/browser-live';
 import DesktopBrowserPane from '@/modules/side-view/DesktopBrowserPane';
+import PhoneScreenPane from '@/modules/side-view/PhoneScreenPane';
 import { browserPaneBridge } from '@/modules/side-view/desktopBrowser';
 import { SHORTCUT_LABEL } from '@/modules/side-view/useSideView';
 import {
@@ -119,6 +120,7 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
   // naru Chrome tabs in the desktop app are leftovers (Claude now works in the real pane): only Aside work takes over.
   const streamedWork = Boolean(targetRow && !targetRow.closed && targetRow.owner !== 'user' && (!bridge || targetRow.browser !== 'chrome'));
   const [real, setReal] = useState(() => Boolean(bridge) && !streamedWork);
+  const [phoneMode, setPhoneMode] = useState(false);
   const seenTarget = useRef(target);
   // Claude started working in the real pane: show it, whatever the switcher showed.
   useEffect(() => bridge?.onState((state) => {
@@ -142,38 +144,62 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
       onClose={close}
     />
   );
-  const showSwitcher = bridge ? browsers.length > 0 : browsers.length > 1 && Boolean(targetRow);
-  const switcher = showSwitcher ? (
+  const switcher = (
     <div className="inline-flex shrink-0 rounded-md bg-muted p-0.5 text-[11px]" data-naru="side-view-source">
-      {bridge && (
+      {bridge ? (
         <button
           type="button"
-          className={cn('rounded px-2 py-0.5', real ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground')}
-          onClick={() => setReal(true)}
+          className={cn('rounded px-2 py-0.5', !phoneMode && real ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+          onClick={() => { setPhoneMode(false); setReal(true); }}
           data-naru="side-view-source-real"
         >
           {t('naruSideView.browser')}
         </button>
-      )}
+      ) : browsers.length === 0 ? (
+        <button
+          type="button"
+          className={cn('rounded px-2 py-0.5', !phoneMode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+          onClick={() => setPhoneMode(false)}
+          data-naru="side-view-source-browser"
+        >
+          {t('naruSideView.browser')}
+        </button>
+      ) : null}
       {browsers.map((browser) => (
         <button
           key={browser}
           type="button"
-          className={cn('rounded px-2 py-0.5', !real && targetRow?.browser === browser ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground')}
+          className={cn('rounded px-2 py-0.5', !phoneMode && !real && targetRow?.browser === browser ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
           onClick={() => {
             const newest = entry.tabs.find((tab) => tab.browser === browser && !tab.closed);
             if (newest) pickTab(sessionId, newest.id);
+            setPhoneMode(false);
             setReal(false);
           }}
         >
           {sourceLabel(browser, Boolean(bridge), t)}
         </button>
       ))}
+      <button
+        type="button"
+        className={cn('rounded px-2 py-0.5', phoneMode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+        onClick={() => setPhoneMode((v) => !v)}
+        data-naru="side-view-source-phone"
+      >
+        {t('naruSideView.phone.tab', { defaultValue: 'Phone' })}
+      </button>
     </div>
-  ) : null;
+  );
 
   let body: ReactNode;
-  if (bridge && (real || !target)) {
+  if (phoneMode) {
+    body = (
+      <PhoneScreenPane
+        switcher={switcher}
+        panelTools={<PanelTools wide={wide} onWide={toggleWide} onClose={close} />}
+      />
+    );
+  } else if (bridge && (real || !target)) {
     body = (
       <DesktopBrowserPane
         bridge={bridge}
@@ -192,6 +218,7 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
         sessionId={sessionId}
         computerName={computerName}
         tools={tools}
+        switcher={switcher}
         onCancel={target ? () => setStarting(false) : null}
         onOpened={() => {
           setStarting(false);
@@ -284,10 +311,11 @@ function Header({ children, tools }: { children: ReactNode; tools: ReactNode }) 
  * button turns it on and installs it; then an address opens a tab this conversation
  * owns, which Claude can read.
  */
-function BrowserStart({ sessionId, computerName, tools, onCancel, onOpened }: {
+function BrowserStart({ sessionId, computerName, tools, switcher, onCancel, onOpened }: {
   sessionId: string;
   computerName: string | null;
   tools: ReactNode;
+  switcher: ReactNode;
   onCancel: (() => void) | null;
   onOpened: () => void;
 }) {
@@ -333,6 +361,7 @@ function BrowserStart({ sessionId, computerName, tools, onCancel, onOpened }: {
     <div className="flex min-h-0 flex-1 flex-col" data-naru="side-view-start">
       <Header tools={tools}>
         <span className="text-sm font-medium">{t('naruSideView.browser')}</span>
+        {switcher}
         {onCancel && (
           <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={onCancel}>{t('naruSideView.backToLive')}</Button>
         )}

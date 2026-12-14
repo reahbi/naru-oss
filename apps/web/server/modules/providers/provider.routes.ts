@@ -1181,6 +1181,63 @@ router.post(
   }),
 );
 
+router.delete(
+  '/sessions/:sessionId/cross-agents/:runId/branch',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const runId = String(req.params.runId ?? '');
+    if (!/^xa_[0-9a-f]{8,16}$/.test(runId)) {
+      throw new AppError('Invalid sub-agent id.', { code: 'INVALID_SUBAGENT_ID', statusCode: 400 });
+    }
+    const { deleteSubagentBranch } = await import('@/modules/cross-subagent/index.js');
+    const result = await deleteSubagentBranch(sessionId, runId);
+    if (!result.ok) {
+      throw new AppError(result.error || 'Could not delete branch.', { code: 'SUBAGENT_BRANCH_DELETE_FAILED', statusCode: 400 });
+    }
+    res.json(createApiSuccessResponse({ deleted: true }));
+  }),
+);
+
+// naru (T7-3): `[잠깐 묻기]` ephemeral side chat (28K context snapshot, hidden from sidebar).
+router.post(
+  '/sessions/:sessionId/side-chat/ask',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const userId = (req as Request & { user?: { id?: number } }).user?.id;
+    if (!userId) {
+      throw new AppError('Authentication required.', { code: 'UNAUTHORIZED', statusCode: 401 });
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const question = typeof body.question === 'string' ? body.question : '';
+    const sideSessionId = typeof body.sideSessionId === 'string' && body.sideSessionId.trim() ? body.sideSessionId.trim() : null;
+    const { askSideChatQuestion } = await import('@/modules/providers/services/side-chat.service.js');
+    const result = await askSideChatQuestion({ parentSessionId: sessionId, sideSessionId, userId, question });
+    res.json(createApiSuccessResponse(result));
+  }),
+);
+
+router.post(
+  '/sessions/:sessionId/side-chat/:sideSessionId/promote',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const sideSessionId = parseSessionId(req.params.sideSessionId);
+    const { promoteSideChat } = await import('@/modules/providers/services/side-chat.service.js');
+    const result = await promoteSideChat(sessionId, sideSessionId);
+    res.json(createApiSuccessResponse(result));
+  }),
+);
+
+router.delete(
+  '/sessions/:sessionId/side-chat/:sideSessionId',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const sideSessionId = parseSessionId(req.params.sideSessionId);
+    const { closeSideChat } = await import('@/modules/providers/services/side-chat.service.js');
+    const result = await closeSideChat(sessionId, sideSessionId);
+    res.json(createApiSuccessResponse(result));
+  }),
+);
+
 router.get('/search/sessions', asyncHandler(async (req: Request, res: Response) => {
   const query = parseSessionSearchQuery(req.query.q);
   const limit = parseSessionSearchLimit(req.query.limit);

@@ -1,5 +1,20 @@
 import express from 'express';
 
+import { sessionsDb } from '@/modules/database/index.js';
+import {
+  bootAvdEmulator,
+  capturePhoneFrame,
+  isPhoneScreenEnabled,
+  listAndroidDevices,
+  pressPhoneButton,
+  rotatePhone,
+  setPhoneScreenEnabled,
+  stopAvdEmulator,
+  swipePhone,
+  tapPhone,
+  typePhoneText,
+} from './android-device.service.js';
+import { pageCommentsDb, type PageCommentStatus } from './page-comments.db.js';
 import { browserReadiness, lastScene, navigateBrowserTab, openBrowserTab, prepareBrowser, readSideView, readSideViewChecked, writeSideView } from './side-view.service.js';
 
 /**
@@ -102,6 +117,164 @@ export function createSideViewRouter(): express.Router {
     const follow = body.follow !== false;
     writeSideView(request.params.sessionId, { open: body.open, width, tab, follow });
     response.json(readSideView(request.params.sessionId));
+  });
+
+  // naru (T3c): persistent page comments anchored per project URL.
+  router.get('/sessions/:sessionId/comments', (request, response) => {
+    const session = sessionsDb.getSessionById(request.params.sessionId);
+    if (!session?.project_path) {
+      response.json({ data: [] });
+      return;
+    }
+    const url = typeof request.query.url === 'string' && request.query.url.trim() ? request.query.url.trim() : null;
+    const rawStatus = typeof request.query.status === 'string' ? request.query.status : 'all';
+    const status = rawStatus === 'open' || rawStatus === 'resolved' ? rawStatus : 'all';
+    response.json({ data: pageCommentsDb.list({ projectPath: session.project_path, url, status }) });
+  });
+
+  router.post('/sessions/:sessionId/comments', (request, response) => {
+    const session = sessionsDb.getSessionById(request.params.sessionId);
+    if (!session?.project_path) {
+      response.status(404).json({ error: 'Session project not found' });
+      return;
+    }
+    const body = (request.body && typeof request.body === 'object' ? request.body : {}) as Record<string, unknown>;
+    const url = typeof body.url === 'string' ? body.url.trim() : '';
+    const note = typeof body.note === 'string' ? body.note.trim() : '';
+    if (!url || !note) {
+      response.status(400).json({ error: 'url and note are required' });
+      return;
+    }
+    const created = pageCommentsDb.create({
+      projectPath: session.project_path,
+      sessionId: request.params.sessionId,
+      url,
+      selector: typeof body.selector === 'string' ? body.selector : null,
+      xPct: typeof body.xPct === 'number' ? body.xPct : null,
+      yPct: typeof body.yPct === 'number' ? body.yPct : null,
+      note,
+    });
+    response.status(201).json({ data: created });
+  });
+
+  router.patch('/sessions/:sessionId/comments/:commentId', (request, response) => {
+    const session = sessionsDb.getSessionById(request.params.sessionId);
+    const existing = pageCommentsDb.get(request.params.commentId);
+    if (!session?.project_path || !existing || existing.project_path !== session.project_path) {
+      response.status(404).json({ error: 'Comment not found' });
+      return;
+    }
+    const body = (request.body && typeof request.body === 'object' ? request.body : {}) as Record<string, unknown>;
+    const updated = pageCommentsDb.update(existing.id, {
+      ...(typeof body.note === 'string' ? { note: body.note } : {}),
+      ...(body.reply === null || typeof body.reply === 'string' ? { reply: body.reply as string | null } : {}),
+      ...(body.status === 'open' || body.status === 'resolved' ? { status: body.status as PageCommentStatus } : {}),
+    });
+    response.json({ data: updated });
+  });
+
+  router.delete('/sessions/:sessionId/comments/:commentId', (request, response) => {
+    const session = sessionsDb.getSessionById(request.params.sessionId);
+    const existing = pageCommentsDb.get(request.params.commentId);
+    if (!session?.project_path || !existing || existing.project_path !== session.project_path) {
+      response.status(404).json({ error: 'Comment not found' });
+      return;
+    }
+    pageCommentsDb.remove(existing.id);
+    response.json({ deleted: true });
+  });
+
+  // naru (T6): Android phone / AVD emulator screen streaming & control routes.
+  router.get('/phone/status', async (_request, response) => {
+    try {
+      const enabled = isPhoneScreenEnabled();
+      if (!enabled) {
+        response.json({ enabled: false, adbAvailable: true, emulatorAvailable: false, devices: [] });
+        return;
+      }
+      const list = await listAndroidDevices();
+      response.json({ enabled: true, ...list });
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+
+  router.put('/phone/enabled', (request, response) => {
+    const body = (request.body && typeof request.body === 'object' ? request.body : {}) as Record<string, unknown>;
+    const enabled = setPhoneScreenEnabled(Boolean(body.enabled));
+    response.json({ enabled });
+  });
+
+  router.post('/phone/avd/boot', (request, response) => {
+    if (!isPhoneScreenEnabled()) {
+      response.status(403).json({ error: 'Phone screen is turned off' });
+      return;
+    }
+    const body = (request.body && typeof request.body === 'object' ? request.body : {}) as Record<string, unknown>;
+    const result = bootAvdEmulator(String(body.avdName ?? ''));
+    if (!result.ok) {
+      response.status(400).json({ error: result.error });
+      return;
+    }
+    response.json({ booted: true });
+  });
+
+  router.post('/phone/avd/stop', async (request, response) => {
+    if (!isPhoneScreenEnabled()) {
+      response.status(403).json({ error: 'Phone screen is turned off' });
+      return;
+    }
+    try {
+      const body = (request.body && typeof request.body === 'object' ? request.body : {}) as Record<string, unknown>;
+      await stopAvdEmulator(String(body.serial ?? ''));
+      response.json({ stopped: true });
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+
+  router.get('/phone/:serial/frame', async (request, response) => {
+    if (!isPhoneScreenEnabled()) {
+      response.status(403).json({ error: 'Phone screen is turned off' });
+      return;
+    }
+    try {
+      const frame = await capturePhoneFrame(request.params.serial);
+      response.setHeader('Content-Type', frame.mimeType);
+      response.setHeader('Cache-Control', 'no-store');
+      response.send(frame.buffer);
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+
+  router.post('/phone/:serial/input', async (request, response) => {
+    if (!isPhoneScreenEnabled()) {
+      response.status(403).json({ error: 'Phone screen is turned off' });
+      return;
+    }
+    try {
+      const serial = request.params.serial;
+      const body = (request.body && typeof request.body === 'object' ? request.body : {}) as Record<string, unknown>;
+      const kind = String(body.kind ?? '');
+      if (kind === 'tap') {
+        await tapPhone(serial, Number(body.x), Number(body.y));
+      } else if (kind === 'swipe') {
+        await swipePhone(serial, Number(body.x1), Number(body.y1), Number(body.x2), Number(body.y2), Number(body.durationMs) || 260);
+      } else if (kind === 'button') {
+        await pressPhoneButton(serial, String(body.button ?? ''));
+      } else if (kind === 'type') {
+        await typePhoneText(serial, String(body.text ?? ''));
+      } else if (kind === 'rotate') {
+        await rotatePhone(serial, body.orientation === 'landscape' ? 'landscape' : 'portrait');
+      } else {
+        response.status(400).json({ error: 'Unknown input kind' });
+        return;
+      }
+      response.json({ ok: true });
+    } catch (error) {
+      fail(response, error);
+    }
   });
 
   return router;

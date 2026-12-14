@@ -300,7 +300,10 @@
       "noMatch": "No folder matches the path above.",
       "sessions_one": "{{count}} session",
       "sessions_other": "{{count}} sessions",
-      "help": "Pick one to add it, with its earlier chats."
+      "help": "Pick one to add it, with its earlier chats.",
+      "recommended": "Recommended",
+      "selectRecommended": "Select {{count}} recommended",
+      "addSelected": "Add {{count}} selected"
     }
   },
   "notifications": {

@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { Menu, WebContentsView, clipboard, session, shell } from 'electron';
 
 import { PaneCdpLink } from './browser-pane-cdp.js';
-import { memoOnTabs, runMemoMode, stopMemoMode } from './browser-pane-memo.js';
+import { captureMaskedPage, memoOnTabs, restoreTabPins, runMemoMode, stopMemoMode } from './browser-pane-memo.js';
 import { loopbackRedirectPort, startBrowserTunnel, startPortForward } from './browser-tunnel.js';
 import { memoUiStrings, tr } from './strings.js';
 
@@ -99,7 +99,7 @@ export class BrowserPanes {
     const key = this.paneKey(hostId, sessionId);
     let pane = this.panes.get(key);
     if (!pane) {
-      pane = { key, hostId, sessionId, target, local, tunnelPath: path, tabs: [], activeId: null, rect: null, viewport: 'desktop', lastShownAt: Date.now(), hostContents, memo: { on: false, count: 0, end: null } };
+      pane = { key, hostId, sessionId, target, local, tunnelPath: path, tabs: [], activeId: null, rect: null, viewport: 'desktop', lastShownAt: Date.now(), hostContents, memo: { on: false, mode: null, count: 0, end: null } };
       this.panes.set(key, pane);
     }
     pane.hostContents = hostContents;
@@ -371,19 +371,27 @@ export class BrowserPanes {
     this.layout();
   }
 
-  /** [메모]: point at the page and write a note; each saved one goes to the page (§15.4). */
-  annotate(hostId, sessionId, on) {
+  /** [메모 / 가져오기]: point at the page (annotate or grab); each saved one goes to the page (§15.4, T3). */
+  annotate(hostId, sessionId, onOrMode) {
     const pane = this.pane(hostId, sessionId);
     const tab = this.activeTab(pane);
-    if (!on || !tab?.view || tab.error) {
+    const wantMode = onOrMode === 'grab' ? 'grab' : onOrMode === 'annotate' || onOrMode === true ? 'annotate' : null;
+    if (!wantMode || !tab?.view || tab.error) {
       this.endMemo(pane);
       return false;
     }
-    if (pane.memo.on) return true;
     const contents = tab.view.webContents;
+    if (pane.memo.on && pane.memo.contents === contents) {
+      pane.memo.mode = wantMode;
+      void memoOnTabs([tab], `window.__naruMemo.setMode(${JSON.stringify(wantMode)})`);
+      this.push(pane);
+      contents.focus();
+      return true;
+    }
     let end;
     const stopped = new Promise((resolve) => { end = () => resolve(null); });
     pane.memo.on = true;
+    pane.memo.mode = wantMode;
     pane.memo.end = end;
     pane.memo.contents = contents;
     this.push(pane);
@@ -391,9 +399,18 @@ export class BrowserPanes {
     void runMemoMode({
       contents,
       firstNumber: pane.memo.count + 1,
+      mode: wantMode,
       stopped,
       strings: memoUiStrings(this.deps.language?.() ?? 'en'),
       isOn: () => pane.memo.on && pane.memo.end === end,
+      onModeChange: (nextMode) => {
+        if (nextMode === 'draw') {
+          this.command(pane, 'draw-mode');
+        } else if (nextMode === 'annotate' || nextMode === 'grab') {
+          pane.memo.mode = nextMode;
+          this.push(pane);
+        }
+      },
       onMemo: (memo) => {
         pane.memo.count = Math.max(pane.memo.count, memo.number);
         this.command(pane, 'memo', { memo });
@@ -401,10 +418,18 @@ export class BrowserPanes {
     }).catch((error) => console.warn('[naru] memo mode', error?.message || error)).finally(() => {
       if (pane.memo.end !== end) return;
       pane.memo.on = false;
+      pane.memo.mode = null;
       pane.memo.end = null;
       this.push(pane);
     });
     return true;
+  }
+
+  /** Restores persistent page comment pins on the active tab (T3c). */
+  async restorePins(hostId, sessionId, pins) {
+    const tab = this.activeTab(this.pane(hostId, sessionId));
+    if (!tab?.view) return 0;
+    return restoreTabPins(tab.view.webContents, pins);
   }
 
   /** The batch went with a message: pins off every tab, numbering from 1 again (§15.4). */
@@ -429,6 +454,7 @@ export class BrowserPanes {
     if (!pane.memo?.on) return;
     const { end, contents } = pane.memo;
     pane.memo.on = false;
+    pane.memo.mode = null;
     pane.memo.end = null;
     end?.();
     void stopMemoMode(contents);
@@ -461,10 +487,12 @@ export class BrowserPanes {
     tab?.view?.webContents.focus();
   }
 
-  /** A still of the shown tab, for the page to put in its place while a naru menu covers it. */
+  /** A still of the shown tab, with password inputs masked (for menus and Draw mode). */
   async capture(hostId, sessionId) {
     const tab = this.activeTab(this.pane(hostId, sessionId));
     if (!tab?.view || tab.view.webContents.isDestroyed()) return null;
+    const masked = await captureMaskedPage(tab.view.webContents);
+    if (masked) return masked;
     try {
       const image = await tab.view.webContents.capturePage();
       return image.isEmpty() ? null : image.toDataURL();
@@ -539,6 +567,7 @@ export class BrowserPanes {
       /** Claude acted in this pane in the last few seconds. */
       agent: Boolean(pane.link?.agentActive),
       memo: Boolean(pane.memo?.on),
+      memoMode: pane.memo?.on ? (pane.memo.mode || 'annotate') : null,
       memoCount: pane.memo?.count ?? 0,
       tabs: pane.tabs.map((tab) => {
         const contents = tab.view && !tab.view.webContents.isDestroyed() ? tab.view.webContents : null;

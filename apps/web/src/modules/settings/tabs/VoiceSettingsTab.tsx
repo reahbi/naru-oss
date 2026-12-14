@@ -9,6 +9,8 @@ import { useUiPreferences, useSetUiPreference } from '@/shared/context/UiPrefere
 import { useVoiceConfig } from '@/modules/settings/hooks/useVoiceConfig';
 import { Badge } from '@/shared/ui';
 import { DictationSetupCard } from '@/modules/dictation-setup';
+import DictationWordsSection from '@/modules/settings/tabs/DictationWordsSection';
+import VoiceModelPickerSection from '@/modules/settings/tabs/VoiceModelPickerSection';
 
 const inputClass =
   'w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring';
@@ -93,6 +95,12 @@ export default function VoiceSettingsTab() {
       <SettingsSection title={t('dictationSetup.title')} description={t('dictationSetup.description')}>
         <DictationSetupCard />
       </SettingsSection>
+
+      {/* naru (T2-2): concise OS-specific 3-model speech recognition picker. */}
+      <VoiceModelPickerSection />
+
+      {/* naru (T2-1): rule-based filler removal & custom vocabulary for composer dictation. */}
+      <DictationWordsSection />
 
       {voiceEnabled && (
         <SettingsSection title={t('voiceSettings.backendTitle')} description={t('voiceSettings.backendDescription')}>

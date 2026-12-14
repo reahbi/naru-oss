@@ -74,6 +74,37 @@
       "supertonic": "A light model (about 99M parameters). Runs fast on the CPU with no graphics card and reads 31 languages, Korean included. Model license: OpenRAIL-M.",
       "melo": "Korean only. Reads in real time on the CPU. MIT license.",
       "hub": "With several computers joined, the others borrow the hub Mac's voice."
+    },
+    "models": {
+      "title": "Speech recognition model",
+      "description": "Three recommended choices tuned for this computer (best quality, lightweight, or cloud).",
+      "noDownload": "No download",
+      "installed": "Ready",
+      "active": "Selected",
+      "select": "Use this",
+      "delete": "Delete downloaded model",
+      "sharedNotice": "This computer's voice model is shared by connected devices using this voice server.",
+      "tier": {
+        "quality": "Best quality",
+        "light": "Light · Fast",
+        "cloud": "Cloud"
+      }
+    },
+    "dictationWords": {
+      "title": "Words & cleanup",
+      "description": "Cleans up composer dictation automatically with zero AI cost. Does not affect phone or voice secretary.",
+      "removeFillers": "Remove hesitation fillers",
+      "removeFillersDesc": "Drops leading \"um\", \"uh\" when followed by speech, keeping normal words intact.",
+      "projectHint": "Use project name as hint",
+      "projectHintDesc": "Joins spaced words that match the open project name.",
+      "vocabularyTitle": "Custom vocabulary",
+      "vocabularyDesc": "Spell technical or project terms the way you want, and optionally map common mishearings.",
+      "termPlaceholder": "Spelling (e.g. worktree)",
+      "heardAsPlaceholder": "Heard as (optional, e.g. worker tree)",
+      "add": "Add",
+      "remove": "Remove term",
+      "testLabel": "Try a sample line",
+      "testPlaceholder": "e.g. um open the worker tree settings"
     }
   },
   "quickSettings": {
@@ -1237,6 +1268,7 @@
         "wheelWith": "{{key}} + mouse wheel",
         "quickAsk": "Quick ask from any app",
         "quickVoiceAsk": "Voice quick ask from any app",
+        "quickSnapshot": "Capture active window to chat",
         "computers": "Switch computer",
         "desktopOnly": "Desktop app"
       }
@@ -1437,6 +1469,8 @@
   },
   "chatSettings": {
     "displayTitle": "Display & input",
+    "showPromptHints": "Next-prompt hints",
+    "showPromptHintsHint": "Show a suggested follow-up in an empty composer. Press → or click to fill it.",
     "showThinkingHint": "Show what Claude thought before answering.",
     "showRawParametersHint": "Show the raw input each tool call was given."
   },

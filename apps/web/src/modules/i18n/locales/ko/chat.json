@@ -174,7 +174,11 @@
       "interrupt": "지금"
     },
     "uploading": "올리는 중… {{percent}}%",
-    "shrinkImages": "큰 이미지는 줄여서 보내기"
+    "shrinkImages": "큰 이미지는 줄여서 보내기",
+    "acceptPromptHint": "→ 키를 누르거나 클릭해 채우기",
+    "promptHintPlan": "이 계획대로 진행해 줘",
+    "promptHintFixError": "실패한 원인 확인하고 고쳐 줘",
+    "promptHintCommit": "변경 사항 확인하고 커밋해 줘"
   },
   "composer": {
     "reasoning": "추론",
@@ -410,7 +414,8 @@
       "weekdays": "평일 {{time}}",
       "everyHours": "{{hours}}시간마다",
       "everyMinutes": "{{minutes}}분마다",
-      "weekly": "매주 {{day}} {{time}}"
+      "weekly": "매주 {{day}} {{time}}",
+      "cron": "직접 주기 {{expression}}"
     },
     "by": {
       "claude": "Claude",
@@ -464,6 +469,21 @@
     "edit": "고치기",
     "new": "새 일정",
     "runsLeft": "{{done}}/{{max}}회",
+    "freshBadge": "새 대화",
+    "worktreeBadge": "워크트리",
+    "runNow": "지금 실행",
+    "runNowStarted": "지금 실행을 시작했어요.",
+    "runNowBusy": "대화가 작업 중이라 지금은 실행할 수 없어요.",
+    "runNowFailed": "지금 실행하지 못했어요.",
+    "history": "실행 이력",
+    "historyEmpty": "아직 실행 기록이 없어요.",
+    "openRunSession": "열기",
+    "runStatus": {
+      "running": "실행 중",
+      "succeeded": "완료",
+      "failed": "실패",
+      "missed": "못 보냄"
+    },
     "form": {
       "newTitle": "새 일정",
       "editTitle": "일정 고치기",
@@ -497,7 +517,29 @@
       "create": "일정 만들기",
       "save": "저장",
       "saveFailed": "저장하지 못했어요. 입력을 확인해 주세요.",
-      "noProjects": "연결된 프로젝트가 없어요."
+      "noProjects": "연결된 프로젝트가 없어요.",
+      "cron": "직접 주기(cron)",
+      "templates": "빠른 템플릿",
+      "tplMorningBrief": "아침 브리핑",
+      "tplMorningBriefName": "아침 뉴스·할 일 정리",
+      "tplMorningBriefContent": "오늘 챙겨야 할 핵심 소식과 남은 할 일을 5줄 이내로 정리해 줘.",
+      "tplWeekdaySummary": "평일 출근 요약",
+      "tplWeekdaySummaryName": "평일 아침 점검",
+      "tplWeekdaySummaryContent": "어제 이후 바뀐 내용과 내가 먼저 봐야 할 항목을 요약해 줘.",
+      "tplMwfReview": "월·수·금 점검",
+      "tplMwfReviewName": "주간 프로젝트 점검",
+      "tplMwfReviewContent": "최근 진행 상황을 훑어보고 다음 우선순위 3가지를 정리해 줘.",
+      "tplIsolatedCheck": "격리 코드 점검",
+      "tplIsolatedCheckName": "매일 테스트·상태 점검",
+      "tplIsolatedCheckContent": "테스트를 돌려보고 경고나 실패 항목이 있으면 정리해 줘.",
+      "freshSession": "매번 새 대화로 시작",
+      "freshSessionHint": "이전 실행 대화는 자동 보관해서 사이드바가 지저분해지지 않아요.",
+      "worktree": "워크트리에서 격리 실행",
+      "worktreeHint": "메인 작업 폴더를 건드리지 않고 브랜치에 결과를 남겨요.",
+      "advancedCron": "고급 · 직접 주기(cron)",
+      "useCron": "적용",
+      "cronHelp": "현지 시각 기준 5칸: 분 시 일 월 요일",
+      "cronInvalid": "5칸 cron 형식을 확인해 주세요."
     }
   },
   "misc": {
@@ -901,6 +943,59 @@
       "startServerPromptDefault": "이 프로젝트의 테스트 서버를 켜고 옆 화면 브라우저에 열어 줘.",
       "startServerPromptTail": "이미 켜져 있으면 다시 켜지 말고 그 주소를 열어 줘. 네 대답이 끝나도 서버는 계속 켜져 있게 띄워 줘. 다 되면 무엇을 어느 주소로 열었는지 짧게 알려 주고, 켤 서버가 없는 프로젝트면 그렇다고 말해 줘."
     },
+    "design": {
+      "groupAria": "디자인 모드",
+      "grab": "가져오기",
+      "grabTitle": "요소를 클릭해 바로 대화에 첨부 (G)",
+      "draw": "그리기",
+      "drawTitle": "화면 위에 펜·화살표·글자로 표시하기 (D)"
+    },
+    "draw": {
+      "pen": "펜",
+      "arrow": "화살표",
+      "rect": "사각형",
+      "text": "글자",
+      "textPlaceholder": "설명 입력…",
+      "thin": "얇게",
+      "thick": "굵게",
+      "undo": "되돌리기",
+      "clear": "지우기",
+      "copy": "복사",
+      "attach": "입력창에 첨부",
+      "close": "완료"
+    },
+    "comments": {
+      "toggleTitle": "이 페이지 고정 메모",
+      "heading": "페이지 고정 메모",
+      "empty": "아직 이 페이지에 저장된 메모가 없어요. 메모 모드로 남기면 새로고침 후에도 핀이 유지돼요.",
+      "resolve": "해결",
+      "reopen": "다시 열기",
+      "delete": "삭제",
+      "unsentCloseWarning": "이 탭에 아직 보내지 않은 메모가 {{count}}개 있어요.",
+      "keepOpen": "취소",
+      "closeAnyway": "그래도 닫기"
+    },
+    "phone": {
+      "tab": "폰 화면",
+      "title": "폰 화면",
+      "enableTitle": "폰 화면을 켜면 안드로이드 실기와 에뮬레이터를 여기서 바로 보고 조작할 수 있어요.",
+      "enableDesc": "USB·Wi-Fi로 연결한 실제 폰과 AVD 에뮬레이터를 모두 지원해요. 켜기 전에는 AI 폰 도구가 꺼져 있어요.",
+      "enableBtn": "폰 화면 켜기",
+      "selectDevice": "안드로이드 기기 선택",
+      "noDevices": "연결된 기기가 없어요",
+      "bootAvd": "켜기",
+      "stopAvd": "끄기",
+      "rotate": "화면 회전",
+      "noAdb": "adb를 찾지 못했어요. 이 컴퓨터에 Android Platform Tools 또는 Android Studio를 설치해 주세요.",
+      "connectHint": "USB·Wi-Fi 디버깅을 켠 안드로이드 폰을 연결하거나 AVD 에뮬레이터를 만들어 주세요.",
+      "avdOffline": "꺼져 있는 에뮬레이터예요. 위에서 [켜기]를 누르면 바로 실행돼요.",
+      "deviceOffline": "기기가 오프라인이거나 폰에서 USB 디버깅 허용을 기다리고 있어요.",
+      "frameFailed": "화면을 불러오지 못했어요.",
+      "typePlaceholder": "폰 입력창에 보낼 영문/숫자 입력…",
+      "back": "뒤로",
+      "home": "홈",
+      "recents": "최근 앱"
+    },
     "memo": {
       "areaLabel": "영역 {{width}}×{{height}}",
       "areaWord": "영역",
@@ -1033,7 +1128,8 @@
     "starting": "맡기는 중",
     "notStarted": "맡기지 못함",
     "stalled": "멈춘 것 같아요",
-    "activity": "{{name}}에게 맡긴 일 진행 중"
+    "activity": "{{name}}에게 맡긴 일 진행 중",
+    "deleteBranch": "브랜치 지우기"
   },
   "sessionHandoff": {
     "sectionHeading": "다른 AI로 이어서 하기",
@@ -1050,5 +1146,17 @@
     "openSource": "원래 대화",
     "continueNow": "바로 이어서 진행",
     "continueNowPrompt": "이전 대화에 이어서 진행해 줘."
+  },
+  "sideChat": {
+    "trigger": "잠깐 묻기",
+    "triggerTitle": "이 대화를 끊지 않고 잠깐 물어보기 (/side)",
+    "title": "잠깐 묻기",
+    "subtitle": "지금 대화 맥락을 읽되 본 대화를 방해하지 않아요",
+    "promote": "정식 대화로 꺼내기",
+    "close": "닫기",
+    "empty": "진행 중인 대화를 끊지 않고 가볍게 물어보세요. 창을 닫으면 사이드바에 남지 않고 깔끔하게 정리돼요.",
+    "thinking": "생각하는 중…",
+    "placeholder": "궁금한 점을 가볍게 물어보세요…",
+    "failed": "답변을 가져오지 못했어요."
   }
 }

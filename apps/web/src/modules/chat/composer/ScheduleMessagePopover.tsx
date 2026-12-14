@@ -35,7 +35,7 @@ const QUICK_OFFSETS_MINUTES = [15, 60, 8 * 60, 24 * 60];
 const REPEAT_OPTIONS_MINUTES = [0, 15, 30, 60, 4 * 60];
 
 /** naru (M11): 안 함 | 매일 | 평일. */
-type RepeatKind = 'none' | Exclude<ScheduleRepeatRule['kind'], 'weekly'>;
+type RepeatKind = 'none' | 'daily' | 'weekdays';
 const REPEAT_KINDS: RepeatKind[] = ['none', 'daily', 'weekdays'];
 
 /**

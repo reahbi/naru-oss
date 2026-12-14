@@ -21,6 +21,12 @@ export type SubagentRunRow = {
   result_text: string | null;
   error_message: string | null;
   wake_parent: number;
+  worktree_path?: string | null;
+  worktree_branch?: string | null;
+  worktree_base_commit?: string | null;
+  worktree_cleanup_status?: string | null;
+  worktree_diff_stat?: string | null;
+  worktree_commits?: number;
   started_at: string;
   finished_at: string | null;
   woken_at: string | null;
@@ -40,16 +46,48 @@ export const subagentRunsDb = {
     role: string;
     prompt: string;
     wakeParent: boolean;
+    worktreePath?: string | null;
+    worktreeBranch?: string | null;
+    worktreeBaseCommit?: string | null;
     now?: Date;
   }): void {
     getConnection().prepare(
       `INSERT INTO naru_subagent_runs
-         (id, parent_session_id, child_session_id, user_id, parent_options, provider, model, role, prompt, status, wake_parent, started_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?)`
+         (id, parent_session_id, child_session_id, user_id, parent_options, provider, model, role, prompt, status, wake_parent,
+          worktree_path, worktree_branch, worktree_base_commit, worktree_cleanup_status, started_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)`
     ).run(
       input.id, input.parentSessionId, input.childSessionId, input.userId, JSON.stringify(input.parentOptions ?? {}),
-      input.provider, input.model, input.role, input.prompt, input.wakeParent ? 1 : 0, (input.now ?? new Date()).toISOString(),
+      input.provider, input.model, input.role, input.prompt, input.wakeParent ? 1 : 0,
+      input.worktreePath ?? null, input.worktreeBranch ?? null, input.worktreeBaseCommit ?? null,
+      input.worktreePath ? 'active' : null,
+      (input.now ?? new Date()).toISOString(),
     );
+  },
+
+  updateWorktreeResult(
+    id: string,
+    input: {
+      branch: string | null;
+      cleanupStatus: 'cleaned' | 'cleanup_failed' | 'branch_deleted';
+      diffStat: string | null;
+      commits: number;
+    },
+  ): void {
+    getConnection().prepare(
+      `UPDATE naru_subagent_runs
+       SET worktree_branch = ?, worktree_cleanup_status = ?, worktree_diff_stat = ?, worktree_commits = ?
+       WHERE id = ?`
+    ).run(input.branch, input.cleanupStatus, input.diffStat, input.commits, id);
+  },
+
+  listPendingWorktreeCleanup(): SubagentRunRow[] {
+    return getConnection()
+      .prepare(
+        `SELECT * FROM naru_subagent_runs
+         WHERE worktree_path IS NOT NULL AND worktree_cleanup_status IN ('active', 'cleanup_failed') AND status != 'running'`
+      )
+      .all() as SubagentRunRow[];
   },
 
   get(id: string): SubagentRunRow | null {

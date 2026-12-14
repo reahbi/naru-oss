@@ -67,6 +67,10 @@ const EMPTY_DRAFT: DraftRecord = { text: '', queuedMessage: null };
 const listeners = new Set<() => void>();
 
 let drafts = new Map<string, DraftRecord>();
+// naru (2026-12-14): unsent attachment Files (including desktop window snapshots)
+// are kept per draft scope in memory so switching projects or sessions preserves
+// each conversation's staged attachments without leaking them across chats.
+const draftFiles = new Map<string, File[]>();
 const pendingScopes = new Set<string>();
 let serverWriteTimer: ReturnType<typeof setTimeout> | null = null;
 // Counts this page's changes to each scope's queued message, so a hydrate that
@@ -428,9 +432,27 @@ export async function hydrateChatDrafts(): Promise<void> {
   notifyListeners();
 }
 
+/** Unsent attachment files staged for `scope` in this tab. */
+export function readDraftFiles(scope: string): File[] {
+  return draftFiles.get(scope) ?? [];
+}
+
+/** Stores or clears unsent attachment files staged for `scope` in this tab. */
+export function writeDraftFiles(scope: string, files: File[]): void {
+  if (!scope) {
+    return;
+  }
+  if (files.length === 0) {
+    draftFiles.delete(scope);
+    return;
+  }
+  draftFiles.set(scope, files);
+}
+
 /** Drops every cached draft on sign-out, so the next user sees none of them. */
 export function resetChatDrafts(): void {
   drafts = new Map();
+  draftFiles.clear();
   pendingScopes.clear();
   queueRevisions.clear();
   queueRequests.clear();

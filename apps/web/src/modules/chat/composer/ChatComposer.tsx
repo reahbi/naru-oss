@@ -159,6 +159,9 @@ type ChatComposerProps = {
   placeholder: string;
   isTextareaExpanded: boolean;
   sendByCtrlEnter?: boolean;
+  /** naru (T7-1): quiet next-step hint rendered when the composer is empty. */
+  promptHint?: string | null;
+  onAcceptPromptHint?: () => void;
 };
 
 /**
@@ -251,6 +254,8 @@ export default function ChatComposer({
   placeholder,
   isTextareaExpanded,
   sendByCtrlEnter,
+  promptHint = null,
+  onAcceptPromptHint,
 }: ChatComposerProps) {
   // naru (landing review): the simple look leaves out the commands list (the context meter stays).
   const simpleMode = useUiPreferenceOr('simpleMode', false);
@@ -645,8 +650,24 @@ export default function ChatComposer({
               onFocus={() => onInputFocusChange?.(true)}
               onBlur={() => onInputFocusChange?.(false)}
               onInput={onTextareaInput}
-              placeholder={placeholder}
+              placeholder={!input && !isLoading && promptHint ? '' : placeholder}
             />
+            {!input && !isLoading && promptHint && (
+              <div
+                data-naru="prompt-hint"
+                className="pointer-events-none absolute inset-x-4 top-2 flex items-center gap-2 text-sm leading-6 text-muted-foreground/60"
+              >
+                <span className="min-w-0 truncate">{promptHint}</span>
+                <button
+                  type="button"
+                  onClick={() => onAcceptPromptHint?.()}
+                  className="pointer-events-auto inline-flex shrink-0 items-center rounded border border-border/60 bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium leading-none text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-foreground"
+                  title={t('input.acceptPromptHint', { defaultValue: 'Press → or click to fill' })}
+                >
+                  →
+                </button>
+              </div>
+            )}
         </PromptInputBody>
 
         <PromptInputFooter className="flex-wrap gap-y-1">

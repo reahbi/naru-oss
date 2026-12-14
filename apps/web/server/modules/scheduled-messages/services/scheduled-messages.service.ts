@@ -37,6 +37,10 @@ export type ScheduledMessage = {
   /** naru (일정 화면): how many times a repeat may go; null = no limit. */
   maxRuns: number | null;
   runCount: number;
+  /** naru (T5): 'same' reuses the session; 'fresh' starts a new session each run and archives the prior one. */
+  sessionMode: 'same' | 'fresh';
+  /** naru (T5): when true, each run runs in an isolated git worktree. */
+  worktreeEnabled: boolean;
   createdAt: string;
 };
 
@@ -98,6 +102,8 @@ export function toScheduledMessage(row: ScheduledMessageRow): ScheduledMessage {
     pausedAt: row.paused_at ?? null,
     maxRuns: row.max_runs ?? null,
     runCount: row.run_count ?? 0,
+    sessionMode: row.session_mode === 'fresh' ? 'fresh' : 'same',
+    worktreeEnabled: row.worktree_enabled === 1,
     createdAt: row.created_at,
   };
 }
@@ -221,10 +227,12 @@ export const scheduledMessagesService = {
     /** Optional when `repeat` is given: the rule's next time is used. */
     scheduledFor?: string | null;
     repeatEveryMinutes?: unknown;
-    /** naru (M11): `{ kind: 'daily' | 'weekdays', time: 'HH:MM' }`. */
+    /** naru (M11/T5): `{ kind: 'daily' | 'weekdays' | 'weekly', time: 'HH:MM', weekdays? } | { kind: 'cron', expression }`. */
     repeat?: unknown;
     createdBy?: ScheduledMessageCreator;
     maxRuns?: unknown;
+    sessionMode?: 'same' | 'reuse' | 'fresh';
+    worktreeEnabled?: boolean;
   }): ScheduledMessage {
     const { content, scheduledFor, repeat, repeatEveryMinutes, maxRuns } = readTiming(input);
 
@@ -245,6 +253,8 @@ export const scheduledMessagesService = {
       repeat,
       createdBy: input.createdBy ?? 'user',
       maxRuns,
+      sessionMode: input.sessionMode === 'fresh' ? 'fresh' : 'same',
+      worktreeEnabled: Boolean(input.worktreeEnabled),
     }));
     announce(created.sessionId);
     return created;
@@ -269,7 +279,7 @@ export const scheduledMessagesService = {
   },
 
   /** naru (일정 화면): changes what a pending schedule sends and when; a run count starts over. */
-  update(userId: number, id: string, input: TimingInput & { options?: unknown }): ScheduledMessage {
+  update(userId: number, id: string, input: TimingInput & { options?: unknown; sessionMode?: 'same' | 'reuse' | 'fresh'; worktreeEnabled?: boolean }): ScheduledMessage {
     const timing = readTiming(input);
     const current = scheduledMessagesDb.getById(id);
     const updated = current && scheduledMessagesDb.updatePending(userId, id, {
@@ -279,10 +289,24 @@ export const scheduledMessagesService = {
       repeatEveryMinutes: timing.repeatEveryMinutes,
       repeat: timing.repeat,
       maxRuns: timing.maxRuns,
+      sessionMode: input.sessionMode ?? (current.session_mode === 'fresh' ? 'fresh' : 'same'),
+      worktreeEnabled: input.worktreeEnabled ?? (current.worktree_enabled === 1),
     });
     if (!updated) throw notPending();
     announce(current.session_id);
     return toScheduledMessage(scheduledMessagesDb.getById(id) as ScheduledMessageRow);
+  },
+
+  /** naru (T5): recent run history of a schedule (summary reuses work_log at 0 tokens). */
+  listRuns(userId: number, scheduleId: string, limit = 20) {
+    const current = scheduledMessagesDb.getById(scheduleId);
+    if (!current || current.user_id !== userId) {
+      throw new AppError('Scheduled message not found.', {
+        code: 'SCHEDULED_MESSAGE_NOT_FOUND',
+        statusCode: 404,
+      });
+    }
+    return scheduledMessagesDb.listRuns(scheduleId, limit);
   },
 
   /** naru (일정 화면): a repeat stops going out until it is started again, from its next slot then. */

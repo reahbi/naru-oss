@@ -94,3 +94,12 @@ Deck plugin & optional deck host ecosystem (apps/deck/)
 Elgato, Stream Deck, Mirabox, and Ulanzi are trademarks of their respective
 owners. naru is not affiliated with, endorsed by, or sponsored by Elgato /
 Corsair, Mirabox, or Ulanzi.
+
+----------------------------------------------------------------------
+
+Side-view browser keyboard DOM navigation (electron/naru/browser-pane-memo.js)
+
+- Orca (https://github.com/stablyai/orca)
+  Licensed under the MIT License. Shadow-DOM-aware parent/child/sibling
+  keyboard traversal with 64-step descent history was adapted for naru from
+  Orca's `grab-guest-dom-nav-script.ts`.

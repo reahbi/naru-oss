@@ -299,7 +299,10 @@
       "title": "최근 Claude가 일한 폴더",
       "noMatch": "위 경로와 맞는 폴더가 없습니다.",
       "sessions_other": "세션 {{count}}개",
-      "help": "고르면 그 폴더를 추가하고, 그동안의 대화도 함께 보여요."
+      "help": "고르면 그 폴더를 추가하고, 그동안의 대화도 함께 보여요.",
+      "recommended": "추천",
+      "selectRecommended": "추천 {{count}}개 선택",
+      "addSelected": "선택한 {{count}}개 추가"
     }
   },
   "notifications": {

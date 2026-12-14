@@ -108,6 +108,7 @@ export default function ProjectCreationWizard({
 
   // Existing folder tab state
   const [existingPath, setExistingPath] = useState('');
+  const [selectedDiscoveredPaths, setSelectedDiscoveredPaths] = useState<string[]>([]);
   const [localGitRepos, setLocalGitRepos] = useState<LocalGitRepoListItem[]>([]);
 
   // Shared busy / error state
@@ -343,11 +344,23 @@ export default function ProjectCreationWizard({
     }
   };
 
+  const toggleDiscoveredPath = useCallback((folderPath: string) => {
+    setSelectedDiscoveredPaths((previous) => (
+      previous.includes(folderPath)
+        ? previous.filter((item) => item !== folderPath)
+        : [...previous, folderPath]
+    ));
+  }, []);
+
   const handleAddExistingFolder = async () => {
     if (isBusy) return;
     setError(null);
-    const path = existingPath.trim();
-    if (!path) {
+    const paths = selectedDiscoveredPaths.length > 0
+      ? selectedDiscoveredPaths
+      : existingPath.trim()
+        ? [existingPath.trim()]
+        : [];
+    if (paths.length === 0) {
       setError(t('projectWizard.errors.providePath'));
       return;
     }
@@ -355,8 +368,11 @@ export default function ProjectCreationWizard({
     setIsBusy(true);
     setBusyLabel(t('projectWizard.existingTab.addingButton'));
     try {
-      const project = await createProjectRequest({ path });
-      onProjectCreated?.(project);
+      let lastProject: Record<string, unknown> | undefined;
+      for (const path of paths) {
+        lastProject = await createProjectRequest({ path });
+        onProjectCreated?.(lastProject);
+      }
       onClose();
     } catch (caughtError) {
       const msg = caughtError instanceof Error ? caughtError.message : t('projectWizard.errors.failedToCreate');
@@ -735,6 +751,9 @@ export default function ProjectCreationWizard({
                 workspacePath={existingPath}
                 disabled={isBusy}
                 onSelect={setExistingPath}
+                selectedPaths={selectedDiscoveredPaths}
+                onToggleSelectPath={toggleDiscoveredPath}
+                onSelectPaths={setSelectedDiscoveredPaths}
               />
 
               {localGitRepos.length > 0 && (
@@ -801,11 +820,18 @@ export default function ProjectCreationWizard({
           {mode === 'existing' && (
             <Button
               type="button"
-              disabled={isBusy || !existingPath.trim()}
+              disabled={isBusy || (selectedDiscoveredPaths.length === 0 && !existingPath.trim())}
               onClick={() => void handleAddExistingFolder()}
             >
               {isBusy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-              {isBusy ? busyLabel : t('projectWizard.existingTab.submitButton')}
+              {isBusy
+                ? busyLabel
+                : selectedDiscoveredPaths.length > 0
+                  ? t('projectWizard.discovered.addSelected', {
+                    count: selectedDiscoveredPaths.length,
+                    defaultValue: 'Add {{count}} selected',
+                  })
+                  : t('projectWizard.existingTab.submitButton')}
             </Button>
           )}
         </div>

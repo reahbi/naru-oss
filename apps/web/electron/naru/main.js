@@ -14,7 +14,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { app, BrowserWindow, Menu, Notification, dialog, WebContentsView, globalShortcut, ipcMain, nativeImage, net, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, Notification, desktopCapturer, dialog, WebContentsView, globalShortcut, ipcMain, nativeImage, net, session, shell, systemPreferences } from 'electron';
 
 import { TokenStore, exchangeTailscaleIdentity, isTokenValid } from './auth.js';
 import { HostsStore, LOCAL_ID, normalizeHostUrl, parseSeal, planHubMirror, computerLabelFor } from './hosts.js';
@@ -25,6 +25,7 @@ import { installPrefsIdentity } from './prefsIdentity.js';
 import { DesktopNotifications } from './notifications.js';
 import { ComputerStatusPoller } from './status.js';
 import { AppIconSync } from './appIcon.js';
+import { captureForegroundWindow } from './snapshot.js';
 import { loadSavedLanguage, normalizeLanguage, saveLanguage, tr } from './strings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -36,6 +37,8 @@ const TS_RECHECK_MS = Number(process.env.NARU_DESKTOP_RECHECK_MS) || 30_000;
 const QUICK_ASK_ACCELERATOR = process.env.NARU_QUICK_ASK_KEY ?? 'Alt+Space';
 // Same, and starts voice dictation right away. NARU_QUICK_VOICE_KEY overrides it, '' turns it off.
 const QUICK_VOICE_ACCELERATOR = process.env.NARU_QUICK_VOICE_KEY ?? 'Alt+Shift+Space';
+// naru (T1 SnapShots): captures the external foreground window and attaches it to the active chat.
+const QUICK_SNAPSHOT_ACCELERATOR = process.env.NARU_QUICK_SNAPSHOT_KEY ?? 'Alt+Shift+V';
 // The page's theme tokens: pushed on theme/dark-mode change via `naru:look`, and probed on
 // load/switch/focus as a fallback for older remote servers without `naruDesktop.setLook`.
 const LOOK_PROBE = `(() => {
@@ -511,6 +514,9 @@ async function renameSeal(hostId, input) {
 // ── quick ask (Alt+Space / Alt+Shift+Space) ──────────────────────────────
 let quickAskRegistered = false;
 let quickVoiceRegistered = false;
+let quickSnapshotRegistered = false;
+let snapshotInFlight = false;
+let lastSnapshotAt = 0;
 let currentLanguage = 'en';
 
 function applyLanguage(next) {
@@ -623,6 +629,86 @@ function quickAsk({ voice = false } = {}) {
   globalThis.__naruEvents?.push({ type: voice ? 'quick-voice-ask' : 'quick-ask', hostId: target.id, toggle, voice, at: now });
 }
 
+function showDesktopNotice(body) {
+  if (!body || !Notification.isSupported()) return;
+  new Notification({ title: 'naru', body }).show();
+}
+
+/**
+ * naru (T1 SnapShots): captures the active external app window BEFORE bringing
+ * naru to the front, then hands the image to the currently viewed computer's
+ * chat composer (never auto-sends).
+ */
+async function quickSnapshot() {
+  const now = Date.now();
+  if (snapshotInFlight || now - lastSnapshotAt < QUICK_ASK_REPEAT_MS) return;
+  lastSnapshotAt = now;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+
+  const inFront = mainWindow.isFocused() && !mainWindow.isMinimized() && mainWindow.isVisible();
+  if (inFront) {
+    showDesktopNotice(tr(currentLanguage, 'notify.snapshotNeedOtherApp', { accelerator: QUICK_SNAPSHOT_ACCELERATOR }));
+    return;
+  }
+
+  snapshotInFlight = true;
+  let captured;
+  try {
+    captured = await captureForegroundWindow({
+      desktopCapturer,
+      systemPreferences,
+      platform: process.platform,
+    });
+  } catch (error) {
+    console.warn('[naru] quick snapshot failed:', error);
+    captured = { ok: false, reason: 'error' };
+  } finally {
+    snapshotInFlight = false;
+  }
+
+  if (!captured?.ok) {
+    if (captured?.reason === 'permission_denied') {
+      showDesktopNotice(tr(currentLanguage, 'notify.snapshotPermissionDenied'));
+    } else if (captured?.reason === 'sensitive_app') {
+      showDesktopNotice(tr(currentLanguage, 'notify.snapshotSensitiveBlocked', { app: captured.appName || 'app' }));
+    } else {
+      showDesktopNotice(tr(currentLanguage, 'notify.snapshotFailed'));
+    }
+    return;
+  }
+
+  bringToFront();
+  if (panelOpen) {
+    panelOpen = false;
+    layout();
+  }
+  const activeHost = hostsStore.get(activeHostId);
+  const target = (activeHost?.url && !failedLoads.has(activeHost.id))
+    ? activeHost
+    : hosts().find((host) => host.url && !failedLoads.has(host.id)) || hostsStore.get(LOCAL_ID);
+  if (!target?.url) {
+    showDesktopNotice(tr(currentLanguage, 'notify.snapshotFailed'));
+    return;
+  }
+  const wasShown = views.has(target.id);
+  if (target.id !== activeHostId) void selectHost(target.id);
+  const view = getOrCreateView(target);
+  view.webContents.focus();
+
+  const detail = JSON.stringify({
+    dataUrl: captured.dataUrl,
+    mimeType: captured.mimeType,
+    appName: captured.appName,
+    windowTitle: captured.windowTitle,
+    capturedAt: captured.capturedAt,
+  });
+  const script = `window.__naruWindowSnapshot = ${detail}; window.dispatchEvent(new CustomEvent('naru:window-snapshot', { detail: window.__naruWindowSnapshot }))`;
+  const send = () => void view.webContents.executeJavaScript(script).catch(() => null);
+  if (wasShown && !view.webContents.isLoading()) send();
+  else view.webContents.once('did-finish-load', send);
+  globalThis.__naruEvents?.push({ type: 'window-snapshot', hostId: target.id, appName: captured.appName, at: now });
+}
+
 /** Learn which computer is the hub (older hosts.json entries never stored it). */
 async function refreshHubFlags() {
   for (const host of hosts()) {
@@ -662,6 +748,20 @@ function registerQuickAsk() {
       console.warn(`[naru] ${QUICK_VOICE_ACCELERATOR} is taken by another app; quick voice ask is off`);
     }
   }
+  if (QUICK_SNAPSHOT_ACCELERATOR) {
+    try {
+      quickSnapshotRegistered = globalShortcut.register(QUICK_SNAPSHOT_ACCELERATOR, () => {
+        void quickSnapshot();
+      });
+    } catch (error) {
+      console.warn('[naru] quick-snapshot shortcut rejected', error);
+      quickSnapshotRegistered = false;
+    }
+    if (!quickSnapshotRegistered) {
+      console.warn(`[naru] ${QUICK_SNAPSHOT_ACCELERATOR} is taken by another app; window capture is off`);
+      showDesktopNotice(tr(currentLanguage, 'notify.quickSnapshotTaken', { accelerator: QUICK_SNAPSHOT_ACCELERATOR }));
+    }
+  }
 }
 
 // ── menu ─────────────────────────────────────────────────────────────────
@@ -696,6 +796,14 @@ function buildMenu() {
             accelerator: QUICK_VOICE_ACCELERATOR,
             registerAccelerator: false,
             click: () => quickAsk({ voice: true }),
+          },
+        ] : []),
+        ...(QUICK_SNAPSHOT_ACCELERATOR ? [
+          {
+            label: tr(currentLanguage, quickSnapshotRegistered ? 'menu.quickSnapshot' : 'menu.quickSnapshotTaken'),
+            accelerator: QUICK_SNAPSHOT_ACCELERATOR,
+            registerAccelerator: false,
+            click: () => void quickSnapshot(),
           },
         ] : []),
       ],
@@ -831,7 +939,8 @@ function registerBrowserPaneIpc() {
   handle('naru-browser:zoom', (hostId, _event, sessionId, step) => panes.zoom(hostId, String(sessionId), Number(step) || 0));
   handle('naru-browser:viewport', (hostId, _event, sessionId, mode) => panes.setViewport(hostId, String(sessionId), String(mode)));
   handle('naru-browser:devtools', (hostId, _event, sessionId) => panes.devtools(hostId, String(sessionId)));
-  handle('naru-browser:annotate', (hostId, _event, sessionId, on) => panes.annotate(hostId, String(sessionId), Boolean(on)));
+  handle('naru-browser:annotate', (hostId, _event, sessionId, onOrMode) => panes.annotate(hostId, String(sessionId), onOrMode));
+  handle('naru-browser:restore-pins', (hostId, _event, sessionId, pins) => panes.restorePins(hostId, String(sessionId), pins));
   handle('naru-browser:clear-memos', (hostId, _event, sessionId) => panes.clearMemos(hostId, String(sessionId)));
   handle('naru-browser:remove-memo', (hostId, _event, sessionId, number) => panes.removeMemo(hostId, String(sessionId), Number(number) || 0));
   handle('naru-browser:focus', (hostId, _event, sessionId) => panes.focus(hostId, String(sessionId)));

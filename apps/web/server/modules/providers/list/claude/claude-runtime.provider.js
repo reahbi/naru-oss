@@ -356,6 +356,11 @@ export function mapCliOptionsToSDK(options = {}) {
     }
   }
 
+  // naru (T7-1): enable Claude SDK's built-in next-prompt suggestion for interactive chats.
+  if (!options.naruSubagent && !options.naruPurpose && process.env.NARU_CLAUDE_PROMPT_SUGGESTIONS !== '0') {
+    sdkOptions.promptSuggestions = true;
+  }
+
   sdkOptions.allowedTools = allowedTools;
 
   // Use the tools preset to make all default built-in tools available (including AskUserQuestion).
@@ -2027,6 +2032,16 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
           // naru: not at once — see stoppedQuietMs.
           scheduleRelease({ quiet: true });
         }
+      }
+
+      if (message.type === 'prompt_suggestion' && typeof message.suggestion === 'string' && message.suggestion.trim()) {
+        ws.send(createNormalizedMessage({
+          kind: 'status',
+          text: 'prompt_suggestion',
+          promptSuggestion: message.suggestion.trim(),
+          sessionId: capturedSessionId || sessionId || null,
+          provider: 'claude',
+        }));
       }
 
       if (message.type === 'result') {

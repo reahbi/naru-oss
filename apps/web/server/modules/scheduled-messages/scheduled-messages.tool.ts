@@ -107,8 +107,12 @@ export type ScheduleToolArgs = {
   title?: string;
   in_minutes?: number;
   at?: string;
-  repeat?: 'daily' | 'weekdays';
+  repeat?: 'daily' | 'weekdays' | 'weekly';
+  weekdays?: number[];
+  cron?: string;
   every_minutes?: number;
+  fresh_session?: boolean;
+  worktree?: boolean;
   /** The AI and/or model the user named, in their words or as a model id. */
   model?: string;
 };
@@ -124,6 +128,8 @@ export async function scheduleFromTool(
     inMinutes: args.in_minutes ?? null,
     at: args.at ?? null,
     repeat: args.repeat ?? null,
+    weekdays: args.weekdays ?? null,
+    cron: args.cron ?? null,
     everyMinutes: args.every_minutes ?? null,
   };
   const resolved = resolveWhen(when, now);
@@ -154,6 +160,8 @@ export async function scheduleFromTool(
     scheduledFor: resolved.scheduledFor.toISOString(),
     repeatEveryMinutes: resolved.repeatEveryMinutes,
     repeat: resolved.repeat,
+    sessionMode: args.fresh_session ? 'fresh' : 'reuse',
+    worktreeEnabled: args.worktree === true,
     createdBy: 'claude',
   });
   return {
@@ -284,8 +292,12 @@ export function createScheduleTools(context: ToolContext) {
         title: z.string().optional().describe('A short name for the list, in the user\'s language (e.g. "일본어 유튜브 업로드"); up to 60 characters'),
         in_minutes: z.number().optional().describe('Minutes from now (relative). Use this OR at'),
         at: z.string().optional().describe('Local clock time: "HH:MM" (next time it comes round) or "YYYY-MM-DD HH:MM"'),
-        repeat: z.enum(['daily', 'weekdays']).optional().describe('Repeat every day, or Monday–Friday, at the `at` time ("HH:MM")'),
+        repeat: z.enum(['daily', 'weekdays', 'weekly']).optional().describe('Repeat every day, Monday–Friday, or chosen weekdays (with `weekdays`) at the `at` time ("HH:MM")'),
+        weekdays: z.array(z.number().int().min(0).max(6)).optional().describe('Days of week for repeat="weekly" (0=Sun, 1=Mon, ..., 6=Sat, e.g. [1,3,5] for Mon/Wed/Fri)'),
+        cron: z.string().optional().describe('Optional 5-field local-time cron expression (min hour dom mon dow), e.g. "30 9 * * 1,3,5"'),
         every_minutes: z.number().int().optional().describe('Repeat every N minutes (5 to 10080), e.g. 30 for "every 30 minutes"'),
+        fresh_session: z.boolean().optional().describe('When true, start a fresh conversation each run and archive the previous run\'s conversation'),
+        worktree: z.boolean().optional().describe('When true, run each execution inside an isolated git worktree'),
         model: z.string().optional().describe('Only when the user named an AI or a model for this work: their words or a model id (e.g. "sonnet", "제미나이 네온", "codex"). Leave out otherwise'),
       },
       async (args) => {

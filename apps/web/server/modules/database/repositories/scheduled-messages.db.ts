@@ -27,6 +27,10 @@ export type ScheduledMessageRow = {
   created_by: string | null;
   missed_at: string | null;
   repeat_weekday: number | null;
+  repeat_weekdays: string | null;
+  repeat_cron: string | null;
+  session_mode: 'reuse' | 'fresh';
+  worktree_enabled: number;
   paused_at: string | null;
   max_runs: number | null;
   run_count: number;
@@ -34,12 +38,50 @@ export type ScheduledMessageRow = {
   updated_at: string;
 };
 
+export type ScheduledMessageRunRow = {
+  id: string;
+  schedule_id: string;
+  session_id: string;
+  status: 'running' | 'succeeded' | 'failed' | 'missed';
+  provider: string | null;
+  model: string | null;
+  worktree_branch: string | null;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+  summary?: string | null;
+};
+
 const COLUMNS =
-  'id, user_id, session_id, content, options, scheduled_for, status, failure_reason, repeat_every_minutes, repeat_kind, repeat_time, created_by, missed_at, created_at, updated_at, repeat_weekday, paused_at, max_runs, run_count';
+  'id, user_id, session_id, content, options, scheduled_for, status, failure_reason, repeat_every_minutes, repeat_kind, repeat_time, created_by, missed_at, created_at, updated_at, repeat_weekday, repeat_weekdays, repeat_cron, session_mode, worktree_enabled, paused_at, max_runs, run_count';
+
+function parseWeekdaysJson(raw: string | null | undefined): number[] | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function serializeWeekdays(rule: RepeatRule | null | undefined): string | null {
+  if (rule?.kind !== 'weekly' || !rule.weekdays || rule.weekdays.length <= 1) return null;
+  return JSON.stringify(rule.weekdays);
+}
 
 /** The clock repeat stored on a row, if any. */
-export function rowRepeatRule(row: Pick<ScheduledMessageRow, 'repeat_kind' | 'repeat_time'> & Partial<Pick<ScheduledMessageRow, 'repeat_weekday'>>): RepeatRule | null {
-  return readRepeatRule({ kind: row.repeat_kind, time: row.repeat_time, weekday: row.repeat_weekday });
+export function rowRepeatRule(
+  row: Pick<ScheduledMessageRow, 'repeat_kind' | 'repeat_time'>
+    & Partial<Pick<ScheduledMessageRow, 'repeat_weekday' | 'repeat_weekdays' | 'repeat_cron'>>,
+): RepeatRule | null {
+  return readRepeatRule({
+    kind: row.repeat_kind,
+    time: row.repeat_time,
+    weekday: row.repeat_weekday,
+    weekdays: parseWeekdaysJson(row.repeat_weekdays),
+    cron: row.repeat_cron,
+  });
 }
 
 export function isRepeatingRow(row: Pick<ScheduledMessageRow, 'repeat_every_minutes' | 'repeat_kind' | 'repeat_time'>): boolean {
@@ -81,13 +123,17 @@ export const scheduledMessagesDb = {
     repeat?: RepeatRule | null;
     createdBy?: ScheduledMessageCreator | null;
     maxRuns?: number | null;
+    sessionMode?: 'same' | 'reuse' | 'fresh';
+    worktreeEnabled?: boolean;
   }): ScheduledMessageRow {
     const db = getConnection();
     const id = randomUUID();
+    const repeatTime = input.repeat && input.repeat.kind !== 'cron' ? input.repeat.time : null;
+    const repeatCron = input.repeat?.kind === 'cron' ? input.repeat.cron : null;
 
     db.prepare(
-      `INSERT INTO scheduled_messages (id, user_id, session_id, content, options, scheduled_for, status, repeat_every_minutes, repeat_kind, repeat_time, created_by, repeat_weekday, max_runs)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO scheduled_messages (id, user_id, session_id, content, options, scheduled_for, status, repeat_every_minutes, repeat_kind, repeat_time, created_by, repeat_weekday, repeat_weekdays, repeat_cron, session_mode, worktree_enabled, max_runs)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       input.userId,
@@ -97,9 +143,13 @@ export const scheduledMessagesDb = {
       input.scheduledFor.toISOString(),
       input.repeatEveryMinutes ?? null,
       input.repeat?.kind ?? null,
-      input.repeat?.time ?? null,
+      repeatTime,
       input.createdBy ?? null,
       input.repeat?.kind === 'weekly' ? input.repeat.weekday : null,
+      serializeWeekdays(input.repeat),
+      repeatCron,
+      input.sessionMode === 'fresh' ? 'fresh' : 'same',
+      input.worktreeEnabled ? 1 : 0,
       input.maxRuns ?? null,
     );
 
@@ -137,6 +187,75 @@ export const scheduledMessagesDb = {
     getConnection()
       .prepare(`UPDATE scheduled_messages SET options = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
       .run(JSON.stringify(options ?? {}), id);
+  },
+
+  /** naru (T5): updates the active session a fresh-mode schedule points to. */
+  setSessionId(id: string, sessionId: string): void {
+    getConnection()
+      .prepare(`UPDATE scheduled_messages SET session_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+      .run(sessionId, id);
+  },
+
+  /** naru (T5): records a schedule execution run for the history drawer. */
+  recordRunStart(input: {
+    scheduleId: string;
+    sessionId: string;
+    provider?: string | null;
+    model?: string | null;
+    worktreeBranch?: string | null;
+  }): string {
+    const id = randomUUID();
+    getConnection()
+      .prepare(
+        `INSERT INTO scheduled_message_runs (id, schedule_id, session_id, status, provider, model, worktree_branch)
+         VALUES (?, ?, ?, 'running', ?, ?, ?)`
+      )
+      .run(id, input.scheduleId, input.sessionId, input.provider ?? null, input.model ?? null, input.worktreeBranch ?? null);
+    return id;
+  },
+
+  finishRun(
+    runId: string,
+    input: { status: 'succeeded' | 'failed' | 'missed'; error?: string | null; worktreeBranch?: string | null; sessionId?: string },
+  ): void {
+    getConnection()
+      .prepare(
+        `UPDATE scheduled_message_runs
+         SET status = ?, error = ?, worktree_branch = COALESCE(?, worktree_branch),
+             session_id = COALESCE(?, session_id), finished_at = CURRENT_TIMESTAMP
+         WHERE id = ?`
+      )
+      .run(input.status, input.error ? input.error.slice(0, 500) : null, input.worktreeBranch ?? null, input.sessionId ?? null, runId);
+  },
+
+  listRuns(scheduleId: string, limit = 15): ScheduledMessageRunRow[] {
+    const db = getConnection();
+    const rows = db
+      .prepare(
+        `SELECT id, schedule_id, session_id, status, provider, model, worktree_branch, error, started_at, finished_at
+         FROM scheduled_message_runs
+         WHERE schedule_id = ?
+         ORDER BY started_at DESC
+         LIMIT ?`
+      )
+      .all(scheduleId, limit) as ScheduledMessageRunRow[];
+    // Reuse flow work_log one-line summary at zero token cost when available.
+    const summaryStmt = (() => {
+      try {
+        return db.prepare(`SELECT title FROM work_log WHERE session_id = ? AND title IS NOT NULL AND title != '' ORDER BY ended_at DESC LIMIT 1`);
+      } catch {
+        return null;
+      }
+    })();
+    if (!summaryStmt) return rows;
+    return rows.map((row) => {
+      try {
+        const hit = summaryStmt.get(row.session_id) as { title?: string } | undefined;
+        return { ...row, summary: hit?.title ?? null };
+      } catch {
+        return row;
+      }
+    });
   },
 
   getById(id: string): ScheduledMessageRow | null {
@@ -300,12 +419,18 @@ export const scheduledMessagesDb = {
     repeatEveryMinutes: number | null;
     repeat: RepeatRule | null;
     maxRuns: number | null;
+    sessionMode?: 'same' | 'reuse' | 'fresh';
+    worktreeEnabled?: boolean;
   }): boolean {
+    const repeatTime = input.repeat && input.repeat.kind !== 'cron' ? input.repeat.time : null;
+    const repeatCron = input.repeat?.kind === 'cron' ? input.repeat.cron : null;
     const result = getConnection()
       .prepare(
         `UPDATE scheduled_messages
          SET content = ?, options = ?, scheduled_for = ?, repeat_every_minutes = ?, repeat_kind = ?, repeat_time = ?,
-             repeat_weekday = ?, max_runs = ?, run_count = 0, missed_at = NULL, failure_reason = NULL, updated_at = CURRENT_TIMESTAMP
+             repeat_weekday = ?, repeat_weekdays = ?, repeat_cron = ?,
+             session_mode = COALESCE(?, session_mode), worktree_enabled = COALESCE(?, worktree_enabled),
+             max_runs = ?, run_count = 0, missed_at = NULL, failure_reason = NULL, updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND user_id = ? AND status = 'pending'`
       )
       .run(
@@ -314,8 +439,12 @@ export const scheduledMessagesDb = {
         input.scheduledFor.toISOString(),
         input.repeatEveryMinutes,
         input.repeat?.kind ?? null,
-        input.repeat?.time ?? null,
+        repeatTime,
         input.repeat?.kind === 'weekly' ? input.repeat.weekday : null,
+        serializeWeekdays(input.repeat),
+        repeatCron,
+        input.sessionMode ?? null,
+        input.worktreeEnabled === undefined ? null : (input.worktreeEnabled ? 1 : 0),
         input.maxRuns,
         id,
         userId,

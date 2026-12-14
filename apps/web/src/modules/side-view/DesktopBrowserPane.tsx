@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, ArrowRight, Code2, Globe, Loader2, MessageSquarePlus, Monitor, Play, Plus, RotateCw, SendHorizontal, Smartphone, Tablet, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Code2, Crosshair, Globe, Loader2, MessageSquarePlus, Monitor, Pencil, Pin, Play, Plus, RotateCw, SendHorizontal, Smartphone, Tablet, Trash2, X } from 'lucide-react';
 
+import { api } from '@/shared/api';
 import { Button } from '@/shared/ui';
 import { cn } from '@/shared/utils';
 import { sendFromComposer } from '@/shared/composerExtras';
 import { addToComposer } from '@/shared/composerEvents';
+import { WINDOW_SNAPSHOT_EVENT } from '@/modules/command-palette/windowSnapshot';
+import DrawCanvasOverlay from '@/modules/side-view/DrawCanvasOverlay';
 import { addTrayMemo, onTrayRemoved, onTraySent, useTrayMemos } from '@/modules/side-view/memoTray';
 import {
   displayUrl,
@@ -68,6 +71,13 @@ export default function DesktopBrowserPane({ bridge, sessionId, computerId, comp
   const [recent, setRecent] = useState<string[]>(() => readRecent());
   // [서버 켜고 여기 띄우기] was pressed: the request is with the AI until a page shows.
   const [asked, setAsked] = useState(false);
+  // naru (T3b): Draw Mode frozen still & overlay state.
+  const [drawStill, setDrawStill] = useState<string | null>(null);
+  // naru (T3c): persistent page comments & unsent-memo close-tab guard.
+  type PageCommentItem = { id: string; url_pattern: string; selector: string | null; x_pct: number | null; y_pct: number | null; note: string; status: 'open' | 'resolved'; reply: string | null };
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [pageComments, setPageComments] = useState<PageCommentItem[]>([]);
+  const [confirmCloseTabId, setConfirmCloseTabId] = useState<string | null>(null);
   // The memos waiting to go with the next message (also shown as a chip above the composer).
   const memos = useTrayMemos(sessionId);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -120,10 +130,10 @@ export default function DesktopBrowserPane({ bridge, sessionId, computerId, comp
     if (showPage) setAsked(false);
   }, [showPage]);
 
-  // Keep the app's page exactly over the stage box (or hidden while a naru menu covers it).
+  // Keep the app's page exactly over the stage box (or hidden while a naru menu or Draw overlay covers it).
   const place = useCallback(() => {
     const stage = stageRef.current;
-    if (!stage || !showPage) {
+    if (!stage || !showPage || drawStill || commentsOpen) {
       sendRect(null);
       return;
     }
@@ -144,7 +154,55 @@ export default function DesktopBrowserPane({ bridge, sessionId, computerId, comp
       setStill(null);
     }
     if (!covered) sendRect(rect);
+  }, [bridge, sessionId, showPage, drawStill, commentsOpen, sendRect]);
+
+  const enterDrawMode = useCallback(async () => {
+    if (!showPage) return;
+    await bridge.annotate?.(sessionId, false).catch(() => undefined);
+    const image = await bridge.capture(sessionId).catch(() => null);
+    if (!image) return;
+    sendRect(null);
+    setDrawStill(image);
   }, [bridge, sessionId, showPage, sendRect]);
+
+  const exitDrawMode = useCallback(() => {
+    setDrawStill(null);
+  }, []);
+
+  const handleAttachDrawing = useCallback((pngDataUrl: string) => {
+    window.dispatchEvent(new CustomEvent(WINDOW_SNAPSHOT_EVENT, {
+      detail: {
+        dataUrl: pngDataUrl,
+        mimeType: 'image/png',
+        appName: 'side-view-draw',
+        windowTitle: active?.title || active?.url || 'Drawing',
+        capturedAt: Date.now(),
+      },
+    }));
+    setDrawStill(null);
+  }, [active?.title, active?.url]);
+
+  const loadComments = useCallback(async (url?: string) => {
+    if (!url || url === 'about:blank') {
+      setPageComments([]);
+      return;
+    }
+    try {
+      const response = await api.sideViewComments.list(sessionId, url, 'all');
+      if (!response.ok) return;
+      const body = await response.json() as { data?: PageCommentItem[] };
+      const list = Array.isArray(body?.data) ? body.data : [];
+      setPageComments(list);
+      const openPins = list
+        .filter((c) => c.status === 'open')
+        .map((c, idx) => ({ number: idx + 1, selector: c.selector, xPct: c.x_pct, yPct: c.y_pct, status: c.status }));
+      if (openPins.length > 0) {
+        void bridge.restorePins?.(sessionId, openPins).catch(() => undefined);
+      }
+    } catch {
+      // Best-effort comment sync.
+    }
+  }, [bridge, sessionId]);
 
   useLayoutEffect(() => {
     place();
@@ -186,8 +244,26 @@ export default function DesktopBrowserPane({ bridge, sessionId, computerId, comp
       onToggleWide();
     } else if (command.name === 'memo') {
       addTrayMemo(sessionId, command.memo);
+      // Persist regular annotated notes so pins survive reloads & revisits (T3c).
+      if (command.memo.kind !== 'grab' && command.memo.url && command.memo.note) {
+        const xPct = command.memo.viewport.width > 0
+          ? (command.memo.rect.x + (command.memo.scroll?.x ?? 0)) / command.memo.viewport.width
+          : null;
+        const yPct = command.memo.viewport.height > 0
+          ? (command.memo.rect.y + (command.memo.scroll?.y ?? 0)) / command.memo.viewport.height
+          : null;
+        void api.sideViewComments.create(sessionId, {
+          url: command.memo.url,
+          note: command.memo.note,
+          selector: command.memo.element?.selector ?? null,
+          xPct,
+          yPct,
+        }).then(() => loadComments(command.memo.url)).catch(() => undefined);
+      }
+    } else if (command.name === 'draw-mode') {
+      void enterDrawMode();
     }
-  }), [bridge, sessionId, onToggleSide, onToggleWide]);
+  }), [bridge, sessionId, onToggleSide, onToggleWide, enterDrawMode, loadComments]);
 
   // Pins follow the batch: a sent batch clears them (the next memo is 1 again), a memo
   // dropped from the chip loses its own. Older desktop apps lack these and keep their pins.
@@ -201,11 +277,25 @@ export default function DesktopBrowserPane({ bridge, sessionId, computerId, comp
     return () => { offSent(); offRemoved(); };
   }, [bridge, sessionId]);
 
-  // Remember addresses that loaded, for the start page.
+  // Remember addresses that loaded, for the start page, and restore persistent pins (T3c).
   const lastUrl = active && !active.error && !active.loading ? active.url : '';
   useEffect(() => {
-    if (lastUrl) setRecent(rememberRecent(lastUrl));
-  }, [lastUrl]);
+    if (lastUrl) {
+      setRecent(rememberRecent(lastUrl));
+      void loadComments(lastUrl);
+    }
+  }, [lastUrl, loadComments]);
+
+  const requestCloseTab = (tabId: string) => {
+    if (tabId === state?.activeId && memos.length > 0) {
+      setConfirmCloseTabId(tabId);
+      return;
+    }
+    void bridge.close(sessionId, tabId);
+  };
+
+  const openCommentCount = pageComments.filter((c) => c.status === 'open').length;
+  const activeDesignMode = drawStill ? 'draw' : (state?.memo ? (state.memoMode || 'annotate') : null);
 
   const go = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -263,7 +353,7 @@ export default function DesktopBrowserPane({ bridge, sessionId, computerId, comp
               <button
                 type="button"
                 className="ml-0.5 rounded p-0.5 opacity-60 hover:bg-muted hover:opacity-100"
-                onClick={(event) => { event.stopPropagation(); void bridge.close(sessionId, tab.id); }}
+                onClick={(event) => { event.stopPropagation(); requestCloseTab(tab.id); }}
                 aria-label={t('naruSideView.pane.closeTab')}
                 title={t('naruSideView.pane.closeTabHint')}
               >
@@ -340,23 +430,91 @@ export default function DesktopBrowserPane({ bridge, sessionId, computerId, comp
           })}
         </div>
         {bridge.annotate && (
+          <div
+            className="ml-1 flex shrink-0 items-center rounded-lg border border-border/80 bg-muted/60 p-0.5"
+            role="group"
+            aria-label={t('naruSideView.design.groupAria', { defaultValue: 'Design mode' })}
+            data-naru="side-view-design-bar"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setDrawStill(null);
+                void bridge.annotate?.(sessionId, activeDesignMode === 'annotate' ? false : 'annotate');
+              }}
+              disabled={!showPage}
+              aria-pressed={activeDesignMode === 'annotate'}
+              title={t('naruSideView.pane.memoStartTitle')}
+              data-naru="side-view-real-memo"
+              className={cn(
+                'inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-40',
+                activeDesignMode === 'annotate'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-foreground/80 hover:bg-background hover:text-foreground',
+              )}
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden />
+              <span>{t('naruSideView.pane.memo')}</span>
+              {memos.length > 0 && (
+                <span className="rounded-full bg-background/25 px-1.5 text-[10px] font-semibold leading-4" data-naru="side-view-real-memo-count">
+                  {memos.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDrawStill(null);
+                void bridge.annotate?.(sessionId, activeDesignMode === 'grab' ? false : 'grab');
+              }}
+              disabled={!showPage}
+              aria-pressed={activeDesignMode === 'grab'}
+              title={t('naruSideView.design.grabTitle', { defaultValue: 'Grab element immediately (G)' })}
+              data-naru="side-view-design-grab"
+              className={cn(
+                'inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-40',
+                activeDesignMode === 'grab'
+                  ? 'bg-teal-700 text-white shadow-sm'
+                  : 'text-foreground/80 hover:bg-background hover:text-foreground',
+              )}
+            >
+              <Crosshair className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden lg:inline">{t('naruSideView.design.grab', { defaultValue: 'Grab' })}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (drawStill) exitDrawMode();
+                else void enterDrawMode();
+              }}
+              disabled={!showPage}
+              aria-pressed={activeDesignMode === 'draw'}
+              title={t('naruSideView.design.drawTitle', { defaultValue: 'Draw on page screenshot (D)' })}
+              data-naru="side-view-design-draw"
+              className={cn(
+                'inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-40',
+                activeDesignMode === 'draw'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-foreground/80 hover:bg-background hover:text-foreground',
+              )}
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden lg:inline">{t('naruSideView.design.draw', { defaultValue: 'Draw' })}</span>
+            </button>
+          </div>
+        )}
+        {showPage && (
           <Button
             type="button"
             size="sm"
-            variant={state?.memo ? 'default' : 'ghost'}
-            className="ml-1 h-7 shrink-0 gap-1 px-2 text-xs"
-            onClick={() => void bridge.annotate?.(sessionId, !state?.memo)}
-            disabled={!showPage}
-            aria-pressed={Boolean(state?.memo)}
-            title={state?.memo ? t('naruSideView.pane.memoStopTitle') : t('naruSideView.pane.memoStartTitle')}
-            data-naru="side-view-real-memo"
+            variant={commentsOpen ? 'secondary' : 'ghost'}
+            className="h-7 shrink-0 gap-1 px-2 text-xs"
+            onClick={() => setCommentsOpen((prev) => !prev)}
+            title={t('naruSideView.comments.toggleTitle', { defaultValue: 'Saved page memos' })}
+            data-naru="side-view-comments-toggle"
           >
-            <MessageSquarePlus className="h-3.5 w-3.5" />{t('naruSideView.pane.memo')}
-            {memos.length > 0 && (
-              <span className="ml-0.5 rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground" data-naru="side-view-real-memo-count">
-                {memos.length}
-              </span>
-            )}
+            <Pin className="h-3.5 w-3.5" aria-hidden />
+            {openCommentCount > 0 && <span className="tabular-nums">{openCommentCount}</span>}
           </Button>
         )}
         <Button type="button" size="sm" variant="ghost" className="h-7 w-7 shrink-0 p-0" onClick={() => void bridge.devtools(sessionId)} disabled={!active} aria-label={t('naruSideView.pane.devtools')} title={t('naruSideView.pane.devtoolsHint')}>
@@ -364,6 +522,33 @@ export default function DesktopBrowserPane({ bridge, sessionId, computerId, comp
         </Button>
       </div>
       {active?.loading && <div className="mx-2 h-0.5 overflow-hidden rounded bg-muted"><div className="h-full w-1/3 animate-pulse bg-primary/60" /></div>}
+      {confirmCloseTabId && (
+        <div
+          className="mx-2 mb-1 flex items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-foreground"
+          role="alert"
+          data-naru="side-view-close-guard"
+        >
+          <span>{t('naruSideView.comments.unsentCloseWarning', { count: memos.length, defaultValue: 'You have {{count}} unsent memo(s) on this tab.' })}</span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button type="button" size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => setConfirmCloseTabId(null)}>
+              {t('naruSideView.comments.keepOpen', { defaultValue: 'Cancel' })}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              className="h-6 px-2 text-xs"
+              onClick={() => {
+                const id = confirmCloseTabId;
+                setConfirmCloseTabId(null);
+                void bridge.close(sessionId, id);
+              }}
+            >
+              {t('naruSideView.comments.closeAnyway', { defaultValue: 'Close tab' })}
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div
         ref={stageRef}
@@ -374,7 +559,63 @@ export default function DesktopBrowserPane({ bridge, sessionId, computerId, comp
         )}
         data-naru="side-view-real-stage"
       >
-        {still && showPage ? <img src={still} alt="" className="absolute inset-0 h-full w-full object-contain object-top" /> : null}
+        {drawStill && showPage ? (
+          <DrawCanvasOverlay
+            backgroundDataUrl={drawStill}
+            onAttach={handleAttachDrawing}
+            onClose={exitDrawMode}
+          />
+        ) : null}
+        {commentsOpen && showPage ? (
+          <div className="absolute inset-0 z-20 flex flex-col bg-card/98 p-4 text-sm" data-naru="side-view-comments-drawer">
+            <div className="mb-3 flex items-center justify-between border-b border-border pb-2">
+              <h3 className="text-sm font-semibold text-foreground">
+                {t('naruSideView.comments.heading', { defaultValue: 'Saved page memos' })} ({pageComments.length})
+              </h3>
+              <button type="button" onClick={() => setCommentsOpen(false)} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {pageComments.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {t('naruSideView.comments.empty', { defaultValue: 'No saved memos on this page yet. Use Memo mode to pin notes that stay across reloads.' })}
+              </p>
+            ) : (
+              <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto">
+                {pageComments.map((item, idx) => (
+                  <li key={item.id} className={cn('rounded-lg border border-border p-3 text-[13px]', item.status === 'resolved' && 'opacity-65')}>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-medium text-foreground">#{idx + 1} · {item.note}</p>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void api.sideViewComments.update(sessionId, item.id, { status: item.status === 'resolved' ? 'open' : 'resolved' }).then(() => loadComments(active?.url))}
+                          className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-xs text-foreground hover:bg-muted"
+                        >
+                          <Check className="h-3 w-3" />
+                          {item.status === 'resolved'
+                            ? t('naruSideView.comments.reopen', { defaultValue: 'Reopen' })
+                            : t('naruSideView.comments.resolve', { defaultValue: 'Resolve' })}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void api.sideViewComments.remove(sessionId, item.id).then(() => loadComments(active?.url))}
+                          className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
+                          aria-label={t('naruSideView.comments.delete', { defaultValue: 'Delete' })}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    {item.selector && <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">{item.selector}</p>}
+                    {item.reply && <p className="mt-1.5 rounded bg-muted/60 px-2 py-1 text-xs text-foreground/90">{item.reply}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : null}
+        {still && !drawStill && showPage ? <img src={still} alt="" className="absolute inset-0 h-full w-full object-contain object-top" /> : null}
         {!state && !attachError ? (
           <div className="flex h-full items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
         ) : attachError ? (

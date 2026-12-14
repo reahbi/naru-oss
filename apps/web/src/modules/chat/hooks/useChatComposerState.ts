@@ -33,10 +33,12 @@ import {
   appendQueuedMessage,
   clearQueuedMessage,
   hydrateChatDrafts,
+  readDraftFiles,
   readDraftText,
   readQueuedMessage,
   SESSION_RUN_STARTED_EVENT,
   subscribeToChatDrafts,
+  writeDraftFiles,
   writeDraftText,
   writeQueuedMessage,
 } from '@/shared/chatDrafts';
@@ -84,6 +86,8 @@ type UseChatComposerStateArgs = {
   addMessage: (msg: ChatMessage) => void;
   setIsUserScrolledUp: (isScrolledUp: boolean) => void;
   setPendingPermissionRequests: Dispatch<SetStateAction<PendingPermissionRequest[]>>;
+  /** naru (T7-1): quiet next-step hint accepted with `→` in an empty composer. */
+  promptHint?: string | null;
 };
 
 type MentionableFile = {
@@ -247,6 +251,7 @@ export function useChatComposerState({
   addMessage,
   setIsUserScrolledUp,
   setPendingPermissionRequests,
+  promptHint = null,
 }: UseChatComposerStateArgs) {
   const { t } = useTranslation('chat');
   // Only `claude` supports `chat.steer` server-side (see providerCanSteer).
@@ -285,7 +290,35 @@ export function useChatComposerState({
     };
   });
   const input = inputState.value;
-  const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
+  // naru (2026-12-14): staged attachments (files / screenshots) travel with their
+  // draft scope just like text, so moving to another project or session keeps
+  // what was staged here and never bleeds it into the new conversation.
+  const [attachedFilesState, setAttachedFilesState] = useState<{ scope: string | null; files: File[] }>(() => {
+    if (typeof window === 'undefined') {
+      return { scope: null, files: [] };
+    }
+    const initialScope = selectedSession?.id || currentSessionId
+      || (selectedProject ? `project:${selectedProject.projectId}` : null);
+    return {
+      scope: initialScope,
+      files: initialScope ? readDraftFiles(initialScope) : [],
+    };
+  });
+  const attachedFiles = attachedFilesState.files;
+  const setAttachedFiles = useCallback(
+    (next: File[] | ((previous: File[]) => File[])) => {
+      const scope = draftScopeRef.current;
+      setAttachedFilesState((previous) => {
+        const base = previous.scope === scope ? previous.files : (scope ? readDraftFiles(scope) : []);
+        const files = typeof next === 'function' ? next(base) : next;
+        if (scope) {
+          writeDraftFiles(scope, files);
+        }
+        return { scope, files };
+      });
+    },
+    [],
+  );
   const [fileErrors, setFileErrors] = useState<Map<string, string>>(new Map());
   // naru (specs/file-transfer.md P3): 0..100 while attachments are going up,
   // null when nothing is uploading. A phone photo used to go up with no sign
@@ -1739,8 +1772,17 @@ export function useChatComposerState({
   // device with the hydrated drafts.
   useEffect(() => {
     if (!draftScope) {
+      setAttachedFilesState((previous) => (previous.scope === null && previous.files.length === 0 ? previous : { scope: null, files: [] }));
       return;
     }
+
+    const restoredFiles = readDraftFiles(draftScope);
+    setAttachedFilesState((previous) => (
+      previous.scope === draftScope && previous.files === restoredFiles
+        ? previous
+        : { scope: draftScope, files: restoredFiles }
+    ));
+    setFileErrors(new Map());
 
     const restoreDraft = () => {
       const savedInput = readDraftText(draftScope);
@@ -1844,6 +1886,27 @@ export function useChatComposerState({
         return;
       }
 
+      // naru (T7-1): accept next-step prompt hint with `→` in an empty composer
+      // (Tab stays bound to permission-mode cycling).
+      if (
+        event.key === 'ArrowRight'
+        && !event.ctrlKey
+        && !event.metaKey
+        && !event.altKey
+        && !event.shiftKey
+        && !inputValueRef.current
+        && promptHint
+        && !showFileDropdown
+        && !showCommandMenu
+        && !event.nativeEvent.isComposing
+        && !isComposingRef.current
+      ) {
+        event.preventDefault();
+        setInput(promptHint);
+        inputValueRef.current = promptHint;
+        return;
+      }
+
       if (event.key === 'Enter') {
         const endedJustNow =
           performance.now() - lastCompositionEndAtRef.current < SAFARI_IME_RACE_WINDOW_MS;
@@ -1921,12 +1984,27 @@ export function useChatComposerState({
       handleHistoryKeyDown,
       handleSubmit,
       isLoading,
+      promptHint,
       sendByCtrlEnter,
+      setInput,
       setSendMode,
       showCommandMenu,
       showFileDropdown,
     ],
   );
+
+  const acceptPromptHint = useCallback(() => {
+    if (!promptHint) return;
+    setInput(promptHint);
+    inputValueRef.current = promptHint;
+    window.requestAnimationFrame(() => {
+      const textarea = textareaRef.current;
+      if (!textarea) return;
+      textarea.focus();
+      const end = promptHint.length;
+      textarea.setSelectionRange(end, end);
+    });
+  }, [promptHint, setInput]);
 
   const handleTextareaClick = useCallback(
     (event: MouseEvent<HTMLTextAreaElement>) => {
@@ -2044,6 +2122,7 @@ export function useChatComposerState({
     editingAnchorId,
     beginEditMessage,
     cancelEditMessage,
+    acceptPromptHint,
     textareaRef,
     inputHighlightRef,
     isTextareaExpanded,

@@ -1746,6 +1746,10 @@ export type VoiceRequestOverrides = {
   ttsFormat?: string;
   language?: string;
   sttPrompt?: string;
+  /** naru (T2-1): `composer` enables minimal leading-filler stripping; other paths leave speech untouched. */
+  source?: string;
+  projectId?: string;
+  projectName?: string;
 };
 
 /**

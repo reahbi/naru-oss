@@ -7,6 +7,7 @@ import type {
 } from '@/shared/types.js';
 import { getLocaleMeta, matchSupportedLocale } from '../../../shared/locales.js';
 import { applySttCorrections } from '@/shared/stt-corrections.js';
+import { applyDictationPipeline } from './dictation-pipeline.js';
 
 type VoiceServiceDependencies = {
   defaults: {
@@ -209,7 +210,15 @@ export function createVoiceService(dependencies: VoiceServiceDependencies): Voic
       }
 
       const audioCtx = dependencies.fitContext === true ? fitAudioContext(wavSeconds(input.audio.bytes)) : null;
-      const clean = (text: string) => applySttCorrections(audioCtx ? dropRepeatedSegments(text) : text);
+      const clean = (text: string) => {
+        const deduped = audioCtx ? dropRepeatedSegments(text) : text;
+        const pipelined = applyDictationPipeline(deduped, {
+          source: input.overrides.source,
+          projectId: input.overrides.projectId,
+          projectName: input.overrides.projectName,
+        });
+        return applySttCorrections(pipelined);
+      };
       try {
         const response = await dependencies.fetchBackend(
           `${config.baseUrl}/audio/transcriptions`,

@@ -124,6 +124,10 @@ CREATE TABLE IF NOT EXISTS scheduled_messages (
     missed_at DATETIME,
     -- naru (일정 화면): the weekday of a 'weekly' repeat (0 = Sunday), set while paused, and a run limit.
     repeat_weekday INTEGER,
+    repeat_weekdays TEXT,
+    repeat_cron TEXT,
+    session_mode TEXT NOT NULL DEFAULT 'reuse',
+    worktree_enabled INTEGER NOT NULL DEFAULT 0,
     paused_at DATETIME,
     max_runs INTEGER,
     run_count INTEGER NOT NULL DEFAULT 0,
@@ -132,6 +136,21 @@ CREATE TABLE IF NOT EXISTS scheduled_messages (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS scheduled_message_runs (
+    id TEXT PRIMARY KEY,
+    schedule_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running',
+    provider TEXT,
+    model TEXT,
+    worktree_branch TEXT,
+    error TEXT,
+    started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    finished_at DATETIME
+);
+CREATE INDEX IF NOT EXISTS idx_scheduled_message_runs_schedule
+    ON scheduled_message_runs(schedule_id, started_at DESC);
 `;
 
 // naru (M2 turn recovery): one row per Claude turn while it runs. A row left
@@ -167,6 +186,13 @@ CREATE TABLE IF NOT EXISTS naru_subagent_runs (
     result_text TEXT,
     error_message TEXT,
     wake_parent INTEGER NOT NULL DEFAULT 1,
+    -- naru (T4): optional git worktree isolation metadata (folder is always removed on finish).
+    worktree_path TEXT,
+    worktree_branch TEXT,
+    worktree_base_commit TEXT,
+    worktree_cleanup_status TEXT,
+    worktree_diff_stat TEXT,
+    worktree_commits INTEGER NOT NULL DEFAULT 0,
     started_at TEXT NOT NULL,
     finished_at TEXT,
     woken_at TEXT

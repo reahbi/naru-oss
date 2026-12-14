@@ -2,7 +2,9 @@ import os from 'node:os';
 
 import { appConfigDb, isRepeatingRow, scheduledMessagesDb, sessionDraftsDb, sessionsDb } from '@/modules/database/index.js';
 import type { ClaimRules, QueuedSessionMessageRecord, ScheduledMessageRow } from '@/modules/database/index.js';
-import { isHandoffSchedule, isLoopSchedule, MISSED_AFTER_MS } from '@/modules/scheduled-messages/schedule-time.js';
+import { isHandoffSchedule, isLoopSchedule, MISSED_AFTER_MS, readScheduleTitle } from '@/modules/scheduled-messages/schedule-time.js';
+import { sessionsService } from '@/modules/providers/index.js';
+import { AppError } from '@/shared/utils.js';
 import { chatRunRegistry, onRunSettled, runDetachedChatTurn } from '@/modules/websocket/index.js';
 import type { ProviderRuntimeGateway } from '@/modules/websocket/index.js';
 import { isServerCreatedSchedule, isWeeklyResumeSchedule, readResumeAfterWeekly } from '@/modules/rate-limit-resume/index.js';
@@ -11,6 +13,12 @@ import { notifyResumeFailed } from '@/modules/naru-notify/index.js';
 import { runScheduleFallback } from '@/modules/scheduled-messages/schedule-fallback.js';
 import { defaultModelDependencies, readScheduleModels } from '@/modules/scheduled-messages/schedule-models.js';
 import type { LLMProvider } from '@/shared/types.js';
+import {
+  finalizeIsolatedWorktree,
+  prepareIsolatedWorktree,
+  pruneOldIsolatedBranches,
+  SCHEDULE_BRANCH_PREFIX,
+} from '@/modules/cross-subagent/subagent-worktree.js';
 
 import { tasksHoldQueuedTurn } from './queued-turn-wait.js';
 
@@ -31,6 +39,8 @@ let dispatchInFlight = false;
 let unsubscribeRunSettled: (() => void) | null = null;
 // naru (claude-tools.md §2.4): runs a pass now — a hand-off "now" need not wait for the next poll.
 let pollNow: (() => void) | null = null;
+// naru (T5): remembers the active runtime so `POST /:id/run-now` can trigger a single manual test run.
+let activeRuntime: ProviderRuntimeGateway | null = null;
 
 /** Looks for due messages right away (no-op before the dispatcher starts). */
 export function pokeScheduledMessageDispatcher(): void {
@@ -199,15 +209,18 @@ async function sendClaimedMessage(
   row: ScheduledMessageRow,
   runtime: ProviderRuntimeGateway,
   now: Date,
-): Promise<void> {
+  manual = false,
+): Promise<{ started: boolean; sessionId: string; error?: string }> {
   const options = scheduledRunOptions(row.options);
   const repeating = isRepeatingRow(row);
+  const isFresh = row.session_mode === 'fresh';
   // A repeating message is a monitor, not a deadline: aborting whatever the
   // session is doing every interval would kill its turn or background work.
   // It skips this slot and tries again at the next one.
-  if (repeating && isSessionBusy(row.session_id, runtime)) {
-    scheduledMessagesDb.markFailed(row.id, `Skipped at ${formatSlotTime(now)} — the session was busy.`);
-    return;
+  if (!isFresh && (repeating || manual) && isSessionBusy(row.session_id, runtime)) {
+    const reason = `Skipped at ${formatSlotTime(now)} — the session was busy.`;
+    if (!manual) scheduledMessagesDb.markFailed(row.id, reason);
+    return { started: false, sessionId: row.session_id, error: reason };
   }
   // naru (M12): a `/loop` run naru took over from ScheduleWakeup comes back
   // when the session is free, like Claude's own wakeup did — it waits a minute
@@ -215,68 +228,205 @@ async function sendClaimedMessage(
   // naru (claude-tools.md §2.4): so does work another conversation handed it.
   const loop = isLoopSchedule(options) || isHandoffSchedule(options);
   if (loop && isSessionBusy(row.session_id, runtime)) {
-    scheduledMessagesDb.deferClaimed(row.id, new Date(now.getTime() + LOOP_RETRY_MS));
-    return;
+    if (!manual) scheduledMessagesDb.deferClaimed(row.id, new Date(now.getTime() + LOOP_RETRY_MS));
+    return { started: false, sessionId: row.session_id, error: 'The session was busy.' };
   }
   // naru (2026-11-29): a weekly-limit resume set before the switch in Settings >
   // About was turned off (or before naru knew the window) is not sent either.
-  if (isWeeklyResumeSchedule(options, row.created_at, row.scheduled_for) && !readResumeAfterWeekly()) {
-    scheduledMessagesDb.markFailed(row.id, 'Skipped: resuming after the weekly limit is off (Settings > About).');
-    return;
+  if (!manual && isWeeklyResumeSchedule(options, row.created_at, row.scheduled_for) && !readResumeAfterWeekly()) {
+    const reason = 'Skipped: resuming after the weekly limit is off (Settings > About).';
+    scheduledMessagesDb.markFailed(row.id, reason);
+    return { started: false, sessionId: row.session_id, error: reason };
   }
   // naru: a resume naru scheduled itself (plan limit, turn recovery) never cuts
   // into a run — the session is already going again, so it is skipped.
-  if (isServerCreatedSchedule(options) && isSessionBusy(row.session_id, runtime)) {
-    scheduledMessagesDb.markFailed(row.id, 'Skipped: the session was already running again.');
-    return;
+  if (!manual && isServerCreatedSchedule(options) && isSessionBusy(row.session_id, runtime)) {
+    const reason = 'Skipped: the session was already running again.';
+    scheduledMessagesDb.markFailed(row.id, reason);
+    return { started: false, sessionId: row.session_id, error: reason };
   }
+
+  // naru (T5): `fresh` mode creates a brand-new conversation for each run and
+  // automatically archives the previous run's conversation so the sidebar only
+  // keeps the latest run visible while older runs stay openable from history.
+  let targetSessionId = row.session_id;
+  if (isFresh && !isServerCreatedSchedule(options) && !loop) {
+    const baseSession = sessionsDb.getSessionById(row.session_id);
+    if (baseSession?.project_path) {
+      const created = sessionsService.createAppSession(
+        baseSession.provider as LLMProvider,
+        baseSession.project_path,
+        readScheduleTitle(options) || row.content,
+      );
+      targetSessionId = created.sessionId;
+      // Archive the prior run's session only if it already had turns (don't hide a brand-new unused placeholder).
+      const prevRunCount = Number(row.run_count ?? 0);
+      if (prevRunCount > 0 || manual) {
+        try {
+          sessionsDb.archiveSessionsByIds([row.session_id]);
+        } catch {
+          // Best-effort archive; the new run still proceeds.
+        }
+      }
+      scheduledMessagesDb.setSessionId(row.id, targetSessionId);
+    }
+  }
+
+  const targetSession = sessionsDb.getSessionById(targetSessionId);
+  const trackHistory = !isServerCreatedSchedule(options) && !loop;
+
+  // naru (T5): optional git worktree isolation (reuses T4's auto-commit & folder cleanup helper).
+  let isolatedWt: { repoRoot: string; worktreePath: string; branch: string; baseCommit: string } | null = null;
+  if (row.worktree_enabled === 1 && targetSession?.project_path && !isServerCreatedSchedule(options) && !loop) {
+    const shortSched = row.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8);
+    const runSlug = `${shortSched}-${Date.now().toString(36).slice(-5)}`;
+    const prep = await prepareIsolatedWorktree({
+      repoPath: targetSession.project_path,
+      runId: runSlug,
+      kind: 'sched',
+    });
+    if (prep.ok) {
+      isolatedWt = prep.worktree;
+      options.cwd = prep.worktree.worktreePath;
+    }
+  }
+
+  let runRecordId: string | null = null;
+  if (trackHistory) {
+    try {
+      runRecordId = scheduledMessagesDb.recordRunStart({
+        scheduleId: row.id,
+        sessionId: targetSessionId,
+        provider: targetSession?.provider ?? null,
+        model: typeof options.model === 'string' ? options.model : (targetSession?.model ?? null),
+        worktreeBranch: isolatedWt?.branch ?? null,
+      });
+    } catch {
+      runRecordId = null;
+    }
+  }
+  const finalizeScheduleWorktree = async (): Promise<string | null> => {
+    if (!isolatedWt) return null;
+    try {
+      const done = await finalizeIsolatedWorktree({
+        repoRoot: isolatedWt.repoRoot,
+        worktreePath: isolatedWt.worktreePath,
+        branch: isolatedWt.branch,
+        baseCommit: isolatedWt.baseCommit,
+        label: readScheduleTitle(options) || `schedule-${row.id.slice(0, 8)}`,
+      });
+      const shortSched = row.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8);
+      await pruneOldIsolatedBranches(isolatedWt.repoRoot, `${SCHEDULE_BRANCH_PREFIX}${shortSched}-`, 5);
+      return done.branchKept ? isolatedWt.branch : null;
+    } catch {
+      return null;
+    }
+  };
+  const safeFinishRun = (input: Parameters<typeof scheduledMessagesDb.finishRun>[1]) => {
+    if (!runRecordId) return;
+    try {
+      scheduledMessagesDb.finishRun(runRecordId, input);
+    } catch {
+      // Best-effort history update; never fail a completed/closing turn.
+    }
+  };
+
   // naru (2026-12-10, §5.4.1): a run the user or an AI scheduled carries its schedule, so the 2nd model can
   // take it over at the limit. naru's own resumes keep the mark they were made with; a `/loop` run or a
   // hand-off continues its conversation and is not handed elsewhere.
-  if (!isServerCreatedSchedule(options) && !loop) {
+  if (trackHistory) {
     options.naruSchedule = { id: row.id };
-    if (await handOverIfNotReady(row, options)) return;
+    if (await handOverIfNotReady({ ...row, session_id: targetSessionId }, options)) {
+      const keptBranch = await finalizeScheduleWorktree();
+      safeFinishRun({ status: 'succeeded', worktreeBranch: keptBranch });
+      return { started: true, sessionId: targetSessionId };
+    }
   }
   // A schedule that names no model runs on the conversation's, at the depth the conversation is on.
   if (options.model === undefined && options.effort === undefined) {
-    const effort = sessionsDb.getSessionById(row.session_id)?.effort?.trim();
+    const effort = targetSession?.effort?.trim();
     if (effort) options.effort = effort;
   }
   try {
     const result = await runDetachedChatTurn(
       {
-        sessionId: row.session_id,
+        sessionId: targetSessionId,
         userId: row.user_id,
         content: row.content,
         options,
         // The user picked this time on purpose; a run that happens to be going
         // is aborted so the scheduled message lands when it was due, instead
-        // of being recorded as "not sent — session was busy".
-        interruptActiveRun: !repeating && !loop,
+        // of being recorded as "not sent — session was busy". Manual `run-now`
+        // never interrupts an active turn.
+        interruptActiveRun: !manual && !repeating && !loop && !isFresh,
       },
       { runtime },
     );
 
-    // Recorded rather than retried, and recorded whether the run never started
-    // (deleted session, unavailable provider) or started and then failed.
-    // Silently dropping a message the user scheduled is worse than telling
-    // them it did not go.
+    const keptBranch = await finalizeScheduleWorktree();
     if (!result.started || result.error) {
-      scheduledMessagesDb.markFailed(row.id, result.error ?? 'The session was unavailable when this was due.');
-      // naru (M6): a resume naru scheduled itself did not start — the user has to step in.
+      const errMsg = result.error ?? 'The session was unavailable when this was due.';
+      if (!manual) scheduledMessagesDb.markFailed(row.id, errMsg);
+      safeFinishRun({ status: 'failed', error: errMsg, worktreeBranch: keptBranch });
       if (isServerCreatedSchedule(options)) {
-        notifyResumeFailed({ sessionId: row.session_id, userId: row.user_id, reason: result.error ?? 'the session was unavailable' });
+        notifyResumeFailed({ sessionId: targetSessionId, userId: row.user_id, reason: errMsg });
       }
-    } else if (repeating) {
+      return { started: false, sessionId: targetSessionId, error: errMsg };
+    }
+    if (repeating && !manual) {
       scheduledMessagesDb.clearFailure(row.id);
     }
+    safeFinishRun({ status: 'succeeded', worktreeBranch: keptBranch });
+    return { started: true, sessionId: targetSessionId };
   } catch (error) {
+    const keptBranch = await finalizeScheduleWorktree();
     const message = error instanceof Error ? error.message : String(error);
-    scheduledMessagesDb.markFailed(row.id, message);
+    if (!manual) scheduledMessagesDb.markFailed(row.id, message);
+    safeFinishRun({ status: 'failed', error: message, worktreeBranch: keptBranch });
     if (isServerCreatedSchedule(options)) {
-      notifyResumeFailed({ sessionId: row.session_id, userId: row.user_id, reason: message });
+      notifyResumeFailed({ sessionId: targetSessionId, userId: row.user_id, reason: message });
     }
+    return { started: false, sessionId: targetSessionId, error: message };
   }
+}
+
+/**
+ * naru (T5): runs a schedule once right now for testing without changing its
+ * next `scheduled_for` slot and without interrupting an active turn.
+ */
+export async function runScheduleNow(
+  userId: number,
+  scheduleId: string,
+  runtimeOverride?: ProviderRuntimeGateway,
+): Promise<{ started: boolean; sessionId: string }> {
+  const row = scheduledMessagesDb.getById(scheduleId);
+  if (!row || row.user_id !== userId) {
+    throw new AppError('Scheduled message not found.', {
+      code: 'SCHEDULED_MESSAGE_NOT_FOUND',
+      statusCode: 404,
+    });
+  }
+  const runtime = runtimeOverride ?? activeRuntime;
+  if (!runtime) {
+    throw new AppError('Scheduler runtime is not ready.', {
+      code: 'SCHEDULER_NOT_READY',
+      statusCode: 503,
+    });
+  }
+  if (row.session_mode !== 'fresh' && isSessionBusy(row.session_id, runtime)) {
+    throw new AppError('That conversation is busy right now. Try again when it finishes.', {
+      code: 'SCHEDULE_SESSION_BUSY',
+      statusCode: 409,
+    });
+  }
+  const outcome = await sendClaimedMessage(row, runtime, new Date(), true);
+  if (!outcome.started) {
+    throw new AppError(outcome.error ?? 'Could not run the schedule right now.', {
+      code: 'SCHEDULE_RUN_FAILED',
+      statusCode: 409,
+    });
+  }
+  return { started: true, sessionId: outcome.sessionId };
 }
 
 /**
@@ -426,6 +576,7 @@ export function initializeScheduledMessageDispatcher(runtime: ProviderRuntimeGat
   };
 
   pollNow = poll;
+  activeRuntime = runtime;
   pollTimer = setInterval(poll, POLL_INTERVAL_MS);
   // Never keep the process alive just to poll for scheduled messages.
   pollTimer.unref?.();
@@ -445,6 +596,7 @@ export function initializeScheduledMessageDispatcher(runtime: ProviderRuntimeGat
 
 export function closeScheduledMessageDispatcher(): void {
   pollNow = null;
+  activeRuntime = null;
   if (unsubscribeRunSettled) {
     unsubscribeRunSettled();
     unsubscribeRunSettled = null;

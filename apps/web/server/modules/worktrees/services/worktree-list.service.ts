@@ -96,7 +96,9 @@ export async function listWorktrees(
   dependencies: ListWorktreesDependencies,
 ): Promise<WorktreeListResult> {
   const { runGit, getProjectByPath } = dependencies;
-  const entries = await listWorktreePorcelainEntries(input.projectPath, runGit);
+  const entries = (await listWorktreePorcelainEntries(input.projectPath, runGit)).filter(
+    (entry, index) => index === 0 || (!entry.branch?.startsWith('naru/xa-') && !entry.branch?.startsWith('naru/sched-')),
+  );
 
   // The first porcelain entry is always the main worktree; its checked-out
   // branch is the merge target ("base branch") offered by the UI.

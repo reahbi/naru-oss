@@ -12,6 +12,14 @@ import {
   DECK_WRITE_TOOL_NAMES,
 } from '@/modules/deck/deck.tool.js';
 import { PREVIEW_INSTRUCTIONS_CLAUDE, PREVIEW_INSTRUCTIONS_OTHER, PREVIEW_PLUGIN_DIR } from '@/modules/side-view/side-view.skill.js';
+import { createPageCommentTools, PAGE_COMMENT_TOOL_NAMES } from '@/modules/side-view/page-comments.tools.js';
+import { isPhoneScreenEnabled } from '@/modules/side-view/android-device.service.js';
+import {
+  createPhoneTools,
+  PHONE_ALWAYS_ASK_TOOL_NAMES,
+  PHONE_AUTO_ALLOW_TOOL_NAMES,
+  PHONE_INSTRUCTIONS,
+} from '@/modules/side-view/phone.tools.js';
 import { createMailboxTools, MAILBOX_INSTRUCTIONS, MAILBOX_PLUGIN_DIR, MAILBOX_TOOL_NAMES } from '@/modules/mailbox/mailbox.tool.js';
 import { createPeerTools, PEER_NOTE_INSTRUCTIONS, PEER_TOOL_INSTRUCTIONS } from '@/modules/peer-notes/index.js';
 import { createSubagentTools, SUBAGENT_INSTRUCTIONS_CLAUDE, SUBAGENT_INSTRUCTIONS_OTHER, SUBAGENT_TOOL_NAMES } from '@/modules/cross-subagent/cross-subagent.tools.js';
@@ -155,6 +163,8 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
   // or while the desktop app lends this conversation its real browser pane (M17 §15.6).
   const chromeEnabled = browserUseService.isEnabled() || hasPaneLink(appSessionId());
   const browserTools = chromeEnabled ? createBrowserTools({ ownerId: appSessionId }) : [];
+  const pageCommentTools = chromeEnabled && cwd ? createPageCommentTools({ cwd }) : [];
+  const phoneTools = isPhoneScreenEnabled() ? createPhoneTools() : [];
   const loginInstructions = browserLoginInstructions({ aside: context.aside, chrome: chromeEnabled });
   const browserLoginTool = createRequestBrowserLoginTool({
     sessionId: appSessionId,
@@ -178,11 +188,13 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
   const themeOpen = !themeDraft && !hubOrigin() ? [createThemeOpenTool({ language })] : [];
 
   const tools: NaruTool[] = [
-    createSendFileTool(cwd), browserLoginTool, ...browserTools, ...scheduleTools, ...mailboxTools, ...deviceTools,
+    createSendFileTool(cwd), browserLoginTool, ...browserTools, ...pageCommentTools, ...phoneTools, ...scheduleTools, ...mailboxTools, ...deviceTools,
     ...deckTools, ...themeTools, ...themeOpen, ...peerTools, ...subagentTools, ...(memoryKit.tools as NaruTool[]), ...(context.extraTools ?? []),
   ];
   const autoAllowNames = [
     SEND_FILE_TOOL, BROWSER_LOGIN_TOOL,
+    ...(pageCommentTools.length ? PAGE_COMMENT_TOOL_NAMES : []),
+    ...(phoneTools.length ? PHONE_AUTO_ALLOW_TOOL_NAMES : []),
     ...(scheduleTools.length ? SCHEDULE_TOOL_NAMES : []),
     ...(mailboxTools.length ? MAILBOX_TOOL_NAMES : []),
     ...(deviceTools.length ? DEVICE_READ_TOOL_NAMES : []),
@@ -196,6 +208,7 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
   ];
   const alwaysAskNames = [
     ...(deckTools.length ? [...DECK_WRITE_TOOL_NAMES] : []),
+    ...(phoneTools.length ? PHONE_ALWAYS_ASK_TOOL_NAMES : []),
   ];
   const instructions = [
     SEND_FILE_INSTRUCTIONS,
@@ -206,6 +219,7 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
     ...(chromeEnabled ? [browserToolInstructions({ aside: context.aside })] : []),
     ...(!isClaude && context.aside ? [ASIDE_INSTRUCTIONS] : []),
     ...(hasPaneLink(appSessionId()) ? [PANE_TOOL_INSTRUCTIONS] : []),
+    ...(phoneTools.length ? [PHONE_INSTRUCTIONS] : []),
     // A test server is worth starting only where a browser shows it (M17 §15.13).
     ...(chromeEnabled && !themeDraft ? [isClaude ? PREVIEW_INSTRUCTIONS_CLAUDE : PREVIEW_INSTRUCTIONS_OTHER] : []),
     ...(scheduleTools.length ? [isClaude ? SCHEDULE_INSTRUCTIONS : SCHEDULE_INSTRUCTIONS_COMMON] : []),

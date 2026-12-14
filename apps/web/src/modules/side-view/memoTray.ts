@@ -238,6 +238,19 @@ export function memoBatch(memos: PaneMemo[], lead = ''): { text: string; files: 
       ].filter(Boolean).map((part) => ` · ${part}`).join('');
       lines.push(`${memo.number}. ${memo.note.replace(/\s*\n\s*/g, ' / ')}`);
       lines.push(`   ${t('batchTargetPrefix', { target: targetText(memo) })} · x=${memo.rect.x} y=${memo.rect.y} ${memo.rect.width}×${memo.rect.height}${scrolled}${extra}`);
+      if (memo.react && (memo.react.components?.length || memo.react.source)) {
+        const stack = memo.react.components?.length ? memo.react.components.map((c) => `<${c}>`).join(' ') : '';
+        const src = memo.react.source ? ` (${memo.react.source})` : '';
+        lines.push(`   React: ${stack}${src}`.trimEnd());
+      }
+      if (memo.element?.css && Object.keys(memo.element.css).length > 0) {
+        const cssSummary = Object.entries(memo.element.css).map(([k, v]) => `${k}: ${v}`).join('; ');
+        lines.push(`   CSS: ${cssSummary}`);
+      }
+      if (memo.extraElements && memo.extraElements.length > 0) {
+        const more = memo.extraElements.map((el) => `${el.tag}${el.selector ? `(${el.selector})` : ''}`).join(', ');
+        lines.push(`   +${memo.extraElements.length} selected: ${more}`);
+      }
     }
   }
 

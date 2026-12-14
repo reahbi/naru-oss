@@ -48,10 +48,22 @@ export function formatRepeatLabel(message: Pick<ScheduledMessage, 'repeat' | 're
     return t('schedule.rule.weekdays', { time: message.repeat.time, defaultValue: 'Weekdays {{time}}' });
   }
   if (message.repeat?.kind === 'weekly') {
+    const days = Array.isArray(message.repeat.weekdays) && message.repeat.weekdays.length > 0
+      ? message.repeat.weekdays
+      : [message.repeat.weekday];
+    const dayLabel = days
+      .map((d) => t(`schedule.weekday.${d}`, { defaultValue: WEEKDAY_DEFAULTS[d] }))
+      .join('·');
     return t('schedule.rule.weekly', {
-      day: t(`schedule.weekday.${message.repeat.weekday}`, { defaultValue: WEEKDAY_DEFAULTS[message.repeat.weekday] }),
+      day: dayLabel,
       time: message.repeat.time,
       defaultValue: 'Every {{day}} {{time}}',
+    });
+  }
+  if (message.repeat?.kind === 'cron') {
+    return t('schedule.rule.cron', {
+      expression: message.repeat.expression,
+      defaultValue: 'Cron {{expression}}',
     });
   }
   const minutes = message.repeatEveryMinutes;
@@ -113,18 +125,103 @@ export function readRepeatTime(value: string): string | null {
   return HH_MM.test(value) ? value : null;
 }
 
+function parseCronPart(field: string, min: number, max: number, allowSevenAsZero = false): Set<number> | null {
+  const result = new Set<number>();
+  for (const seg of field.split(',')) {
+    const trimmed = seg.trim();
+    if (!trimmed) return null;
+    const [rangePart, stepPart, extra] = trimmed.split('/');
+    if (extra !== undefined) return null;
+    const step = stepPart === undefined ? 1 : Number(stepPart);
+    if (!Number.isInteger(step) || step < 1) return null;
+    let start = min;
+    let end = max;
+    if (rangePart !== '*') {
+      const [a, b, more] = rangePart.split('-');
+      if (more !== undefined) return null;
+      start = Number(a);
+      end = b === undefined ? start : Number(b);
+      if (!Number.isInteger(start) || !Number.isInteger(end)) return null;
+      const hi = allowSevenAsZero ? 7 : max;
+      if (start < min || end < min || start > hi || end > hi || start > end) return null;
+    }
+    for (let v = start; v <= end; v += step) {
+      result.add(allowSevenAsZero && v === 7 ? 0 : v);
+    }
+  }
+  return result.size > 0 ? result : null;
+}
+
+/** Client-side preview of the next `count` local occurrences of a 5-field cron expression. */
+export function previewCronOccurrences(expression: string, from: Date, count = 3): Date[] {
+  const parts = expression.trim().split(/\s+/);
+  if (parts.length !== 5) return [];
+  const minutes = parseCronPart(parts[0], 0, 59);
+  const hours = parseCronPart(parts[1], 0, 23);
+  const dom = parseCronPart(parts[2], 1, 31);
+  const months = parseCronPart(parts[3], 1, 12);
+  const dow = parseCronPart(parts[4], 0, 6, true);
+  if (!minutes || !hours || !dom || !months || !dow) return [];
+  const domWild = parts[2] === '*';
+  const dowWild = parts[4] === '*';
+
+  const matches: Date[] = [];
+  const cursor = new Date(from.getTime());
+  cursor.setSeconds(0, 0);
+  cursor.setMinutes(cursor.getMinutes() + 1);
+  const limit = new Date(from.getTime() + 366 * 86_400_000);
+  let guard = 0;
+  while (cursor <= limit && matches.length < count && guard < 600_000) {
+    guard += 1;
+    if (!months.has(cursor.getMonth() + 1)) {
+      cursor.setMonth(cursor.getMonth() + 1, 1);
+      cursor.setHours(0, 0, 0, 0);
+      continue;
+    }
+    const dayMatch = domWild && dowWild
+      ? true
+      : domWild
+        ? dow.has(cursor.getDay())
+        : dowWild
+          ? dom.has(cursor.getDate())
+          : dom.has(cursor.getDate()) || dow.has(cursor.getDay());
+    if (!dayMatch) {
+      cursor.setDate(cursor.getDate() + 1);
+      cursor.setHours(0, 0, 0, 0);
+      continue;
+    }
+    if (!hours.has(cursor.getHours())) {
+      cursor.setHours(cursor.getHours() + 1, 0, 0, 0);
+      continue;
+    }
+    if (minutes.has(cursor.getMinutes())) {
+      matches.push(new Date(cursor.getTime()));
+    }
+    cursor.setMinutes(cursor.getMinutes() + 1, 0, 0);
+  }
+  return matches;
+}
+
 /**
- * The next slot of a daily/weekday rule in this browser's local time — only
+ * The next slot of a repeat rule in this browser's local time — only
  * for the "다음: 내일 오전 8:00" preview in the composer. The server computes
  * the real one in the sending computer's local time.
  */
 export function previewNextOccurrence(rule: ScheduleRepeatRule, now: Date): Date | null {
+  if (rule.kind === 'cron') {
+    return previewCronOccurrences(rule.expression, now, 1)[0] ?? null;
+  }
   const match = HH_MM.exec(rule.time);
   if (!match) return null;
+  const days = rule.kind === 'weekly'
+    ? (Array.isArray(rule.weekdays) && rule.weekdays.length > 0 ? rule.weekdays : [rule.weekday])
+    : null;
   const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(match[1]), Number(match[2]));
   for (let i = 0; i < 8; i += 1) {
     const day = candidate.getDay();
-    const allowed = rule.kind === 'weekly' ? day === rule.weekday : rule.kind === 'daily' || (day >= 1 && day <= 5);
+    const allowed = rule.kind === 'weekly'
+      ? Boolean(days?.includes(day))
+      : rule.kind === 'daily' || (day >= 1 && day <= 5);
     if (allowed && candidate.getTime() > now.getTime()) return candidate;
     candidate.setDate(candidate.getDate() + 1);
   }

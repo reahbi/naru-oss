@@ -14,6 +14,7 @@ const CHAT_TOGGLES = [
   { key: 'showThinking', labelKey: 'quickSettings.showThinking', descriptionKey: 'chatSettings.showThinkingHint', fallback: "Show Claude's thinking blocks in the chat." },
   { key: 'showRawParameters', labelKey: 'quickSettings.showRawParameters', descriptionKey: 'chatSettings.showRawParametersHint', fallback: 'Show the raw input each tool call was given.' },
   { key: 'sendByCtrlEnter', labelKey: 'quickSettings.sendByCtrlEnter', descriptionKey: 'quickSettings.sendByCtrlEnterDescription', fallback: '' },
+  { key: 'showPromptHints', labelKey: 'chatSettings.showPromptHints', descriptionKey: 'chatSettings.showPromptHintsHint', fallback: 'Show a suggested follow-up in an empty composer. Press → or click to fill it.' },
 ] as const;
 
 /**

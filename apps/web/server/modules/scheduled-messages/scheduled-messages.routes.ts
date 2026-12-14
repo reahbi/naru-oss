@@ -15,6 +15,7 @@ import {
 } from '@/modules/scheduled-messages/schedule-models.js';
 import { withScheduleTitle } from '@/modules/scheduled-messages/schedule-time.js';
 import { scheduledMessagesService } from '@/modules/scheduled-messages/services/scheduled-messages.service.js';
+import { runScheduleNow } from '@/modules/scheduled-messages/services/scheduled-message-dispatcher.service.js';
 import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
 
 type AuthenticatedRequest = Request & { user?: { id?: number | string } };
@@ -122,6 +123,8 @@ router.post(
         ...placement.options,
         ...(placement.conversation === 'new' ? { naruScheduledFrom: sessionId } : {}),
       },
+      sessionMode: body.sessionMode === 'fresh' ? 'fresh' : 'reuse',
+      worktreeEnabled: body.worktreeEnabled === true,
       ...timing,
     });
     res.status(201).json(createApiSuccessResponse({ ...result, runsOn: placement.runsOn, conversation: placement.conversation }));
@@ -164,6 +167,8 @@ router.post(
       userId,
       sessionId: session.sessionId,
       options: withScheduleTitle(target.options, title),
+      sessionMode: body.sessionMode === 'fresh' ? 'fresh' : 'reuse',
+      worktreeEnabled: body.worktreeEnabled === true,
       ...timing,
     })));
   }),
@@ -199,6 +204,8 @@ router.patch(
       repeatEveryMinutes: body.repeatEveryMinutes,
       repeat: body.repeat,
       maxRuns: body.maxRuns,
+      ...(body.sessionMode === 'fresh' || body.sessionMode === 'reuse' ? { sessionMode: body.sessionMode } : {}),
+      ...(typeof body.worktreeEnabled === 'boolean' ? { worktreeEnabled: body.worktreeEnabled } : {}),
     })));
   }),
 );
@@ -232,6 +239,24 @@ router.post(
   asyncHandler(async (req: Request, res: Response) => {
     const paused = (req.body as Record<string, unknown> | undefined)?.paused !== false;
     res.json(createApiSuccessResponse(scheduledMessagesService.setPaused(readUserId(req), readString(req.params.id, 'id'), paused)));
+  }),
+);
+
+// naru (T5): recent run history for a schedule (zero-cost flow summaries).
+router.get(
+  '/:id/runs',
+  asyncHandler(async (req: Request, res: Response) => {
+    const limitRaw = Number(req.query.limit);
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0 && limitRaw <= 50 ? limitRaw : 15;
+    res.json(createApiSuccessResponse(scheduledMessagesService.listRuns(readUserId(req), readString(req.params.id, 'id'), limit)));
+  }),
+);
+
+// naru (T5): trigger one immediate test run without shifting the next scheduled slot.
+router.post(
+  '/:id/run-now',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json(createApiSuccessResponse(await runScheduleNow(readUserId(req), readString(req.params.id, 'id'))));
   }),
 );
 

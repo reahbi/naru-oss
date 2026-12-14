@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import express from 'express';
@@ -181,15 +182,60 @@ router.get(
 // naru (M3): folders seen because a session ran there but not added by the user.
 // Only folders that can actually be added: some sessions, and inside the
 // allowed workspace root (the same check create-project runs).
+const DISCOVERED_RECENT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const DISCOVERED_RECOMMENDED_MIN_SESSIONS = 3;
+
+async function inspectDiscoveredGit(dirPath: string): Promise<{ isGitRepo: boolean; isWorktree: boolean }> {
+  const dotGit = path.join(dirPath, '.git');
+  try {
+    const stat = await fs.lstat(dotGit);
+    if (stat.isDirectory()) {
+      return { isGitRepo: true, isWorktree: false };
+    }
+    if (stat.isFile()) {
+      const content = await fs.readFile(dotGit, 'utf8').catch(() => '');
+      const isWorktree = /gitdir:\s*.*[/\\]worktrees[/\\]/i.test(content);
+      return { isGitRepo: true, isWorktree };
+    }
+  } catch {
+    // not a git repo
+  }
+  return { isGitRepo: false, isWorktree: false };
+}
+
 router.get('/discovered', asyncHandler(async (_req, res) => {
   const rows = projectsDb.getDiscoveredProjects();
-  const candidates = rows.map((row) => ({
-    projectId: row.project_id,
-    path: row.project_path,
-    displayName: row.custom_project_name || path.basename(row.project_path) || row.project_path,
-    sessionCount: sessionsDb.getSessionsByProjectPath(row.project_path).length,
-  })).filter((project) => project.sessionCount > 0);
-  const checked = await Promise.all(candidates.map(async (project) => ((await validateWorkspacePath(project.path)).valid ? project : null)));
+  const now = Date.now();
+  const cutoff = now - DISCOVERED_RECENT_WINDOW_MS;
+  const candidates = rows.map((row) => {
+    const sessions = sessionsDb.getSessionsByProjectPath(row.project_path);
+    let lastActivityAt: string | null = null;
+    for (const session of sessions) {
+      const ts = session.updated_at || session.created_at || null;
+      if (ts && (!lastActivityAt || ts > lastActivityAt)) {
+        lastActivityAt = ts;
+      }
+    }
+    return {
+      projectId: row.project_id,
+      path: row.project_path,
+      displayName: row.custom_project_name || path.basename(row.project_path) || row.project_path,
+      sessionCount: sessions.length,
+      lastActivityAt,
+    };
+  }).filter((project) => project.sessionCount > 0);
+  const checked = await Promise.all(candidates.map(async (project) => {
+    if (!(await validateWorkspacePath(project.path)).valid) return null;
+    const { isGitRepo, isWorktree } = await inspectDiscoveredGit(project.path);
+    if (isWorktree) return null;
+    const lastMs = project.lastActivityAt ? Date.parse(project.lastActivityAt) : NaN;
+    const recommended = isGitRepo
+      && project.sessionCount >= DISCOVERED_RECOMMENDED_MIN_SESSIONS
+      && Number.isFinite(lastMs)
+      && lastMs >= cutoff
+      && lastMs <= now;
+    return { ...project, isGitRepo, recommended };
+  }));
   res.json({ projects: checked.filter(Boolean) });
 }));
 

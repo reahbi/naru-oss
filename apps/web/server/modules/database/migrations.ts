@@ -29,6 +29,7 @@ import { NARU_DEVICES_TABLES_SCHEMA_SQL } from '@/modules/database/repositories/
 import { NARU_PEER_NOTES_TABLES_SCHEMA_SQL } from '@/modules/database/repositories/peer-notes.db.js';
 import { NARU_MEMORY_SNAPSHOTS_SCHEMA_SQL } from '@/modules/database/repositories/memory-snapshots.db.js';
 import { NARU_SESSION_HANDOFFS_SCHEMA_SQL } from '@/modules/database/repositories/session-handoffs.db.js';
+import { NARU_PAGE_COMMENTS_SCHEMA_SQL } from '@/modules/side-view/page-comments.db.js';
 
 const SQLITE_UUID_SQL = `
 lower(hex(randomblob(4))) || '-' ||
@@ -448,9 +449,29 @@ const addScheduledMessageRepeatColumn = (db: Database): void => {
   addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'created_by', 'TEXT');
   addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'missed_at', 'DATETIME');
   addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'repeat_weekday', 'INTEGER');
+  addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'repeat_weekdays', 'TEXT');
+  addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'repeat_cron', 'TEXT');
+  addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'session_mode', "TEXT NOT NULL DEFAULT 'reuse'");
+  addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'worktree_enabled', 'INTEGER NOT NULL DEFAULT 0');
   addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'paused_at', 'DATETIME');
   addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'max_runs', 'INTEGER');
   addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'run_count', 'INTEGER NOT NULL DEFAULT 0');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS scheduled_message_runs (
+      id TEXT PRIMARY KEY,
+      schedule_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'running',
+      provider TEXT,
+      model TEXT,
+      worktree_branch TEXT,
+      error TEXT,
+      started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      finished_at DATETIME
+    );
+    CREATE INDEX IF NOT EXISTS idx_scheduled_message_runs_schedule
+      ON scheduled_message_runs(schedule_id, started_at DESC);
+  `);
 };
 
 const addForkedFromSessionIdColumn = (db: Database): void => {
@@ -815,9 +836,21 @@ export const runMigrations = (db: Database) => {
     db.exec(NARU_MEMORY_SNAPSHOTS_SCHEMA_SQL);
     // naru (cross-provider session handoff): context carried when continuing a session on another AI.
     db.exec(NARU_SESSION_HANDOFFS_SCHEMA_SQL);
+    // naru (T3c): persistent page comments anchored per project URL.
+    db.exec(NARU_PAGE_COMMENTS_SCHEMA_SQL);
     // M16 3단계: automatic work — the global stop switch and which rule started an item.
     addColumnToTableIfNotExists(db, 'mailbox_config', (db.prepare('PRAGMA table_info(mailbox_config)').all() as { name: string }[]).map((c) => c.name), 'auto_paused', 'INTEGER NOT NULL DEFAULT 0');
     addColumnToTableIfNotExists(db, 'mailbox_items', (db.prepare('PRAGMA table_info(mailbox_items)').all() as { name: string }[]).map((c) => c.name), 'rule_id', 'TEXT');
+    // naru (T4): optional git worktree isolation columns on naru_subagent_runs.
+    if (tableExists(db, 'naru_subagent_runs')) {
+      const subCols = (db.prepare('PRAGMA table_info(naru_subagent_runs)').all() as { name: string }[]).map((c) => c.name);
+      addColumnToTableIfNotExists(db, 'naru_subagent_runs', subCols, 'worktree_path', 'TEXT');
+      addColumnToTableIfNotExists(db, 'naru_subagent_runs', subCols, 'worktree_branch', 'TEXT');
+      addColumnToTableIfNotExists(db, 'naru_subagent_runs', subCols, 'worktree_base_commit', 'TEXT');
+      addColumnToTableIfNotExists(db, 'naru_subagent_runs', subCols, 'worktree_cleanup_status', 'TEXT');
+      addColumnToTableIfNotExists(db, 'naru_subagent_runs', subCols, 'worktree_diff_stat', 'TEXT');
+      addColumnToTableIfNotExists(db, 'naru_subagent_runs', subCols, 'worktree_commits', 'INTEGER NOT NULL DEFAULT 0');
+    }
 
     db.exec('CREATE INDEX IF NOT EXISTS idx_session_ids_lookup ON sessions(session_id)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_provider_session_id ON sessions(provider_session_id)');

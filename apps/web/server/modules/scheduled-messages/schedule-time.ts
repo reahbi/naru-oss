@@ -10,10 +10,17 @@
  */
 
 export type RepeatKind = 'daily' | 'weekdays';
-/** naru (2026-11-09): `weekly` is set from the 일정 form only; Claude's tool still offers daily/weekdays. */
+/**
+ * naru (2026-11-09 + T5): clock-time repeat rules.
+ * - `weekly` supports either a single `weekday` or multi-day `weekdays` (0=Sun..6=Sat).
+ * - `cron` supports standard 5-field expressions ("m h dom mon dow") in local time.
+ */
 export type RepeatRule =
   | { kind: RepeatKind; time: string }
-  | { kind: 'weekly'; time: string; weekday: number };
+  | { kind: 'weekly'; time: string; weekday: number; weekdays?: number[] }
+  | { kind: 'cron'; cron: string };
+
+export type ScheduleSessionMode = 'reuse' | 'fresh';
 
 /** One-shot messages and repeats more than this late when claimed are not sent (marked missed). */
 export const MISSED_AFTER_MS = 5 * 60_000;
@@ -40,12 +47,155 @@ export function normalizeClockTime(value: unknown): string | null {
   return `${match[1].padStart(2, '0')}:${match[2]}`;
 }
 
-/** A `{ kind, time }` rule from untrusted input, or null when it is not one. */
+/** Normalizes a weekday list into sorted unique integers in 0..6. */
+export function normalizeWeekdays(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const days = new Set<number>();
+  for (const item of value) {
+    const n = Number(item);
+    if (Number.isInteger(n) && n >= 0 && n <= 7) {
+      days.add(n === 7 ? 0 : n);
+    }
+  }
+  return [...days].sort((a, b) => a - b);
+}
+
+type ParsedCron = {
+  minutes: Set<number>;
+  hours: Set<number>;
+  daysOfMonth: Set<number>;
+  months: Set<number>;
+  daysOfWeek: Set<number>;
+  domWildcard: boolean;
+  dowWildcard: boolean;
+};
+
+function parseCronField(field: string, min: number, max: number, normalizeSevenToZero = false): Set<number> | null {
+  const result = new Set<number>();
+  const parts = field.split(',');
+  for (const rawPart of parts) {
+    const part = rawPart.trim();
+    if (!part) return null;
+    const [rangePart, stepPart, extra] = part.split('/');
+    if (extra !== undefined) return null;
+    const step = stepPart === undefined ? 1 : Number(stepPart);
+    if (!Number.isInteger(step) || step < 1) return null;
+
+    let start = min;
+    let end = max;
+    if (rangePart !== '*') {
+      const dash = rangePart.split('-');
+      if (dash.length > 2) return null;
+      start = Number(dash[0]);
+      end = dash.length === 2 ? Number(dash[1]) : start;
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < min || end > max || start > end) {
+        return null;
+      }
+    }
+    for (let value = start; value <= end; value += step) {
+      result.add(normalizeSevenToZero && value === 7 ? 0 : value);
+    }
+  }
+  return result.size > 0 ? result : null;
+}
+
+/** Parses a standard 5-field cron expression ("min hour dom month dow"). Null if invalid. */
+export function parseCronExpression(expr: string): ParsedCron | null {
+  const parts = expr.trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const [m, h, dom, mon, dow] = parts;
+  const minutes = parseCronField(m, 0, 59);
+  const hours = parseCronField(h, 0, 23);
+  const daysOfMonth = parseCronField(dom, 1, 31);
+  const months = parseCronField(mon, 1, 12);
+  const daysOfWeek = parseCronField(dow, 0, 7, true);
+  if (!minutes || !hours || !daysOfMonth || !months || !daysOfWeek) return null;
+  return {
+    minutes,
+    hours,
+    daysOfMonth,
+    months,
+    daysOfWeek,
+    domWildcard: dom === '*',
+    dowWildcard: dow === '*',
+  };
+}
+
+function cronMatchesDay(cron: ParsedCron, date: Date): boolean {
+  if (!cron.months.has(date.getMonth() + 1)) return false;
+  const domMatch = cron.daysOfMonth.has(date.getDate());
+  const dowMatch = cron.daysOfWeek.has(date.getDay());
+  if (cron.domWildcard && cron.dowWildcard) return true;
+  if (cron.domWildcard) return dowMatch;
+  if (cron.dowWildcard) return domMatch;
+  // Standard Vixie cron semantics: when both dom and dow are restricted, either matches.
+  return domMatch || dowMatch;
+}
+
+function nextCronDate(cron: ParsedCron, after: Date): Date {
+  const sortedHours = [...cron.hours].sort((a, b) => a - b);
+  const sortedMinutes = [...cron.minutes].sort((a, b) => a - b);
+  const start = new Date(after.getFullYear(), after.getMonth(), after.getDate(), after.getHours(), after.getMinutes() + 1, 0, 0);
+  const baseDay = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0, 0);
+  for (let dayOffset = 0; dayOffset <= 366 * 4; dayOffset += 1) {
+    const day = new Date(baseDay.getFullYear(), baseDay.getMonth(), baseDay.getDate() + dayOffset, 0, 0, 0, 0);
+    if (!cronMatchesDay(cron, day)) continue;
+    for (const hh of sortedHours) {
+      for (const mm of sortedMinutes) {
+        const candidate = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh, mm, 0, 0);
+        if (candidate.getTime() >= start.getTime()) return candidate;
+      }
+    }
+  }
+  throw new ScheduleTimeError('Cron expression has no upcoming occurrence.');
+}
+
+function previousCronDate(cron: ParsedCron, at: Date): Date {
+  const sortedHours = [...cron.hours].sort((a, b) => b - a);
+  const sortedMinutes = [...cron.minutes].sort((a, b) => b - a);
+  const limit = new Date(at.getFullYear(), at.getMonth(), at.getDate(), at.getHours(), at.getMinutes(), 0, 0);
+  const baseDay = new Date(limit.getFullYear(), limit.getMonth(), limit.getDate(), 0, 0, 0, 0);
+  for (let dayOffset = 0; dayOffset <= 366 * 4; dayOffset += 1) {
+    const day = new Date(baseDay.getFullYear(), baseDay.getMonth(), baseDay.getDate() - dayOffset, 0, 0, 0, 0);
+    if (!cronMatchesDay(cron, day)) continue;
+    for (const hh of sortedHours) {
+      for (const mm of sortedMinutes) {
+        const candidate = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh, mm, 0, 0);
+        if (candidate.getTime() <= limit.getTime()) return candidate;
+      }
+    }
+  }
+  throw new ScheduleTimeError('Cron expression has no previous occurrence.');
+}
+
+/** Next `count` occurrences of a 5-field cron expression in local time (for UI preview). */
+export function nextCronOccurrences(expr: string, after: Date = new Date(), count = 3): Date[] {
+  const parsed = parseCronExpression(expr);
+  if (!parsed) return [];
+  const results: Date[] = [];
+  let cursor = after;
+  for (let i = 0; i < count; i += 1) {
+    const next = nextCronDate(parsed, cursor);
+    results.push(next);
+    cursor = next;
+  }
+  return results;
+}
+
+/** A `{ kind, time }` / multi-weekday / cron rule from untrusted input, or null when invalid. */
 export function readRepeatRule(value: unknown): RepeatRule | null {
   if (!value || typeof value !== 'object') return null;
-  const { kind, time, weekday } = value as Record<string, unknown>;
+  const { kind, time, weekday, weekdays, cron } = value as Record<string, unknown>;
+  if (kind === 'cron') {
+    const expr = typeof cron === 'string' ? cron.trim() : '';
+    return expr && parseCronExpression(expr) ? { kind: 'cron', cron: expr } : null;
+  }
   const normalized = normalizeClockTime(time);
   if (kind === 'weekly') {
+    const multi = normalizeWeekdays(weekdays);
+    if (multi.length > 0 && normalized) {
+      return { kind: 'weekly', time: normalized, weekday: multi[0], ...(multi.length > 1 ? { weekdays: multi } : {}) };
+    }
     const day = Number(weekday);
     return normalized && Number.isInteger(day) && day >= 0 && day <= 6
       ? { kind: 'weekly', time: normalized, weekday: day }
@@ -59,24 +209,36 @@ function splitTime(time: string): [number, number] {
   return [hh, mm];
 }
 
-function fitsRule(date: Date, rule: RepeatRule): boolean {
-  if (rule.kind === 'weekly') return date.getDay() === rule.weekday;
+function fitsRule(date: Date, rule: Exclude<RepeatRule, { kind: 'cron' }>): boolean {
+  if (rule.kind === 'weekly') {
+    const days = rule.weekdays && rule.weekdays.length > 0 ? rule.weekdays : [rule.weekday];
+    return days.includes(date.getDay());
+  }
   return rule.kind === 'daily' || (date.getDay() >= 1 && date.getDay() <= 5);
 }
 
 /** The first time of the rule strictly after `after` (local time). */
 export function nextOccurrence(rule: RepeatRule, after: Date): Date {
+  if (rule.kind === 'cron') {
+    const parsed = parseCronExpression(rule.cron);
+    if (!parsed) throw new ScheduleTimeError('Invalid cron expression.');
+    return nextCronDate(parsed, after);
+  }
   const [hh, mm] = splitTime(rule.time);
   for (let i = 0; i < 10; i += 1) {
     const candidate = new Date(after.getFullYear(), after.getMonth(), after.getDate() + i, hh, mm, 0, 0);
     if (candidate.getTime() > after.getTime() && fitsRule(candidate, rule)) return candidate;
   }
-  // Unreachable: within ten days there is always a weekday.
   throw new ScheduleTimeError('No next occurrence');
 }
 
 /** The last time of the rule at or before `at` (local time). */
 export function previousOccurrence(rule: RepeatRule, at: Date): Date {
+  if (rule.kind === 'cron') {
+    const parsed = parseCronExpression(rule.cron);
+    if (!parsed) throw new ScheduleTimeError('Invalid cron expression.');
+    return previousCronDate(parsed, at);
+  }
   const [hh, mm] = splitTime(rule.time);
   for (let i = 0; i < 10; i += 1) {
     const candidate = new Date(at.getFullYear(), at.getMonth(), at.getDate() - i, hh, mm, 0, 0);
@@ -131,7 +293,9 @@ export function localTimeZone(): string {
 export type WhenInput = {
   inMinutes?: number | null;
   at?: string | null;
-  repeat?: RepeatKind | null;
+  repeat?: RepeatKind | 'weekly' | null;
+  weekdays?: number[] | null;
+  cron?: string | null;
   everyMinutes?: number | null;
 };
 
@@ -151,10 +315,27 @@ export function resolveWhen(input: WhenInput, now: Date = new Date()): ResolvedW
   const hasMinutes = input.inMinutes !== undefined && input.inMinutes !== null;
   const at = typeof input.at === 'string' ? input.at.trim() : '';
   const hasEvery = input.everyMinutes !== undefined && input.everyMinutes !== null;
-  const repeatKind = input.repeat ?? null;
+  const cronExpr = typeof input.cron === 'string' ? input.cron.trim() : '';
+  const weekdays = normalizeWeekdays(input.weekdays);
+  const repeatKind = input.repeat ?? (weekdays.length > 0 ? 'weekly' : null);
 
-  if (repeatKind !== null && !isRepeatKind(repeatKind)) {
-    throw new ScheduleTimeError('repeat must be "daily" or "weekdays".');
+  if (cronExpr) {
+    if (hasMinutes || at || repeatKind || hasEvery) {
+      throw new ScheduleTimeError('Use cron on its own without in_minutes, at, repeat, or every_minutes.');
+    }
+    const cronRule = readRepeatRule({ kind: 'cron', cron: cronExpr });
+    if (!cronRule) {
+      throw new ScheduleTimeError('cron must be a valid 5-field expression like "30 9 * * 1,3,5".');
+    }
+    const scheduledFor = nextOccurrence(cronRule, now);
+    return { scheduledFor, repeat: cronRule, repeatEveryMinutes: null };
+  }
+
+  if (repeatKind !== null && repeatKind !== 'weekly' && !isRepeatKind(repeatKind)) {
+    throw new ScheduleTimeError('repeat must be "daily", "weekdays", or "weekly".');
+  }
+  if (repeatKind === 'weekly' && weekdays.length === 0) {
+    throw new ScheduleTimeError('weekly repeat needs weekdays (0=Sun..6=Sat, e.g. [1,3,5]).');
   }
   if (hasMinutes && at) {
     throw new ScheduleTimeError('Give either in_minutes or at, not both.');
@@ -194,7 +375,9 @@ export function resolveWhen(input: WhenInput, now: Date = new Date()): ResolvedW
     const timeOnly = normalizeClockTime(at);
     const dated = DATE_TIME_RE.exec(at);
     if (timeOnly) {
-      const ruleForAt: RepeatRule = { kind: repeatKind ?? 'daily', time: timeOnly };
+      const ruleForAt: RepeatRule = repeatKind === 'weekly'
+        ? { kind: 'weekly', time: timeOnly, weekday: weekdays[0], ...(weekdays.length > 1 ? { weekdays } : {}) }
+        : { kind: repeatKind ?? 'daily', time: timeOnly };
       // Today at that time if it is still ahead, else the next day that fits.
       scheduledFor = nextOccurrence(ruleForAt, now);
       if (repeatKind) rule = ruleForAt;
@@ -209,7 +392,9 @@ export function resolveWhen(input: WhenInput, now: Date = new Date()): ResolvedW
       }
       const time = `${hh.padStart(2, '0')}:${mm}`;
       if (repeatKind) {
-        rule = { kind: repeatKind, time };
+        rule = repeatKind === 'weekly'
+          ? { kind: 'weekly', time, weekday: weekdays[0], ...(weekdays.length > 1 ? { weekdays } : {}) }
+          : { kind: repeatKind, time };
         // The first occurrence on or after that date and after now (a weekday
         // repeat starting on a Saturday begins Monday).
         const dayStart = new Date(year, month, day, 0, 0, 0, 0).getTime() - 1;
@@ -236,9 +421,16 @@ export function resolveWhen(input: WhenInput, now: Date = new Date()): ResolvedW
   return { scheduledFor, repeat: rule, repeatEveryMinutes: everyMinutes };
 }
 
-/** How a repeat reads back: 'daily 08:00', 'weekdays 08:00', 'every 30 min'. */
+/** How a repeat reads back: 'daily 08:00', 'weekdays 08:00', 'weekly Mon,Wed 09:30', 'cron 30 9 * * 1,3,5', 'every 30 min'. */
 export function describeRepeat(rule: RepeatRule | null, everyMinutes: number | null): string | null {
-  if (rule) return rule.kind === 'weekly' ? `weekly ${WEEKDAYS[rule.weekday]} ${rule.time}` : `${rule.kind} ${rule.time}`;
+  if (rule) {
+    if (rule.kind === 'cron') return `cron ${rule.cron}`;
+    if (rule.kind === 'weekly') {
+      const days = rule.weekdays && rule.weekdays.length > 0 ? rule.weekdays : [rule.weekday];
+      return `weekly ${days.map((d) => WEEKDAYS[d]).join(',')} ${rule.time}`;
+    }
+    return `${rule.kind} ${rule.time}`;
+  }
   if (everyMinutes) return `every ${everyMinutes} min`;
   return null;
 }

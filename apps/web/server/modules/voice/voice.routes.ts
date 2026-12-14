@@ -7,6 +7,17 @@ import type { VoiceRequestOverrides, VoiceService, VoiceServiceResult } from '@/
 import { asyncHandler } from '@/shared/utils.js';
 
 import type { VoiceSetup } from './voice-setup.js';
+import {
+  applyDictationPipeline,
+  normalizeDictationSettings,
+  readDictationSettings,
+  writeDictationSettings,
+} from './dictation-pipeline.js';
+import {
+  deleteManagedVoiceModel,
+  getVoiceModelCatalog,
+  selectVoiceModel,
+} from './voice-models.js';
 
 type VoiceRouterDependencies = {
   voiceService: VoiceService;
@@ -19,6 +30,16 @@ function readHeaderValue(value: string | string[] | undefined): string | undefin
   const normalizedValue = Array.isArray(value) ? value[0] : value;
   const trimmedValue = normalizedValue?.trim();
   return trimmedValue || undefined;
+}
+
+function readEncodedHeader(value: string | string[] | undefined): string | undefined {
+  const raw = readHeaderValue(value);
+  if (!raw) return undefined;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 function parseVoiceOverrides(request: express.Request): VoiceRequestOverrides {
@@ -37,6 +58,9 @@ function parseVoiceOverrides(request: express.Request): VoiceRequestOverrides {
     ttsFormat: readHeaderValue(request.headers['x-voice-tts-format']),
     language,
     sttPrompt: readHeaderValue(request.headers['x-voice-stt-prompt']),
+    source: readHeaderValue(request.headers['x-voice-source']),
+    projectId: readHeaderValue(request.headers['x-voice-project-id']),
+    projectName: readEncodedHeader(request.headers['x-voice-project-name']),
   };
 }
 
@@ -62,6 +86,53 @@ export function createVoiceRouter(dependencies: VoiceRouterDependencies): expres
 
   router.get('/health', (_request, response) => {
     response.json(dependencies.voiceService.getHealth());
+  });
+
+  // naru (T2-1): rule-based dictation cleanup & custom vocabulary settings.
+  router.get('/dictation-settings', (_request, response) => {
+    response.json(readDictationSettings());
+  });
+
+  router.put('/dictation-settings', (request, response) => {
+    const saved = writeDictationSettings(request.body ?? {});
+    response.json(saved);
+  });
+
+  router.post('/dictation-settings/preview', (request, response) => {
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const text = typeof body.text === 'string' ? body.text : '';
+    const settings = body.settings ? normalizeDictationSettings(body.settings) : readDictationSettings();
+    const projectName = typeof body.projectName === 'string' ? body.projectName : null;
+    const output = applyDictationPipeline(text, {
+      source: 'composer',
+      projectName,
+      settings,
+    });
+    response.json({ text: output });
+  });
+
+  // naru (T2-2): OS-specific 3-model STT catalog, selection, and safe managed-file deletion.
+  router.get('/models', (_request, response) => {
+    response.json(getVoiceModelCatalog());
+  });
+
+  router.post('/models/select', (request, response) => {
+    const id = typeof request.body?.id === 'string' ? request.body.id.trim() : '';
+    try {
+      const updated = selectVoiceModel(id);
+      response.json(updated);
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  router.delete('/models/:id', (request, response) => {
+    try {
+      const result = deleteManagedVoiceModel(String(request.params.id || '').trim());
+      response.json(result);
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+    }
   });
 
   router.get('/setup', (_request, response) => {

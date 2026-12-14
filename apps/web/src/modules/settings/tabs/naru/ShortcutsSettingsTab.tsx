@@ -39,8 +39,6 @@ function fixedRows(mac: boolean): Array<{ id: string; keys?: string; wheel?: str
     { id: 'stop', keys: 'Esc' },
     { id: 'wheel', wheel: 'Ctrl', hint: 'wheelHint' },
     { id: 'finishedWheel', wheel: mac ? '⌥' : 'Alt', hint: 'finishedWheelHint' },
-    { id: 'quickAsk', keys: mac ? '⌥Space' : 'Alt+Space', desktopOnly: true },
-    { id: 'quickVoiceAsk', keys: mac ? '⌥⇧Space' : 'Alt+Shift+Space', desktopOnly: true },
     { id: 'computers', keys: mac ? '⌘1 – ⌘9' : 'Ctrl+1 – Ctrl+9', desktopOnly: true },
   ];
 }

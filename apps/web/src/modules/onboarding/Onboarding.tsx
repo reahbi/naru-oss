@@ -217,18 +217,18 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
         )}
 
         <div className="relative mx-auto flex min-h-full w-full max-w-2xl items-center justify-center p-4">
-          <div className="w-full py-6">
+          <div className="w-full py-3">
           {isSumuk && (
-            <div className="mb-5 flex items-end justify-center gap-3 text-foreground" data-naru="onboarding-wordmark">
+            <div className="mb-3.5 flex items-end justify-center gap-3 text-foreground" data-naru="onboarding-wordmark">
               <SumukBoat className="h-9 w-11" />
-              <span className={`font-brush text-[32px] leading-none ${ko ? 'tracking-[4px]' : 'tracking-normal'}`}>
+              <span className={`font-brush text-[30px] leading-none ${ko ? 'tracking-[4px]' : 'tracking-normal'}`}>
                 {t('misc.brandSumuk')}
               </span>
             </div>
           )}
           <OnboardingStepProgress currentStep={currentStep} steps={steps} />
 
-          <div className="rounded-2xl border border-border/70 bg-card/90 p-6 shadow-[0_24px_60px_-20px_hsl(var(--foreground)/0.18)] ring-1 ring-foreground/5 backdrop-blur-xl">
+          <div className="rounded-2xl border border-border/70 bg-card/90 p-5 shadow-[0_24px_60px_-20px_hsl(var(--foreground)/0.18)] ring-1 ring-foreground/5 backdrop-blur-xl">
             {stepKey === 'agents' ? (
               <AgentConnectionsStep
                 providerStatuses={providerAuthStatus}
@@ -259,7 +259,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                 </div>
               )}
 
-            <div className="mt-6 flex items-center justify-between border-t border-border pt-5">
+            <div className="mt-4 flex items-center justify-between border-t border-border pt-4">
               <button
                 onClick={handlePreviousStep}
                 disabled={currentStep === 0 || isSubmitting}

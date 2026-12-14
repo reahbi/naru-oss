@@ -69,6 +69,8 @@ type UseChatRealtimeHandlersArgs = {
   onWebSocketReconnect?: () => void;
   requestLatestMessages: (sessionId: string, allowNetwork?: boolean) => Promise<void>;
   sessionStore: SessionStore;
+  /** naru (T7-1): Claude SDK next-prompt suggestion for a session. */
+  onPromptSuggestion?: (sessionId: string, suggestion: string | null) => void;
 };
 
 /* ------------------------------------------------------------------ */
@@ -107,6 +109,7 @@ export function useChatRealtimeHandlers({
   onWebSocketReconnect,
   requestLatestMessages,
   sessionStore,
+  onPromptSuggestion,
 }: UseChatRealtimeHandlersArgs) {
   // Session switches can send `chat.subscribe` before this effect has a chance
   // to rebind the websocket listener. Read the visible session id from a ref
@@ -708,6 +711,8 @@ export function useChatRealtimeHandlers({
             if (sid === activeViewSessionId) {
               setTokenBudget(msg.tokenBudget as Record<string, unknown>);
             }
+          } else if (msg.text === 'prompt_suggestion' && typeof msg.promptSuggestion === 'string' && sid) {
+            onPromptSuggestion?.(sid, msg.promptSuggestion);
           } else if (msg.text && sid) {
             onSessionProcessing?.(sid, {
               statusText: msg.text as string,

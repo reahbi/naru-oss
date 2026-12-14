@@ -4,6 +4,12 @@ import { sessionsDb, subagentRunsDb } from '@/modules/database/index.js';
 import type { SubagentRunRow } from '@/modules/database/index.js';
 import { createTurnText } from '@/modules/naru-turn/turn-text.js';
 import type { AnyRecord, LLMProvider, NormalizedMessage } from '@/shared/types.js';
+import {
+  deleteIsolatedBranch,
+  finalizeIsolatedWorktree,
+  prepareIsolatedWorktree,
+  removeWorktreeFolder,
+} from './subagent-worktree.js';
 
 /**
  * naru (docs/specs/cross-model-subagents.md, 3판 P1): one conversation hands
@@ -114,9 +120,13 @@ export type StartInput = {
   role: string;
   prompt: string;
   wakeOnComplete?: boolean;
+  worktree?: boolean;
+  baseBranch?: string | null;
 };
 
-export type StartResult = { ok: true; run: SubagentRunRow } | { ok: false; error: string };
+export type StartResult =
+  | { ok: true; run: SubagentRunRow; parentDirtyCount?: number }
+  | { ok: false; error: string };
 
 export async function startSubagentRun(input: StartInput): Promise<StartResult> {
   if (!deps) return { ok: false, error: 'naru has not started its sub-agent service yet; try again in a moment.' };
@@ -157,10 +167,33 @@ export async function startSubagentRun(input: StartInput): Promise<StartResult> 
     return { ok: false, error: `${provider} has no model "${requested}" here. Choose one of: ${resolved.choices.slice(0, 20).join(', ')} — or leave model out for the default.` };
   }
 
-  const childId = randomUUID();
-  sessionsDb.createAppSession(childId, provider, parent.project_path, role, false, parentId);
-  if (resolved.model) sessionsDb.setSessionModel(childId, resolved.model);
   const id = shortRunId();
+  let childCwd = parent.project_path;
+  let worktreePath: string | null = null;
+  let worktreeBranch: string | null = null;
+  let worktreeBaseCommit: string | null = null;
+  let parentDirtyCount = 0;
+
+  if (input.worktree) {
+    const prepared = await prepareIsolatedWorktree({
+      repoPath: parent.project_path,
+      runId: id,
+      kind: 'xa',
+      baseBranch: input.baseBranch,
+    });
+    if (!prepared.ok) {
+      return { ok: false, error: prepared.error };
+    }
+    childCwd = prepared.worktree.worktreePath;
+    worktreePath = prepared.worktree.worktreePath;
+    worktreeBranch = prepared.worktree.branch;
+    worktreeBaseCommit = prepared.worktree.baseCommit;
+    parentDirtyCount = prepared.worktree.parentDirtyCount;
+  }
+
+  const childId = randomUUID();
+  sessionsDb.createAppSession(childId, provider, childCwd, role, false, parentId);
+  if (resolved.model) sessionsDb.setSessionModel(childId, resolved.model);
   subagentRunsDb.create({
     id,
     parentSessionId: parentId,
@@ -172,6 +205,9 @@ export async function startSubagentRun(input: StartInput): Promise<StartResult> 
     role,
     prompt,
     wakeParent: input.wakeOnComplete !== false,
+    worktreePath,
+    worktreeBranch,
+    worktreeBaseCommit,
   });
   announce(parentId);
 
@@ -190,7 +226,7 @@ export async function startSubagentRun(input: StartInput): Promise<StartResult> 
     })
     .catch((error) => settleChild(childId, { failedToStart: error instanceof Error ? error.message : String(error) }));
 
-  return { ok: true, run: subagentRunsDb.get(id) as SubagentRunRow };
+  return { ok: true, run: subagentRunsDb.get(id) as SubagentRunRow, parentDirtyCount };
 }
 
 /** The last error a run reported, for a failed card. */
@@ -266,8 +302,65 @@ function settleChild(childSessionId: string, info: { failedToStart?: string } = 
   if (held?.timer) clearTimeout(held.timer);
   deferred.delete(childSessionId);
   if (!subagentRunsDb.finish(run.id, outcome)) return;
+  if (run.worktree_path && run.worktree_branch && run.worktree_base_commit) {
+    void finalizeSubagentWorktree(run).finally(() => {
+      announce(run.parent_session_id);
+      if (outcome.status !== 'stopped' && run.wake_parent) scheduleWake(run.parent_session_id);
+    });
+    return;
+  }
   announce(run.parent_session_id);
   if (outcome.status !== 'stopped' && run.wake_parent) scheduleWake(run.parent_session_id);
+}
+
+/** Auto-commits changes, removes the temporary worktree folder, and retries on Windows file locks. */
+async function finalizeSubagentWorktree(run: SubagentRunRow): Promise<void> {
+  if (!run.worktree_path || !run.worktree_branch || !run.worktree_base_commit) return;
+  const parent = sessionsDb.getSessionById(run.parent_session_id);
+  const repoRoot = parent?.project_path;
+  if (!repoRoot) return;
+  try {
+    const result = await finalizeIsolatedWorktree({
+      repoRoot,
+      worktreePath: run.worktree_path,
+      branch: run.worktree_branch,
+      baseCommit: run.worktree_base_commit,
+      label: run.role || run.id,
+    });
+    subagentRunsDb.updateWorktreeResult(run.id, {
+      branch: result.branchKept ? run.worktree_branch : null,
+      cleanupStatus: result.cleanupStatus,
+      diffStat: result.diffStat,
+      commits: result.commits,
+    });
+    if (result.cleanupStatus === 'cleanup_failed') {
+      scheduleWorktreeCleanupRetry(run.id, repoRoot, run.worktree_path, 0);
+    }
+  } catch (error) {
+    console.warn('[cross-subagent] worktree finalize failed:', error instanceof Error ? error.message : error);
+  }
+}
+
+const CLEANUP_RETRY_DELAYS_MS = [10_000, 60_000];
+function scheduleWorktreeCleanupRetry(runId: string, repoRoot: string, worktreePath: string, attempt: number): void {
+  const delay = CLEANUP_RETRY_DELAYS_MS[attempt];
+  if (delay === undefined) return;
+  const timer = setTimeout(() => {
+    void removeWorktreeFolder(repoRoot, worktreePath)
+      .then(() => {
+        const current = subagentRunsDb.get(runId);
+        if (current) {
+          subagentRunsDb.updateWorktreeResult(runId, {
+            branch: current.worktree_branch ?? null,
+            cleanupStatus: 'cleaned',
+            diffStat: current.worktree_diff_stat ?? null,
+            commits: current.worktree_commits ?? 0,
+          });
+        }
+      })
+      .catch(() => scheduleWorktreeCleanupRetry(runId, repoRoot, worktreePath, attempt + 1));
+  }, delay);
+  timer.unref?.();
 }
 
 function scheduleWake(parentSessionId: string, delayMs = WAKE_DEBOUNCE_MS): void {
@@ -301,7 +394,10 @@ export function renderReport(rows: SubagentRunRow[]): string {
     const clipped = clip(escapeReport(body), room);
     total += clipped.length;
     const model = row.model ? ` model="${row.model}"` : '';
-    return `<subagent-report id="${row.id}" provider="${row.provider}"${model} role="${escapeReport(row.role)}" status="${row.status}">\n${clipped}\n</subagent-report>`;
+    const branchNote = row.worktree_branch
+      ? `\n\n[worktree] Saved ${row.worktree_commits} commit(s) on branch "${row.worktree_branch}" (temporary folder removed). Review with \`git diff ${row.worktree_branch}\` or merge with \`git merge ${row.worktree_branch}\`.${row.worktree_diff_stat ? `\n${row.worktree_diff_stat}` : ''}`
+      : '';
+    return `<subagent-report id="${row.id}" provider="${row.provider}"${model} role="${escapeReport(row.role)}" status="${row.status}">\n${clipped}${branchNote}\n</subagent-report>`;
   });
   return [
     `${REPORT_MARK} ${rows.length > 1 ? `${rows.length} sub-agents you started with run_agent have` : 'A sub-agent you started with run_agent has'} finished.`,
@@ -438,6 +534,10 @@ export function listSubagentRuns(parentSessionId: string) {
     startedAt: row.started_at,
     finishedAt: row.finished_at,
     reported: Boolean(row.woken_at),
+    worktreeBranch: row.worktree_branch,
+    worktreeCommits: row.worktree_commits ?? 0,
+    worktreeDiffStat: row.worktree_diff_stat,
+    worktreeCleanupStatus: row.worktree_cleanup_status,
   }));
 }
 
@@ -468,7 +568,39 @@ export async function stopSubagentRun(parentSessionId: string, runId: string): P
   } catch (error) {
     console.warn('[cross-subagent] stop failed:', error instanceof Error ? error.message : error);
   }
+  if (row.worktree_path && row.worktree_branch && row.worktree_base_commit) {
+    await finalizeSubagentWorktree(row);
+    announce(parentSessionId);
+  }
   return true;
+}
+
+/** Deletes a preserved isolated branch left by a finished sub-agent run. */
+export async function deleteSubagentBranch(parentSessionId: string, runId: string): Promise<{ ok: boolean; error?: string }> {
+  const row = subagentRunsDb.get(runId);
+  if (!row || row.parent_session_id !== parentSessionId) {
+    return { ok: false, error: 'Sub-agent run not found.' };
+  }
+  if (row.status === 'running') {
+    return { ok: false, error: 'Stop the sub-agent before deleting its branch.' };
+  }
+  if (!row.worktree_branch) {
+    return { ok: false, error: 'This run has no preserved branch.' };
+  }
+  const parent = sessionsDb.getSessionById(parentSessionId);
+  if (!parent?.project_path) {
+    return { ok: false, error: 'Parent project path is missing.' };
+  }
+  const deleted = await deleteIsolatedBranch(parent.project_path, row.worktree_branch);
+  if (!deleted.ok) return deleted;
+  subagentRunsDb.updateWorktreeResult(row.id, {
+    branch: null,
+    cleanupStatus: 'branch_deleted',
+    diffStat: row.worktree_diff_stat ?? null,
+    commits: row.worktree_commits ?? 0,
+  });
+  announce(parentSessionId);
+  return { ok: true };
 }
 
 /**
@@ -620,6 +752,11 @@ export function initializeCrossSubagents(dependencies: CrossSubagentDeps): void 
   try {
     const interrupted = subagentRunsDb.interruptRunning();
     if (interrupted.length) console.log(`[cross-subagent] ${interrupted.length} sub-agent run(s) were cut off by the restart`);
+    // naru (T4): collect any worktree folders left behind by interrupted or cleanup_failed runs.
+    const pendingCleanup = subagentRunsDb.listPendingWorktreeCleanup();
+    for (const row of pendingCleanup) {
+      void finalizeSubagentWorktree(row);
+    }
     // Give the server a moment to settle before waking anyone.
     for (const parentId of subagentRunsDb.parentsWithUndelivered()) scheduleWake(parentId, 30_000);
   } catch (error) {

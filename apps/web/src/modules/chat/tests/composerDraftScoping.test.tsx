@@ -160,3 +160,43 @@ test('clearing the composer clears that session\'s stored draft', async () => {
 
   assert.equal(readDraftText('session-a'), '');
 });
+
+test('staged attachments stay with their session or new-chat project across switches', async () => {
+  const shotA = new File(['png-a'], 'snapshot-a.png', { type: 'image/png' });
+  const shotB = new File(['png-b'], 'snapshot-b.png', { type: 'image/png' });
+  const view = renderComposer({ id: 'session-a' });
+
+  await act(async () => {
+    view.result.current.setAttachedFiles([shotA]);
+  });
+  assert.equal(view.result.current.attachedFiles.length, 1);
+  assert.equal(view.result.current.attachedFiles[0]?.name, 'snapshot-a.png');
+
+  // Switch to another session: session A's attachment must not bleed across.
+  await act(async () => {
+    view.rerender({ session: { id: 'session-b' } });
+  });
+  assert.equal(view.result.current.attachedFiles.length, 0);
+
+  // Stage an attachment on new-chat project scope too.
+  await act(async () => {
+    view.rerender({ session: null });
+  });
+  await act(async () => {
+    view.result.current.setAttachedFiles([shotB]);
+  });
+  assert.equal(view.result.current.attachedFiles[0]?.name, 'snapshot-b.png');
+
+  // Return to session A and then back to the new-chat project: both survive intact.
+  await act(async () => {
+    view.rerender({ session: { id: 'session-a' } });
+  });
+  assert.equal(view.result.current.attachedFiles.length, 1);
+  assert.equal(view.result.current.attachedFiles[0]?.name, 'snapshot-a.png');
+
+  await act(async () => {
+    view.rerender({ session: null });
+  });
+  assert.equal(view.result.current.attachedFiles.length, 1);
+  assert.equal(view.result.current.attachedFiles[0]?.name, 'snapshot-b.png');
+});

@@ -33,17 +33,28 @@ export type PaneState = {
   agent?: boolean;
   /** [메모] is on. */
   memo?: boolean;
+  /** naru (T3a): active design mode when memo picker is running. */
+  memoMode?: 'annotate' | 'grab' | null;
   memoCount?: number;
   tabs: PaneTab[];
 };
 
 export type PaneRect = { x: number; y: number; width: number; height: number };
 
+export type PaneElementInfo = {
+  tag: string;
+  selector: string;
+  text: string;
+  name: string;
+  role: string;
+  css?: Record<string, string> | null;
+};
+
 /** A note the person left on the page with [메모] (electron/naru/browser-pane-memo.js). */
 export type PaneMemo = {
   number: number;
   note: string;
-  kind: 'element' | 'area';
+  kind: 'element' | 'area' | 'grab';
   url: string;
   title: string;
   viewport: { width: number; height: number };
@@ -51,7 +62,11 @@ export type PaneMemo = {
   scroll?: { x: number; y: number };
   /** The spot in viewport coordinates (CSS px). */
   rect: { x: number; y: number; width: number; height: number };
-  element: { tag: string; selector: string; text: string; name: string; role: string } | null;
+  element: PaneElementInfo | null;
+  /** naru (T3a): additional elements picked with Shift+Click multi-select. */
+  extraElements?: PaneElementInfo[];
+  /** naru (T3a): localhost-only React component stack and source file:line. */
+  react?: { components: string[]; source?: string | null };
   /** A password box was there (it is greyed in the pictures). */
   password: boolean;
   /** PNG data URL of a close-up around the spot, or null (the capture failed). */
@@ -63,7 +78,7 @@ export type PaneMemo = {
 };
 
 export type PaneCommand =
-  | { sessionId: string; name: 'focus-address' | 'toggle-side' | 'toggle-wide' | 'escape' }
+  | { sessionId: string; name: 'focus-address' | 'toggle-side' | 'toggle-wide' | 'escape' | 'draw-mode' }
   | { sessionId: string; name: 'memo'; memo: PaneMemo };
 
 export type BrowserPaneBridge = {
@@ -85,7 +100,9 @@ export type BrowserPaneBridge = {
   zoom(sessionId: string, step: number): Promise<void>;
   viewport(sessionId: string, mode: Viewport): Promise<void>;
   devtools(sessionId: string): Promise<void>;
-  annotate?(sessionId: string, on: boolean): Promise<boolean>;
+  annotate?(sessionId: string, onOrMode: boolean | 'annotate' | 'grab'): Promise<boolean>;
+  /** Restores persistent page comment pins on the active tab (T3c). */
+  restorePins?(sessionId: string, pins: Array<{ number: number; selector?: string | null; xPct?: number | null; yPct?: number | null; status?: string }>): Promise<number>;
   /** Takes the memo pins off the page and starts numbering at 1 again (the batch went). */
   clearMemos?(sessionId: string): Promise<void>;
   /** Takes one memo's pin off the page (dropped from the batch). */

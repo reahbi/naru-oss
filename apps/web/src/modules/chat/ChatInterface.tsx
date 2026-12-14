@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDownIcon } from 'lucide-react';
+import { ArrowDownIcon, MessageCircleQuestion } from 'lucide-react';
 
 import { useTasksSettings } from '@/modules/task-master';
 import { QUICK_ASK_PERMISSION_MODE, takePendingQuickAsk, usePaletteOpsRegister } from '@/modules/command-palette';
+import {
+  registerActiveChatSnapshotReceiver,
+  snapshotPayloadToFile,
+  takePendingWindowSnapshot,
+  WINDOW_SNAPSHOT_EVENT,
+  type WindowSnapshotPayload,
+} from '@/modules/command-palette/windowSnapshot';
 import { useWebSocket } from '@/shared/context/WebSocketContext';
 import PermissionContext from '@/modules/chat/context/PermissionContext';
 import { MarkdownWorkspaceContext } from '@/modules/chat/context/MarkdownWorkspaceContext';
@@ -36,6 +43,7 @@ import {
 import ChatMessagesPane from '@/modules/chat/transcript/ChatMessagesPane';
 import { ChatBackdropLayer } from '@/shared/ui';
 import { AgentRail } from '@/modules/chat/transcript/AgentRail';
+import SideChatDrawer from '@/modules/chat/transcript/SideChatDrawer';
 import { CrossAgentsContext, SubagentChildBanner, useCrossAgents, type CrossAgentsValue } from '@/modules/chat/transcript/CrossAgents';
 import { SessionHandoffBanner, useSessionHandoff } from '@/modules/chat/transcript/SessionHandoffBanner';
 import type { HandoffProviderOption } from '@/modules/chat/composer/ComposerModelMenu';
@@ -50,6 +58,8 @@ import { usePlanUsageOverview, type OverviewProviderId } from '@/modules/chat/ho
 import { switchProviderAccount } from '@/modules/provider-auth/hooks/useProviderAccounts';
 import PlanUsageOverviewStrip, { type AccountSwitchFeedback } from '@/modules/chat/composer/PlanUsageOverviewStrip';
 import { writeSelectedProvider } from '@/shared/selectedProvider';
+import { useUiPreferenceOr } from '@/shared/context/UiPreferencesContext';
+import { deriveNextPromptHint } from '@/modules/chat/utils/nextPromptHint';
 import CommandResultModal from '@/modules/chat/modals/CommandResultModal';
 
 type ChatInterfaceProps = {
@@ -98,7 +108,7 @@ function ChatInterface({
 }: ChatInterfaceProps) {
   const { tasksEnabled, isTaskMasterInstalled } = useTasksSettings();
   const { subscribe } = useWebSocket();
-  const { t } = useTranslation('chat');
+  const { t, i18n } = useTranslation('chat');
   const processingSessions = useProcessingSessions();
   const {
     markSessionProcessing: onSessionProcessing,
@@ -223,6 +233,38 @@ function ChatInterface({
     onNavigateToSession?.(sessionId);
   }, [setCurrentSessionId, onSessionEstablished, onNavigateToSession]);
 
+  const showPromptHints = useUiPreferenceOr('showPromptHints', true);
+  const [sdkPromptSuggestions, setSdkPromptSuggestions] = useState<Map<string, string>>(new Map());
+  const handlePromptSuggestion = useCallback((sid: string, suggestion: string | null) => {
+    setSdkPromptSuggestions((previous) => {
+      const next = new Map(previous);
+      if (suggestion && suggestion.trim()) {
+        next.set(sid, suggestion.trim());
+      } else {
+        next.delete(sid);
+      }
+      return next;
+    });
+  }, []);
+  const activeHintSessionId = selectedSession?.id || currentSessionId || null;
+  const activeSdkSuggestion = activeHintSessionId ? sdkPromptSuggestions.get(activeHintSessionId) ?? null : null;
+  const promptHint = useMemo(
+    () =>
+      deriveNextPromptHint({
+        messages: chatMessages,
+        isLoading: isProcessing,
+        sdkSuggestion: activeSdkSuggestion,
+        language: i18n.language,
+        enabled: showPromptHints,
+      }),
+    [chatMessages, isProcessing, activeSdkSuggestion, i18n.language, showPromptHints],
+  );
+
+  useEffect(() => {
+    if (!isProcessing || !activeHintSessionId) return;
+    handlePromptSuggestion(activeHintSessionId, null);
+  }, [isProcessing, activeHintSessionId, handlePromptSuggestion]);
+
   const {
     input,
     setInput,
@@ -283,6 +325,7 @@ function ChatInterface({
     editingAnchorId,
     beginEditMessage,
     cancelEditMessage,
+    acceptPromptHint,
   } = useChatComposerState({
     selectedProject,
     selectedSession,
@@ -306,6 +349,7 @@ function ChatInterface({
     setIsUserScrolledUp,
     setPendingPermissionRequests,
     resolvePermissionModeForProvider,
+    promptHint,
   });
 
   // naru: a file dropped anywhere on the chat screen attaches, not only on the composer box.
@@ -314,6 +358,36 @@ function ChatInterface({
     onFiles: addAttachmentFiles,
   });
 
+  // naru (T1 SnapShots): receives global window captures (Alt+Shift+V) and attaches them
+  // into the current composer preview without auto-sending.
+  useEffect(() => {
+    if (!isActive || !selectedProject) return undefined;
+    const unregister = registerActiveChatSnapshotReceiver();
+    const attachSnapshot = (payload: WindowSnapshotPayload | null | undefined) => {
+      if (!payload) return;
+      const win = window as Window & { __naruWindowSnapshot?: WindowSnapshotPayload };
+      if (win.__naruWindowSnapshot === payload) win.__naruWindowSnapshot = undefined;
+      const file = snapshotPayloadToFile(payload);
+      if (!file) return;
+      addAttachmentFiles([file]);
+      window.requestAnimationFrame(() => {
+        textareaRef.current?.focus();
+      });
+    };
+    const onSnapshot = (event: Event) => {
+      attachSnapshot((event as CustomEvent<WindowSnapshotPayload | null>).detail);
+    };
+    window.addEventListener(WINDOW_SNAPSHOT_EVENT, onSnapshot);
+    const pending = takePendingWindowSnapshot();
+    if (pending) attachSnapshot(pending);
+    return () => {
+      window.removeEventListener(WINDOW_SNAPSHOT_EVENT, onSnapshot);
+      unregister();
+    };
+  }, [isActive, selectedProject, addAttachmentFiles, textareaRef]);
+
+  const [sideChatOpen, setSideChatOpen] = useState(false);
+
   // Threads the composer's chosen send mode (queue/steer/interrupt) through to
   // `handleSubmit`'s `queuedSubmission` slot, which the direct-form `onSubmit`
   // prop never needs to fill in.
@@ -321,8 +395,17 @@ function ChatInterface({
     (
       event: Parameters<typeof handleSubmit>[0],
       submitOptions?: { mode?: ComposerSendMode },
-    ) => handleSubmit(event, undefined, submitOptions),
-    [handleSubmit],
+    ) => {
+      const trimmedInput = input.trim();
+      if ((trimmedInput === '/side' || trimmedInput.startsWith('/side ')) && (selectedSession?.id || currentSessionId)) {
+        event.preventDefault();
+        setInput('');
+        setSideChatOpen(true);
+        return;
+      }
+      return handleSubmit(event, undefined, submitOptions);
+    },
+    [handleSubmit, input, setInput, selectedSession?.id, currentSessionId],
   );
 
   // On WebSocket reconnect, request a bounded persisted-tail sync (deferred
@@ -365,6 +448,7 @@ function ChatInterface({
     onWebSocketReconnect: handleWebSocketReconnect,
     requestLatestMessages,
     sessionStore,
+    onPromptSuggestion: handlePromptSuggestion,
   });
 
   // Lets other modules (the quick settings Commands tab) hand text to the
@@ -986,6 +1070,8 @@ function ChatInterface({
           placeholder={t('input.placeholder', { provider: selectedProviderLabel })}
           isTextareaExpanded={isTextareaExpanded}
           sendByCtrlEnter={sendByCtrlEnter}
+          promptHint={promptHint}
+          onAcceptPromptHint={acceptPromptHint}
         />
         {isNewChat && planUsageOverview.activePaidProviders.length > 0 && (
           <PlanUsageOverviewStrip
@@ -1000,6 +1086,29 @@ function ChatInterface({
           />
         )}
         </div>
+        {(selectedSession?.id || currentSessionId) && !sideChatOpen && (
+          <button
+            type="button"
+            onClick={() => setSideChatOpen(true)}
+            data-naru="side-chat-trigger"
+            title={t('sideChat.triggerTitle', { defaultValue: 'Ask a quick side question (/side)' })}
+            className="absolute right-4 top-3 z-30 inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-3 py-1 text-xs font-medium text-foreground shadow-sm backdrop-blur transition-colors hover:border-primary/50 hover:bg-card"
+          >
+            <MessageCircleQuestion className="h-3.5 w-3.5 text-primary" aria-hidden />
+            <span>{t('sideChat.trigger', { defaultValue: 'Side ask' })}</span>
+          </button>
+        )}
+        {(selectedSession?.id || currentSessionId) && (
+          <SideChatDrawer
+            key={selectedSession?.id || currentSessionId || 'none'}
+            parentSessionId={(selectedSession?.id || currentSessionId) as string}
+            open={sideChatOpen}
+            onClose={() => setSideChatOpen(false)}
+            onPromoted={(newId) => {
+              onNavigateToSession?.(newId);
+            }}
+          />
+        )}
       </div>
 
         {showAgentRail && (
@@ -1020,6 +1129,7 @@ function ChatInterface({
             crossAgents={crossAgents.runs}
             onOpenCrossAgentChat={openCrossAgentChat}
             onStopCrossAgent={crossAgents.stop}
+            onDeleteCrossAgentBranch={crossAgents.deleteBranch}
           />
         )}
       </div>

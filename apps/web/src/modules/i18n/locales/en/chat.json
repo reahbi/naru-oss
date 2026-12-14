@@ -180,7 +180,11 @@
       "interrupt": "Now"
     },
     "uploading": "Uploading… {{percent}}%",
-    "shrinkImages": "Scale large images down before sending"
+    "shrinkImages": "Scale large images down before sending",
+    "acceptPromptHint": "Press → or click to fill",
+    "promptHintPlan": "Go ahead with this plan",
+    "promptHintFixError": "Check and fix the failing error",
+    "promptHintCommit": "Review the changes and commit"
   },
   "composer": {
     "reasoning": "Reasoning",
@@ -417,7 +421,8 @@
       "weekdays": "Weekdays {{time}}",
       "everyHours": "Every {{hours}} h",
       "everyMinutes": "Every {{minutes}} min",
-      "weekly": "Every {{day}} {{time}}"
+      "weekly": "Every {{day}} {{time}}",
+      "cron": "Cron {{expression}}"
     },
     "by": {
       "claude": "Claude",
@@ -471,6 +476,21 @@
     "edit": "Edit",
     "new": "New schedule",
     "runsLeft": "{{done}}/{{max}} runs",
+    "freshBadge": "Fresh chat",
+    "worktreeBadge": "Worktree",
+    "runNow": "Run now",
+    "runNowStarted": "Started now.",
+    "runNowBusy": "The chat is currently busy.",
+    "runNowFailed": "Could not run right now.",
+    "history": "Run history",
+    "historyEmpty": "No past runs yet.",
+    "openRunSession": "Open",
+    "runStatus": {
+      "running": "Running",
+      "succeeded": "Done",
+      "failed": "Failed",
+      "missed": "Missed"
+    },
     "form": {
       "newTitle": "New schedule",
       "editTitle": "Edit schedule",
@@ -504,7 +524,29 @@
       "create": "Create schedule",
       "save": "Save",
       "saveFailed": "Could not save. Check the form and try again.",
-      "noProjects": "No projects available."
+      "noProjects": "No projects available.",
+      "cron": "Custom (cron)",
+      "templates": "Quick templates",
+      "tplMorningBrief": "Morning brief",
+      "tplMorningBriefName": "Morning news & tasks",
+      "tplMorningBriefContent": "Summarize today's key updates and open tasks in 5 short bullet points.",
+      "tplWeekdaySummary": "Weekday summary",
+      "tplWeekdaySummaryName": "Weekday morning check",
+      "tplWeekdaySummaryContent": "Check what changed since yesterday and highlight anything that needs my attention.",
+      "tplMwfReview": "Mon/Wed/Fri check",
+      "tplMwfReviewName": "Project check-in",
+      "tplMwfReviewContent": "Review recent activity and list the top 3 next priorities.",
+      "tplIsolatedCheck": "Isolated code check",
+      "tplIsolatedCheckName": "Daily test & health check",
+      "tplIsolatedCheckContent": "Run tests and report any warnings or failing checks without touching the main branch.",
+      "freshSession": "Start a fresh chat each run",
+      "freshSessionHint": "Archives the previous run automatically so the sidebar stays clean.",
+      "worktree": "Run in an isolated git worktree",
+      "worktreeHint": "Keeps your main workspace clean and saves changes on a branch.",
+      "advancedCron": "Advanced · Custom schedule (cron)",
+      "useCron": "Use",
+      "cronHelp": "5 fields in local time: min hour day month weekday",
+      "cronInvalid": "Check the 5-field cron expression."
     }
   },
   "misc": {
@@ -928,6 +970,59 @@
       "startServerPromptDefault": "Start this project's test server and open it in the side-view browser.",
       "startServerPromptTail": "If it is already running, reuse it instead of starting another, and keep the server running after your reply. Tell me briefly what you opened and at which URL, or let me know if this project has no server to start."
     },
+    "design": {
+      "groupAria": "Design mode",
+      "grab": "Grab",
+      "grabTitle": "Grab element immediately into chat (G)",
+      "draw": "Draw",
+      "drawTitle": "Annotate and draw on the page screenshot (D)"
+    },
+    "draw": {
+      "pen": "Pen",
+      "arrow": "Arrow",
+      "rect": "Box",
+      "text": "Text",
+      "textPlaceholder": "Type label…",
+      "thin": "Thin",
+      "thick": "Thick",
+      "undo": "Undo",
+      "clear": "Clear",
+      "copy": "Copy",
+      "attach": "Attach to chat",
+      "close": "Done"
+    },
+    "comments": {
+      "toggleTitle": "Saved page memos",
+      "heading": "Saved page memos",
+      "empty": "No saved memos on this page yet. Use Memo mode to pin notes that stay across reloads.",
+      "resolve": "Resolve",
+      "reopen": "Reopen",
+      "delete": "Delete",
+      "unsentCloseWarning": "You have {{count}} unsent memo(s) on this tab.",
+      "keepOpen": "Cancel",
+      "closeAnyway": "Close tab"
+    },
+    "phone": {
+      "tab": "Phone",
+      "title": "Phone Screen",
+      "enableTitle": "Turn on Phone Screen to view and test Android devices here.",
+      "enableDesc": "Supports both USB/Wi-Fi phones (adb) and Android AVD emulators. AI tools stay off until turned on.",
+      "enableBtn": "Turn on Phone Screen",
+      "selectDevice": "Select Android device",
+      "noDevices": "No devices found",
+      "bootAvd": "Start",
+      "stopAvd": "Stop",
+      "rotate": "Rotate",
+      "noAdb": "Android adb was not found. Install Android Platform Tools or Android Studio on this computer.",
+      "connectHint": "Connect an Android phone via USB/Wi-Fi debugging, or create an AVD emulator.",
+      "avdOffline": "This emulator is turned off. Press Start above to launch it.",
+      "deviceOffline": "Device is offline or waiting for USB debugging approval on the phone.",
+      "frameFailed": "Could not read screen frame.",
+      "typePlaceholder": "Type ASCII text into focused phone input…",
+      "back": "Back",
+      "home": "Home",
+      "recents": "Recents"
+    },
     "memo": {
       "areaLabel": "Area {{width}}×{{height}}",
       "areaWord": "area",
@@ -1060,7 +1155,8 @@
     "starting": "starting",
     "notStarted": "not started",
     "stalled": "seems stuck",
-    "activity": "{{name}} is working on handed-off work"
+    "activity": "{{name}} is working on handed-off work",
+    "deleteBranch": "Delete branch"
   },
   "sessionHandoff": {
     "sectionHeading": "Continue with another AI",
@@ -1077,5 +1173,17 @@
     "openSource": "Original chat",
     "continueNow": "Continue now",
     "continueNowPrompt": "Please continue from the previous conversation."
+  },
+  "sideChat": {
+    "trigger": "Side ask",
+    "triggerTitle": "Ask a quick side question (/side)",
+    "title": "Quick side question",
+    "subtitle": "Reads this chat context without interrupting it",
+    "promote": "Keep as chat",
+    "close": "Close",
+    "empty": "Ask a quick question about this conversation without interrupting the main turn. When you close this drawer, it disappears cleanly.",
+    "thinking": "Thinking…",
+    "placeholder": "Ask something quick…",
+    "failed": "Could not get an answer."
   }
 }

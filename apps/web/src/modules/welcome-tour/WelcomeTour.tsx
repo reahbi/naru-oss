@@ -53,6 +53,23 @@ export default function WelcomeTour() {
     writeUserPreference('welcomeTour', 'seen');
   }, []);
 
+  // Keyboard arrow navigation makes skimming the tour fast on desktop.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        setIndex((current) => (current < SLIDES.length - 1 ? current + 1 : current));
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        setIndex((current) => (current > 0 ? current - 1 : current));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+
   if (!open) return null;
   const slide = SLIDES[index];
   const last = index === SLIDES.length - 1;
@@ -86,10 +103,24 @@ export default function WelcomeTour() {
         </p>
 
         <div className="mt-7 flex items-center justify-between">
-          <div className="flex gap-1.5" aria-hidden>
+          <div className="flex items-center gap-1.5" role="tablist" aria-label={t('welcomeTour.welcome.title')}>
             {SLIDES.map((item, i) => (
-              <span key={item.key} className={cn('h-1.5 rounded-full transition-all', i === index ? 'w-5 bg-foreground' : 'w-1.5 bg-border')} />
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={i === index}
+                aria-label={`${i + 1} / ${SLIDES.length}`}
+                onClick={() => setIndex(i)}
+                className={cn(
+                  'h-1.5 cursor-pointer rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+                  i === index ? 'w-5 bg-foreground' : 'w-1.5 bg-border hover:bg-muted-foreground/60',
+                )}
+              />
             ))}
+            <span className="ml-1.5 text-[11px] tabular-nums text-muted-foreground">
+              {index + 1}/{SLIDES.length}
+            </span>
           </div>
           <div className="flex items-center gap-2">
             {!last && (

@@ -34,6 +34,8 @@ export type UiPreferences = {
    * first setup turned it on, so installs set up before it keep everything.
    */
   simpleMode: boolean;
+  /** naru (T7-1): quiet next-step hint in an empty composer (`→` or click to fill). */
+  showPromptHints: boolean;
 };
 
 export type UiPreferenceKey = keyof UiPreferences;
@@ -52,6 +54,7 @@ const DEFAULTS: UiPreferences = {
   showTurnNarration: false,
   sidebarRailNames: false,
   simpleMode: false,
+  showPromptHints: true,
 };
 
 const PREFERENCE_KEYS = Object.keys(DEFAULTS) as UiPreferenceKey[];

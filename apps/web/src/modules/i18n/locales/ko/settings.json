@@ -74,6 +74,37 @@
       "supertonic": "약 1억 개 매개변수의 가벼운 모델입니다. 그래픽카드 없이 CPU로 빠르게 돌고, 한국어를 포함해 31개 언어를 읽습니다. 모델 라이선스는 OpenRAIL-M입니다.",
       "melo": "한국어 전용 모델입니다. CPU에서 실시간으로 읽고, MIT 라이선스입니다.",
       "hub": "여러 컴퓨터를 묶었다면 다른 컴퓨터는 허브 Mac의 목소리를 그대로 빌려 씁니다."
+    },
+    "models": {
+      "title": "음성 인식 모델",
+      "description": "이 컴퓨터 사양에 맞춘 최적의 3가지 모델 중 고르세요(최고 정확도 · 가벼움/고속 · 클라우드).",
+      "noDownload": "설치 없음",
+      "installed": "준비됨",
+      "active": "사용 중",
+      "select": "선택",
+      "delete": "다운로드한 모델 삭제",
+      "sharedNotice": "이 컴퓨터의 음성 모델은 연결된 기기(폰·다른 컴퓨터)와 함께 씁니다.",
+      "tier": {
+        "quality": "최고 정확도",
+        "light": "가벼움 · 고속",
+        "cloud": "클라우드"
+      }
+    },
+    "dictationWords": {
+      "title": "단어 · 군말 정리",
+      "description": "입력창 받아쓰기 결과를 토큰 비용 없이 바로 다듬습니다. 폰·비서 경로에는 영향을 주지 않습니다.",
+      "removeFillers": "군말 제거",
+      "removeFillersDesc": "문장 앞의 \"음\", \"어\"만 지웁니다. 일반 단어와 짧은 대답은 그대로 둡니다.",
+      "projectHint": "프로젝트 이름 자동 교정",
+      "projectHintDesc": "열린 프로젝트 이름과 띄어쓰기가 어긋난 말을 자동으로 붙여 줍니다.",
+      "vocabularyTitle": "자주 쓰는 단어 · 오인식 교정",
+      "vocabularyDesc": "원하는 표기와 자주 잘못 들리는 말을 등록해 두면 받아쓰기 직후 바로 고쳐집니다.",
+      "termPlaceholder": "표기할 단어 (예: 워크트리)",
+      "heardAsPlaceholder": "잘못 들리는 말 (선택, 예: 워커 트리)",
+      "add": "추가",
+      "remove": "단어 삭제",
+      "testLabel": "한 줄 바로 시험해 보기",
+      "testPlaceholder": "예: 음 워커 트리에서 설정 바꿔 줘"
     }
   },
   "quickSettings": {
@@ -1234,6 +1265,7 @@
         "wheelWith": "{{key}} + 마우스 휠",
         "quickAsk": "어느 앱에서든 빠른 입력",
         "quickVoiceAsk": "어느 앱에서든 말로 빠른 입력",
+        "quickSnapshot": "현재 창 캡처해서 대화에 첨부",
         "computers": "컴퓨터 전환",
         "desktopOnly": "데스크톱 앱"
       }
@@ -1434,6 +1466,8 @@
   },
   "chatSettings": {
     "displayTitle": "표시·입력",
+    "showPromptHints": "다음 질문 힌트 표시",
+    "showPromptHintsHint": "빈 입력창에 이어서 물을 제안을 연하게 보여 줍니다. → 키나 클릭으로 바로 채웁니다.",
     "showThinkingHint": "Claude가 답하기 전에 생각한 내용을 대화에 보여 줍니다.",
     "showRawParametersHint": "도구를 부를 때 넘긴 원래 값을 그대로 보여 줍니다."
   },

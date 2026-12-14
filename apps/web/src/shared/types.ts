@@ -110,6 +110,10 @@ export type ScheduledMessage = {
   /** naru (일정 화면): how many times a repeat may go; null = no limit. */
   maxRuns?: number | null;
   runCount?: number;
+  /** naru (T5): 'same' reuses the session; 'fresh' starts a new session each run and archives the prior one. */
+  sessionMode?: 'same' | 'fresh';
+  /** naru (T5): run each execution inside an isolated git worktree. */
+  worktreeEnabled?: boolean;
   createdAt: string;
   /** naru (M11 W6): the session it goes to, filled in by the all-sessions list. */
   sessionTitle?: string | null;
@@ -122,10 +126,26 @@ export type ScheduledMessage = {
   computerName?: string;
 };
 
-/** naru (M11): "every day" or "Monday to Friday" at a local `HH:MM`. */
+/** naru (M11/T5): local-time repeat rule (daily, weekdays, multi-weekday weekly, or 5-field cron). */
 export type ScheduleRepeatRule =
   | { kind: 'daily' | 'weekdays'; time: string }
-  | { kind: 'weekly'; time: string; weekday: number };
+  | { kind: 'weekly'; time: string; weekday: number; weekdays?: number[] }
+  | { kind: 'cron'; expression: string };
+
+/** naru (T5): one recorded execution of a scheduled message. */
+export type ScheduledMessageRun = {
+  id: string;
+  schedule_id: string;
+  session_id: string;
+  status: 'running' | 'succeeded' | 'failed' | 'missed';
+  provider: string | null;
+  model: string | null;
+  worktree_branch: string | null;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+  summary?: string | null;
+};
 
 /** A single conversation inside a project, as returned by the sessions API and rendered in the sidebar and chat. */
 /** naru: the git worktree a conversation works in when it is not its project folder (server `workTree`). */
@@ -2106,6 +2126,11 @@ export type CrossAgentRun = {
   startedAt: string;
   finishedAt: string | null;
   reported: boolean;
+  /** naru (T4): isolated worktree branch kept when changes were committed. */
+  worktreeBranch?: string | null;
+  worktreeCommits?: number;
+  worktreeDiffStat?: string | null;
+  worktreeCleanupStatus?: string | null;
 };
 
 /** naru (cross-provider session handoff): metadata for a conversation continued from another AI. */
