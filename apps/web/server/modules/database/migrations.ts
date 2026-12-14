@@ -11,6 +11,7 @@ import {
   SUPERSEDED_PROVIDER_SESSIONS_TABLE_SCHEMA_SQL,
   SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL,
   NARU_INFLIGHT_TURNS_TABLE_SCHEMA_SQL,
+  NARU_SUBAGENT_RUNS_TABLE_SCHEMA_SQL,
   NARU_BOARD_TABLES_SCHEMA_SQL,
   NARU_WORK_LOG_TABLES_SCHEMA_SQL,
   NARU_SNOOZED_NOTIFICATIONS_TABLE_SCHEMA_SQL,
@@ -26,6 +27,8 @@ import { NARU_MAILBOX_TABLES_SCHEMA_SQL } from '@/modules/database/repositories/
 import { NARU_SECRETARY_TABLES_SCHEMA_SQL } from '@/modules/database/repositories/secretary.db.js';
 import { NARU_DEVICES_TABLES_SCHEMA_SQL } from '@/modules/database/repositories/devices.db.js';
 import { NARU_PEER_NOTES_TABLES_SCHEMA_SQL } from '@/modules/database/repositories/peer-notes.db.js';
+import { NARU_MEMORY_SNAPSHOTS_SCHEMA_SQL } from '@/modules/database/repositories/memory-snapshots.db.js';
+import { NARU_SESSION_HANDOFFS_SCHEMA_SQL } from '@/modules/database/repositories/session-handoffs.db.js';
 
 const SQLITE_UUID_SQL = `
 lower(hex(randomblob(4))) || '-' ||
@@ -479,6 +482,13 @@ const addSessionDraftColumn = (db: Database): boolean => {
   return true;
 };
 
+/** naru (cross-model-subagents): the parent of a conversation another one handed work with run_agent. */
+const addSessionSubagentParentColumn = (db: Database): void => {
+  const columnNames = getTableInfo(db, 'sessions').map((column) => column.name);
+  addColumnToTableIfNotExists(db, 'sessions', columnNames, 'subagent_parent_session_id', 'TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_subagent_parent ON sessions(subagent_parent_session_id)');
+};
+
 /**
  * naru (2026-12-08): conversations that were opened and never sent anything —
  * no transcript, no turn, still "Untitled …" — become drafts, so they leave the
@@ -715,11 +725,13 @@ export const runMigrations = (db: Database) => {
     addForkedFromSessionIdColumn(db);
     addSessionNameSourceColumn(db);
     const draftColumnAdded = addSessionDraftColumn(db);
+    addSessionSubagentParentColumn(db);
     ensureProjectsForSessionPaths(db);
     addNaruProjectColumns(db);
     db.exec(SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL);
     addScheduledMessageRepeatColumn(db);
     db.exec(NARU_INFLIGHT_TURNS_TABLE_SCHEMA_SQL);
+    db.exec(NARU_SUBAGENT_RUNS_TABLE_SCHEMA_SQL);
     db.exec(NARU_BOARD_TABLES_SCHEMA_SQL);
     db.exec(NARU_WORK_LOG_TABLES_SCHEMA_SQL);
     if (draftColumnAdded) {
@@ -799,6 +811,10 @@ export const runMigrations = (db: Database) => {
     db.exec(NARU_DEVICES_TABLES_SCHEMA_SQL);
     // naru (docs/specs/claude-tools.md §2.3): notes Claude sessions leave each other.
     db.exec(NARU_PEER_NOTES_TABLES_SCHEMA_SQL);
+    // naru (docs/specs/memory.md §4.2): the memory index each conversation began with.
+    db.exec(NARU_MEMORY_SNAPSHOTS_SCHEMA_SQL);
+    // naru (cross-provider session handoff): context carried when continuing a session on another AI.
+    db.exec(NARU_SESSION_HANDOFFS_SCHEMA_SQL);
     // M16 3단계: automatic work — the global stop switch and which rule started an item.
     addColumnToTableIfNotExists(db, 'mailbox_config', (db.prepare('PRAGMA table_info(mailbox_config)').all() as { name: string }[]).map((c) => c.name), 'auto_paused', 'INTEGER NOT NULL DEFAULT 0');
     addColumnToTableIfNotExists(db, 'mailbox_items', (db.prepare('PRAGMA table_info(mailbox_items)').all() as { name: string }[]).map((c) => c.name), 'rule_id', 'TEXT');

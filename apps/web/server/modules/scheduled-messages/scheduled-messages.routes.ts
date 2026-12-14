@@ -2,8 +2,17 @@ import express from 'express';
 import type { Request, Response } from 'express';
 
 import { dismissInterruptedWork, listInterruptedWork } from '@/modules/rate-limit-resume/index.js';
-import { projectsDb } from '@/modules/database/index.js';
-import { resolveNewChatProvider, sessionsService } from '@/modules/providers/index.js';
+import { projectsDb, scheduledMessagesDb, sessionsDb } from '@/modules/database/index.js';
+import { isProviderReady, resolveNewChatProvider, sessionsService } from '@/modules/providers/index.js';
+import {
+  newChatScheduleTarget,
+  placeSchedule,
+  readModelChoice,
+  readScheduleModels,
+  RUN_MODEL_ONLY,
+  writeScheduleModels,
+  type ModelChoice,
+} from '@/modules/scheduled-messages/schedule-models.js';
 import { withScheduleTitle } from '@/modules/scheduled-messages/schedule-time.js';
 import { scheduledMessagesService } from '@/modules/scheduled-messages/services/scheduled-messages.service.js';
 import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
@@ -31,7 +40,46 @@ function readString(value: unknown, field: string): string {
   return value;
 }
 
+/**
+ * naru (2026-12-10, schedule-models.ts): a screen names a model for a schedule as `modelChoice`
+ * ({ provider, model }); absent or null means none was named. The model a composer happens to be on is
+ * not a choice, so `model` and `effort` in a screen's options are dropped, as are naru's own marks.
+ */
+function readNamedChoice(value: unknown): ModelChoice | null {
+  if (value === undefined || value === null || value === '') return null;
+  const choice = readModelChoice(value);
+  if (!choice) {
+    throw new AppError('modelChoice must be { provider, model }.', { code: 'INVALID_SCHEDULE_MODEL', statusCode: 400 });
+  }
+  return choice;
+}
+
+const SCREEN_DROPPED_OPTIONS = ['model', 'effort', RUN_MODEL_ONLY, 'naruSchedule', 'naruAuto', 'naruAutoAttempt', 'naruScheduledFrom', 'naruFallbackSessionId'];
+
+function screenOptions(value: unknown): Record<string, unknown> {
+  const options = value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {};
+  for (const key of SCREEN_DROPPED_OPTIONS) delete options[key];
+  return options;
+}
+
 const router = express.Router();
+
+// naru (2026-12-10): Settings › Schedules — the 1st and 2nd model (kept on this computer, shared through the hub).
+router.get(
+  '/settings',
+  asyncHandler(async (req: Request, res: Response) => {
+    readUserId(req);
+    res.json(createApiSuccessResponse(readScheduleModels()));
+  }),
+);
+
+router.put(
+  '/settings',
+  asyncHandler(async (req: Request, res: Response) => {
+    readUserId(req);
+    res.json(createApiSuccessResponse(writeScheduleModels(req.body)));
+  }),
+);
 
 router.get(
   '/',
@@ -51,18 +99,32 @@ router.post(
   '/',
   asyncHandler(async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const result = scheduledMessagesService.schedule({
-      userId: readUserId(req),
-      sessionId: readString(body.sessionId, 'sessionId'),
-      content: readString(body.content, 'content'),
-      options: body.options,
+    const userId = readUserId(req);
+    const sessionId = readString(body.sessionId, 'sessionId');
+    const content = readString(body.content, 'content');
+    const named = readNamedChoice(body.modelChoice);
+    const timing = {
+      content,
       // naru (M11): a daily/weekday `repeat` may leave the first time to the server.
       scheduledFor: body.repeat && body.scheduledFor === undefined ? null : readString(body.scheduledFor, 'scheduledFor'),
       repeatEveryMinutes: body.repeatEveryMinutes,
       repeat: body.repeat,
       maxRuns: body.maxRuns,
+    };
+    // Checked before a model of another AI opens a new conversation for it.
+    scheduledMessagesService.validate(timing);
+    const placement = await placeSchedule({ sessionId, named, firstMessage: content });
+    const result = scheduledMessagesService.schedule({
+      userId,
+      sessionId: placement.sessionId,
+      options: {
+        ...screenOptions(body.options),
+        ...placement.options,
+        ...(placement.conversation === 'new' ? { naruScheduledFrom: sessionId } : {}),
+      },
+      ...timing,
     });
-    res.status(201).json(createApiSuccessResponse(result));
+    res.status(201).json(createApiSuccessResponse({ ...result, runsOn: placement.runsOn, conversation: placement.conversation }));
   }),
 );
 
@@ -82,9 +144,9 @@ router.post(
         statusCode: 404,
       });
     }
+    const named = readNamedChoice(body.modelChoice);
     const timing = {
       content,
-      options: withScheduleTitle({}, title),
       scheduledFor: body.repeat && body.scheduledFor === undefined ? null : readString(body.scheduledFor, 'scheduledFor'),
       repeatEveryMinutes: body.repeatEveryMinutes,
       repeat: body.repeat,
@@ -92,10 +154,16 @@ router.post(
     };
     // Checked before the conversation exists, so a bad form leaves no empty conversation behind.
     scheduledMessagesService.validate(timing);
-    const session = sessionsService.createAppSession(await resolveNewChatProvider(userId), projectPath, title?.trim() || content);
+    // naru (2026-12-10): the model picked on the form, else Settings › Schedules › 1st model, else the new-chat AI.
+    const target = await newChatScheduleTarget(userId, named, {
+      ready: (provider) => isProviderReady(provider),
+      newChatProvider: (owner) => resolveNewChatProvider(owner),
+    });
+    const session = sessionsService.createAppSession(target.provider, projectPath, title?.trim() || content);
     res.status(201).json(createApiSuccessResponse(scheduledMessagesService.schedule({
       userId,
       sessionId: session.sessionId,
+      options: withScheduleTitle(target.options, title),
       ...timing,
     })));
   }),
@@ -123,9 +191,10 @@ router.patch(
   '/:id',
   asyncHandler(async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    res.json(createApiSuccessResponse(scheduledMessagesService.update(readUserId(req), readString(req.params.id, 'id'), {
+    const id = readString(req.params.id, 'id');
+    res.json(createApiSuccessResponse(scheduledMessagesService.update(readUserId(req), id, {
       content: readString(body.content, 'content'),
-      options: body.options,
+      options: body.modelChoice === undefined ? body.options : withEditedModel(id, body.options, readNamedChoice(body.modelChoice)),
       scheduledFor: body.repeat && body.scheduledFor === undefined ? null : readString(body.scheduledFor, 'scheduledFor'),
       repeatEveryMinutes: body.repeatEveryMinutes,
       repeat: body.repeat,
@@ -133,6 +202,30 @@ router.patch(
     })));
   }),
 );
+
+/**
+ * naru (2026-12-10): a schedule's model changed on the schedule screen. Only a model of the conversation's
+ * own AI can be picked there (another AI would need a new conversation); null goes back to the
+ * conversation's model.
+ */
+function withEditedModel(id: string, rawOptions: unknown, choice: ModelChoice | null): Record<string, unknown> {
+  const options = rawOptions && typeof rawOptions === 'object' && !Array.isArray(rawOptions)
+    ? { ...(rawOptions as Record<string, unknown>) }
+    : {};
+  delete options.model;
+  delete options.effort;
+  delete options[RUN_MODEL_ONLY];
+  if (!choice) return options;
+  const row = scheduledMessagesDb.getById(id);
+  const provider = row ? sessionsDb.getSessionById(row.session_id)?.provider : null;
+  if (provider !== choice.provider) {
+    throw new AppError('Pick a model of this conversation\'s AI, or make a new schedule for another AI.', {
+      code: 'SCHEDULE_MODEL_OTHER_AI',
+      statusCode: 400,
+    });
+  }
+  return { ...options, model: choice.model, [RUN_MODEL_ONLY]: true };
+}
 
 router.post(
   '/:id/pause',

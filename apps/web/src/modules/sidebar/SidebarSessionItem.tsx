@@ -12,6 +12,7 @@ import { useProviderSessionIdCopy } from '@/modules/sidebar/hooks/useProviderSes
 import SessionOptions from '@/modules/sidebar/SessionOptions';
 import { SessionCardMark } from '@/modules/kanban';
 import SessionFlowLineText, { hasSessionFlowLine } from '@/modules/sidebar/SessionFlowLineText';
+import { useSubagentWork } from '@/shared/context/SessionProtectionContext';
 
 type SidebarSessionItemProps = {
   project: Project;
@@ -110,7 +111,21 @@ function SidebarSessionItem({
   const indicatorLabel = showAttentionIndicator
     ? t('tooltips.attentionRequiredIndicator', { defaultValue: 'Session needs attention' })
     : t('tooltips.activeSessionIndicator');
-  const backgroundWorkLabel = t('tooltips.backgroundWorkIndicator', { defaultValue: 'Background work running' });
+  // naru (cross-model-subagents): work handed to another AI says whose and how long, not "background".
+  const subagentWork = useSubagentWork(String(session.id));
+  const subagentName = subagentWork
+    ? subagentWork.providers.map((id) => PROVIDER_LABELS[id as LLMProvider] ?? id).join(' · ')
+    : '';
+  const subagentMinutes = subagentWork ? Math.max(0, Math.floor((currentTime.getTime() - subagentWork.startedAt) / 60_000)) : 0;
+  const subagentLabel = !subagentWork
+    ? ''
+    : subagentWork.awaitingApproval
+      ? t('sessions.subagentApproval', { name: subagentName, defaultValue: 'Work handed to {{name}} needs your approval' })
+      : subagentWork.stalled
+        ? t('sessions.subagentStalled', { name: subagentName, defaultValue: 'Work handed to {{name}} seems stuck' })
+        : t('sessions.subagentRunning', { name: subagentName, minutes: subagentMinutes, defaultValue: 'Work handed to {{name}} · {{minutes}} min' });
+  const subagentNeedsUser = Boolean(subagentWork && (subagentWork.awaitingApproval || subagentWork.stalled));
+  const backgroundWorkLabel = subagentLabel || t('tooltips.backgroundWorkIndicator', { defaultValue: 'Background work running' });
   const providerLabel = PROVIDER_LABELS[session.__provider];
   const rowWorkTree = !hideWorkTree && session.__provider === 'claude' ? session.workTree ?? null : null;
   // Three controls instead of two on hover: the age steps out and the title gives way to all of them.
@@ -123,7 +138,19 @@ function SidebarSessionItem({
     || flowKind === 'running' || flowKind === 'decide' || flowKind === 'scheduled'
     || Boolean(rowWorkTree);
   const hasVisibleFlowContent = hasSessionFlowLine(session.flow, currentTime, t) || Boolean(hideWorkTree ? null : session.workTree);
-  const flowLineElement = keepFlowLine
+  const subagentLine = subagentWork ? (
+    <div
+      data-naru="session-subagent-line"
+      className={cn(
+        'mt-0.5 flex min-w-0 items-center gap-1 truncate text-[12.5px] leading-4',
+        subagentNeedsUser ? 'text-amber-600 dark:text-amber-400' : 'text-purple-600 dark:text-purple-400',
+      )}
+    >
+      <LLMProviderLogo provider={subagentWork.provider as LLMProvider} className="h-3 w-3 flex-shrink-0" />
+      <span className="truncate">{subagentLabel}</span>
+    </div>
+  ) : null;
+  const flowLineElement = subagentLine ?? (keepFlowLine
     ? hasVisibleFlowContent
       ? <SessionFlowLineText flow={session.flow} workTree={hideWorkTree ? null : session.workTree} currentTime={currentTime} t={t} />
       : hasBackgroundWork
@@ -136,7 +163,7 @@ function SidebarSessionItem({
           </div>
         )
         : null
-    : null;
+    : null);
   // With its line hidden, the row's tooltip carries it.
   const hiddenLine = !keepFlowLine ? (session.flow as { line?: string | null } | undefined)?.line : null;
   const rowTitle = hiddenLine ? `${sessionView.sessionName}\n${hiddenLine}` : sessionView.sessionName;
@@ -296,9 +323,9 @@ function SidebarSessionItem({
                         <span
                           role="status"
                           aria-label={backgroundWorkLabel}
-                          className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-purple-500 dark:bg-purple-400"
+                          className={cn('h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full', subagentNeedsUser ? 'bg-amber-500' : 'bg-purple-500 dark:bg-purple-400')}
                         />
-                        <span>{t('sessions.backgroundShort', 'Background')}</span>
+                        <span>{subagentWork ? t('sessions.subagentShort', 'Handed off') : t('sessions.backgroundShort', 'Background')}</span>
                       </span>
                     </Tooltip>
                   </span>
@@ -575,9 +602,9 @@ function SidebarSessionItem({
                         <span
                           role="status"
                           aria-label={backgroundWorkLabel}
-                          className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-purple-500 dark:bg-purple-400"
+                          className={cn('h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full', subagentNeedsUser ? 'bg-amber-500' : 'bg-purple-500 dark:bg-purple-400')}
                         />
-                        <span>{t('sessions.backgroundShort', 'Background')}</span>
+                        <span>{subagentWork ? t('sessions.subagentShort', 'Handed off') : t('sessions.backgroundShort', 'Background')}</span>
                       </span>
                     </Tooltip>
                   </span>

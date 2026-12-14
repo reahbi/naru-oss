@@ -12,7 +12,8 @@ export type Draft = {
   name: { ko: string; en: string };
   packId: string;
   basedOn: string | null;
-  materials: { concept: string; photo: string | null };
+  /** photoForPictures: may the photo go to the picture service as a reference (absent = yes). */
+  materials: { concept: string; photo: string | null; photoForPictures?: boolean };
   model: string | null;
   provider?: 'claude' | 'gemini';
   slots: Record<SlotName, DraftSlot>;
@@ -27,7 +28,9 @@ export type Draft = {
 export type AssetNote = { id: string; file: string; small?: string; kind: string; width: number; height: number; source: string; check?: unknown };
 export type ConceptChip = { background: string; foreground: string; primary: string; accent: string; readable: boolean; scenes: Record<string, string> };
 export type ColorVariant = { index: number; name: string; line: string; chip: ConceptChip };
-export type DraftView = { draft: Draft; assets: Record<string, AssetNote>; concepts: Record<string, ConceptChip>; variants?: ColorVariant[]; basedOnName?: { ko: string; en: string } | null };
+/** theme-pictures §4-D/F: pictures being made, ones that failed, and which service draws them. */
+export type BoardPictures = { running: number; failed?: { name: string; why: string; at: string }[]; service?: { service: string | null; label: string | null } };
+export type DraftView = { draft: Draft; assets: Record<string, AssetNote>; concepts: Record<string, ConceptChip>; variants?: ColorVariant[]; basedOnName?: { ko: string; en: string } | null; pictures?: BoardPictures };
 export type ChatLine = { role: 'user' | 'assistant'; kind: string; text: string; at: string };
 export type BoardChat = { sessionId: string | null; running: boolean; messages: ChatLine[] };
 export type PreviewDeviceId = 'mirabox-n4pro' | 'elgato-mk2' | 'elgato-mini' | 'elgato-neo' | 'elgato-xl';
@@ -63,7 +66,7 @@ export const boardApi = {
   list: () => call<{ drafts: DraftSummary[] }>('/drafts'),
   create: (input: { concept?: string; photo?: string | null; photoName?: string; basedOn?: string; startFrom?: string | null; model?: string | null; provider?: string | null; ai?: boolean }) => post<DraftView>('/drafts', input),
   get: (id: string) => call<DraftView>(`/drafts/${id}`),
-  patch: (id: string, input: { name?: { ko?: string; en?: string }; concept?: string; model?: string | null; provider?: string | null; fonts?: Record<string, string> }) =>
+  patch: (id: string, input: { name?: { ko?: string; en?: string }; concept?: string; model?: string | null; provider?: string | null; fonts?: Record<string, string>; photoForPictures?: boolean }) =>
     call<DraftView>(`/drafts/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }),
   pick: (id: string, slot: SlotName, option: string) => post<DraftView>(`/drafts/${id}/pick`, { slot, option }),
   pin: (id: string, slot: SlotName, pinned: boolean) => post<DraftView>(`/drafts/${id}/pin`, { slot, pinned }),
@@ -132,3 +135,23 @@ export const fileToBase64 = (file: File) => new Promise<string>((resolve, reject
   reader.onerror = () => reject(reader.error);
   reader.readAsDataURL(file);
 });
+
+/**
+ * Whether the board's AI is still working (theme-pictures §4-F): its turn is running, or a
+ * message was sent and nothing has come back yet. The board's own first message is not shown,
+ * so a started chat with no lines counts too. `emptySince` is when that empty state was first
+ * seen; both "sent, no answer" cases stop counting after two minutes, so a run that died never
+ * keeps [이대로 바꾸기] shut for good.
+ */
+export const AI_WAIT_LIMIT_MS = 2 * 60_000;
+export function boardAiWorking(chat: BoardChat | null | undefined, now: number, emptySince: number | null): boolean {
+  if (!chat) return false;
+  if (chat.running) return true;
+  const last = chat.messages[chat.messages.length - 1];
+  if (last?.role === 'user') {
+    const at = Date.parse(last.at);
+    return Number.isFinite(at) ? now - at < AI_WAIT_LIMIT_MS : false;
+  }
+  if (chat.sessionId && !chat.messages.length) return emptySince != null && now - emptySince < AI_WAIT_LIMIT_MS;
+  return false;
+}

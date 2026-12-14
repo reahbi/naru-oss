@@ -185,7 +185,8 @@ export function buildResumeOptions(
   targetAccount?: { id: string; alias?: string | null } | null,
 ): Record<string, unknown> {
   const carried: Record<string, unknown> = {};
-  for (const key of ['permissionMode', 'toolsSettings', 'model', 'effort']) {
+  // naru (2026-12-10): a schedule's run-only model and the schedule mark ride along (schedule-models.ts).
+  for (const key of ['permissionMode', 'toolsSettings', 'model', 'effort', 'naruRunModelOnly', 'naruSchedule']) {
     if (original[key] !== undefined) {
       carried[key] = original[key];
     }

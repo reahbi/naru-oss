@@ -15,7 +15,13 @@ export type ProviderModelOption = {
   recordId?: number;
   isCustom?: boolean;
   effort?: {
+    /** The level the provider itself applies when naru sends no effort ("Default"): the maker's default. */
     default?: string;
+    /**
+     * naru (2026-12-11): the level picked in Settings for this model. A turn that asks for
+     * "Default" runs at it instead of the maker's default; absent means none was picked.
+     */
+    chosen?: string;
     values: {
       value: string;
       description?: string;
@@ -72,6 +78,12 @@ export type ProviderModelActions = {
 export type AppTab = 'chat' | 'files' | 'shell' | 'git' | 'tasks' | 'browser' | 'flow' | 'mailbox' | `plugin:${string}`;
 
 /** A message queued to be sent to a session at a future time. */
+/** naru (2026-12-10): an AI and one of its models, picked for a schedule or in Settings › Schedules. */
+export type ScheduleModelChoice = { provider: LLMProvider; model: string };
+
+/** naru (2026-12-10): Settings › Schedules — what schedules run on (1st) and who takes over at the limit (2nd). */
+export type ScheduleModelSettings = { primary: ScheduleModelChoice | null; fallback: ScheduleModelChoice | null };
+
 export type ScheduledMessage = {
   id: string;
   sessionId: string;
@@ -243,6 +255,21 @@ export type BackgroundTaskSummary = {
    * it can still be stopped; not counted as the session's own work.
    */
   nested?: boolean;
+};
+
+/**
+ * naru (cross-model-subagents): work a conversation handed other AIs with run_agent that is still
+ * going, as the running-sessions poll reports it — for the sidebar row's "Gemini에게 맡긴 일 진행 중".
+ */
+export type SubagentWorkSummary = {
+  count: number;
+  /** The AI of the longest-running one; `providers` names every AI at work. */
+  provider: string;
+  providers: string[];
+  role: string;
+  startedAt: number;
+  awaitingApproval: boolean;
+  stalled: boolean;
 };
 
 /** What a busy session is doing, as shown by the activity indicator: producing a response, or only running background tasks. */
@@ -478,6 +505,9 @@ export type ChatMessage = {
   /** Set on the row that stands for a background task's completion report, with the status it reported. */
   isTaskNotification?: boolean;
   taskNotificationStatus?: string;
+  /** naru (cross-model-subagents): the row that stands for run_agent reports waking this conversation. */
+  isSubagentReport?: boolean;
+  subagentReport?: SubagentReportItem[];
   /** naru: the tool call whose task the report is about, and the report itself, for the agent panel. */
   taskNotificationToolUseId?: string;
   taskNotificationResult?: string;
@@ -1526,7 +1556,7 @@ export type AgentContext = {
 };
 
 /** Identifier of a top-level section in the settings dialog; use it whenever a tab is stored, compared or requested so deep links, the sidebar and the command palette all agree on the same set of names. */
-export type SettingsMainTab = 'computer' | 'update' | 'security' | 'agents' | 'flow' | 'notifications' | 'appearance' | 'theme' | 'chat' | 'shortcuts' | 'voice' | 'git' | 'plugins' | 'about';
+export type SettingsMainTab = 'computer' | 'update' | 'security' | 'agents' | 'flow' | 'schedules' | 'notifications' | 'appearance' | 'theme' | 'chat' | 'shortcuts' | 'voice' | 'git' | 'plugins' | 'about';
 
 /** The sidebar heading a settings tab sits under. */
 export type SettingsTabGroup = 'computers' | 'work' | 'screen' | 'more';
@@ -1696,6 +1726,8 @@ export type SidebarProjectListProps = SessionRowActions & {
   onShowProjectArchive?: (projectId: string) => void;
   projects: Project[];
   filteredProjects: Project[];
+  /** naru: true while the sidebar search box has a non-empty filter (auto-expands collapsed sections and narrows nested worktrees). */
+  isFiltering?: boolean;
   selectedProject: Project | null;
   selectedSession: ProjectSession | null;
   isLoading: boolean;
@@ -1768,6 +1800,8 @@ export type ArchivedSessionListItem = {
   updatedAt: string | null;
   lastActivity: string | null;
   isProjectArchived: boolean;
+  computerId?: string;
+  computerName?: string;
 };
 
 /** The subset of archived-session fields needed to render a recent-conversations row and reopen the session it points at. */
@@ -1858,6 +1892,8 @@ export type SessionTitleSearchResult = {
   projectDisplayName: string;
   sessionTitle: string;
   lastActivity: string | null;
+  computerId?: string;
+  computerName?: string;
 };
 
 /** All conversation matches found inside a single project during a search, grouped so the results can be rendered under one project heading. */
@@ -1867,6 +1903,8 @@ export type ConversationProjectResult = {
   projectId: string | null;
   projectName: string;
   projectDisplayName: string;
+  computerId?: string;
+  computerName?: string;
   sessions: ConversationSession[];
 };
 
@@ -2036,3 +2074,51 @@ type TaskStatus =
 
 /** A TaskMaster task's priority; high, medium and low are the known values and the string fallback tolerates anything else TaskMaster emits. */
 type TaskPriority = 'high' | 'medium' | 'low' | string;
+
+/** naru (cross-model-subagents): one sub-agent's report as it woke its parent conversation. */
+export type SubagentReportItem = {
+  id: string;
+  provider: string;
+  model: string | null;
+  role: string;
+  status: string;
+  body: string;
+};
+
+/** naru (cross-model-subagents): one card of work a conversation handed another AI. */
+export type CrossAgentRun = {
+  id: string;
+  childSessionId: string;
+  provider: string;
+  model: string | null;
+  role: string;
+  prompt: string;
+  status: 'running' | 'completed' | 'failed' | 'stopped' | 'interrupted';
+  awaitingApproval: boolean;
+  /** naru: quiet for a long while with nothing asked of the user — it seems stuck. */
+  stalled?: boolean;
+  /** While it runs: how many tools it used, its last steps (newest first), and requests waiting for an answer. */
+  toolCount?: number;
+  recent?: Array<{ tool: string; detail: string }>;
+  approvals?: Array<{ requestId: string; tool: string; detail: string }>;
+  resultPreview: string | null;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  reported: boolean;
+};
+
+/** naru (cross-provider session handoff): metadata for a conversation continued from another AI. */
+export type SessionHandoffInfo = {
+  sessionId: string;
+  sourceSessionId: string;
+  sourceProvider: LLMProvider;
+  sourceModel: string | null;
+  sourceTitle: string | null;
+  targetProvider: LLMProvider;
+  targetModel: string | null;
+  turnCount: number;
+  previewText: string;
+  deliveredAt: string | null;
+  createdAt: string;
+};

@@ -116,6 +116,15 @@ export function getConnection(): Database.Database {
 
   instance = new Database(dbPath);
 
+  // naru (perf-lightweight): WAL keeps concurrent reads unblocked during writes and
+  // avoids per-transaction full fsync stalls on the single-threaded server loop.
+  // Safe on `:memory:` (journal_mode stays `memory`).
+  instance.pragma('journal_mode = WAL');
+  instance.pragma('synchronous = NORMAL');
+  instance.pragma('busy_timeout = 5000');
+  instance.pragma('cache_size = -16000');
+  instance.pragma('temp_store = MEMORY');
+
   // app_config must exist immediately — the auth middleware reads
   // the JWT secret at module-load time, before initializeDatabase() runs.
   instance.exec(APP_CONFIG_TABLE_SCHEMA_SQL);
@@ -137,6 +146,11 @@ export function getDatabasePath(): string {
  */
 export function closeConnection(): void {
   if (instance) {
+    try {
+      instance.pragma('wal_checkpoint(TRUNCATE)');
+    } catch {
+      // Ignore on :memory: or readonly databases.
+    }
     instance.close();
     instance = null;
     console.log('Database connection closed');

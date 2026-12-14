@@ -93,29 +93,62 @@ async function readLiveBusySession(filePath: string): Promise<LiveClaudeCliSessi
   return { providerSessionId, startedAt };
 }
 
+const LIVE_CLI_CACHE_TTL_MS = 2_000;
+const livenessCache = new Map<string, { at: number; value: LiveClaudeCliSession[] }>();
+const livenessInFlight = new Map<string, Promise<LiveClaudeCliSession[]>>();
+
+export function clearBusyClaudeCliCache(): void {
+  livenessCache.clear();
+  livenessInFlight.clear();
+}
+
 /**
  * Lists the Claude CLI sessions that are mid-turn right now.
  *
  * Used by the providers module's sessions service so the running-sessions poll
  * also reports turns driven outside CloudCLI's own chat runs — including the
  * `claude` processes CloudCLI itself spawns for the Shell view, which live in
- * the PTY map rather than the chat-run registry. Liveness is ephemeral, so it
- * is recomputed on every read instead of being cached or persisted.
+ * the PTY map rather than the chat-run registry. A short 2 s in-flight-deduped
+ * cache keeps concurrent polls from the web sidebar, Electron and Deck from
+ * re-reading up to 256 registry files back-to-back.
  */
 export async function listBusyClaudeCliSessions(): Promise<LiveClaudeCliSession[]> {
-  let entries: string[];
-  try {
-    entries = await fsp.readdir(registryDirectory());
-  } catch {
-    // No registry directory at all is the normal case for an install that has
-    // never run the CLI, and an unreadable one is not worth failing a poll for.
-    return [];
+  const dir = registryDirectory();
+  const cached = livenessCache.get(dir);
+  if (cached && Date.now() - cached.at < LIVE_CLI_CACHE_TTL_MS) {
+    return cached.value;
+  }
+  const existing = livenessInFlight.get(dir);
+  if (existing) {
+    return existing;
   }
 
-  const registryFiles = entries.filter((entry) => entry.endsWith('.json')).slice(0, MAX_REGISTRY_FILES);
-  const sessions = await Promise.all(
-    registryFiles.map((entry) => readLiveBusySession(path.join(registryDirectory(), entry))),
-  );
+  const run = (async (): Promise<LiveClaudeCliSession[]> => {
+    let entries: string[];
+    try {
+      entries = await fsp.readdir(dir);
+    } catch {
+      // No registry directory at all is the normal case for an install that has
+      // never run the CLI, and an unreadable one is not worth failing a poll for.
+      return [];
+    }
 
-  return sessions.filter((session): session is LiveClaudeCliSession => session !== null);
+    const registryFiles = entries.filter((entry) => entry.endsWith('.json')).slice(0, MAX_REGISTRY_FILES);
+    const sessions = await Promise.all(
+      registryFiles.map((entry) => readLiveBusySession(path.join(dir, entry))),
+    );
+
+    const live = sessions.filter((session): session is LiveClaudeCliSession => session !== null);
+    livenessCache.set(dir, { at: Date.now(), value: live });
+    return live;
+  })();
+
+  livenessInFlight.set(dir, run);
+  try {
+    return await run;
+  } finally {
+    if (livenessInFlight.get(dir) === run) {
+      livenessInFlight.delete(dir);
+    }
+  }
 }

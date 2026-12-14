@@ -18,7 +18,7 @@ export const RAIL_RAISED_LIMIT = 24;
 
 /** "Recently finished" looks back this far. */
 export const RECENT_DONE_WINDOW_MS = 24 * 60 * 60 * 1000;
-export const RECENT_DONE_LIMIT = 5;
+export const RECENT_DONE_LIMIT = 8;
 
 /** Up to two letters for a project's seal: "naru-android" → "NA", "mainbridge" → "Ma", "나루 문서" → "나루". */
 export function railInitials(name: string): string {

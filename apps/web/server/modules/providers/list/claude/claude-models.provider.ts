@@ -27,6 +27,13 @@ const ULTRACODE_EFFORT_OPTION = {
   description: 'Highest effort plus standing workflow orchestration.',
 };
 
+/**
+ * naru (2026-12-11): `effort.default` is the level Claude Code itself applies
+ * when naru sends no effort ("Default"), as code.claude.com/docs/en/model-config
+ * states it: Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 default to `medium`,
+ * other models to `high`. The aliases resolve to those 5.x models; Mythos 5.2
+ * is not named there, so it keeps the general `high`.
+ */
 export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
   OPTIONS: [
     {
@@ -34,7 +41,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       label: 'Default (recommended)',
       description: 'Use the recommended model for your Claude account and deployment.',
       effort: {
-        default: 'high',
+        default: 'medium',
         values: [
           { value: 'low' },
           { value: 'medium' },
@@ -48,7 +55,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       label: 'Best available',
       description: 'Use the latest Fable when available, otherwise the latest Opus model.',
       effort: {
-        default: 'high',
+        default: 'medium',
         values: [
           { value: 'low' },
           { value: 'medium' },
@@ -64,7 +71,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       label: 'Fable',
       description: 'Latest Fable model, the most capable for the hardest, longest-running tasks.',
       effort: {
-        default: 'high',
+        default: 'medium',
         values: [
           { value: 'low' },
           { value: 'medium' },
@@ -99,7 +106,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       label: 'Sonnet',
       description: 'Latest Sonnet model for everyday coding tasks.',
       effort: {
-        default: 'high',
+        default: 'medium',
         values: [
           { value: 'low' },
           { value: 'medium' },
@@ -115,7 +122,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       label: 'Sonnet (1M context)',
       description: 'Latest Sonnet model with a 1M context window.',
       effort: {
-        default: 'high',
+        default: 'medium',
         values: [
           { value: 'low' },
           { value: 'medium' },
@@ -131,7 +138,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       label: 'Opus',
       description: 'Latest Opus model for complex reasoning and coding tasks.',
       effort: {
-        default: 'high',
+        default: 'medium',
         values: [
           { value: 'low' },
           { value: 'medium' },
@@ -147,7 +154,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       label: 'Opus (1M context)',
       description: 'Latest Opus model with a 1M context window.',
       effort: {
-        default: 'high',
+        default: 'medium',
         values: [
           { value: 'low' },
           { value: 'medium' },
@@ -168,7 +175,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       label: 'Opus Plan',
       description: 'Use Opus while planning, then switch to Sonnet for execution.',
       effort: {
-        default: 'high',
+        default: 'medium',
         values: [
           { value: 'low' },
           { value: 'medium' },

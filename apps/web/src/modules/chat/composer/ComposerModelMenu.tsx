@@ -4,10 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
 import type { LLMProvider, ProviderModelOption } from '@/shared/types';
+import { LLMProviderLogo } from '@/shared/ui';
 import { useFavoriteModels } from '@/shared/favoriteModels';
 import { DEFAULT_EFFORT_VALUE } from '@/shared/constants';
 import { useComposerMenuAnchor } from '@/modules/chat/hooks/useComposerMenuAnchor';
-import { formatResetText, leftOf } from '@/modules/chat/composer/planUsageFormat';
+import { buildAccountWindowSummaries } from '@/modules/chat/composer/planUsageFormat';
 import { compactModelLabel } from '@/modules/chat/utils/modelLabel';
 import type { ProviderAccountPoolView } from '@/modules/provider-auth/hooks/useProviderAccounts';
 import {
@@ -18,6 +19,12 @@ import {
 } from '@/modules/chat/composer/ComposerMenuPrimitives';
 
 type EffortOption = NonNullable<ProviderModelOption['effort']>['values'][number];
+
+export type HandoffProviderOption = {
+  provider: LLMProvider;
+  label: string;
+  models: ProviderModelOption[];
+};
 
 type ComposerModelMenuProps = {
   /** The active provider, whose starred models ("자주 찾는 모델") are listed without opening the full list. */
@@ -34,6 +41,11 @@ type ComposerModelMenuProps = {
   /** Multi-account pool for the active provider (shown when 2+ accounts exist). */
   accountPool?: ProviderAccountPoolView | null;
   onSelectAccount?: (accountId: string) => void;
+  /** naru (cross-provider handoff): other ready AI providers to continue this session on. */
+  handoffProviders?: HandoffProviderOption[];
+  onHandoffToProvider?: (provider: LLMProvider, model?: string | null) => void;
+  handoffDisabled?: boolean;
+  handoffBusy?: boolean;
 };
 
 /**
@@ -51,10 +63,15 @@ function ComposerModelMenu({
   modelsLoading,
   accountPool = null,
   onSelectAccount,
+  handoffProviders = [],
+  onHandoffToProvider,
+  handoffDisabled = false,
+  handoffBusy = false,
 }: ComposerModelMenuProps) {
   const { t, i18n } = useTranslation('chat');
   const [isOpen, setIsOpen] = useState(false);
   const [isModelSectionOpen, setIsModelSectionOpen] = useState(false);
+  const [expandedHandoffProvider, setExpandedHandoffProvider] = useState<LLMProvider | null>(null);
   const close = useCallback(() => setIsOpen(false), []);
   const { triggerRef, menuRef, anchor, updateAnchor } = useComposerMenuAnchor(isOpen, close);
 
@@ -63,21 +80,27 @@ function ComposerModelMenu({
   useEffect(() => {
     if (!isOpen) {
       setIsModelSectionOpen(false);
+      setExpandedHandoffProvider(null);
     }
   }, [isOpen]);
 
-  const defaultEffortLabel = t('composer.effortDefault', { defaultValue: 'Default' });
   const resolvedEffortOptions = useMemo<EffortOption[]>(
     () => (effortOptions.length > 0 ? [{ value: DEFAULT_EFFORT_VALUE }, ...effortOptions] : []),
     [effortOptions],
   );
-  const effortLabel = effort === DEFAULT_EFFORT_VALUE ? defaultEffortLabel : effort;
 
   const selectedModelOption = useMemo(
     () => modelOptions.find((option) => option.value === model) ?? null,
     [model, modelOptions],
   );
   const modelLabel = selectedModelOption?.label || model;
+  // naru (2026-12-11): "Default" names the level it actually runs at — the one
+  // picked in Settings for this model, else the maker's default.
+  const defaultEffortLevel = selectedModelOption?.effort?.chosen ?? selectedModelOption?.effort?.default;
+  const defaultEffortLabel = defaultEffortLevel
+    ? t('composer.effortDefaultWithLevel', { level: defaultEffortLevel, defaultValue: 'Default ({{level}})' })
+    : t('composer.effortDefault', { defaultValue: 'Default' });
+  const effortLabel = effort === DEFAULT_EFFORT_VALUE ? defaultEffortLabel : effort;
 
   const favorites = useFavoriteModels();
   const favoriteOptions = useMemo(
@@ -92,11 +115,12 @@ function ComposerModelMenu({
   const hasModelSection = modelOptions.length > 0 || modelsLoading;
   const accounts = accountPool?.accounts ?? [];
   const hasAccountSection = accounts.length >= 2 && Boolean(onSelectAccount);
+  const hasHandoffSection = handoffProviders.length > 0 && Boolean(onHandoffToProvider);
   const activeAccount = useMemo(
     () => accounts.find((acc) => acc.active) ?? accounts[0] ?? null,
     [accounts],
   );
-  if (!hasEffortSection && !hasModelSection && !hasAccountSection) {
+  if (!hasEffortSection && !hasModelSection && !hasAccountSection && !hasHandoffSection) {
     return null;
   }
 
@@ -140,18 +164,17 @@ function ComposerModelMenu({
               </ComposerMenuHeading>
               {accounts.map((acc) => {
                 const nowMs = Date.now();
-                const primaryWin = acc.usage?.fiveHour ?? acc.usage?.weekly ?? null;
-                const primaryLabel = acc.usage?.fiveHour ? '5h' : acc.usage?.weekly ? t('accountPool.weeklyShort') : null;
-                const primaryLeft = primaryWin ? leftOf(primaryWin, nowMs).left : null;
-                const resetHint = primaryWin
-                  ? formatResetText(primaryWin, nowMs, t, i18n.resolvedLanguage || undefined)
-                  : '';
+                const summaries = buildAccountWindowSummaries(acc.usage, nowMs, t, i18n.resolvedLanguage || undefined);
+                const summaryParts = summaries.map((entry) =>
+                  entry.resetText
+                    ? `${entry.short} ${entry.left}% (${entry.resetText})`
+                    : `${entry.short} ${entry.left}%`,
+                );
                 const descParts = [
                   acc.planLabel || null,
-                  primaryLeft !== null && primaryLabel ? `${primaryLabel} ${primaryLeft}%` : null,
+                  ...summaryParts,
                   acc.status === 'cooldown' ? t('accountPool.cooldown') : null,
                   acc.pendingSwitch ? t('accountPool.pendingSwitchLong') : null,
-                  resetHint || null,
                 ].filter(Boolean);
                 return (
                   <ComposerMenuItem
@@ -248,6 +271,84 @@ function ComposerModelMenu({
                   ))}
                 </>
               )}
+            </>
+          )}
+
+          {hasHandoffSection && (
+            <>
+              {(hasAccountSection || hasEffortSection || hasModelSection) && <ComposerMenuSeparator />}
+              <ComposerMenuHeading>
+                {t('sessionHandoff.sectionHeading')}
+              </ComposerMenuHeading>
+              {handoffBusy && (
+                <p className="px-2.5 py-1 text-[11px] text-muted-foreground">
+                  {t('sessionHandoff.busyHint')}
+                </p>
+              )}
+              {handoffProviders.map((target) => {
+                const isExpanded = expandedHandoffProvider === target.provider;
+                const targetFavorites = (favorites[target.provider] ?? []).flatMap((value) => {
+                  const found = target.models.find((entry) => entry.value === value);
+                  return found ? [found] : [];
+                });
+                const favoriteSet = new Set(targetFavorites.map((entry) => entry.value));
+                const restModels = target.models.filter((entry) => !favoriteSet.has(entry.value));
+                const orderedModels = [...targetFavorites, ...restModels];
+                return (
+                  <div key={`handoff-${target.provider}`} data-naru="composer-handoff-provider" data-provider={target.provider}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={handoffDisabled}
+                      aria-expanded={isExpanded}
+                      onClick={() => {
+                        if (orderedModels.length === 0) {
+                          onHandoffToProvider?.(target.provider, null);
+                          setIsOpen(false);
+                          return;
+                        }
+                        setExpandedHandoffProvider((current) => (current === target.provider ? null : target.provider));
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <span aria-hidden="true" className="flex shrink-0 items-center">
+                        <LLMProviderLogo provider={target.provider} className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{target.label}</span>
+                      {orderedModels.length > 0 && (
+                        isExpanded
+                          ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      )}
+                    </button>
+                    {isExpanded && !handoffDisabled && (
+                      <div className="ml-3 border-l border-border/60 pl-1.5">
+                        <ComposerMenuItem
+                          role="menuitem"
+                          label={t('sessionHandoff.continueWithDefault')}
+                          isSelected={false}
+                          onSelect={() => {
+                            onHandoffToProvider?.(target.provider, null);
+                            setIsOpen(false);
+                          }}
+                        />
+                        {orderedModels.map((option) => (
+                          <ComposerMenuItem
+                            key={`handoff-${target.provider}-${option.value}`}
+                            role="menuitem"
+                            label={option.label || option.value}
+                            isSelected={false}
+                            onSelect={() => {
+                              onHandoffToProvider?.(target.provider, option.value);
+                              setIsOpen(false);
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </>
           )}
         </ComposerMenuSurface>,

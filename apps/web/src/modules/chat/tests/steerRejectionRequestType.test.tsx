@@ -17,10 +17,11 @@ import type { SessionStore } from '@/modules/chat/hooks/useSessionStore';
  * steer that the server actually accepted — a later duplicate send.
  */
 
-const renderHandlers = () => {
+const renderHandlers = (steerRejectReturns = true) => {
   let listener: ((event: ServerEvent) => void) | null = null;
   const steerRejectedCalls: Array<{ sessionId: string; code?: string }> = [];
   const idleCalls: Array<string | null | undefined> = [];
+  const appended: Array<unknown> = [];
 
   renderHook(() => useChatRealtimeHandlers({
     isActive: true,
@@ -44,15 +45,15 @@ const renderHandlers = () => {
     // itself, not the presence of a pending steer.
     onSteerRejected: (sessionId, code) => {
       steerRejectedCalls.push({ sessionId, code });
-      return true;
+      return steerRejectReturns;
     },
     onSessionIdle: (sessionId) => { idleCalls.push(sessionId); },
     requestLatestMessages: async () => {},
-    sessionStore: { appendRealtime: () => {} } as unknown as SessionStore,
+    sessionStore: { appendRealtime: (_sid: string, msg: unknown) => { appended.push(msg); } } as unknown as SessionStore,
   }));
 
   const dispatch = (event: ServerEvent) => listener?.(event);
-  return { dispatch, steerRejectedCalls, idleCalls };
+  return { dispatch, steerRejectedCalls, idleCalls, appended };
 };
 
 test('a chat.send RUN_IN_PROGRESS does not re-queue as a steer rejection (proof)', () => {
@@ -83,4 +84,20 @@ test('a chat.steer RUN_IN_PROGRESS still re-queues (negative control — existin
 
   assert.deepEqual(steerRejectedCalls, [{ sessionId: 'viewed-session', code: 'RUN_IN_PROGRESS' }]);
   assert.equal(idleCalls.length, 0, 'consumed by the steer path, so the ordinary error path never runs');
+});
+
+test('a late chat.steer RUN_IN_PROGRESS never surfaces a red error or idles the session even if pending steer was already settled', () => {
+  const { dispatch, steerRejectedCalls, idleCalls, appended } = renderHandlers(false);
+
+  dispatch({
+    kind: 'protocol_error',
+    code: 'RUN_IN_PROGRESS',
+    error: 'Session "viewed-session" already has a run in progress.',
+    sessionId: 'viewed-session',
+    requestType: 'chat.steer',
+  } as unknown as ServerEvent);
+
+  assert.deepEqual(steerRejectedCalls, [{ sessionId: 'viewed-session', code: 'RUN_IN_PROGRESS' }]);
+  assert.equal(idleCalls.length, 0, 'must not idle an active run on a late steer rejection');
+  assert.equal(appended.length, 0, 'must not append a red RUN_IN_PROGRESS error row');
 });

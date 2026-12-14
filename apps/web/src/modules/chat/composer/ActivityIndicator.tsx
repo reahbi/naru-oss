@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 
 import { Shimmer } from '@/shared/ui';
 import type { BackgroundTaskSummary, SessionActivity } from '@/shared/types';
 import { describeBackgroundTask, ownBackgroundTasks } from '@/modules/chat/utils/backgroundTasks';
+import { CrossAgentsContext, providerName } from '@/modules/chat/transcript/CrossAgents';
 
 type ActivityIndicatorProps = {
   activity: SessionActivity | null;
@@ -47,6 +48,7 @@ function describeBackgroundTasks(allTasks: BackgroundTaskSummary[], t: TFunction
  */
 export default function ActivityIndicator({ activity, onAbort, isInputFocused = false }: ActivityIndicatorProps) {
   const { t } = useTranslation('chat');
+  const crossAgents = useContext(CrossAgentsContext);
   const [renderedActivity, setRenderedActivity] = useState<SessionActivity | null>(activity);
   const [isExiting, setIsExiting] = useState(false);
   const startedAt = renderedActivity?.startedAt ?? null;
@@ -81,12 +83,20 @@ export default function ActivityIndicator({ activity, onAbort, isInputFocused = 
   if (!renderedActivity) return null;
 
   const isBackground = Boolean(renderedActivity.background);
+  // naru (cross-model-subagents): when only work handed to other AIs keeps the conversation busy,
+  // say whose it is rather than "background work · 0 tasks".
+  const handedOff = (crossAgents?.runs ?? []).filter((run) => run.status === 'running');
+  const onlyHandedOff = isBackground && handedOff.length > 0 && ownBackgroundTasks(renderedActivity.tasks ?? []).length === 0;
   const actionWords = ACTION_KEYS.map((key, i) => t(key, { defaultValue: DEFAULT_ACTION_WORDS[i] }));
-  const label = isBackground
+  const label = onlyHandedOff
+    ? t('crossAgent.activity', { name: [...new Set(handedOff.map((run) => providerName(run.provider)))].join(' · ') })
+    : isBackground
     ? t('claudeStatus.backgroundWork', 'Background work')
     : (renderedActivity.statusText || actionWords[Math.floor(elapsedSeconds / 4) % actionWords.length])
       .replace(/\.+$/, '');
-  const detail = isBackground ? describeBackgroundTasks(renderedActivity.tasks ?? [], t) : '';
+  const detail = onlyHandedOff
+    ? handedOff.map((run) => run.role).join(', ')
+    : isBackground ? describeBackgroundTasks(renderedActivity.tasks ?? [], t) : '';
 
   const minutes = Math.floor(elapsedSeconds / 60);
   const seconds = elapsedSeconds % 60;

@@ -6,6 +6,8 @@ import {
   normalizeAttachmentDescriptors
 } from '@/shared/image-attachments.js';
 import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index.js';
+import { sessionHandoffService } from '@/modules/providers/services/session-handoff.service.js';
+import { wrapNaruContext } from '@/shared/naru-context.js';
 import { createCompleteMessage, createNormalizedMessage, flattenPromptForWindowsShell, stripAnsiSequences } from '@/shared/utils.js';
 
 // cross-spawn resolves .cmd shims/PATHEXT on Windows and delegates to
@@ -81,8 +83,14 @@ async function spawnCursor(command, options = {}, ws, context) {
       // prompt; the session history reader strips the tag back out for display.
       // cursor-agent is a .cmd shim on Windows, so the whole argument must be
       // newline-free or cmd.exe silently truncates it at the first newline.
+      const pendingHandoff = sessionHandoffService.takePendingHandoff(sessionId || null);
+      const handoffText = pendingHandoff
+        ? (process.platform === 'win32' ? pendingHandoff.text.slice(0, 5_500) : pendingHandoff.text)
+        : null;
+      const commandWithHandoff = handoffText ? wrapNaruContext(handoffText, command || '') : (command || '');
+      if (pendingHandoff) pendingHandoff.delivered();
       const promptWithAttachments = appendFilesInputTag(
-        appendImagesInputTag(command || '', images),
+        appendImagesInputTag(commandWithHandoff, images),
         files
       );
       baseArgs.push('-p', flattenPromptForWindowsShell(promptWithAttachments));

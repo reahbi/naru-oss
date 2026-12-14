@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ExternalLink, Mailbox, MessageSquare, MessageSquarePlus, RefreshCw, RotateCcw, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { safeHttpUrl } from '@/shared/safeUrl';
 import { Button } from '@/shared/ui';
 import { cn } from '@/shared/utils';
 import { isOpen, mailboxApi, type MailboxItem } from '@/modules/mailbox/api';
@@ -264,6 +265,8 @@ function MailboxRow({ item, time, fullTime, busy, failed, onAct, onOpenSession }
   // A channel that was removed later leaves its news behind with no name (it showed the raw "ch_…" id).
   const source = [baseName(item.projectPath), item.channelName].filter(Boolean).join(' · ') || t('mailbox.removedChannel', { defaultValue: 'Removed channel' });
   const seal = item.channelName ? Array.from(item.channelName)[0] ?? '·' : '·';
+  // Only a web address opens (security-hardening B6); anything else shows no link.
+  const link = safeHttpUrl(item.link);
   const stateLabel = item.state === 'new'
     ? (item.todo ? <span className="inline-flex items-center gap-1 text-[11.5px] text-red-700 dark:text-red-400"><span className="h-1.5 w-1.5 rounded-full bg-red-600" />{t('mailbox.state.new', { defaultValue: 'New' })}</span> : null)
     : item.state === 'working'
@@ -292,8 +295,8 @@ function MailboxRow({ item, time, fullTime, busy, failed, onAct, onOpenSession }
             )}
             <div className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{item.title}</div>
             {item.body && <div className="whitespace-pre-wrap border-l-2 border-border pl-2.5 text-[13.5px] text-foreground [overflow-wrap:anywhere]">{item.body}</div>}
-            {item.link && (
-              <a href={item.link} target="_blank" rel="noreferrer" className="inline-flex w-max items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+            {link && (
+              <a href={link} target="_blank" rel="noreferrer" className="inline-flex w-max items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
                 <ExternalLink className="h-3 w-3" />
                 {t('mailbox.openLink', { defaultValue: 'Open where it came from' })}
               </a>
@@ -343,8 +346,8 @@ function MailboxRow({ item, time, fullTime, busy, failed, onAct, onOpenSession }
                 {t('mailbox.start', { defaultValue: 'Start a new conversation' })}
               </button>
             )}
-            {item.link && (
-              <a href={item.link} target="_blank" rel="noreferrer" className="flex-shrink-0 rounded p-0.5 hover:bg-accent hover:text-foreground" title={t('mailbox.openLink', { defaultValue: 'Open where it came from' })} aria-label={t('mailbox.openLink', { defaultValue: 'Open where it came from' })}>
+            {link && (
+              <a href={link} target="_blank" rel="noreferrer" className="flex-shrink-0 rounded p-0.5 hover:bg-accent hover:text-foreground" title={t('mailbox.openLink', { defaultValue: 'Open where it came from' })} aria-label={t('mailbox.openLink', { defaultValue: 'Open where it came from' })}>
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             )}

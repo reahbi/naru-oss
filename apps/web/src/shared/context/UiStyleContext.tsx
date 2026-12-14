@@ -116,10 +116,45 @@ export const UiStyleProvider = ({ children }: { children: ReactNode }) => {
 
   // The window bar colour follows the ground: after a look change, a pack's CSS, or day/night (ThemeContext's class).
   useLayoutEffect(() => {
-    syncThemeColor();
-    const observer = new MutationObserver(() => {
+    let lastDesktopLook = '';
+    const pushDesktopLook = () => {
+      const desktopBridge = typeof window !== 'undefined'
+        ? (window as unknown as { naruDesktop?: { setLook?: (payload: unknown) => void } }).naruDesktop
+        : undefined;
+      if (!desktopBridge?.setLook) return;
+      const root = document.documentElement;
+      const css = getComputedStyle(root);
+      const v = (name: string) => css.getPropertyValue(name).trim();
+      const payload = {
+        themeId: root.dataset.naruUi || '',
+        dark: root.classList.contains('dark'),
+        colors: {
+          background: v('--background'),
+          border: v('--border'),
+          foreground: v('--foreground'),
+          muted: v('--muted-foreground'),
+          card: v('--card'),
+          primary: v('--primary'),
+          onPrimary: v('--primary-foreground'),
+        },
+      };
+      const serialized = JSON.stringify(payload);
+      if (serialized === lastDesktopLook) return;
+      lastDesktopLook = serialized;
+      try {
+        desktopBridge.setLook(payload);
+      } catch {
+        // Older desktop preload without setLook: Electron falls back to load/focus sync.
+      }
+    };
+    const sync = () => {
       syncThemeColor();
-      requestAnimationFrame(syncThemeColor);
+      pushDesktopLook();
+    };
+    sync();
+    const observer = new MutationObserver(() => {
+      sync();
+      requestAnimationFrame(sync);
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-naru-ui'] });
     const style = document.getElementById('naru-theme-pack');

@@ -1245,6 +1245,28 @@
     box-sizing: border-box;
   }
 
+  /* Wide markdown tables sit inside an overflow-x-auto wrapper and must be
+     free to exceed the bubble width instead of crushing columns into 100%. */
+  .chat-message table {
+    max-width: none;
+  }
+
+  /* Keep Korean words intact in table cells so 4+ column tables stay scannable
+     and scroll horizontally when needed instead of collapsing into 1-char columns. */
+  .chat-message th,
+  .chat-message td {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  /* Inside table cells, keep short inline code readable instead of splitting
+     every few characters; still wrap long unbreakable tokens when needed. */
+  .chat-message th code,
+  .chat-message td code {
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+
   /* Hide scrollbar utility for horizontal scroll */
   .scrollbar-hide {
     -ms-overflow-style: none;

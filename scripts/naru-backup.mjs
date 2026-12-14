@@ -120,8 +120,10 @@ function install() {
     execFileSync('launchctl', ['bootstrap', domain, plist]);
     console.log(`installed ${label} (daily 04:30)`);
   } else if (isWin) {
-    const command = `$a = New-ScheduledTaskAction -Execute '${node}' -Argument '"${script}"'; $t = New-ScheduledTaskTrigger -Daily -At 4:30am; $s = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Register-ScheduledTask -TaskName 'naru-backup' -Action $a -Trigger $t -Settings $s -Force | Out-Null; 'installed naru-backup (daily 04:30)'`;
-    console.log(execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8' }).trim());
+    // conhost --headless gives node a console nobody sees, like the server task (naru-server-windows.ps1):
+    // started straight from the task, node.exe opened a terminal window every morning (2026-12-10, d3).
+    const command = `$a = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument '--headless "${node}" "${script}"'; $t = New-ScheduledTaskTrigger -Daily -At 4:30am; $s = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Register-ScheduledTask -TaskName 'naru-backup' -Action $a -Trigger $t -Settings $s -Force | Out-Null; 'installed naru-backup (daily 04:30)'`;
+    console.log(execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', windowsHide: true }).trim());
   } else {
     throw new Error('install is for macOS and Windows; use cron elsewhere');
   }
@@ -133,7 +135,7 @@ function uninstall() {
     try { execFileSync('launchctl', ['bootout', `gui/${process.getuid()}/${label}`], { stdio: 'ignore' }); } catch { /* not loaded */ }
     fs.rmSync(path.join(os.homedir(), 'Library', 'LaunchAgents', `${label}.plist`), { force: true });
   } else if (isWin) {
-    execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', "Unregister-ScheduledTask -TaskName 'naru-backup' -Confirm:$false"]);
+    execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', "Unregister-ScheduledTask -TaskName 'naru-backup' -Confirm:$false"], { windowsHide: true });
   }
   console.log('removed');
 }

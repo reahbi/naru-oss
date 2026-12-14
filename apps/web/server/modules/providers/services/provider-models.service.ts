@@ -61,6 +61,18 @@ const defaultModelConfigKey = (provider: LLMProvider): string => (
 );
 
 /**
+ * `app_config` key of the reasoning effort one model starts on when a turn asks
+ * for "Default" (naru, 2026-12-11). Per model, because each model offers its own
+ * levels; empty means the maker's own default.
+ */
+const defaultEffortConfigKey = (provider: LLMProvider, model: string): string => (
+  `provider_default_effort:${provider}:${model}`
+);
+
+/** The effort value a turn sends to mean "no choice made". */
+const DEFAULT_EFFORT_REQUEST = 'default';
+
+/**
  * Converts a stored custom row into a catalog option.
  *
  * `effort` is emitted in the same shape predefined models use, so the composer
@@ -119,15 +131,16 @@ const mergeProviderModels = (
   custom: CustomProviderModelRecord[],
   customModelsOnly: boolean,
   chosenDefault: string | null,
+  readChosenEffort: (model: string) => string | null = () => null,
 ): ProviderModelsDefinition => {
   const customOptions = custom.map(toCustomProviderModelOption);
   const listOnlyCustomModels = customModelsOnly && customOptions.length > 0;
-  const options = listOnlyCustomModels
+  const options = (listOnlyCustomModels
     ? customOptions
     : [
       ...predefined.OPTIONS.map((option) => ({ ...option, isCustom: false })),
       ...customOptions,
-    ];
+    ]).map((option) => withChosenEffort(option, readChosenEffort(option.value)));
   const catalogDefault = listOnlyCustomModels ? customOptions[0].value : predefined.DEFAULT;
   const chosen = chosenDefault?.trim();
   return {
@@ -139,6 +152,17 @@ const mergeProviderModels = (
     EFFORT_LEVELS: [...readCustomModelEffortLevels(provider)],
     CUSTOM_MODELS_ONLY: customModelsOnly,
   };
+};
+
+/** Marks the Settings effort on an option, only while the model still offers that level. */
+const withChosenEffort = (option: ProviderModelOption, chosen: string | null): ProviderModelOption => {
+  const { chosen: _stale, ...effort } = option.effort ?? { values: [] };
+  if (!option.effort) {
+    return option;
+  }
+  return chosen && effort.values.some((level) => level.value === chosen)
+    ? { ...option, effort: { ...effort, chosen } }
+    : { ...option, effort };
 };
 
 const normalizeCustomModelInput = (input: CustomProviderModelInput): CustomProviderModelInput => ({
@@ -194,7 +218,8 @@ const isUniqueConstraintError = (error: unknown): boolean => (
  * Tests inject a small custom-model store through the same boundary.
  */
 export const createProviderModelsService = (dependencies: ProviderModelsServiceDependencies = {}) => {
-  const resolveProvider = dependencies.resolveProvider ?? providerRegistry.resolveProvider;
+  // Looked up on call: this module loads inside the provider import cycle, before the registry exists.
+  const resolveProvider = dependencies.resolveProvider ?? ((provider: string) => providerRegistry.resolveProvider(provider));
   const catalog = dependencies.catalog ?? providerModelsDb;
   const sessions = dependencies.sessions ?? sessionsDb;
   const settings = dependencies.settings ?? appConfigDb;
@@ -217,6 +242,7 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
     catalog.listCustomProviderModels(provider),
     isCustomModelsOnly(provider),
     readChosenDefaultModel(provider),
+    (model) => settings.get(defaultEffortConfigKey(provider, model))?.trim() || null,
   );
 
   const getProviderModels = async (provider: LLMProvider): Promise<ProviderModelsDefinition> => {
@@ -259,6 +285,59 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
 
     settings.set(defaultModelConfigKey(provider), normalizedModel);
     return readMergedCatalog(provider, predefined);
+  };
+
+  /**
+   * Records the effort one model starts on when a turn asks for "Default".
+   * An empty value or "default" goes back to the maker's own default. Only a
+   * level the model offers can be chosen.
+   */
+  const setDefaultEffort = async (
+    provider: LLMProvider,
+    model: string,
+    effort: string | null,
+  ): Promise<ProviderModelsDefinition> => {
+    const predefined = await resolveProvider(provider).models.getSupportedModels();
+    const normalizedModel = model.trim();
+    const option = readMergedCatalog(provider, predefined).OPTIONS.find((entry) => entry.value === normalizedModel);
+    if (!option) {
+      throw new AppError(`"${model}" is not a ${provider} model.`, {
+        code: 'INVALID_DEFAULT_MODEL',
+        statusCode: 400,
+      });
+    }
+    const normalizedEffort = effort?.trim() ?? '';
+    const clears = !normalizedEffort || normalizedEffort === DEFAULT_EFFORT_REQUEST;
+    if (!clears && !option.effort?.values.some((level) => level.value === normalizedEffort)) {
+      throw new AppError(`"${normalizedEffort}" is not an effort level of ${normalizedModel}.`, {
+        code: 'INVALID_MODEL_EFFORT',
+        statusCode: 400,
+      });
+    }
+    settings.set(defaultEffortConfigKey(provider, normalizedModel), clears ? '' : normalizedEffort);
+    return readMergedCatalog(provider, predefined);
+  };
+
+  /**
+   * The effort a turn runs at: the one it asked for, or — when it asked for
+   * "Default" or nothing — the level chosen in Settings for its model.
+   * Undefined leaves the provider on its own default.
+   */
+  const resolveTurnEffort = async (
+    provider: LLMProvider,
+    model: string | null | undefined,
+    requested: unknown,
+  ): Promise<string | undefined> => {
+    const asked = typeof requested === 'string' ? requested.trim() : '';
+    if (asked && asked !== DEFAULT_EFFORT_REQUEST) {
+      return asked;
+    }
+    const normalizedModel = typeof model === 'string' ? model.trim() : '';
+    if (!normalizedModel) {
+      return undefined;
+    }
+    const option = (await getProviderModels(provider)).OPTIONS.find((entry) => entry.value === normalizedModel);
+    return option?.effort?.chosen;
   };
 
   const getCurrentActiveModel = async (
@@ -591,6 +670,8 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
     getProviderModels,
     setCustomModelsOnly,
     setDefaultModel,
+    setDefaultEffort,
+    resolveTurnEffort,
     createCustomModel,
     updateCustomModel,
     deleteCustomModel,

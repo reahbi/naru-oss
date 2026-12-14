@@ -153,7 +153,7 @@ export const peerNotesDb = {
   sessionIdsWithPrefix(prefix: string): string[] {
     if (!/^[0-9a-zA-Z-]{4,}$/.test(prefix)) return [];
     return (getConnection().prepare(
-      `SELECT session_id FROM sessions WHERE session_id LIKE ? AND provider = 'claude' LIMIT 2`,
+      `SELECT session_id FROM sessions WHERE session_id LIKE ? AND provider = 'claude' AND subagent_parent_session_id IS NULL LIMIT 2`,
     ).all(`${prefix}%`) as { session_id: string }[]).map((row) => row.session_id);
   },
 
@@ -164,7 +164,7 @@ export const peerNotesDb = {
       `SELECT sessions.session_id, sessions.provider_session_id, sessions.project_path, sessions.custom_name, sessions.provider,
               COALESCE(sessions.updated_at, sessions.created_at) AS updated_at
        FROM sessions LEFT JOIN projects ON projects.project_path = sessions.project_path
-       WHERE (sessions.provider = 'claude' OR ${anyProvider ? 1 : 0} = 1) AND sessions.isArchived = 0 AND sessions.provider_session_id IS NOT NULL
+       WHERE (sessions.provider = 'claude' OR ${anyProvider ? 1 : 0} = 1) AND sessions.isArchived = 0 AND sessions.provider_session_id IS NOT NULL AND sessions.subagent_parent_session_id IS NULL
          AND (projects.isArchived IS NULL OR projects.isArchived = 0) AND ${registeredProjectClause('projects')}
        ORDER BY julianday(COALESCE(sessions.updated_at, sessions.created_at)) DESC LIMIT ?`,
     ).all(limit) as any[];

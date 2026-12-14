@@ -26,13 +26,21 @@ export type ArchivedSessionGroup = {
   projectId: string | null;
   projectDisplayName: string;
   projectPath: string | null;
+  computerName?: string;
   sessions: ArchivedSessionListItem[];
   latestActivity: string | null;
 };
 
 /** The archive group a session belongs to: its project, or its folder when no project row exists. */
-export const archiveGroupKey = (session: Pick<ArchivedSessionListItem, 'projectId' | 'projectPath' | 'sessionId'>) =>
-  session.projectId ?? session.projectPath ?? `session:${session.sessionId}`;
+export const archiveGroupKey = (session: Pick<ArchivedSessionListItem, 'projectId' | 'projectPath' | 'sessionId' | 'computerId'>) => {
+  if (session.projectId) return session.projectId;
+  if (session.projectPath) {
+    return session.computerId && session.computerId !== LOCAL_COMPUTER_ID
+      ? `${session.computerId}:${session.projectPath}`
+      : session.projectPath;
+  }
+  return `session:${session.sessionId}`;
+};
 
 /** Groups the archive by project, keeping each group's sessions in the order they came (newest first). */
 export function groupArchivedSessionsByProject(sessions: ArchivedSessionListItem[]): ArchivedSessionGroup[] {
@@ -55,6 +63,7 @@ export function groupArchivedSessionsByProject(sessions: ArchivedSessionListItem
       projectId: session.projectId,
       projectDisplayName: session.projectDisplayName,
       projectPath: session.projectPath,
+      computerName: session.computerName,
       sessions: [session],
       latestActivity: session.lastActivity,
     });

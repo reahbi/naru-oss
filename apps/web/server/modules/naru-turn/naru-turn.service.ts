@@ -17,6 +17,7 @@ import { createInflightFeature } from './features/inflight.feature.js';
 import { createLimitResumeFeature } from './features/limit-resume.feature.js';
 import { createSettledFeature } from './features/settled.feature.js';
 import { createSideViewFeature } from './features/side-view.feature.js';
+import { createMemoryFeature } from '@/modules/memory/memory.feature.js';
 import { createVoiceFeature } from './features/voice.feature.js';
 import { CARRIED_RUN_OPTION_KEYS, type TurnContext, type TurnFeature, type TurnState } from './naru-turn.types.js';
 import { createTurnText } from './turn-text.js';
@@ -422,17 +423,32 @@ const naruKit: NaruTurnKit = {
   },
 };
 
-/** Notes that arrived while a Codex or Gemini conversation rested (Claude gets them from its UserPromptSubmit hook). */
+/** Notes that arrived while a Codex or Gemini conversation rested, memory changes, and pending cross-provider handoff context (Claude gets these from its UserPromptSubmit hooks). */
 const notesPreface: NaruTurnPreface = {
   providers: new Set(KIT_PROVIDERS),
   async take(ctx) {
-    const [{ peerNotesDb }, { renderNotes }] = await Promise.all([
+    const [{ peerNotesDb }, { renderNotes }, { takeMemoryChanges }, { sessionHandoffService }, { currentTurnPrompt }] = await Promise.all([
       import('@/modules/database/index.js'),
       import('@/modules/peer-notes/peer-notes.service.js'),
+      import('@/modules/memory/memory.hooks.js'),
+      import('@/modules/providers/services/session-handoff.service.js'),
+      import('@/modules/memory/memory.turns.js'),
     ]);
     const notes = peerNotesDb.pendingFor(ctx.appSessionId);
-    if (!notes.length) return null;
-    return { text: renderNotes(notes), delivered: () => peerNotesDb.markDelivered(notes.map((note) => note.id)) };
+    // naru (docs/specs/memory.md §4.2): memories another conversation saved or forgot since this one began.
+    // v2: plus the searched memories that match this turn's user message (memory feature noted it at turn start).
+    const memory = takeMemoryChanges(ctx.appSessionId, currentTurnPrompt(ctx.appSessionId));
+    // naru (cross-provider session handoff): context carried from another AI on the first turn.
+    const handoff = sessionHandoffService.takePendingHandoff(ctx.appSessionId);
+    if (!notes.length && !memory && !handoff) return null;
+    return {
+      text: [handoff?.text ?? null, notes.length ? renderNotes(notes) : null, memory?.text ?? null].filter(Boolean).join('\n\n'),
+      delivered: () => {
+        if (notes.length) peerNotesDb.markDelivered(notes.map((note) => note.id));
+        memory?.delivered();
+        handoff?.delivered();
+      },
+    };
   },
 };
 
@@ -447,5 +463,7 @@ export const naruTurns = createNaruTurnRunner({
     createSettledFeature(WITH_CLAUDE),
     createInflightFeature(WITH_CLAUDE),
     createSideViewFeature(SKELETON_PROVIDERS),
+    // naru (docs/specs/memory.md §4.3): the user's message and outside reads, for the memory tools.
+    createMemoryFeature(WITH_CLAUDE),
   ],
 });

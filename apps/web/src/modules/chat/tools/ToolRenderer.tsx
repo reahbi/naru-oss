@@ -5,8 +5,10 @@ import { formatToolDisplayName, getToolConfig } from '@/modules/chat/tools/confi
 import { OneLineDisplay } from '@/modules/chat/tools/OneLineDisplay';
 import SharedFileCard from '@/modules/chat/tools/naru/SharedFileCard';
 import BrowserLoginCard from '@/modules/chat/tools/naru/BrowserLoginCard';
-import { NARU_BROWSER_LOGIN_TOOL, NARU_SEND_FILE_TOOL, NARU_SPEAK_TOOL } from '@/modules/chat/utils/naruHiddenTools';
+import { RunAgentCard } from '@/modules/chat/transcript/CrossAgents';
+import { NARU_BROWSER_LOGIN_TOOL, NARU_RUN_AGENT_TOOL, NARU_SEND_FILE_TOOL, NARU_SPEAK_TOOL } from '@/modules/chat/utils/naruHiddenTools';
 import { VoiceReplyCard } from '@/modules/voice-reply';
+import { MemoryToolCard, NARU_MEMORY_TOOLS } from '@/modules/memory/MemoryChips';
 import { BashCommandDisplay } from '@/modules/chat/tools/BashCommandDisplay';
 import { BashEditDiff } from '@/modules/chat/tools/BashEditDiff';
 import { CollapsibleDisplay } from '@/modules/chat/tools/CollapsibleDisplay';
@@ -133,6 +135,14 @@ export const ToolRenderer: React.FC<ToolRendererProps> = memo(({
   // naru (M13): a login handed to the user is a card with the live browser behind it.
   if (toolName === NARU_BROWSER_LOGIN_TOOL) {
     return mode === 'input' ? <BrowserLoginCard toolInput={parsedData ?? toolInput} toolResult={toolResult} computerId={selectedProject?.computerId ?? null} /> : null;
+  }
+  // naru (docs/specs/cross-model-subagents.md): work handed to another AI is one folded line with its live state.
+  if (toolName === NARU_RUN_AGENT_TOOL) {
+    return mode === 'input' ? <RunAgentCard toolInput={parsedData ?? toolInput} toolResult={toolResult} /> : null;
+  }
+  // naru (docs/specs/memory.md §4.6): a memory save, forget or read is a small chip with its own action.
+  if (NARU_MEMORY_TOOLS.has(toolName)) {
+    return mode === 'input' ? <MemoryToolCard toolName={toolName} toolInput={parsedData ?? toolInput} toolResult={toolResult} projectId={selectedProject?.projectId ?? null} /> : null;
   }
   // naru (M5): the narration script is never shown, only its player.
   if (toolName === NARU_SPEAK_TOOL) {

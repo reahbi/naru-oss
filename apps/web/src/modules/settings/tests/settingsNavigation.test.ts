@@ -9,14 +9,15 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-test('every tab sits under one of the four headings, fourteen in all (Security joined on 2026-12-04)', () => {
-  assert.equal(SETTINGS_MAIN_TABS.length, 14);
+test('every tab sits under one of the four headings, fifteen in all (Security joined on 2026-12-04, Schedules on 2026-12-10)', () => {
+  assert.equal(SETTINGS_MAIN_TABS.length, 15);
   assert.ok(SETTINGS_MAIN_TABS.every((tab) => SETTINGS_TAB_GROUPS.includes(tab.group)));
-  assert.equal(new Set(SETTINGS_MAIN_TABS.map((tab) => tab.id)).size, 14);
+  assert.equal(new Set(SETTINGS_MAIN_TABS.map((tab) => tab.id)).size, 15);
 });
 
 test('a current tab id opens that tab', () => {
   assert.deepEqual(resolveSettingsTarget('flow'), { tab: 'flow' });
+  assert.deepEqual(resolveSettingsTarget('schedules'), { tab: 'schedules' });
   assert.deepEqual(resolveSettingsTarget('chat'), { tab: 'chat' });
 });
 

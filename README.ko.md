@@ -45,7 +45,7 @@ AI가 필요한 프로그램(git · Node 22 · Claude Code)부터 나루 · 사�
 
 끝나면 나루 앱이 열리고 바로 **AI 연결 확인**과 짧은 둘러보기가 나옵니다. 기본은 아이디·비밀번호 없이 이 컴퓨터에서 바로 시작하며, 잠금이 필요할 때만 **설정 › 보안**에서 비밀번호를 켤 수 있습니다. 같은 한 줄을 다시 보내도 괜찮습니다. 이미 있는 것은 건너뜁니다.
 
-> AI 없이: 나루를 받은 폴더에서 Windows `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -InstallMissing`, Mac `scripts/install-mac.sh --install-missing`. `-CheckOnly` / `--check-only`로 무엇이 있고 없는지 먼저 볼 수 있고, `-SkipAside` · `-SkipDesktop`(Mac `--skip-aside` · `--skip-desktop`)으로 Aside · 데스크톱 앱을, Windows `-SkipVoice`로 말로 입력(받아쓰기)을 뺄 수 있습니다. 아래는 같은 일을 손으로 하는 순서입니다.
+> AI 없이: 나루를 받은 폴더에서 Windows `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -InstallMissing`, Mac `scripts/install-mac.sh --install-missing`. `-CheckOnly` / `--check-only`로 무엇이 있고 없는지 먼저 볼 수 있고, `-Language en|ko` / `--language en|ko`로 기본 언어를 정하거나 `-SkipAside` · `-SkipDesktop`(Mac `--skip-aside` · `--skip-desktop`)으로 Aside · 데스크톱 앱을 뺄 수 있습니다. Windows 말로 입력(받아쓰기)은 처음 열 때 선택 설치하며 미리 깔려면 `-WithVoice`를 붙입니다. 아래는 같은 일을 손으로 하는 순서입니다.
 
 ## 필요한 것
 
@@ -67,6 +67,7 @@ npm run build:client
 ```
 
 - **Mac:** `~/Documents`, `~/Desktop`, `~/Downloads` 아래에 두지 마세요. 서버가 macOS 개인정보 보호 창(파일 접근 허용)에 걸려 멈출 수 있습니다. 홈 바로 아래(`~/naru`)를 권합니다.
+- **GitHub의 Download ZIP 대신 `git clone`으로 받으세요.** `git` 이력이 있어야 앱 안의 **설정 › 업데이트** 원클릭 업데이트가 동작합니다.
 - `npm ci`는 `--ignore-scripts` 없이 돌려야 합니다(터미널 · DB용 네이티브 모듈).
 
 ### 2. 서버를 상주시키기
@@ -149,7 +150,8 @@ npm run desktop:naru:dist:mac    # 또는 desktop:naru:dist:win
 
 | 기능 | 필요한 것 | 켜는 법 |
 |---|---|---|
-| **말로 입력** (Windows, 받아쓰기) | 없음. 그래픽카드 없이 CPU로 돕니다(whisper.cpp, 약 600MB 받기). 짧은 말은 멈춘 뒤 3~4초, 30초 가까운 말은 11초쯤 | Windows 설치 스크립트가 기본으로 켭니다(`-SkipVoice`로 뺌). 따로: `scripts\naru-voice-windows.ps1 install`(`-Language en` 등, 기본 한국어). 답을 소리로 읽지는 않습니다 — 설정 › 음성에 그래픽카드 없이 쓸 수 있는 목소리 모델 안내 |
+| **말로 입력** (Windows, 받아쓰기) | 없음. 그래픽카드 없이 CPU로 돕니다(whisper.cpp, 약 600MB 받기). 짧은 말은 멈춘 뒤 3~4초, 30초 가까운 말은 11초쯤 | 나루를 처음 열 때 "말로 입력하기" 단계와 설정 › 음성에서 단추 하나로 설치합니다. 손으로: `install-windows.ps1 -WithVoice`, 또는 `scripts\naru-voice-windows.ps1 install`(`-Language en` 등, 기본 한국어). 답을 소리로 읽지는 않습니다 — 설정 › 음성에 그래픽카드 없이 쓸 수 있는 목소리 모델 안내 |
+| **말로 입력** (Mac, 받아쓰기) | Apple Silicon Mac + Homebrew(Python 3.11이 없으면 같이 설치). Cohere Transcribe 2, 약 3.4GB | 처음 열 때 "말로 입력하기" 단계와 설정 › 음성에서 단추 하나로. 손으로: `scripts/naru-voice-launchd.sh install-dictation`(`.env`도 알아서 적음) |
 | **음성** (말로 입력 · 듣기) | Apple Silicon Mac + Homebrew: `brew install whisper-cpp ffmpeg python@3.11`, whisper 모델 `~/models/whisper/ggml-large-v3-turbo.bin` | `scripts/naru-voice-launchd.sh install` (말소리 합성 Qwen3-TTS는 처음 켤 때 받습니다), 그다음 `.env`에 `VOICE_API_BASE_URL=http://127.0.0.1:3011/v1`. 기본 언어는 한국어 |
 | **Gemini 대화** | Antigravity CLI `agy` 설치 · 로그인 (https://antigravity.google/download) | 화면의 공급자 목록에서 Gemini를 고릅니다 |
 | **Kiro를 거친 Claude 모델** | Kiro 게이트웨이(예: [kiro-lb](https://github.com/minpeter/kiro-lb)) | `.env`에 `KIRO_CLAUDE_BASE_URL` · `KIRO_CLAUDE_AUTH_TOKEN`. Mac에서 상주시키기: `KIRO_LB_BUILD_DIR=<kiro-lb 폴더> scripts/kiro-lb-launchd.sh install` |

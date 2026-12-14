@@ -21,7 +21,7 @@ export async function refreshBoard(): Promise<void> {
   if (loading) return loading;
   loading = (async () => {
     try {
-      const response = await authenticatedFetch('/api/board/cards');
+      const response = await authenticatedFetch('/api/board/cards?recentDays=7');
       if (!response.ok) return;
       const body = (await response.json()) as { cards?: BoardCard[] };
       cards = new Map((body.cards ?? []).map((card) => [card.sessionId, card]));

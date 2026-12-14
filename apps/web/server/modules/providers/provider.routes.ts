@@ -11,6 +11,7 @@ import { providerSkillsService } from '@/modules/providers/services/skills.servi
 import { sessionConversationsSearchService } from '@/modules/providers/services/session-conversations-search.service.js';
 import type { SessionSearchScope } from '@/modules/providers/services/session-conversations-search.service.js';
 import { sessionsService } from '@/modules/providers/services/sessions.service.js';
+import { sessionHandoffService } from '@/modules/providers/services/session-handoff.service.js';
 import { nativeCommandsService } from '@/modules/providers/services/native-commands.service.js';
 import { sessionWorkspaceService } from '@/modules/providers/services/session-workspace.service.js';
 import type {
@@ -23,6 +24,7 @@ import type {
   ProviderSkillCreateInput,
   UpsertProviderMcpServerInput,
 } from '@/shared/types.js';
+import { sessionsDb } from '@/modules/database/index.js';
 import { broadcastSessionsArchived } from '@/modules/websocket/services/session-upsert-broadcast.service.js';
 import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
 
@@ -678,6 +680,24 @@ router.put(
   }),
 );
 
+/**
+ * naru (2026-12-11): records the effort one model runs at when a turn asks for
+ * "Default"; an empty `effort` goes back to the maker's default.
+ */
+router.put(
+  '/:provider/models/default-effort',
+  asyncHandler(async (req: Request, res: Response) => {
+    const provider = parseProvider(req.params.provider);
+    const model = parseDefaultModelPayload(req.body);
+    const rawEffort = (req.body as Record<string, unknown> | undefined)?.effort;
+    if (rawEffort !== undefined && rawEffort !== null && (typeof rawEffort !== 'string' || rawEffort.length > 32)) {
+      throw new AppError('effort must be an effort level.', { code: 'INVALID_MODEL_EFFORT', statusCode: 400 });
+    }
+    const models = await providerModelsService.setDefaultEffort(provider, model, typeof rawEffort === 'string' ? rawEffort : null);
+    res.json(createApiSuccessResponse({ provider, models }));
+  }),
+);
+
 /** Turns "use only my models" on or off for one provider and returns its new catalog. */
 router.put(
   '/:provider/models/custom-only',
@@ -1024,6 +1044,33 @@ router.post(
   }),
 );
 
+// naru (cross-provider session handoff): continue an existing conversation on another AI provider.
+router.post(
+  '/sessions/:sessionId/handoff',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const targetProvider = parseProvider(body.targetProvider);
+    const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : null;
+    const effort = typeof body.effort === 'string' && body.effort.trim() ? body.effort.trim() : null;
+    const result = await sessionHandoffService.handoffSessionById(sessionId, {
+      targetProvider,
+      model,
+      effort,
+    });
+    res.status(201).json(createApiSuccessResponse(result));
+  }),
+);
+
+router.get(
+  '/sessions/:sessionId/handoff',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const handoff = sessionHandoffService.getSessionHandoff(sessionId);
+    res.json(createApiSuccessResponse({ handoff }));
+  }),
+);
+
 router.put(
   '/sessions/:sessionId',
   asyncHandler(async (req: Request, res: Response) => {
@@ -1104,10 +1151,41 @@ router.get(
   }),
 );
 
+/**
+ * naru (cross-model-subagents): the work this conversation handed other AIs with
+ * run_agent — its cards in the agent rail — and the card's stop button.
+ */
+router.get(
+  '/sessions/:sessionId/cross-agents',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const { listSubagentRuns } = await import('@/modules/cross-subagent/index.js');
+    const parent = sessionsDb.getSessionById(sessionId);
+    res.json(createApiSuccessResponse({
+      runs: listSubagentRuns(sessionId),
+      parentSessionId: parent?.subagent_parent_session_id ?? null,
+    }));
+  }),
+);
+
+router.post(
+  '/sessions/:sessionId/cross-agents/:runId/stop',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const runId = String(req.params.runId ?? '');
+    if (!/^xa_[0-9a-f]{8,16}$/.test(runId)) {
+      throw new AppError('Invalid sub-agent id.', { code: 'INVALID_SUBAGENT_ID', statusCode: 400 });
+    }
+    const { stopSubagentRun } = await import('@/modules/cross-subagent/index.js');
+    res.json(createApiSuccessResponse({ stopped: await stopSubagentRun(sessionId, runId) }));
+  }),
+);
+
 router.get('/search/sessions', asyncHandler(async (req: Request, res: Response) => {
   const query = parseSessionSearchQuery(req.query.q);
   const limit = parseSessionSearchLimit(req.query.limit);
   const scope = parseSessionSearchScope(req.query.scope);
+  const projectId = readOptionalQueryString(req.query.projectId) ?? null;
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -1128,6 +1206,7 @@ router.get('/search/sessions', asyncHandler(async (req: Request, res: Response) 
       query,
       limit,
       scope,
+      projectId,
       signal: abortController.signal,
       onTitleResults: (titleResults) => {
         if (!closed) {

@@ -180,6 +180,7 @@
     "reasoning": "추론",
     "model": "모델",
     "effortDefault": "기본값",
+    "effortDefaultWithLevel": "기본값 ({{level}})",
     "loadingModels": "모델 불러오는 중…",
     "modelMenu": "모델과 추론 강도 선택",
     "permissionHeading": "{{provider}} 작업을 어떻게 승인할까요?",
@@ -333,7 +334,7 @@
   },
   "message": {
     "editAndResend": "수정 후 다시 보내기",
-    "waitingToRead": "Claude가 하던 일을 마치면 읽어요",
+    "waitingToRead": "{{provider}}가 하던 일을 마치면 읽어요",
     "steeredIn": "끼워 넣음",
     "forkFromHere": "여기서 분기",
     "answeredBy": "{{model}}이(가) 응답함"
@@ -386,6 +387,8 @@
     "lastRun": "지난 실행: {{reason}}",
     "stopRepeating": "반복 멈추기",
     "repeatLabel": "반복",
+    "modelLabel": "모델",
+    "modelDefault": "예약 기본",
     "repeat": {
       "0": "반복 안 함",
       "15": "15분마다",
@@ -467,6 +470,11 @@
       "name": "이름",
       "namePlaceholder": "아침 뉴스 정리",
       "content": "할 일",
+      "model": "모델",
+      "modelDefault": "예약 기본 (설정 › 예약)",
+      "modelConversation": "대화의 모델 그대로",
+      "modelHint": "비워 두면 설정 › 예약의 1차 모델로 돌고, 그것도 없으면 새 대화 기본 AI로 시작해요.",
+      "modelEditHint": "이 대화의 AI 모델만 고를 수 있어요. 다른 AI로 돌리려면 새 일정을 만드세요.",
       "contentPlaceholder": "어제 저장한 기사를 읽고 세 줄로 정리해 줘",
       "project": "프로젝트",
       "computer": "컴퓨터",
@@ -593,6 +601,7 @@
     "overviewTitle": "연결된 AI 사용량",
     "otherProviders": "다른 연결된 AI",
     "currentBadge": "현재",
+    "currentAi": "현재 AI",
     "activeCount": "{{count}}개 활성",
     "refresh": "새로고침",
     "refreshing": "불러오는 중…",
@@ -927,7 +936,17 @@
     "cooldown": "쿨다운",
     "pendingSwitchLong": "턴 후 전환 예약",
     "pendingSwitchShort": "턴 후 전환",
-    "unchecked": "미조회"
+    "unchecked": "미조회",
+    "switch": "전환",
+    "switching": "전환 중…",
+    "inUse": "사용 중",
+    "pendingSwitchBanner": "턴 종료 후 '{{alias}}' 전환 예약됨",
+    "cancelPending": "취소",
+    "switchedNotice": "'{{alias}}' 계정으로 전환했어요.",
+    "queuedNotice": "진행 중인 턴이 끝나면 '{{alias}}' 계정으로 자동 전환됩니다.",
+    "pendingCanceledNotice": "예약된 계정 전환을 취소했어요.",
+    "switchFailed": "계정 전환에 실패했습니다.",
+    "switchAria": "{{alias}} 계정으로 전환"
   },
   "contextPanel": {
     "title": "대화 길이",
@@ -948,5 +967,88 @@
     "compactAtEstimate": "자동 압축 지점(추정)",
     "explainEstimate": "이 정도까지 차면 AI가 앞 대화를 요약해 줄입니다. agy는 언제 압축하는지 알려 주지 않아, 다른 사용자들이 잰 값(약 512K)을 보여 줍니다.",
     "cannotAdjustGemini": "agy가 나루 연결 방식에서는 이 설정을 아직 받지 않아 바꿀 수 없어요."
+  },
+  "memory": {
+    "chip": {
+      "used": "기억 참고: {{names}}",
+      "saved": "기억함: {{name}}",
+      "forgotten": "잊음: {{name}}",
+      "restored": "되살림",
+      "notSaved": "기억에 저장되지 않았어요",
+      "savedByYou": "저장함",
+      "missing": "{{name}} (이제 없음)"
+    },
+    "action": {
+      "forget": "잊기",
+      "restore": "되살리기",
+      "save": "저장",
+      "edit": "고치기",
+      "done": "완료"
+    },
+    "button": {
+      "empty": "기억",
+      "count": "기억 {{count}}",
+      "title": "이 프로젝트의 기억 {{count}}개",
+      "offTitle": "이 프로젝트는 기억이 꺼져 있어요"
+    },
+    "panel": {
+      "title": "기억 · {{name}}",
+      "summary": "기억 {{count}}개 · 대화마다 {{tokens}}",
+      "tokens": "약 {{count}}천 토큰",
+      "tokensSmall": "약 {{count}} 토큰",
+      "loading": "불러오는 중…",
+      "allOff": "설정에서 '대화끼리 기억 나누기'가 꺼져 있어요.",
+      "empty": "대화에서 '기억해'라고 말하면 여기에 쌓여요.",
+      "global": "모든 프로젝트",
+      "forgotten": "지운 기억 {{count}}",
+      "offProject": "이 프로젝트에서 기억 끄기",
+      "byUser": "내가 정함",
+      "byAi": "{{name}}가 남김",
+      "waiting": "내 답을 기다림"
+    }
+  },
+  "crossAgent": {
+    "title": "다른 AI에게 맡긴 일",
+    "running": "작업 중",
+    "awaitingApproval": "허락을 기다림",
+    "completed": "끝남",
+    "failed": "실패",
+    "stopped": "멈춤",
+    "interrupted": "끊김",
+    "reported": "보고 받음",
+    "openChat": "대화 열기",
+    "stop": "멈추기",
+    "task": "맡긴 일",
+    "result": "결과",
+    "reportLineOne": "{{name}}의 보고가 왔어요",
+    "reportLineMany": "다른 AI {{count}}곳의 보고가 왔어요",
+    "reportShow": "보고 내용 보기",
+    "backToParent": "맡긴 대화로 돌아가기",
+    "childNotice": "이 대화는 다른 대화가 맡긴 일이에요. 끝나면 결과가 맡긴 대화로 돌아가요.",
+    "approvalAsk": "허락을 기다려요:",
+    "allow": "허락",
+    "deny": "거절",
+    "stripWho": "{{name}}에게 맡긴 일",
+    "handedTo": "{{name}}에게 맡김",
+    "starting": "맡기는 중",
+    "notStarted": "맡기지 못함",
+    "stalled": "멈춘 것 같아요",
+    "activity": "{{name}}에게 맡긴 일 진행 중"
+  },
+  "sessionHandoff": {
+    "sectionHeading": "다른 AI로 이어서 하기",
+    "continueWithDefault": "기본 모델로 바로 이어서",
+    "continueButton": "이어서",
+    "busyHint": "답변이 끝난 뒤 이어서 할 수 있어요",
+    "switching": "다른 AI로 맥락을 옮기는 중…",
+    "failed": "다른 AI로 이어서 열지 못했어요: {{message}}",
+    "bannerPending": "{{source}} 대화에서 이어받음 · 첫 메시지에 이전 대화 {{count}}턴이 함께 전달돼요",
+    "bannerPendingEmpty": "{{source}} 대화에서 이어받음",
+    "bannerDelivered": "{{source}} 대화에서 이어받음",
+    "showContext": "전달 내용",
+    "hideContext": "접기",
+    "openSource": "원래 대화",
+    "continueNow": "바로 이어서 진행",
+    "continueNowPrompt": "이전 대화에 이어서 진행해 줘."
   }
 }

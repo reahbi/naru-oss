@@ -7,7 +7,7 @@ import { SendFileError, shareFile } from './send-file.service.js';
 export function createSendFileTool(cwd: string | null | undefined) {
   return tool(
     'send_file',
-    'Send a file to the user. It shows in the chat as a card they can preview or download (phone and other computers too). Max 100 MB.',
+    'Send a file to the user. It shows in the chat as a card they can preview or download (phone and other computers too). Max 10 GB.',
     {
       path: z.string().describe('Absolute path, or relative to the working folder'),
       caption: z.string().optional().describe('One short line about the file'),

@@ -11,6 +11,8 @@ import { createThemeBoardRouter } from '../theme.board.routes.js';
 import { addOption } from '../theme.drafts.js';
 
 // naru (docs/specs/theming.md §3 · §5, P3 · P4): the board over HTTP, from a photo to an applied pack and its app icon.
+// No real picture service in these tests (the test computer may have Antigravity or gcloud signed in).
+process.env.NARU_THEME_IMAGE_SERVICE ??= 'off';
 
 test('board: photo → server-filled draft → pick → preview style → apply → the app icon follows', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-board-'));

@@ -147,6 +147,34 @@ CREATE TABLE IF NOT EXISTS naru_inflight_turns (
 );
 `;
 
+// naru (docs/specs/cross-model-subagents.md): one row per run_agent call — work one
+// conversation handed another AI. The child conversation is a hidden session; this row is
+// its card in the parent's agent rail and the report the parent is woken with.
+export const NARU_SUBAGENT_RUNS_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS naru_subagent_runs (
+    id TEXT PRIMARY KEY,
+    parent_session_id TEXT NOT NULL,
+    child_session_id TEXT NOT NULL,
+    user_id INTEGER,
+    -- The parent's permission mode, tools settings, model and effort when it called (JSON).
+    parent_options TEXT NOT NULL DEFAULT '{}',
+    provider TEXT NOT NULL,
+    model TEXT,
+    role TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    -- running | completed | failed | stopped | interrupted
+    status TEXT NOT NULL DEFAULT 'running',
+    result_text TEXT,
+    error_message TEXT,
+    wake_parent INTEGER NOT NULL DEFAULT 1,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    woken_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_naru_subagent_runs_parent ON naru_subagent_runs(parent_session_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_naru_subagent_runs_child ON naru_subagent_runs(child_session_id);
+`;
+
 // naru (M4, docs/specs/kanban.md §4): one work card per session that naru ran,
 // keyed by the app session id. The card body is JSON (purpose, criteria,
 // closer, locks, checklist, evidence, decisions, …); state and activity are
@@ -289,6 +317,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     -- phone's "새 작업") has not been sent anything. A draft is in no list and
     -- is deleted, not archived; the first message turns it into a conversation.
     is_draft INTEGER NOT NULL DEFAULT 0,
+    -- naru (docs/specs/cross-model-subagents.md): the conversation that handed this one its
+    -- work with run_agent. A child is in no list; it shows as a card in its parent's agent rail.
+    subagent_parent_session_id TEXT,
     project_path TEXT,
     jsonl_path TEXT,
     -- Model and reasoning effort this session runs with. Written when the user

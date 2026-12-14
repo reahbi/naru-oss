@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import { useUiStyle } from '@/shared/context/UiStyleContext';
 import { THEME_TRY_EVENT, endThemeTry, framePreviewId, themeTryId } from '@/shared/uiStyle';
-import { boardApi } from '@/modules/theme-board/themeBoardApi';
+import { boardAiWorking, boardApi } from '@/modules/theme-board/themeBoardApi';
 import { pickLocale } from '@shared/locales';
 
 const POLL_MS = 4000;
@@ -29,6 +29,8 @@ export function ThemeTryBar() {
   const [busy, setBusy] = useState(false);
   const seen = useRef<string | null>(null);
   const wasRunning = useRef(false);
+  const emptySince = useRef<number | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
 
   useEffect(() => {
     const onTry = () => setDraftId(framePreviewId() ? null : themeTryId());
@@ -49,7 +51,11 @@ export function ThemeTryBar() {
         setNameMap(view.draft.name);
         if (seen.current && seen.current !== view.draft.updatedAt) window.postMessage({ type: 'naru-theme-draft-refresh' }, window.location.origin);
         seen.current = view.draft.updatedAt;
-        const now = Boolean(chat?.running);
+        // theme-pictures §4-F: the same "still working" as the board — the turn, a message with no answer yet, pictures in progress.
+        const clock = Date.now();
+        if (chat?.sessionId && !chat.messages.length) emptySince.current ??= clock;
+        else emptySince.current = null;
+        const now = boardAiWorking(chat, clock, emptySince.current) || (view.pictures?.running ?? 0) > 0;
         if (wasRunning.current && !now) setFinished(true);
         if (now) setFinished(false);
         wasRunning.current = now;
@@ -73,7 +79,8 @@ export function ThemeTryBar() {
       const { id } = await boardApi.apply(draftId);
       endThemeTry();
       setUiStyle(id);
-    } catch {
+    } catch (error) {
+      setRefused((error as Error).message);
       setBusy(false);
     }
   };
@@ -84,7 +91,7 @@ export function ThemeTryBar() {
         {running ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" /> : finished ? <Check className="h-4 w-4 shrink-0 text-primary" /> : <Palette className="h-4 w-4 shrink-0 text-primary" />}
         <span className="truncate" data-naru="theme-try-status">
           <b className="font-semibold">{(nameMap ? pickLocale(nameMap, i18n.language) : '') || t('themeBoard.newTheme')}</b>
-          <span className="text-muted-foreground">{running ? t('themeBoard.tryBar.tryingAndWorking') : finished ? t('themeBoard.tryBar.finished') : t('themeBoard.tryBar.trying')}</span>
+          <span className="text-muted-foreground">{refused && !running ? ` · ${refused}` : running ? t('themeBoard.tryBar.tryingAndWorking') : finished ? t('themeBoard.tryBar.finished') : t('themeBoard.tryBar.trying')}</span>
         </span>
         <button type="button" onClick={() => navigate(`/theme-board/${draftId}`)} className="shrink-0 rounded-full px-2.5 py-1 hover:bg-accent" data-naru="theme-try-board">{t('themeBoard.tryBar.openBoard')}</button>
         <button type="button" onClick={() => void keep()} disabled={busy || running || !checked} title={running ? t('themeBoard.tryBar.applyDisabled') : undefined} className="shrink-0 rounded-full bg-primary px-2.5 py-1 text-primary-foreground hover:opacity-90 disabled:opacity-50" data-naru="theme-try-keep">{t('themeBoard.tryBar.apply')}</button>

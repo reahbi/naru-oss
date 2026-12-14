@@ -191,11 +191,19 @@ export function useNaruUpdateStatus(pollMs: number) {
 
     let timer = 0;
     let cancelled = false;
+    let didEarlyFollowUp = false;
     const tick = async () => {
       await loadStatus();
       if (cancelled) return;
-      const busy = storeState.status?.computers.some(isUpdating);
-      timer = window.setTimeout(() => void tick(), busy ? 3000 : pollMs);
+      const computers = storeState.status?.computers ?? [];
+      const busy = computers.some(isUpdating);
+      const pending = computers.some(needsUpdate);
+      let nextMs = busy ? 3000 : pollMs;
+      if (!busy && !pending && !didEarlyFollowUp && pollMs > 30_000) {
+        didEarlyFollowUp = true;
+        nextMs = 20_000;
+      }
+      timer = window.setTimeout(() => void tick(), nextMs);
     };
     void tick();
     return () => {

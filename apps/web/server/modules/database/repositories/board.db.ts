@@ -33,8 +33,19 @@ export const boardDb = {
     `).run(row);
   },
 
-  listCards(projectPath?: string | null): BoardCardRow[] {
+  listCards(projectPath?: string | null, options?: { recentSinceIso?: string | null }): BoardCardRow[] {
     const db = getConnection();
+    const cutoff = options?.recentSinceIso ?? null;
+    if (projectPath && cutoff) {
+      return db.prepare(
+        "SELECT * FROM board_cards WHERE project_path = ? AND (state != 'done' OR last_activity_at >= ?)",
+      ).all(projectPath, cutoff) as BoardCardRow[];
+    }
+    if (cutoff) {
+      return db.prepare(
+        "SELECT * FROM board_cards WHERE state != 'done' OR last_activity_at >= ?",
+      ).all(cutoff) as BoardCardRow[];
+    }
     return (projectPath
       ? db.prepare('SELECT * FROM board_cards WHERE project_path = ?').all(projectPath)
       : db.prepare('SELECT * FROM board_cards').all()) as BoardCardRow[];

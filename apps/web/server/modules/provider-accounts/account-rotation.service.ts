@@ -1075,13 +1075,13 @@ export function createProviderAccountsService(deps: ProviderAccountsServiceDeps 
           return { switched: false, fromAlias: null, toAlias: current?.alias ?? null, accountId: pool.activeAccountId, reason: null };
         }
 
-        // Safety guard: block rapid automatic switches within `minAutoSwitchIntervalMinutes`.
-        if (getAutoSwitchBlockedUntilMs(pool, nowMs) !== null) {
-          return { switched: false, fromAlias: null, toAlias: current?.alias ?? null, accountId: pool.activeAccountId, reason: 'switch_cooldown_guard' };
-        }
+        // Safety guard: block rapid *optional* automatic switches within `minAutoSwitchIntervalMinutes`.
+        // naru (2026-12-11, user's call): leaving an account that hit its limit is never held back —
+        // the guard kept a turn on a walled account (or waited hours) while another one had room.
+        const guarded = getAutoSwitchBlockedUntilMs(pool, nowMs) !== null;
 
         // 2. Multi-session rotation on brand-new session
-        if (input.isNewSession && pool.policy.multiSessionMode === 'per_new_session_rotate') {
+        if (!guarded && input.isNewSession && pool.policy.multiSessionMode === 'per_new_session_rotate') {
           const exclude = current && pool.policy.strategy === 'round_robin' ? new Set([current.id]) : undefined;
           const next = pickNextCandidate(pool, bucket, { excludeIds: exclude, requireAboveThreshold: true })
             ?? pickNextCandidate(pool, bucket);
@@ -1100,7 +1100,7 @@ export function createProviderAccountsService(deps: ProviderAccountsServiceDeps 
         }
 
         // 3. Round-robin strategy per turn
-        if (pool.policy.autoRotate && pool.policy.strategy === 'round_robin') {
+        if (!guarded && pool.policy.autoRotate && pool.policy.strategy === 'round_robin') {
           const exclude = current ? new Set([current.id]) : undefined;
           const next = pickNextCandidate(pool, bucket, { excludeIds: exclude, requireAboveThreshold: true });
           if (next && next.id !== pool.activeAccountId) {
@@ -1122,7 +1122,7 @@ export function createProviderAccountsService(deps: ProviderAccountsServiceDeps 
           const currentWalled = isAccountWalledForBucket(current, bucket, nowMs) || current.status === 'auth_expired';
           const currentLow = pool.policy.thresholdPct > 0
             && remainingPctForBucket(current, bucket, nowMs) <= pool.policy.thresholdPct;
-          if (currentWalled || currentLow) {
+          if (currentWalled || (currentLow && !guarded)) {
             const next = pickNextCandidate(pool, bucket, {
               excludeIds: new Set([current.id]),
               requireAboveThreshold: currentLow,
@@ -1142,7 +1142,7 @@ export function createProviderAccountsService(deps: ProviderAccountsServiceDeps 
           }
         }
 
-        return { switched: false, fromAlias: null, toAlias: current?.alias ?? null, accountId: pool.activeAccountId, reason: null };
+        return { switched: false, fromAlias: null, toAlias: current?.alias ?? null, accountId: pool.activeAccountId, reason: guarded ? 'switch_cooldown_guard' : null };
       });
     },
 
@@ -1176,6 +1176,12 @@ export function createProviderAccountsService(deps: ProviderAccountsServiceDeps 
       limitWindow?: LimitWindow | null;
       swapsSoFar: number;
       triedAccountIds?: Set<string>;
+      /**
+       * The account the stopped turn actually ran on. naru (2026-12-11): several
+       * conversations hit the wall together; the first one moves the active account,
+       * so the active account is no longer the exhausted one for the others.
+       */
+      fromAccountId?: string | null;
     }): Promise<RotateDecisionResult> {
       return withProviderLock(input.provider, async () => {
         const pool = poolOf(input.provider);
@@ -1185,17 +1191,20 @@ export function createProviderAccountsService(deps: ProviderAccountsServiceDeps 
           ? (companionWeeklyBucket(input.provider, bucket) ?? bucket)
           : bucket;
         const current = pool.accounts.find((a) => a.id === pool.activeAccountId) ?? null;
+        const exhausted = (input.fromAccountId
+          ? pool.accounts.find((a) => a.id === input.fromAccountId)
+          : null) ?? current;
 
         // Record cooldown wall on the exhausted account.
         let cooldownUntil: string | null = null;
-        if (current) {
+        if (exhausted) {
           const wallMs = input.resetsAtMs && input.resetsAtMs > nowMs
             ? input.resetsAtMs
-            : (soonestFutureResetMsOfAccount(current, nowMs) ?? nowMs + FALLBACK_COOLDOWN_MS);
+            : (soonestFutureResetMsOfAccount(exhausted, nowMs) ?? nowMs + FALLBACK_COOLDOWN_MS);
           cooldownUntil = new Date(wallMs).toISOString();
-          current.cooldowns[wallBucket] = cooldownUntil;
-          if (current.status !== 'auth_expired') current.status = 'cooldown';
-          current.updatedAt = new Date(nowMs).toISOString();
+          exhausted.cooldowns[wallBucket] = cooldownUntil;
+          if (exhausted.status !== 'auth_expired') exhausted.status = 'cooldown';
+          exhausted.updatedAt = new Date(nowMs).toISOString();
           persistState();
         }
 
@@ -1209,8 +1218,20 @@ export function createProviderAccountsService(deps: ProviderAccountsServiceDeps 
         if (!pool.policy.autoRotate) {
           return { rotated: false, reason: 'disabled', soonestReset };
         }
-        if (getAutoSwitchBlockedUntilMs(pool, nowMs) !== null) {
-          return { rotated: false, reason: 'switch_cooldown_guard', soonestReset };
+        // Another turn already moved off the exhausted account: follow the active one
+        // (no second switch, so neither the switch guard nor the wall applies to it).
+        if (exhausted && current && exhausted.id !== current.id && !input.triedAccountIds?.has(current.id)) {
+          const others = new Set(pool.accounts.filter((a) => a.id !== current.id).map((a) => a.id));
+          if (pickNextCandidate(pool, bucket, { excludeIds: others })) {
+            return {
+              rotated: true,
+              fromAccountId: exhausted.id,
+              fromAlias: exhausted.alias,
+              toAccountId: current.id,
+              toAlias: current.alias,
+              cooldownUntil,
+            };
+          }
         }
         const maxSwaps = Math.max(1, pool.accounts.length - 1);
         if (input.swapsSoFar >= maxSwaps) {
@@ -1219,6 +1240,7 @@ export function createProviderAccountsService(deps: ProviderAccountsServiceDeps 
 
         const excludeIds = new Set<string>(input.triedAccountIds ?? []);
         if (current) excludeIds.add(current.id);
+        if (exhausted) excludeIds.add(exhausted.id);
 
         const next = pickNextCandidate(pool, bucket, { excludeIds });
         if (!next) {
@@ -1230,8 +1252,8 @@ export function createProviderAccountsService(deps: ProviderAccountsServiceDeps 
         persistState();
         return {
           rotated: true,
-          fromAccountId: current?.id ?? null,
-          fromAlias: current?.alias ?? null,
+          fromAccountId: exhausted?.id ?? null,
+          fromAlias: exhausted?.alias ?? null,
           toAccountId: next.id,
           toAlias: next.alias,
           cooldownUntil,

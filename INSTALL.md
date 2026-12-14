@@ -6,11 +6,13 @@ Follow these steps when the user asks you to install naru according to `INSTALL.
 
 ## 0. Clone (if not already present)
 - Target folder: `~/naru` on Mac, `%USERPROFILE%\naru` on Windows. On Mac, avoid `~/Documents`, `~/Desktop`, and `~/Downloads` (macOS privacy prompts can stall the background server). If already cloned, run `git pull --ff-only`.
-- Install `git` first if missing: Windows `winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements`, Mac `xcode-select --install`.
+- Install `git` first if missing: Windows `winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements`, Mac `xcode-select --install` (this opens a macOS dialog — ask the user to click **Install** and wait until it finishes before cloning).
 - `git clone https://github.com/reahbi/naru-oss.git <target>`. If a GitHub sign-in prompt appears, ask the user to sign in.
 - Run all following commands inside that folder.
 
 **naru runs on your local AI CLI (Claude Code, Codex, or Gemini).** If none is signed in yet, install Claude Code (handled below) and ask the user to run `claude` in a new terminal to sign in via browser.
+
+> Theme pictures: the theme board draws with Antigravity (`agy`) when it is installed and signed in, or Google Vertex via a `gcloud` login. With neither, the board AI draws simple pictures itself.
 
 ## Communication rules
 - Announce each step in one short plain sentence ("Downloading and preparing naru — this takes a few minutes.").
@@ -47,9 +49,19 @@ Follow these steps when the user asks you to install naru according to `INSTALL.
    ```powershell
    powershell.exe -ExecutionPolicy Bypass -File scripts/install-windows.ps1
    ```
-   - Includes CPU-only local dictation (`-SkipVoice` to skip), optional Aside connection if already installed (`-SkipAside`), desktop app installer (`-SkipDesktop`), health check, and opening naru. Aside is never forced open — mention it only if the user asks for their own signed-in browser.
+   - Dictation is not installed here: naru's first-run screen offers it ("Speak instead of typing", or Settings › Voice later); pass `-WithVoice` to install it now. Also: optional Aside connection if already installed (`-SkipAside`), desktop app installer (`-SkipDesktop`), health check, and opening naru. Aside is never forced open — mention it only if the user asks for their own signed-in browser.
 4. **First launch:** Naru opens at `http://localhost:3001` directly to **AI connection check** without needing a password (Git identity can be skipped). Password lock can be enabled later under **Settings › Security**.
 5. **Verify:** `node scripts/naru-doctor.mjs` — done once there are no `✗` items.
+
+### Common Windows snags
+| Symptom | What to do |
+|---|---|
+| `npm ci` fails with `node-gyp` / MSBuild / Visual Studio error | Prebuilt native binaries were not available. Install C++ build tools: `winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"` (and `winget install --id Python.Python.3.12 -e` if requested), then re-run install |
+| `winget` is missing | Ask the user to install "App Installer" from Microsoft Store, or install manually (Git: git-scm.com, Node 22 MSI: nodejs.org, Claude Code: code.claude.com) |
+| Execution policy blocks the script | Keep `-ExecutionPolicy Bypass` on the single command — do not alter system-wide policy |
+| Antivirus blocks `node`, PowerShell, or the scheduled task | Ask the user to allow it in antivirus alerts and exclude the naru clone folder |
+| Port 3001 is already in use | Tell the user which program is using it and ask whether to stop it |
+| Server does not come up | Read the last lines of `%LOCALAPPDATA%\naru\logs\server.log` |
 
 ## Mac
 
@@ -58,6 +70,7 @@ Follow these steps when the user asks you to install naru according to `INSTALL.
 3. **Install missing tools & naru:** `scripts/install-mac.sh --install-missing` (pass `--language en` or `--language ko` to override OS auto-detection). If Homebrew is missing, ask the user to paste the official install command from https://brew.sh into their terminal.
 4. **Run install** (if step 3 wasn't needed): `scripts/install-mac.sh`
 5. Complete first-launch setup and verify with `node scripts/naru-doctor.mjs`.
+6. If the server does not come up, check `~/Library/Logs/naru/err.log`. If it hangs without answering, check macOS **System Settings › Privacy & Security** for a pending prompt.
 
 ## Other devices (Tailscale) — ask once at the end
 After first-launch setup finishes, ask: "Right now naru only runs on this computer. To use it from your phone or other computers, we can connect your own devices privately with Tailscale (free). Would you like to set that up now?"

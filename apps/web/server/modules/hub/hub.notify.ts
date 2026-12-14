@@ -3,6 +3,7 @@ import WebSocket from 'ws';
 import { userDb } from '@/modules/database/index.js';
 import { resendNotificationPayload } from '@/modules/notifications/index.js';
 
+import { invalidateRemoteStatusCache } from './hub.aggregate.js';
 import { indexFromPayload } from './hub.index.js';
 import { listRemoteComputers, type RemoteComputer } from './hub.registry.js';
 import { openRemoteSocket, remoteJson } from './hub.relay.js';
@@ -57,6 +58,7 @@ function listen(computer: RemoteComputer, deviceId: string) {
           return;
         }
         if (message.type !== 'notification' || !message.payload) return;
+        invalidateRemoteStatusCache(computer.id);
         try { socket.send(JSON.stringify({ type: 'notification_ack', id: message.id })); } catch { /* closing */ }
         const owner = userDb.getFirstUser()?.id;
         if (!owner) return;
@@ -68,7 +70,7 @@ function listen(computer: RemoteComputer, deviceId: string) {
           data: { ...(payload.data ?? {}), computerId: computer.id, tag: `${computer.id}:${String(payload.data?.tag ?? payload.data?.sessionId ?? 'naru')}` },
         }, { channels: HUB_RELAY_CHANNELS, desktopPlatforms: HUB_RELAY_DESKTOP_PLATFORMS } as never);
       });
-      socket.on('close', () => retry(5000));
+      socket.on('close', () => { invalidateRemoteStatusCache(computer.id); retry(5000); });
       socket.on('error', () => socket.close());
     } catch {
       retry(15_000);

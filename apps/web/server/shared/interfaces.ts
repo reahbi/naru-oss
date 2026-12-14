@@ -85,6 +85,8 @@ export interface IProviderRuntime {
    * running-sessions list falls back to chat runs alone.
    */
   listBackgroundWork?(): Array<{ sessionId: string; tasks: BackgroundTaskSummary[] }>;
+  /** naru (perf-lightweight stage 3): true while an idle process is kept warm for fast follow-up reuse (never counted as busy/running). */
+  hasWarmHold?(sessionId: string): boolean;
   /**
    * Stops one outstanding background task. Resolves false when the session has
    * no live process or that process is not tracking the task — it already

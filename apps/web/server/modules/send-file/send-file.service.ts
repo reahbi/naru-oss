@@ -13,7 +13,7 @@ import { mediaTypeFor } from '@/shared/media-type.js';
  * the existing authenticated `/api/assets/files|images/:name` routes.
  */
 export const SEND_FILE_TOOL = 'mcp__naru__send_file';
-export const SEND_FILE_MAX_BYTES = 100 * 1024 * 1024;
+export const SEND_FILE_MAX_BYTES = 10 * 1024 * 1024 * 1024;
 
 export type SharedFile = {
   sent: true;
@@ -77,7 +77,7 @@ export async function shareFile(
   if (hasDeniedName(real)) throw new SendFileError('That file name looks like a secret (.env, key, credential…); naru does not send it.');
   const stat = await fs.stat(real);
   if (!stat.isFile()) throw new SendFileError(`Not a file: ${requested}`);
-  if (stat.size > SEND_FILE_MAX_BYTES) throw new SendFileError(`Too large (${Math.round(stat.size / 1024 / 1024)} MB; the limit is ${SEND_FILE_MAX_BYTES / 1024 / 1024} MB). Compress it first.`);
+  if (stat.size > SEND_FILE_MAX_BYTES) throw new SendFileError(`Too large (${Math.round(stat.size / 1024 / 1024)} MB; the limit is ${SEND_FILE_MAX_BYTES / 1024 / 1024 / 1024} GB). Compress it first.`);
 
   const assetsDir = context.assetsDir ?? getGlobalImageAssetsDir();
   await fs.mkdir(assetsDir, { recursive: true });

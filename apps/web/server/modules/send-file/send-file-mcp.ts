@@ -5,7 +5,7 @@
  * Claude gets this tool in-process from naru's SDK MCP server, which is why a
  * Gemini session had no way to hand the user a file at all. agy speaks MCP over
  * stdio, so naru registers this tiny server in agy's own config and the same
- * `shareFile` rules apply — the deny list, the credential folders, the 100 MB
+ * `shareFile` rules apply — the deny list, the credential folders, the 10 GB
  * cap and the copy into naru's asset store. Nothing here talks to the naru
  * server: it only needs the file and the asset folder, and the chat picks the
  * card up from the tool result.
@@ -52,7 +52,7 @@ export const SEND_FILE_MCP_TOOL = {
   name: 'send_file',
   description:
     'Send a file to the user. It shows in the chat as a card they can preview or download '
-    + '(phone and other computers too). Max 100 MB.',
+    + '(phone and other computers too). Max 10 GB.',
   inputSchema: {
     type: 'object',
     properties: {

@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { appConfigDb, closeConnection, initializeDatabase, sessionsDb } from '@/modules/database/index.js';
-import { chatRunRegistry } from '@/modules/websocket/services/chat-run-registry.service.js';
+import { chatRunRegistry, onRunSettled } from '@/modules/websocket/services/chat-run-registry.service.js';
 import { connectedClients } from '@/modules/websocket/services/websocket-state.service.js';
 
 /**
@@ -341,5 +341,40 @@ test('naru M14: a turn the held process starts on its own puts the run back to r
     const kinds = connection.frames.map((frame) => frame.kind);
     assert.deepEqual(kinds, ['complete', 'turn_resumed', 'complete']);
     assert.deepEqual(connection.frames.map((frame) => frame.seq), [1, 2, 3], 'one run, one seq line');
+  });
+});
+
+test('completeRun with replaced: true does not wake onRunSettled listeners before the replacement run starts', async () => {
+  await withIsolatedDatabase(async () => {
+    sessionsDb.createAppSession('app-run-replace', 'gemini', '/workspace/demo');
+    const settled: string[] = [];
+    const unsubscribe = onRunSettled((sessionId) => { settled.push(sessionId); });
+    try {
+      const first = chatRunRegistry.startRun({
+        appSessionId: 'app-run-replace',
+        provider: 'gemini',
+        providerSessionId: null,
+        connection: new FakeConnection(),
+        userId: 'user-1',
+      });
+      assert.ok(first);
+      chatRunRegistry.completeRun('app-run-replace', { exitCode: 0, aborted: true, replaced: true });
+      await Promise.resolve();
+      assert.deepEqual(settled, [], 'replaced abort must not let the queued dispatcher race ahead of the replacement run');
+
+      const second = chatRunRegistry.startRun({
+        appSessionId: 'app-run-replace',
+        provider: 'gemini',
+        providerSessionId: null,
+        connection: new FakeConnection(),
+        userId: 'user-1',
+      });
+      assert.ok(second);
+      chatRunRegistry.completeRun('app-run-replace', { exitCode: 0 });
+      await Promise.resolve();
+      assert.deepEqual(settled, ['app-run-replace'], 'ordinary completion still notifies onRunSettled');
+    } finally {
+      unsubscribe();
+    }
   });
 });

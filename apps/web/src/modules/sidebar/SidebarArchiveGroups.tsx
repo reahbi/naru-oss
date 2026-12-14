@@ -32,6 +32,8 @@ type SidebarArchiveGroupsProps = {
   onClearFocus: () => void;
   /** A search is typed: every matching group is open. */
   isFiltering: boolean;
+  /** naru: hides the "no matching archived items" line under a focused project when content search below has results or is still running. */
+  suppressEmptyFocusMessage?: boolean;
   currentTime: Date;
   onSessionClick: (session: ArchivedSessionListItem) => void;
   onRestoreSession: (sessionId: string) => void;
@@ -45,6 +47,7 @@ export default function SidebarArchiveGroups({
   focusKey,
   onClearFocus,
   isFiltering,
+  suppressEmptyFocusMessage = false,
   currentTime,
   onSessionClick,
   onRestoreSession,
@@ -105,6 +108,11 @@ export default function SidebarArchiveGroups({
               <h3 className="truncate text-[13px] font-medium text-foreground">
                 {group.projectDisplayName}
               </h3>
+              {group.computerName && (
+                <span className="flex-shrink-0 rounded bg-muted px-1 py-0.5 text-[9px] text-muted-foreground">
+                  {group.computerName}
+                </span>
+              )}
               <span className="flex-shrink-0 rounded-md bg-muted/60 px-1.5 py-0.5 text-[9px] tabular-nums text-muted-foreground">
                 {group.sessions.length}
               </span>
@@ -191,7 +199,22 @@ export default function SidebarArchiveGroups({
     );
   };
 
-  const backButton = (
+  const backButton = isFiltering ? (
+    <div className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/30 px-2 py-1.5">
+      <span className="truncate text-[11px] text-muted-foreground">
+        {t('archived.searchingInProject', 'Searching in this project only')}
+      </span>
+      <button
+        type="button"
+        className="flex flex-shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={onClearFocus}
+        data-naru-archive-all
+      >
+        <ArrowLeft className="h-3 w-3" />
+        {t('archived.searchAllArchive', 'Search all archive')}
+      </button>
+    </div>
+  ) : (
     <button
       type="button"
       className="flex h-7 items-center gap-1.5 rounded-lg px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -207,7 +230,7 @@ export default function SidebarArchiveGroups({
     return (
       <>
         {backButton}
-        {focusedGroup ? renderGroup(focusedGroup, true) : (
+        {focusedGroup ? renderGroup(focusedGroup, true) : suppressEmptyFocusMessage ? null : (
           <p className="px-1 py-2 text-xs text-muted-foreground">
             {isFiltering
               ? t('archived.noMatchingSessions', 'No matching archived items')

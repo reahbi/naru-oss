@@ -4,7 +4,7 @@ import {
   storeAuthToken,
 } from '@/shared/authToken';
 import { LOCAL_COMPUTER_ID } from '@/shared/naruComputer';
-import type { ScheduleRepeatRule } from '@/shared/types';
+import type { LLMProvider, ScheduleModelChoice, ScheduleModelSettings, ScheduleRepeatRule } from '@/shared/types';
 import { IS_PLATFORM } from '@/shared/utils';
 import { readVoiceConfig, voiceConfigHeaders } from '@/shared/voiceConfig';
 
@@ -310,12 +310,18 @@ export const api = {
     `/api/projects/clone-progress${query({ cloneId, token: getStoredAuthToken() })}`,
   // naru: `scope: 'archived'` searches the sessions hidden from the active
   // lists, which is what makes the Archive tab's search as useful as the
-  // Conversations one.
-  searchConversationsUrl: (searchQuery: string, limit = 50, scope: 'active' | 'archived' = 'active') =>
+  // Conversations one. Optional `projectId` narrows the scan to one project.
+  searchConversationsUrl: (
+    searchQuery: string,
+    limit = 50,
+    scope: 'active' | 'archived' = 'active',
+    projectId?: string | null,
+  ) =>
     `/api/providers/search/sessions${query({
       q: searchQuery,
       limit,
       scope: scope === 'archived' ? 'archived' : undefined,
+      projectId: projectId || undefined,
       token: getStoredAuthToken(),
     })}`,
 
@@ -341,6 +347,13 @@ export const api = {
   // `upToAnchorId` (all of it when omitted). The source is left untouched.
   forkSession: (sessionId: string, body: { upToAnchorId?: string; title?: string } = {}) =>
     post(`/api/providers/sessions/${encodeURIComponent(sessionId)}/fork`, body),
+  // naru (cross-provider session handoff): continues this conversation on another AI provider.
+  handoffSession: (
+    sessionId: string,
+    body: { targetProvider: LLMProvider; model?: string | null; effort?: string | null },
+  ) => post(`/api/providers/sessions/${encodeURIComponent(sessionId)}/handoff`, body),
+  getSessionHandoff: (sessionId: string) =>
+    get(`/api/providers/sessions/${encodeURIComponent(sessionId)}/handoff`),
   renameSession: (sessionId: string, summary: string) =>
     put(`/api/providers/sessions/${sessionId}`, { summary }),
   // What one agent of a workflow run did, read from its transcript on demand
@@ -349,6 +362,11 @@ export const api = {
   // transcript when its card is opened — Claude history no longer carries it.
   subagentActivity: (sessionId: string, agentId: string) =>
     get(`/api/providers/sessions/${encodeURIComponent(sessionId)}/subagents/${encodeURIComponent(agentId)}/activity`),
+  // naru (cross-model-subagents): work this conversation handed other AIs with run_agent (its agent-rail cards).
+  crossAgents: (sessionId: string) =>
+    get(`/api/providers/sessions/${encodeURIComponent(sessionId)}/cross-agents`),
+  stopCrossAgent: (sessionId: string, runId: string) =>
+    post(`/api/providers/sessions/${encodeURIComponent(sessionId)}/cross-agents/${encodeURIComponent(runId)}/stop`),
   workflowAgentActivity: (sessionId: string, runId: string, agentId: string) =>
     get(`/api/providers/sessions/${encodeURIComponent(sessionId)}/workflows/${encodeURIComponent(runId)}/agents/${encodeURIComponent(agentId)}`),
 
@@ -357,13 +375,18 @@ export const api = {
     list: (sessionId?: string) =>
       get(`/api/scheduled-messages${sessionId ? query({ sessionId }) : ''}`),
     // naru (M11): with `repeat` and no `scheduledFor`, the server picks the rule's next time.
-    create: (body: { sessionId: string; content: string; scheduledFor?: string; options?: unknown; repeatEveryMinutes?: number; repeat?: ScheduleRepeatRule }) =>
+    // naru (2026-12-10): `modelChoice` is a model picked for the schedule; left out, Settings › Schedules decides.
+    create: (body: { sessionId: string; content: string; scheduledFor?: string; options?: unknown; repeatEveryMinutes?: number; repeat?: ScheduleRepeatRule; modelChoice?: ScheduleModelChoice | null }) =>
       post('/api/scheduled-messages', body),
     // naru (일정 화면): a schedule in a new conversation of a project (the hub routes it by `projectPath`).
-    createInNewChat: (body: ScheduleTimingBody & { projectPath: string; title?: string }) =>
+    createInNewChat: (body: ScheduleTimingBody & { projectPath: string; title?: string; modelChoice?: ScheduleModelChoice | null }) =>
       post('/api/scheduled-messages/new-chat', body),
-    update: (id: string, body: ScheduleTimingBody & { options?: unknown }) =>
+    // `modelChoice`: undefined keeps the schedule's model, null goes back to the conversation's.
+    update: (id: string, body: ScheduleTimingBody & { options?: unknown; modelChoice?: ScheduleModelChoice | null }) =>
       patch(`/api/scheduled-messages/${encodeURIComponent(id)}`, body),
+    // naru (2026-12-10): Settings › Schedules — the 1st and 2nd model.
+    settings: () => get('/api/scheduled-messages/settings'),
+    saveSettings: (body: ScheduleModelSettings) => put('/api/scheduled-messages/settings', body),
     setPaused: (id: string, paused: boolean) =>
       post(`/api/scheduled-messages/${encodeURIComponent(id)}/pause`, { paused }),
     cancel: (id: string) => del(`/api/scheduled-messages/${encodeURIComponent(id)}`),
@@ -550,6 +573,9 @@ export const api = {
     /** The model this provider's new sessions start on, stored on this computer's naru. */
     setDefaultModel: (provider: string, model: string) =>
       put(`/api/providers/${provider}/models/default`, { model }),
+    /** naru: the effort a model runs at on "Default"; '' goes back to the maker's default. */
+    setDefaultEffort: (provider: string, model: string, effort: string) =>
+      put(`/api/providers/${provider}/models/default-effort`, { model, effort }),
 
     createSession: (payload: {
       /**
@@ -753,6 +779,9 @@ export const api = {
 
   voice: {
     health: () => get('/api/voice/health'),
+    // naru (2026-12-09): "speak to type" install on this computer (first-run step, Settings › Voice).
+    setup: () => get('/api/voice/setup'),
+    installSetup: () => post('/api/voice/setup/install'),
     transcribe: (formData: FormData, headers: Record<string, string> = {}) =>
       authenticatedFetch('/api/voice/transcribe', {
         method: 'POST',

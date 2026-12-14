@@ -18,6 +18,7 @@ import {
 } from './theme.drafts.js';
 import type { CharacterValue, ConceptValue, Draft, Slot } from './theme.drafts.js';
 import { cropDeckStrip, generate, generationStatus, splitDeckTiles } from './theme.generate.js';
+import { recentPictureFailures, runningPictures } from './theme.jobs.js';
 import { readPicture, sealMark } from './theme.images.js';
 import { readPack, themesDir } from './theme.packs.js';
 import { packStyleAnswer } from './theme.routes.js';
@@ -89,8 +90,14 @@ export function createThemeBoardRouter(options: {
     // Six other colourings of the picked concept, ready to press (no AI).
     const picked = draft.slots.concept.options.find((option) => option.id === draft.slots.concept.picked);
     const variants = picked ? colorVariants(picked.value as ConceptValue).map((variant, index) => ({ index, name: variant.name, line: variant.line, chip: conceptSummary(variant.value) })) : [];
-    return { draft, assets, concepts, variants, basedOnName: packName(draft.basedOn, dir()) };
+    // theme-pictures §4-D/F: pictures being made now (the board keeps [이대로 바꾸기] shut) and who draws them.
+    return { draft, assets, concepts, variants, basedOnName: packName(draft.basedOn, dir()), pictures: { running: runningPictures(draft.id), failed: recentPictureFailures(draft.id), service: pictureService } };
   };
+  // Which picture service the board names ("그림은 Antigravity가 그려요"); refreshed in the background, never blocking a view.
+  let pictureService: { service: string | null; label: string | null } = { service: null, label: null };
+  const refreshPictureService = () => { void generationStatus().then((state) => { pictureService = { service: state.available ? state.service : null, label: state.available ? state.label ?? null : null }; }).catch(() => undefined); };
+  refreshPictureService();
+  setInterval(refreshPictureService, 5 * 60_000).unref?.();
 
   // Not the hub: drafts and generation live there.
   router.use(['/drafts', '/generation'], async (request, response, next) => {
@@ -131,7 +138,7 @@ export function createThemeBoardRouter(options: {
   router.patch('/drafts/:id', (request, response) => {
     try {
       const body = request.body ?? {};
-      response.json(view(updateDraftInfo(String(request.params.id), { name: body.name, concept: body.concept, model: body.model, provider: body.provider, fonts: body.fonts }, dir())));
+      response.json(view(updateDraftInfo(String(request.params.id), { name: body.name, concept: body.concept, model: body.model, provider: body.provider, fonts: body.fonts, photoForPictures: typeof body.photoForPictures === 'boolean' ? body.photoForPictures : undefined }, dir())));
     } catch (error) {
       fail(response, error);
     }
@@ -380,6 +387,12 @@ export function createThemeBoardRouter(options: {
 
   router.post('/drafts/:id/apply', (request, response) => {
     try {
+      // theme-pictures §3-4: not while pictures for this board are still being made.
+      const running = runningPictures(String(request.params.id));
+      if (running > 0) {
+        response.status(409).json({ error: tr(resolveUserLanguage(options.userIdOf(request)), 'theme.picturesInProgress', { count: running }) });
+        return;
+      }
       const id = applyDraft(String(request.params.id), dir());
       // The deck wears the theme too (deck.md §21): the board's "이대로 바꾸기" sets it to follow naru's theme.
       try { writeDeckSettings({ style: 'theme' }); } catch { /* no deck settings store: nothing to follow */ }

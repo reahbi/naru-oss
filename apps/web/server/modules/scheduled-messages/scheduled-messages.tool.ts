@@ -1,6 +1,9 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
+import { sessionsDb } from '@/modules/database/index.js';
+import type { LLMProvider } from '@/shared/types.js';
+
 import {
   describeRepeat,
   LOOP_OPTION,
@@ -14,6 +17,12 @@ import {
   type WhenInput,
 } from './schedule-time.js';
 import { scheduledMessagesService, type ScheduledMessage } from './services/scheduled-messages.service.js';
+import {
+  defaultModelDependencies,
+  placeSchedule,
+  resolveNamedModel,
+  type ModelDependencies,
+} from './schedule-models.js';
 
 /**
  * naru (M11, specs/everyday-flow.md §5.4): Claude schedules through naru's
@@ -38,7 +47,9 @@ export const SCHEDULE_INSTRUCTIONS_COMMON = [
   'Give the time as in_minutes, or as the local clock time in `at` ("HH:MM" or "YYYY-MM-DD HH:MM"); never compute timestamps yourself — you do not know the current time.',
   '`content` is sent to this same session as a new user message at that time, so write it as the request to carry out then in the user\'s language (e.g. "Read the first line of README and tell me").',
   'Give a short `title` in the user\'s language (e.g. "Daily YouTube upload"); it is what the schedule list shows.',
-  'Then tell the user the time the tool returned (its `local` field, and the repeat if any).',
+  'If the user names an AI or a model for that work (e.g. "소넷으로", "제미나이 네온으로", "with Codex"), pass their words in `model`; otherwise leave it out (naru then uses Settings › Schedules, or this conversation\'s model).',
+  'Write `content` so it stands on its own: it may run in a new conversation of another AI, which cannot see this one.',
+  'Then tell the user the time the tool returned (its `local` field, the repeat if any, and `runsOn` when it names a model).',
   'Use list_scheduled and cancel_scheduled to show or cancel this session\'s schedules.',
 ].join(' ');
 
@@ -50,11 +61,19 @@ export const SCHEDULE_INSTRUCTIONS = [
 type ToolContext = {
   sessionId: string;
   userId: number;
-  /** The turn's own settings (permission mode, tools, model, effort), so the scheduled turn runs the same way. */
+  /** The turn's own settings; its permission mode and tools carry over to the scheduled turn. */
   runOptions: Record<string, unknown>;
 };
 
-const RUN_OPTION_KEYS = ['permissionMode', 'toolsSettings', 'model', 'effort'];
+/**
+ * naru (2026-12-10, schedule-models.ts): the model is no longer copied from the turn. A schedule runs on the
+ * model named for it, else Settings › Schedules › 1st model, else the conversation's model when it runs —
+ * so a conversation switched to another model meanwhile is not switched back by its schedule.
+ */
+const RUN_OPTION_KEYS = ['permissionMode', 'toolsSettings'];
+
+/** On a schedule placed in a new conversation: the conversation it was asked for in (its list and cancel see it). */
+const SCHEDULED_FROM = 'naruScheduledFrom';
 
 function carriedOptions(runOptions: Record<string, unknown>): Record<string, unknown> {
   const carried: Record<string, unknown> = {};
@@ -90,10 +109,17 @@ export type ScheduleToolArgs = {
   at?: string;
   repeat?: 'daily' | 'weekdays';
   every_minutes?: number;
+  /** The AI and/or model the user named, in their words or as a model id. */
+  model?: string;
 };
 
 /** The tool body, without the SDK wrapper (tests call this). */
-export function scheduleFromTool(args: ScheduleToolArgs, context: ToolContext, now: Date = new Date()) {
+export async function scheduleFromTool(
+  args: ScheduleToolArgs,
+  context: ToolContext,
+  now: Date = new Date(),
+  dependencies: ModelDependencies = defaultModelDependencies,
+) {
   const when: WhenInput = {
     inMinutes: args.in_minutes ?? null,
     at: args.at ?? null,
@@ -101,11 +127,30 @@ export function scheduleFromTool(args: ScheduleToolArgs, context: ToolContext, n
     everyMinutes: args.every_minutes ?? null,
   };
   const resolved = resolveWhen(when, now);
+  // Checked before anything is made, so a bad request leaves no new conversation behind.
+  scheduledMessagesService.validate({
+    content: args.content,
+    scheduledFor: resolved.scheduledFor.toISOString(),
+    repeatEveryMinutes: resolved.repeatEveryMinutes,
+    repeat: resolved.repeat,
+  });
+  const namedText = typeof args.model === 'string' ? args.model.trim() : '';
+  const named = namedText
+    ? await resolveNamedModel(namedText, (sessionsDb.getSessionById(context.sessionId)?.provider as LLMProvider | undefined) ?? null, dependencies)
+    : null;
+  if (namedText && !named) {
+    throw new ScheduleTimeError(`No model "${namedText}" on this computer. Ask the user which AI or model they mean, or leave model out.`);
+  }
+  const placement = await placeSchedule({ sessionId: context.sessionId, named, firstMessage: args.title?.trim() || args.content }, dependencies);
   const message = scheduledMessagesService.schedule({
     userId: context.userId,
-    sessionId: context.sessionId,
+    sessionId: placement.sessionId,
     content: args.content,
-    options: withScheduleTitle(carriedOptions(context.runOptions), args.title),
+    options: withScheduleTitle({
+      ...carriedOptions(context.runOptions),
+      ...placement.options,
+      ...(placement.conversation === 'new' ? { [SCHEDULED_FROM]: context.sessionId } : {}),
+    }, args.title),
     scheduledFor: resolved.scheduledFor.toISOString(),
     repeatEveryMinutes: resolved.repeatEveryMinutes,
     repeat: resolved.repeat,
@@ -116,22 +161,37 @@ export function scheduleFromTool(args: ScheduleToolArgs, context: ToolContext, n
     ...describe(message, now),
     now: formatLocal(now),
     timeZone: localTimeZone(),
-    next: 'Tell the user this time and end the turn. The message arrives in this session then.',
+    runsOn: placement.runsOn ?? 'this conversation\'s model at that time',
+    conversation: placement.conversation === 'new'
+      ? 'a new conversation of this project (it cannot see this one)'
+      : 'this conversation',
+    ...(placement.primarySkipped
+      ? { note: `${placement.primarySkipped} (Settings › Schedules › 1st model) is not ready on this computer, so this conversation's model runs it.` }
+      : {}),
+    next: placement.conversation === 'new'
+      ? 'Tell the user the time, the model and that it runs in a new conversation, then end the turn.'
+      : 'Tell the user this time (and the model, when one was named or set) and end the turn. The message arrives in this session then.',
   };
+}
+
+/** This conversation's schedules, and the ones it placed in a new conversation. */
+function ownRows(context: ToolContext) {
+  const here = scheduledMessagesService.listForSession(context.userId, context.sessionId);
+  const elsewhere = scheduledMessagesService
+    .listOpen(context.userId)
+    .filter((row) => row.sessionId !== context.sessionId && row.options?.[SCHEDULED_FROM] === context.sessionId);
+  return [...here, ...elsewhere];
 }
 
 /** This session's schedules Claude may see: the user's and its own, not naru's internal resumes. */
 export function listFromTool(context: ToolContext, now: Date = new Date()) {
-  const rows = scheduledMessagesService
-    .listForSession(context.userId, context.sessionId)
+  const rows = ownRows(context)
     .filter((row) => !row.serverCreated && (row.status === 'pending' || row.status === 'missed'));
   return { now: formatLocal(now), timeZone: localTimeZone(), scheduled: rows.map((row) => describe(row, now)) };
 }
 
 export function cancelFromTool(id: string, context: ToolContext) {
-  const row = scheduledMessagesService
-    .listForSession(context.userId, context.sessionId)
-    .find((candidate) => candidate.id === id);
+  const row = ownRows(context).find((candidate) => candidate.id === id);
   if (!row || row.serverCreated) {
     throw new ScheduleTimeError(`No schedule ${id} in this session. Call list_scheduled for the ids.`);
   }
@@ -226,10 +286,11 @@ export function createScheduleTools(context: ToolContext) {
         at: z.string().optional().describe('Local clock time: "HH:MM" (next time it comes round) or "YYYY-MM-DD HH:MM"'),
         repeat: z.enum(['daily', 'weekdays']).optional().describe('Repeat every day, or Monday–Friday, at the `at` time ("HH:MM")'),
         every_minutes: z.number().int().optional().describe('Repeat every N minutes (5 to 10080), e.g. 30 for "every 30 minutes"'),
+        model: z.string().optional().describe('Only when the user named an AI or a model for this work: their words or a model id (e.g. "sonnet", "제미나이 네온", "codex"). Leave out otherwise'),
       },
       async (args) => {
         try {
-          return ok(scheduleFromTool(args as ScheduleToolArgs, context));
+          return ok(await scheduleFromTool(args as ScheduleToolArgs, context));
         } catch (error) {
           return fail(`Could not schedule: ${errorText(error)}`);
         }

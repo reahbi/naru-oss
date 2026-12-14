@@ -8,7 +8,7 @@ import { tr } from '@/shared/i18n/index.js';
 /**
  * naru (one-settings §2, 2026-12-01): the settings a computer's own server runs on —
  * default model, idle archive, resume after the weekly limit, flow summaries, browser
- * use — follow the hub, like the screen settings already do. A computer can keep its
+ * use, schedule models — follow the hub, like the screen settings already do. A computer can keep its
  * own value for one of them ("이 컴퓨터만 다르게"); the hub keeps that exception too.
  *
  * Nothing that reads these settings changes: each computer keeps them in its own
@@ -27,6 +27,8 @@ export const SHARED_GROUPS: readonly SharedGroup[] = [
   { id: 'limit-resume', keys: ['naru_resume_after_weekly_limit'] },
   { id: 'flow-summary', keys: ['flow.summarizer'] },
   { id: 'browser-use', keys: ['browser_use_settings'] },
+  // naru (2026-12-10): Settings › Schedules › 1st and 2nd model (scheduled-messages/schedule-models.ts).
+  { id: 'schedule-model', keys: ['naru_schedule_models'] },
 ];
 
 export type Values = Record<string, string | null>;

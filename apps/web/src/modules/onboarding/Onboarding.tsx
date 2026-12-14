@@ -7,7 +7,9 @@ import { api, readApiErrorMessage } from '@/shared/api';
 import { ProviderLoginModal, useLoginWindowRecheck, useProviderAuthStatus } from '@/modules/provider-auth';
 import AgentConnectionsStep from '@/modules/onboarding/AgentConnectionsStep';
 import GitConfigurationStep from '@/modules/onboarding/GitConfigurationStep';
-import OnboardingStepProgress from '@/modules/onboarding/OnboardingStepProgress';
+import OnboardingStepProgress, { type OnboardingStepKey } from '@/modules/onboarding/OnboardingStepProgress';
+import VoiceSetupStep from '@/modules/onboarding/VoiceSetupStep';
+import { useDictationSetup } from '@/modules/dictation-setup';
 import { useScenes } from '@/shared/context/UiStyleContext';
 import { AuthLanguagePicker } from '@/modules/auth';
 import { SumukBoat, SumukLandscape } from '@/shared/ui';
@@ -44,6 +46,17 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
     checkProviderAuthStatus,
     refreshProviderAuthStatuses,
   } = useProviderAuthStatus();
+
+  // naru (2026-12-09): offer "speak to type" when this computer can install it and has none yet.
+  // Decided on the first step and kept, so the steps do not shift under the user.
+  const { status: dictation } = useDictationSetup();
+  const [offerVoice, setOfferVoice] = useState(false);
+  useEffect(() => {
+    if (currentStep === 0 && dictation?.supported && !dictation.configured) setOfferVoice(true);
+  }, [currentStep, dictation]);
+  const steps: OnboardingStepKey[] = offerVoice ? ['agents', 'voice', 'git'] : ['agents', 'git'];
+  const stepKey = steps[Math.min(currentStep, steps.length - 1)];
+  const lastStep = steps.length - 1;
 
   const previousActiveLoginProviderRef = useRef<LLMProvider | null | undefined>(undefined);
   // A finished login shows up while the window is still open (naru 2026-12-08).
@@ -213,14 +226,16 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
               </span>
             </div>
           )}
-          <OnboardingStepProgress currentStep={currentStep} />
+          <OnboardingStepProgress currentStep={currentStep} steps={steps} />
 
           <div className="rounded-2xl border border-border/70 bg-card/90 p-6 shadow-[0_24px_60px_-20px_hsl(var(--foreground)/0.18)] ring-1 ring-foreground/5 backdrop-blur-xl">
-            {currentStep === 0 ? (
+            {stepKey === 'agents' ? (
               <AgentConnectionsStep
                 providerStatuses={providerAuthStatus}
                 onOpenProviderLogin={handleProviderLoginOpen}
               />
+            ) : stepKey === 'voice' ? (
+              <VoiceSetupStep />
             ) : (
               <GitConfigurationStep
                 gitName={gitName}
@@ -255,7 +270,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
               </button>
 
               <div className="flex items-center gap-3">
-                {currentStep === 1 && (
+                {stepKey === 'git' && (
                   <button
                     onClick={handleSkipGitAndFinish}
                     disabled={isSubmitting}
@@ -265,7 +280,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                     {t('onboarding.skip')}
                   </button>
                 )}
-                {currentStep < 1 ? (
+                {currentStep < lastStep ? (
                   <button
                     onClick={handleNextStep}
                     disabled={isSubmitting}

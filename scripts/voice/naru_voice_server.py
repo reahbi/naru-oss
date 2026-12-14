@@ -1,11 +1,13 @@
 """naru voice wrapper (M5): OpenAI-compatible speech endpoints on this Mac.
 
   POST /v1/audio/transcriptions  multipart `file` (+ `language`, `prompt`) -> {"text": ...}
-                                 whisper.cpp with the model kept in memory (naru-whisperd,
-                                 built from naru_whisperd.c); ffmpeg only when the upload is not
-                                 already 16 kHz mono 16-bit WAV (the Android app sends that).
-                                 Same text as one whisper-cli run. Falls back to whisper-cli
-                                 per request if the child cannot run (NARU_STT_RESIDENT=0 too).
+                                 Cohere Transcribe 2 kept in memory (naru_cohered.py, own process),
+                                 NARU_STT_ENGINE=cohere (default). It takes no prompt. If it cannot
+                                 run, or NARU_STT_ENGINE=whisper: whisper.cpp with the model kept in
+                                 memory (naru-whisperd, built from naru_whisperd.c), then whisper-cli
+                                 per request (NARU_STT_RESIDENT=0 skips the resident whisper).
+                                 ffmpeg only when the upload is not already 16 kHz mono 16-bit WAV
+                                 (the Android app sends that).
   POST /v1/audio/speech          JSON {"input", "voice"?, "speed"?} -> audio/mpeg
                                  Qwen3-TTS (qwen3_tts.py), voice Sohee by default
   POST /v1/audio/speech/stream   JSON {"input", "voice"?} -> audio/L16 (raw mono s16le,
@@ -18,8 +20,9 @@
 
 CloudCLI's voice module talks to it through VOICE_API_BASE_URL=http://127.0.0.1:3011/v1.
 It listens on 127.0.0.1 only. Requests that came through `tailscale serve` (they carry
-Tailscale headers) must be from an owner login (NARU_OWNER_LOGINS), so another naru
-computer on the tailnet can use it (multi-machine: engines run on the Mac only).
+proxy headers) must be from an owner login (NARU_OWNER_LOGINS), so another naru
+computer on the tailnet can use it (multi-machine: engines run on the Mac only);
+see request_allowed.
 The TTS model stays loaded and is dropped after NARU_TTS_IDLE_UNLOAD_S of no use.
 Run with the Python that has mlx-audio (scripts/naru-voice-launchd.sh).
 """
@@ -53,6 +56,14 @@ STT_RESIDENT = os.environ.get("NARU_STT_RESIDENT", "1") != "0"
 STT_THREADS = os.environ.get("NARU_STT_THREADS", "8")
 STT_START_TIMEOUT_S = float(os.environ.get("NARU_STT_START_TIMEOUT_S", "60"))
 STT_LANGUAGE = os.environ.get("NARU_STT_LANGUAGE", "ko")
+# Cohere Transcribe 2 (2026-12-08): Korean measured 5x faster than resident whisper and far
+# better in road noise (scripts/voice/naru_cohered.py). Same venv as this server, own process.
+STT_ENGINE = os.environ.get("NARU_STT_ENGINE", "cohere").strip().lower()
+COHERE_PYTHON = os.environ.get("NARU_STT_COHERE_PYTHON", sys.executable)
+COHERED = os.environ.get("NARU_STT_COHERED", os.path.join(os.path.dirname(os.path.abspath(__file__)), "naru_cohered.py"))
+COHERE_MODEL = os.environ.get("NARU_STT_COHERE_MODEL", "mlx-community/cohere-transcribe-2.0-8bit")
+COHERE_START_TIMEOUT_S = float(os.environ.get("NARU_STT_COHERE_START_TIMEOUT_S", "180"))
+COHERE_RETRY_S = float(os.environ.get("NARU_STT_COHERE_RETRY_S", "600"))
 STT_PROMPT_KO = "한국어 받아쓰기. 개발/코딩 용어와 고유명사를 그대로 보존한다."
 STT_PROMPT_EN = "English dictation. Preserve software development, coding terms, and proper nouns verbatim."
 LOCALE_STT_PROMPTS = {"ko": STT_PROMPT_KO, "en": STT_PROMPT_EN}
@@ -292,11 +303,19 @@ class ResidentWhisper:
     so the text is the same as one whisper-cli run (whisper-server keeps one state, whose
     sampler carries over between requests and changes hard clips). PCM goes over a pipe;
     when the wrapper dies the pipe closes and the child exits by itself.
+    naru_cohered.py speaks the same pipe protocol, so it runs through this class too (argv).
     """
 
-    def __init__(self, binary=None, model=None):
+    def __init__(self, binary=None, model=None, argv=None, name="naru-whisperd", start_timeout=None, retry_after=0):
         self.binary = binary or WHISPERD
         self.model = model or STT_MODEL
+        self.argv = argv
+        self.name = name
+        self.start_timeout = start_timeout or STT_START_TIMEOUT_S
+        # After a start that failed, skip this engine for retry_after seconds so every
+        # request does not wait for a model that will not load before falling back.
+        self.retry_after = retry_after
+        self.failed_at = None
         self.proc = None
         self.ready = False
         self.lock = threading.Lock()
@@ -337,21 +356,29 @@ class ResidentWhisper:
         if self.running():
             return True
         self.stop()
-        if not (os.path.exists(self.binary) and os.path.exists(self.model)):
+        argv = self.argv or [self.binary, self.model, STT_THREADS]
+        files = argv[:2] if self.argv else [self.binary, self.model]
+        if not all(os.path.exists(path) for path in files):
+            return False
+        if self.failed_at is not None and time.time() - self.failed_at < self.retry_after:
             return False
         started = time.time()
-        self.proc = subprocess.Popen([self.binary, self.model, STT_THREADS], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         try:
-            status, text, _ = self._call(b"", STT_START_TIMEOUT_S)
+            status, text, _ = self._call(b"", self.start_timeout)
         except (OSError, EOFError, struct.error) as error:
-            log(f"naru-whisperd did not start: {error!r}")
+            log(f"{self.name} did not start: {error!r}")
             self.stop()
+            self.failed_at = time.time()
             return False
         if status != 0 or text != "ready":
+            log(f"{self.name} did not start: {text[:200]!r}")
             self.stop()
+            self.failed_at = time.time()
             return False
         self.ready = True
-        log(f"stt model resident (naru-whisperd pid {self.proc.pid}) in {time.time() - started:.1f}s")
+        self.failed_at = None
+        log(f"stt model resident ({self.name} pid {self.proc.pid}) in {time.time() - started:.1f}s")
         return True
 
     def warm(self):
@@ -382,22 +409,25 @@ class ResidentWhisper:
         with self.lock:
             for attempt in (1, 2):
                 if not self.start():
-                    raise RuntimeError("naru-whisperd unavailable")
+                    raise RuntimeError(f"{self.name} unavailable")
                 try:
                     status, text, _ = self._call(message, 300)
                 except (OSError, EOFError, struct.error) as error:
                     self.stop()
                     if attempt == 2:
                         raise
-                    log(f"naru-whisperd failed ({error!r}), restarting")
+                    log(f"{self.name} failed ({error!r}), restarting")
                     continue
                 if status != 0:
-                    raise RuntimeError(f"naru-whisperd: {text}")
+                    raise RuntimeError(f"{self.name}: {text}")
                 return join_lines(text)
         raise RuntimeError("unreachable")
 
 
 _resident = ResidentWhisper() if STT_RESIDENT else None
+_cohere = (ResidentWhisper(argv=[COHERE_PYTHON, COHERED, COHERE_MODEL], name="naru-cohered",
+                           start_timeout=COHERE_START_TIMEOUT_S, retry_after=COHERE_RETRY_S) if STT_ENGINE == "cohere" else None)
+_primary = _cohere or _resident
 
 
 def transcribe_cli(wav, tmp, language, prompt):
@@ -442,7 +472,14 @@ def transcribe(audio_bytes, filename, language, prompt, timings=None):
         timings["convert_ms"] = round((time.time() - started) * 1000)
         started = time.time()
         text = None
-        if _resident is not None:
+        if _cohere is not None:
+            try:
+                with open(wav, "rb") as handle:
+                    text = _cohere.transcribe(handle.read(), used_language, "")
+                timings["engine"] = "cohere"
+            except Exception as error:  # noqa: BLE001 - whisper still works
+                log(f"cohere stt failed, using whisper: {error!r}")
+        if text is None and _resident is not None:
             try:
                 with open(wav, "rb") as handle:
                     text = _resident.transcribe(handle.read(), used_language, used_prompt)
@@ -452,7 +489,9 @@ def transcribe(audio_bytes, filename, language, prompt, timings=None):
         if text is None:
             text = transcribe_cli(wav, tmp, used_language, used_prompt)
             timings["engine"] = "cli"
-        timings["whisper_ms"] = round((time.time() - started) * 1000)
+        timings["stt_ms"] = round((time.time() - started) * 1000)
+    if timings["engine"] == "cohere":  # no prompt was given, so none can come back
+        return text
     kept = drop_prompt_echo(text, used_prompt)
     if kept != text:
         log(f"prompt echo dropped: {text[:80]!r} -> {kept[:80]!r}")
@@ -473,6 +512,32 @@ def parse_multipart(content_type, body):
     return fields, files
 
 
+_LOOPBACK_HOST = re.compile(r"^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$", re.IGNORECASE)
+_LOOPBACK_ORIGIN = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$", re.IGNORECASE)
+
+
+def request_allowed(headers, owners):
+    """Who may use the engines (security-hardening N3).
+
+    A request that came through a proxy — any `X-Forwarded-*`, `Forwarded` or `Tailscale-*`
+    header; `tailscale serve` always adds the first — must carry an owner's
+    `Tailscale-User-Login` and must not come from funnel. "No Tailscale header" used to count
+    as local, so a tagged device (serve adds no login for it) skipped the owner check.
+    Anything else is a local call: the naru server on this Mac, which sends
+    `Host: 127.0.0.1:<port>` and no Origin. A page in a browser is taken only from this
+    computer's own address (a web site elsewhere, or a name rebound to 127.0.0.1, is not).
+    """
+    names = [key.lower() for key in headers.keys()]
+    proxied = any(name == "forwarded" or name.startswith("x-forwarded-") or name.startswith("tailscale-") for name in names)
+    if proxied:
+        login = (headers.get("Tailscale-User-Login") or "").strip().lower()
+        return bool(login) and login in owners and not headers.get("Tailscale-Funnel-Request")
+    if not _LOOPBACK_HOST.match((headers.get("Host") or "").strip()):
+        return False
+    origin = (headers.get("Origin") or "").strip()
+    return not origin or bool(_LOOPBACK_ORIGIN.match(origin))
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "naru-voice/1"
 
@@ -488,12 +553,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _allowed(self):
-        # Direct local calls carry no Tailscale headers; calls proxied by `tailscale serve` do.
-        proxied = any(key.lower().startswith("tailscale-") for key in self.headers.keys())
-        if not proxied:
-            return True
-        login = (self.headers.get("Tailscale-User-Login") or "").lower()
-        return bool(OWNERS) and login in OWNERS and not self.headers.get("Tailscale-Funnel-Request")
+        return request_allowed(self.headers, OWNERS)
 
     def _body(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -505,7 +565,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self._allowed():
             return self._json(403, {"error": "not an owner"})
         if self.path.rstrip("/") in ("/health", "/v1/health"):
-            return self._json(200, {"ok": True, "stt": os.path.exists(STT_MODEL) and os.path.exists(WHISPER), "sttResident": bool(_resident and _resident.running()), "ttsLoaded": _tts_model is not None})
+            whisper_ok = os.path.exists(STT_MODEL) and os.path.exists(WHISPER)
+            return self._json(200, {"ok": True, "stt": whisper_ok or bool(_cohere and _cohere.running()),
+                                    "sttEngine": "cohere" if _cohere and _cohere.running() else "whisper",
+                                    "sttResident": bool(_primary and _primary.running()), "ttsLoaded": _tts_model is not None})
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -525,17 +588,17 @@ class Handler(BaseHTTPRequestHandler):
                 warm_tts()
                 log(f"stt {len(audio)} bytes -> {len(text)} chars in {(time.time() - started) * 1000:.0f}ms "
                     f"({timings.get('engine')}, convert {timings.get('convert_ms')}ms{'' if timings.get('converted') else ' skipped'}, "
-                    f"whisper {timings.get('whisper_ms')}ms)")
+                    f"stt {timings.get('stt_ms')}ms)")
                 return self._json(200, {"text": text})
             if path.endswith("/audio/warm"):
                 started = time.time()
-                if _resident is not None and not _resident.running():
-                    threading.Thread(target=_resident.warm, daemon=True).start()
+                if _primary is not None and not _primary.running():
+                    threading.Thread(target=_primary.warm, daemon=True).start()
                 with _tts_lock:
                     tts_model()
                     _tts_last_used = time.time()
                 return self._json(200, {"ok": True, "ttsLoaded": _tts_model is not None,
-                                        "sttResident": bool(_resident and _resident.running()),
+                                        "sttResident": bool(_primary and _primary.running()),
                                         "ms": round((time.time() - started) * 1000)})
             if path.endswith("/audio/speech/stream"):
                 request = json.loads(self._body() or b"{}")
@@ -646,10 +709,13 @@ def _shutdown(*_):
 
 def main():
     threading.Thread(target=unload_when_idle, daemon=True).start()
-    if _resident is not None:
-        atexit.register(_resident.stop)
+    for child in (_cohere, _resident):
+        if child is not None:
+            atexit.register(child.stop)
+    if _primary is not None:
         signal.signal(signal.SIGTERM, _shutdown)
-        threading.Thread(target=_resident.warm, daemon=True).start()
+        # Only the engine in use is loaded; whisper starts if cohere ever fails.
+        threading.Thread(target=_primary.warm, daemon=True).start()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     log(f"listening on http://{HOST}:{PORT} (stt model {'ok' if os.path.exists(STT_MODEL) else 'MISSING'})")
     server.serve_forever()

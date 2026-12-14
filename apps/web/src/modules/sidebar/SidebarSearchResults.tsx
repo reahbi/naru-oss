@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { Folder, MessageSquare, Search } from 'lucide-react';
+import { AlertCircle, Folder, MessageSquare, RotateCcw, Search } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
 import { LLMProviderLogo } from '@/shared/ui';
@@ -33,6 +33,8 @@ function HighlightedSnippet({ snippet, highlights }: { snippet: string; highligh
 type SidebarSearchResultsProps = {
   conversationResults: ConversationSearchResults | null;
   isSearching: boolean;
+  searchError?: boolean;
+  onRetrySearch?: () => void;
   searchProgress: SearchProgress | null;
   currentTime: Date;
   onConversationResultClick: (
@@ -67,6 +69,8 @@ type SidebarSearchResultsProps = {
 export default function SidebarSearchResults({
   conversationResults,
   isSearching,
+  searchError = false,
+  onRetrySearch,
   searchProgress,
   currentTime,
   onConversationResultClick,
@@ -79,6 +83,34 @@ export default function SidebarSearchResults({
     conversationResults
     && (titleResults.length > 0 || conversationResults.results.length > 0),
   );
+
+  const errorBanner = searchError ? (
+    <div
+      role="alert"
+      data-naru="search-error"
+      className="mx-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-3 text-center"
+    >
+      <div className="mx-auto mb-1.5 flex h-8 w-8 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
+        <AlertCircle className="h-4 w-4" />
+      </div>
+      <p className="text-xs font-medium text-foreground">
+        {t('search.errorTitle', 'Search failed')}
+      </p>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">
+        {t('search.errorDescription', 'Please try again in a moment')}
+      </p>
+      {onRetrySearch && (
+        <button
+          type="button"
+          onClick={onRetrySearch}
+          className="mt-2 inline-flex items-center gap-1 rounded-md border border-border/70 bg-background px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
+        >
+          <RotateCcw className="h-3 w-3" />
+          {t('search.retry', 'Try again')}
+        </button>
+      )}
+    </div>
+  ) : null;
 
   return (
     <>
@@ -94,6 +126,8 @@ export default function SidebarSearchResults({
             </p>
           )}
         </div>
+      ) : !isSearching && searchError && !hasSearchResults ? (
+        <div className="py-4">{errorBanner}</div>
       ) : !isSearching && conversationResults && !hasSearchResults ? (
         !showEmptyState ? null : (
         <div className="px-4 py-12 text-center md:py-8">
@@ -106,6 +140,7 @@ export default function SidebarSearchResults({
         )
       ) : conversationResults && (hasSearchResults || isSearching) ? (
         <div className="space-y-4 px-2" aria-live="polite">
+          {errorBanner}
           {titleResults.length > 0 && (
             <section className="space-y-1" aria-labelledby="session-title-results-heading">
               <div className="flex items-center justify-between px-1 py-0.5">
@@ -125,7 +160,7 @@ export default function SidebarSearchResults({
 
                 return (
                   <button
-                    key={`${session.provider}-${session.sessionId}`}
+                    key={`${session.computerId ?? 'local'}-${session.provider}-${session.sessionId}`}
                     type="button"
                     className="group flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent/60"
                     onClick={() => onConversationResultClick(
@@ -143,6 +178,11 @@ export default function SidebarSearchResults({
                       </span>
                       <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[10px] leading-3 text-muted-foreground">
                         <span className="truncate">{session.projectDisplayName}</span>
+                        {session.computerName && (
+                          <span className="flex-shrink-0 rounded bg-muted px-1 py-0.5 text-[9px] text-muted-foreground">
+                            {session.computerName}
+                          </span>
+                        )}
                         {age && (
                           <>
                             <span className="flex-shrink-0 text-muted-foreground/40">·</span>
@@ -195,53 +235,77 @@ export default function SidebarSearchResults({
               )}
 
               {conversationResults.results.map((projectResult) => (
-                <div key={projectResult.projectName} className="space-y-1">
+                <div
+                  key={`${projectResult.computerId ?? 'local'}:${projectResult.projectId ?? projectResult.projectName}`}
+                  className="space-y-1"
+                >
                   <div className="flex items-center gap-1.5 px-1 py-1">
                     <Folder className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
                     <span className="truncate text-xs font-normal text-foreground">
                       {projectResult.projectDisplayName}
                     </span>
+                    {projectResult.computerName && (
+                      <span className="flex-shrink-0 rounded bg-muted px-1 py-0.5 text-[9px] text-muted-foreground">
+                        {projectResult.computerName}
+                      </span>
+                    )}
                   </div>
-                  {projectResult.sessions.map((session) => (
-                    <button
-                      key={`${projectResult.projectId ?? projectResult.projectName}-${session.sessionId}`}
-                      className="w-full rounded-md px-2 py-2 text-left transition-colors hover:bg-accent/50"
-                      onClick={() => onConversationResultClick(
-                        // Pass the DB projectId (preferred) so the parent can
-                        // cross-reference with the loaded projects list.
-                        projectResult.projectId,
-                        session.sessionId,
-                        session.provider || session.matches[0]?.provider || 'claude',
-                        session.matches[0]?.timestamp,
-                        session.matches[0]?.snippet
-                      )}
-                    >
-                      <div className="mb-1 flex items-center gap-1.5">
-                        <MessageSquare className="h-3 w-3 flex-shrink-0 text-primary" />
-                        <span className="truncate text-xs font-normal text-foreground">
-                          {session.sessionSummary}
-                        </span>
-                        {session.provider && session.provider !== 'claude' && (
-                          <span className="flex-shrink-0 rounded bg-muted px-1 py-0.5 text-[9px] uppercase text-muted-foreground">
-                            {session.provider}
+                  {projectResult.sessions.map((session) => {
+                    const provider = session.provider || session.matches[0]?.provider || 'claude';
+                    return (
+                      <div
+                        key={`${projectResult.computerId ?? 'local'}-${projectResult.projectId ?? projectResult.projectName}-${session.sessionId}`}
+                        className="rounded-md px-1 py-1"
+                      >
+                        <button
+                          type="button"
+                          className="mb-1 flex w-full items-center gap-1.5 rounded px-1 py-1 text-left transition-colors hover:bg-accent/50"
+                          onClick={() => onConversationResultClick(
+                            projectResult.projectId,
+                            session.sessionId,
+                            provider,
+                            session.matches[0]?.timestamp,
+                            session.matches[0]?.snippet,
+                          )}
+                        >
+                          <MessageSquare className="h-3 w-3 flex-shrink-0 text-primary" />
+                          <span className="truncate text-xs font-normal text-foreground">
+                            {session.sessionSummary}
                           </span>
-                        )}
-                      </div>
-                      <div className="space-y-1 pl-4">
-                        {session.matches.map((match, idx) => (
-                          <div key={idx} className="flex items-start gap-1">
-                            <span className="mt-0.5 flex-shrink-0 text-[10px] font-normal uppercase text-muted-foreground/60">
-                              {match.role === 'user' ? 'U' : 'A'}
+                          {session.provider && session.provider !== 'claude' && (
+                            <span className="flex-shrink-0 rounded bg-muted px-1 py-0.5 text-[9px] uppercase text-muted-foreground">
+                              {session.provider}
                             </span>
-                            <HighlightedSnippet
-                              snippet={match.snippet}
-                              highlights={match.highlights}
-                            />
-                          </div>
-                        ))}
+                          )}
+                        </button>
+                        <div className="space-y-0.5 pl-3">
+                          {session.matches.map((match, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              data-naru-search-match={`${session.sessionId}:${idx}`}
+                              className="flex w-full items-start gap-1 rounded px-1.5 py-1 text-left transition-colors hover:bg-accent/50"
+                              onClick={() => onConversationResultClick(
+                                projectResult.projectId,
+                                session.sessionId,
+                                match.provider || provider,
+                                match.timestamp,
+                                match.snippet,
+                              )}
+                            >
+                              <span className="mt-0.5 flex-shrink-0 text-[10px] font-normal uppercase text-muted-foreground/60">
+                                {match.role === 'user' ? 'U' : 'A'}
+                              </span>
+                              <HighlightedSnippet
+                                snippet={match.snippet}
+                                highlights={match.highlights}
+                              />
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
               ))}
             </section>

@@ -9,6 +9,7 @@ import {
   readResumeAttempt,
   resumeContentFor,
 } from '@/modules/rate-limit-resume/index.js';
+import { runScheduleFallback } from '@/modules/scheduled-messages/schedule-fallback.js';
 import { resolveUserLanguage } from '@/modules/user/user-language.js';
 import type { LLMProvider } from '@/shared/types.js';
 
@@ -70,6 +71,7 @@ export function createLimitResumeFeature(
     sessionExists?: (sessionId: string) => boolean;
     notifyFailed?: typeof notifyResumeFailed;
     resumeAfterWeekly?: () => boolean;
+    scheduleFallback?: typeof runScheduleFallback;
   } = {},
 ): TurnFeature {
   const resolvers = dependencies.resolvers ?? defaultResolvers;
@@ -77,6 +79,7 @@ export function createLimitResumeFeature(
   const sessionExists = dependencies.sessionExists ?? ((sessionId: string) => Boolean(sessionsDb.getSessionById(sessionId)));
   const notifyFailed = dependencies.notifyFailed ?? notifyResumeFailed;
   const resumeAfterWeekly = dependencies.resumeAfterWeekly ?? readResumeAfterWeekly;
+  const scheduleFallback = dependencies.scheduleFallback ?? runScheduleFallback;
   return {
     id: 'limitResume',
     providers: new Set(providers),
@@ -108,7 +111,8 @@ export function createLimitResumeFeature(
               schedules.create({
                 userId: ctx.userId,
                 sessionId: ctx.appSessionId,
-                content: RESUME_CONTENT,
+                // naru (2026-12-10): was the undefined `RESUME_CONTENT` (a ReferenceError: no resume after a rotation).
+                content: resumeContentFor(resolveUserLanguage(ctx.userId)),
                 options: buildResumeOptions(ctx.runOptions, attempt, undefined, limitWindow ?? 'five_hour', {
                   id: rotation.toAccountId,
                   alias: rotation.toAlias,
@@ -138,6 +142,24 @@ export function createLimitResumeFeature(
             }
           }
         }
+      }
+
+      // naru (2026-12-10, specs/everyday-flow.md §5.4.1): a scheduled turn goes to Settings › Schedules ›
+      // 2nd model now rather than waiting for the window — after the account switch above, before the wait.
+      const fallback = await scheduleFallback({
+        provider: ctx.provider,
+        sessionId: ctx.appSessionId,
+        userId: ctx.userId,
+        runOptions: ctx.runOptions,
+        reason: 'limit',
+      }).catch((error: unknown) => ({ handled: false as const, reason: error instanceof Error ? error.message : String(error) }));
+      if (fallback.handled) {
+        console.log(`[naru-turn] ${ctx.provider} plan limit hit on a scheduled turn; handed to the 2nd model`, {
+          sessionId: ctx.appSessionId,
+          to: `${fallback.to.provider}/${fallback.to.model}`,
+          conversation: fallback.conversation === 'new' ? fallback.sessionId : 'same',
+        });
+        return;
       }
 
       const decision = decideResume({

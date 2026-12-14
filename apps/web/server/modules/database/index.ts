@@ -28,6 +28,13 @@ export { isRepeatingRow, nextRepeatSlot, rowRepeatRule, scheduledMessagesDb } fr
 export { inflightTurnsDb } from './repositories/inflight-turns.db.js';
 // peerNotesDb: notes Claude sessions leave each other (docs/specs/claude-tools.md §2.3).
 export { peerNotesDb } from './repositories/peer-notes.db.js';
+// subagentRunsDb: run_agent calls, one conversation handing another AI work (docs/specs/cross-model-subagents.md).
+export { subagentRunsDb } from './repositories/subagent-runs.db.js';
+export type { SubagentRunRow, SubagentRunStatus } from './repositories/subagent-runs.db.js';
+export { memorySnapshotsDb } from './repositories/memory-snapshots.db.js';
+export type { MemorySnapshotRow, MemorySnapshotsDb } from './repositories/memory-snapshots.db.js';
+export { sessionHandoffsDb } from './repositories/session-handoffs.db.js';
+export type { CreateSessionHandoffInput, SessionHandoffRow, SessionHandoffsDb } from './repositories/session-handoffs.db.js';
 export type { PeerNoteRow } from './repositories/peer-notes.db.js';
 export { boardDb } from './repositories/board.db.js';
 export type { BoardCardRow, BoardTransitionRow } from './repositories/board.db.js';

@@ -10,6 +10,7 @@ import WorkspaceConnectionStatus from '@/modules/project-workspace/WorkspaceConn
 import WorkspaceTabs from '@/modules/project-workspace/WorkspaceTabs';
 import WorkspaceTitle from '@/modules/project-workspace/WorkspaceTitle';
 import SchedulesButton from '@/modules/schedules/SchedulesButton';
+import MemoryButton from '@/modules/memory/MemoryPanel';
 import { SideViewButton } from '@/modules/side-view';
 
 type WorkspaceHeaderProps = {
@@ -131,6 +132,10 @@ export default function WorkspaceHeader({
           />
           {/* naru (M11 W6): "예약 n" for the open session. */}
           <SchedulesButton sessionId={selectedSession?.id ? String(selectedSession.id) : null} />
+          {/* naru (docs/specs/memory.md §4.6): "기억 n" — the open project's shared memory. */}
+          {activeTab === 'chat' && selectedSession && (
+            <MemoryButton projectId={selectedProject?.projectId ?? null} projectName={selectedProject?.displayName ?? ''} />
+          )}
           <WorkspaceConnectionStatus />
           <SettingsButton onClick={onShowSettings} label={t('navigation.settings')} className="ml-auto sm:hidden" />
         </div>

@@ -8,6 +8,7 @@ import SettingsToggle from '@/modules/settings/SettingsToggle';
 import { useUiPreferences, useSetUiPreference } from '@/shared/context/UiPreferencesContext';
 import { useVoiceConfig } from '@/modules/settings/hooks/useVoiceConfig';
 import { Badge } from '@/shared/ui';
+import { DictationSetupCard } from '@/modules/dictation-setup';
 
 const inputClass =
   'w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring';
@@ -86,6 +87,11 @@ export default function VoiceSettingsTab() {
             ariaLabel={t('voiceSettings.enable')}
           />
         </div>
+      </SettingsSection>
+
+      {/* naru (2026-12-09): offered even while voice is off — installing turns it on. */}
+      <SettingsSection title={t('dictationSetup.title')} description={t('dictationSetup.description')}>
+        <DictationSetupCard />
       </SettingsSection>
 
       {voiceEnabled && (

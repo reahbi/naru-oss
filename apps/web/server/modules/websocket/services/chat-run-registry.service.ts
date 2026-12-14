@@ -145,7 +145,12 @@ function decorateAndRecordEvent(run: ChatRun, message: NormalizedMessage): Norma
     run.status = 'completed';
     run.completedAt = Date.now();
     evictRunLater(run);
-    notifyRunSettled(run.appSessionId);
+    // An interrupt replacement (`replaced: true`) immediately starts its own
+    // run next; waking the queued-message dispatcher here lets a waiting draft
+    // claim the session slot first and makes the replacement hit RUN_IN_PROGRESS.
+    if (!message.replaced) {
+      notifyRunSettled(run.appSessionId);
+    }
   }
 
   run.events.push(outbound);

@@ -82,7 +82,13 @@ export type ProviderModelOption = {
   /** True for user-created rows; false for immutable CloudCLI defaults. */
   isCustom?: boolean;
   effort?: {
+    /** The level the provider itself applies when naru sends no effort ("Default"): the maker's default. */
     default?: string;
+    /**
+     * naru (2026-12-11): the level picked in Settings for this model. A turn that asks for
+     * "Default" runs at it instead of the maker's default; absent means none was picked.
+     */
+    chosen?: string;
     values: {
       value: string;
       description?: string;
@@ -774,7 +780,7 @@ export type NaruKitBag = {
 };
 
 /** naru (docs/specs/naru-turn.md): one feature piece of the turn skeleton. */
-export type NaruTurnFeatureId = 'inflight' | 'limitResume' | 'settled' | 'voice' | 'sideView' | 'preface' | 'approvals' | 'kit';
+export type NaruTurnFeatureId = 'inflight' | 'limitResume' | 'settled' | 'voice' | 'sideView' | 'preface' | 'approvals' | 'kit' | 'memory';
 /** `silent`: superseded or refused before it ran — no report, no voice. */
 export type NaruTurnOutcome = 'done' | 'failed' | 'aborted' | 'silent';
 /** A plan-limit stop. Only sent when the stop is certain; the reset time may be unknown. */

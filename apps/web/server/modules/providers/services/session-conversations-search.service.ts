@@ -1,4 +1,6 @@
 import fsSync from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 
@@ -69,6 +71,8 @@ type SearchSessionConversationsInput = {
   query: string;
   limit: number;
   scope?: SessionSearchScope;
+  /** naru: optional DB project_id (or folder path for unowned archive groups) to scope search to one project. */
+  projectId?: string | null;
   signal?: AbortSignal;
   onTitleResults?: (results: SessionTitleSearchResult[]) => void;
   onProgress?: (update: SessionConversationSearchProgressUpdate) => void;
@@ -194,15 +198,22 @@ function findSessionTitleResults(
   scope: SessionSearchScope = 'active',
 ): SessionTitleSearchResult[] {
   const normalizedQuery = query.toLocaleLowerCase().replace(/\s+/g, ' ');
+  const queryWords = normalizedQuery.split(' ').filter(Boolean);
   const projectCache = new Map<string, ReturnType<typeof projectsDb.getProjectPath>>();
 
   return sessions
     .flatMap((session) => {
       const sessionTitle = toSummaryText(session.custom_name, session.session_id, session.session_id);
       const normalizedTitle = sessionTitle.toLocaleLowerCase().replace(/\s+/g, ' ');
-      const matchIndex = normalizedTitle.indexOf(normalizedQuery);
-      if (matchIndex === -1) {
-        return [];
+      const exactIndex = normalizedTitle.indexOf(normalizedQuery);
+      let matchRank = exactIndex;
+      if (exactIndex === -1) {
+        if (queryWords.length <= 1 || !queryWords.every((word) => normalizedTitle.includes(word))) {
+          return [];
+        }
+        const earliestWordIndex = Math.min(...queryWords.map((word) => normalizedTitle.indexOf(word)));
+        // Rank multi-word non-adjacent title hits after exact phrase hits.
+        matchRank = 10_000 + earliestWordIndex;
       }
 
       const projectPath = typeof session.project_path === 'string' && session.project_path.trim()
@@ -232,7 +243,7 @@ function findSessionTitleResults(
           : 'Unknown Project',
         sessionTitle,
         lastActivity: session.updated_at || session.created_at || null,
-        matchIndex,
+        matchIndex: matchRank,
       }];
     })
     .sort((left, right) => {
@@ -263,60 +274,41 @@ function createWordMatcher(
   rawQuery: string,
   words: string[],
 ): Pick<SearchRuntime, 'matchesQuery' | 'buildSnippet'> {
-  const normalizedQuery = rawQuery.trim().replace(/\s+/g, ' ');
-  const requireExactPhrase = words.length > 1 && normalizedQuery.length > 0;
-  const wordPatterns = words.map((word) => new RegExp(`(?<!\\p{L})${escapeRegex(word)}(?!\\p{L})`, 'u'));
-  const phrasePattern = words.map((word) => escapeRegex(word)).join('\\s+');
+  const normalizedWords = words.map((word) => word.toLowerCase()).filter(Boolean);
+  const phrasePattern = normalizedWords.map((word) => escapeRegex(word)).join('\\s+');
   const phraseRegex = new RegExp(phrasePattern, 'iu');
-
-  const allWordsMatch = (textLower: string): boolean =>
-    wordPatterns.every((pattern) => pattern.test(textLower));
+  const wordRegexes = normalizedWords.map((word) => new RegExp(escapeRegex(word), 'giu'));
 
   const matchesQuery = (text: string): boolean => {
-    if (typeof text !== 'string' || text.length === 0) {
+    if (typeof text !== 'string' || text.length === 0 || normalizedWords.length === 0) {
       return false;
     }
 
-    if (requireExactPhrase) {
-      return phraseRegex.test(text);
-    }
-
-    if (phraseRegex.test(text)) {
-      return true;
-    }
-
-    if (words.length === 1) {
-      return allWordsMatch(text.toLowerCase());
-    }
-
-    return allWordsMatch(text.toLowerCase());
+    const textLower = text.toLowerCase();
+    return normalizedWords.every((word) => textLower.includes(word));
   };
 
   const buildSnippet = (
     text: string,
     snippetLen = 150,
   ): { snippet: string; highlights: SearchSnippetHighlight[] } => {
-    const textLower = text.toLowerCase();
     let firstIndex = -1;
     let firstWordLen = 0;
-    let phraseStart = -1;
-    let phraseLength = 0;
 
+    // Prefer the exact phrase location when all query terms appear together.
     const phraseMatch = phraseRegex.exec(text);
     if (phraseMatch) {
-      phraseStart = phraseMatch.index;
-      phraseLength = phraseMatch[0].length;
-      firstIndex = phraseStart;
-      firstWordLen = phraseLength;
+      firstIndex = phraseMatch.index;
+      firstWordLen = phraseMatch[0].length;
     }
 
     if (firstIndex === -1) {
-      for (const word of words) {
-        const regex = new RegExp(`(?<!\\p{L})${escapeRegex(word)}(?!\\p{L})`, 'u');
-        const match = regex.exec(textLower);
+      for (const word of normalizedWords) {
+        const regex = new RegExp(escapeRegex(word), 'iu');
+        const match = regex.exec(text);
         if (match && (firstIndex === -1 || match.index < firstIndex)) {
           firstIndex = match.index;
-          firstWordLen = word.length;
+          firstWordLen = match[0].length;
         }
       }
     }
@@ -330,28 +322,24 @@ function createWordMatcher(
     const end = Math.min(text.length, firstIndex + halfLen + firstWordLen);
     const prefix = start > 0 ? '...' : '';
     const suffix = end < text.length ? '...' : '';
-    const snippetBody = text.slice(start, end).replace(/\n/g, ' ');
+    const snippetBody = text.slice(start, end).replace(/\r?\n/g, ' ');
     const snippet = `${prefix}${snippetBody}${suffix}`;
 
-    const snippetLower = snippet.toLowerCase();
     const highlights: SearchSnippetHighlight[] = [];
 
-    if (phraseStart >= start && phraseStart + phraseLength <= end) {
-      const phraseOffset = prefix.length + (phraseStart - start);
-      highlights.push({
-        start: phraseOffset,
-        end: phraseOffset + phraseLength,
-      });
-    }
-
-    if (!requireExactPhrase) {
-      for (const word of words) {
-        const regex = new RegExp(`(?<!\\p{L})${escapeRegex(word)}(?!\\p{L})`, 'gu');
-        let match = regex.exec(snippetLower);
-        while (match) {
-          highlights.push({ start: match.index, end: match.index + word.length });
-          match = regex.exec(snippetLower);
+    // Highlight every occurrence of every query term (substring match so
+    // Korean particles like "프로젝트가" and repeated hits are all highlighted).
+    for (const regex of wordRegexes) {
+      regex.lastIndex = 0;
+      let match = regex.exec(snippet);
+      while (match) {
+        if (match[0].length > 0) {
+          highlights.push({ start: match.index, end: match.index + match[0].length });
         }
+        if (match[0].length === 0) {
+          regex.lastIndex += 1;
+        }
+        match = regex.exec(snippet);
       }
     }
 
@@ -647,7 +635,141 @@ function buildProjectBuckets(searchableSessions: SearchableSessionRow[]): Projec
     });
   }
 
+  // naru: scan the most recently active projects first so hitting the match
+  // limit never drops today's work behind older projects.
+  buckets.sort((left, right) => {
+    const leftLatest = left.sessions[0]
+      ? new Date(left.sessions[0].updated_at || left.sessions[0].created_at || 0).getTime()
+      : 0;
+    const rightLatest = right.sessions[0]
+      ? new Date(right.sessions[0].updated_at || right.sessions[0].created_at || 0).getTime()
+      : 0;
+    return rightLatest - leftLatest;
+  });
+
   return buckets;
+}
+
+let cachedRipgrepBinary: string | null | undefined;
+
+/**
+ * naru: locates a usable ripgrep binary across macOS, Linux and Windows.
+ *
+ * `@vscode/ripgrep` fetches its binary in a postinstall script, so installs
+ * that run with `--ignore-scripts` (or Electron asar builds) leave `rgPath`
+ * pointing at a missing file. Fall back to the unpacked asar copy, then any
+ * `rg` on PATH / standard install locations, and finally return `null` so the
+ * caller can fall back to pure Node scanning instead of failing silently.
+ */
+export function resolveRipgrepBinary(options?: { bundledPath?: string; bypassCache?: boolean }): string | null {
+  if (!options?.bypassCache && cachedRipgrepBinary !== undefined) {
+    if (cachedRipgrepBinary === null || fsSync.existsSync(cachedRipgrepBinary)) {
+      return cachedRipgrepBinary;
+    }
+  }
+
+  const isWindows = process.platform === 'win32';
+  const binaryName = isWindows ? 'rg.exe' : 'rg';
+  const bundled = options?.bundledPath ?? rgPath;
+  const candidates: string[] = [];
+
+  if (bundled) {
+    candidates.push(bundled);
+    if (bundled.includes('app.asar')) {
+      candidates.push(bundled.replace('app.asar', 'app.asar.unpacked'));
+    }
+  }
+
+  const pathDirs = (process.env.PATH ?? '')
+    .split(path.delimiter)
+    .map((dir) => dir.trim())
+    .filter(Boolean);
+  for (const dir of pathDirs) {
+    candidates.push(path.join(dir, binaryName));
+  }
+
+  if (isWindows) {
+    const home = os.homedir();
+    const localAppData = process.env.LOCALAPPDATA ?? '';
+    candidates.push(
+      path.join(home, '.cargo', 'bin', 'rg.exe'),
+      path.join(home, 'scoop', 'shims', 'rg.exe'),
+      'C:\\ProgramData\\chocolatey\\bin\\rg.exe',
+      ...(localAppData ? [path.join(localAppData, 'Microsoft', 'WinGet', 'Links', 'rg.exe')] : []),
+    );
+  } else {
+    candidates.push(
+      '/opt/homebrew/bin/rg',
+      '/usr/local/bin/rg',
+      '/usr/bin/rg',
+      path.join(os.homedir(), '.cargo', 'bin', 'rg'),
+    );
+  }
+
+  const seen = new Set<string>();
+  let found: string | null = null;
+  for (const candidate of candidates) {
+    if (!candidate || seen.has(candidate)) {
+      continue;
+    }
+    seen.add(candidate);
+    try {
+      if (fsSync.existsSync(candidate) && fsSync.statSync(candidate).isFile()) {
+        found = candidate;
+        break;
+      }
+    } catch {
+      // Ignore unreadable candidate path
+    }
+  }
+
+  if (!options?.bypassCache) {
+    cachedRipgrepBinary = found;
+  }
+  return found;
+}
+
+/**
+ * Encodes a search term the way JSONL transcripts store string contents so
+ * queries containing quotes (`"`) or backslashes (`C:\Users\...`) still pass
+ * the raw-file ripgrep prefilter.
+ */
+function toRipgrepJsonPattern(word: string): string {
+  return JSON.stringify(word).slice(1, -1);
+}
+
+/** Pure Node fallback used only when no ripgrep binary is available at all. */
+async function scanFilesWithNodeFallback(
+  pattern: string,
+  rawWord: string,
+  filePaths: string[],
+  signal?: AbortSignal,
+): Promise<Set<string>> {
+  const matchedPaths = new Set<string>();
+  const needleEscaped = pattern.toLowerCase();
+  const needleRaw = rawWord.toLowerCase();
+  const needles = needleEscaped === needleRaw ? [needleRaw] : [needleEscaped, needleRaw];
+
+  const concurrency = 4;
+  let index = 0;
+
+  const workers = Array.from({ length: Math.min(concurrency, filePaths.length) }, async () => {
+    while (index < filePaths.length && !signal?.aborted) {
+      const currentPath = filePaths[index];
+      index += 1;
+      try {
+        const content = (await fsPromises.readFile(currentPath, 'utf8')).toLowerCase();
+        if (needles.some((needle) => content.includes(needle))) {
+          matchedPaths.add(normalizeComparablePath(currentPath));
+        }
+      } catch {
+        // Ignore unreadable or removed transcript files
+      }
+    }
+  });
+
+  await Promise.all(workers);
+  return matchedPaths;
 }
 
 /**
@@ -656,12 +778,18 @@ function buildProjectBuckets(searchableSessions: SearchableSessionRow[]): Projec
  * This avoids recursive directory walks and uses a fixed known candidate list.
  */
 async function runRipgrepFilesWithMatches(
-  pattern: string,
+  rawWord: string,
   filePaths: string[],
   signal?: AbortSignal,
 ): Promise<Set<string>> {
-  if (!pattern || filePaths.length === 0 || signal?.aborted) {
+  if (!rawWord || filePaths.length === 0 || signal?.aborted) {
     return new Set();
+  }
+
+  const pattern = toRipgrepJsonPattern(rawWord);
+  const rgBinary = resolveRipgrepBinary();
+  if (!rgBinary) {
+    return scanFilesWithNodeFallback(pattern, rawWord, filePaths, signal);
   }
 
   return new Promise((resolve, reject) => {
@@ -674,7 +802,7 @@ async function runRipgrepFilesWithMatches(
       pattern,
       ...filePaths,
     ];
-    const rg = spawn(rgPath, args, {
+    const rg = spawn(rgBinary, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
@@ -700,13 +828,19 @@ async function runRipgrepFilesWithMatches(
       stderrChunks.push(chunk);
     });
 
-    rg.on('error', (error) => {
+    rg.on('error', (error: NodeJS.ErrnoException) => {
       if (signal) {
         signal.removeEventListener('abort', abortListener);
       }
 
       if (aborted || signal?.aborted) {
         resolve(new Set());
+        return;
+      }
+
+      if (error?.code === 'ENOENT' || error?.code === 'EACCES') {
+        cachedRipgrepBinary = null;
+        void scanFilesWithNodeFallback(pattern, rawWord, filePaths, signal).then(resolve, reject);
         return;
       }
 
@@ -748,59 +882,12 @@ async function runRipgrepFilesWithMatches(
 
 async function findMatchedFileKeys(
   searchablePathEntries: SearchablePathEntry[],
-  rawQuery: string,
+  _rawQuery: string,
   words: string[],
   signal?: AbortSignal,
 ): Promise<Set<string>> {
   if (searchablePathEntries.length === 0 || words.length === 0 || signal?.aborted) {
     return new Set();
-  }
-
-  const normalizedQuery = rawQuery.trim().replace(/\s+/g, ' ');
-  const requireExactPhrase = words.length > 1 && normalizedQuery.length > 0;
-
-  if (requireExactPhrase) {
-    let matchedForPhrase = searchablePathEntries.slice();
-
-    // Keep ripgrep as an over-approximation for exact phrase mode by requiring
-    // each word to appear somewhere in the file, then defer strict phrase
-    // validation to the in-memory matcher.
-    for (const word of words) {
-      if (signal?.aborted) {
-        return new Set();
-      }
-
-      const matchedForWord = new Set<string>();
-      const fileChunks = chunkArray(
-        matchedForPhrase.map((entry) => entry.absolutePath),
-        RIPGREP_FILE_CHUNK_SIZE,
-      );
-
-      let nextChunkIndex = 0;
-      const workerCount = Math.min(RIPGREP_CHUNK_CONCURRENCY, fileChunks.length);
-      const workers = Array.from({ length: workerCount }, async () => {
-        while (nextChunkIndex < fileChunks.length && !signal?.aborted) {
-          const currentIndex = nextChunkIndex;
-          nextChunkIndex += 1;
-          const chunkMatches = await runRipgrepFilesWithMatches(word, fileChunks[currentIndex], signal);
-          for (const matchedPath of chunkMatches) {
-            matchedForWord.add(matchedPath);
-          }
-        }
-      });
-
-      await Promise.all(workers);
-      if (signal?.aborted) {
-        return new Set();
-      }
-
-      matchedForPhrase = matchedForPhrase.filter((entry) => matchedForWord.has(entry.normalizedPath));
-      if (matchedForPhrase.length === 0) {
-        break;
-      }
-    }
-
-    return new Set(matchedForPhrase.map((entry) => entry.normalizedPath));
   }
 
   let remainingEntries = searchablePathEntries.slice();
@@ -1264,6 +1351,7 @@ export async function searchConversations(
   signal: AbortSignal | null = null,
   onTitleResults: ((results: SessionTitleSearchResult[]) => void) | null = null,
   scope: SessionSearchScope = 'active',
+  projectId: string | null = null,
 ): Promise<{
   results: ProjectConversationResult[];
   titleResults: SessionTitleSearchResult[];
@@ -1283,11 +1371,28 @@ export async function searchConversations(
     return { results: [], titleResults: [], totalMatches: 0, query: safeQuery };
   }
 
-  // `getAllSessions` is the active half; the archive is queried separately so
-  // neither list can leak into the other's results.
-  const scopedSessions = scope === 'archived'
-    ? sessionsDb.getArchivedSessions()
-    : sessionsDb.getAllSessions();
+  // `getSearchableActiveSessions` mirrors the visible workspace model (active,
+  // non-archived project, registered project). `getArchivedScopeSessions` covers
+  // both individually archived sessions and sessions inside archived projects so
+  // archived-project conversations never fall through a crack between the tabs.
+  let scopedSessions = scope === 'archived'
+    ? sessionsDb.getArchivedScopeSessions()
+    : sessionsDb.getSearchableActiveSessions();
+
+  const trimmedProjectId = typeof projectId === 'string' ? projectId.trim() : '';
+  if (trimmedProjectId) {
+    const projectRow = projectsDb.getProjectById(trimmedProjectId);
+    const targetPath = projectRow?.project_path
+      ? normalizeComparablePath(projectRow.project_path)
+      : normalizeComparablePath(trimmedProjectId);
+    scopedSessions = scopedSessions.filter((session) => {
+      if (!session.project_path) {
+        return false;
+      }
+      return normalizeComparablePath(session.project_path) === targetPath;
+    });
+  }
+
   const titleResults = findSessionTitleResults(scopedSessions, safeQuery, safeLimit, scope);
   onTitleResults?.(titleResults);
 
@@ -1433,6 +1538,7 @@ export const sessionConversationsSearchService = {
       input.signal ?? null,
       input.onTitleResults ?? null,
       input.scope ?? 'active',
+      input.projectId ?? null,
     );
   },
 };

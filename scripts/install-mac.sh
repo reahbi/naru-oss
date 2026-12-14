@@ -11,6 +11,14 @@
 # -> Aside (optional) -> desktop app -> naru-doctor -> open naru. Safe to run again. Never opens naru to the network.
 set -euo pipefail
 
+# Ensure standard Homebrew and user CLI bins are searchable (e.g. right after installing Homebrew on Apple Silicon).
+for p in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
+  case ":$PATH:" in
+    *":$p:"*) ;;
+    *) [ -d "$p" ] && export PATH="$p:$PATH" ;;
+  esac
+done
+
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 WEB="$REPO/apps/web"
 CHECK_ONLY=0; INSTALL_MISSING=0; SKIP_ASIDE=0; SKIP_DESKTOP=0; REQ_LANG=""
@@ -69,7 +77,7 @@ fi
 case "$REPO" in "$HOME/Documents"*|"$HOME/Desktop"*|"$HOME/Downloads"*)
   echo "  WARNING: $REPO is under Documents/Desktop/Downloads. macOS can stop the server with a hidden privacy prompt; move the clone to ~/naru." ;;
 esac
-lsof -nP -iTCP:3001 -sTCP:LISTEN 2>/dev/null | tail -n +2 | head -1 | sed 's/^/  port 3001 in use: /'
+lsof -nP -iTCP:3001 -sTCP:LISTEN 2>/dev/null | tail -n +2 | head -1 | sed 's/^/  port 3001 in use: /' || true
 [ "$CHECK_ONLY" = 1 ] && exit 0
 
 if [ "$INSTALL_MISSING" = 1 ]; then
@@ -89,7 +97,7 @@ export PATH="$(dirname "$NODE"):$PATH"
 export NARU_NODE_BIN="$(dirname "$NODE")"
 
 say "npm ci (a few minutes)"
-(cd "$WEB" && npm ci --no-audit --no-fund)
+(cd "$WEB" && npm ci --no-audit --no-fund --include=dev)
 say "build the screen"
 (cd "$WEB" && npm run build:client)
 # Write default language before starting LaunchAgent so the server only starts once.
@@ -120,7 +128,7 @@ if [ "$SKIP_DESKTOP" = 0 ]; then
   else
     say "desktop app: building (a few minutes)"
     if (cd "$WEB" && npm run desktop:naru:dist:mac); then
-      BUILT="$(ls -d "$WEB"/release/naru-desktop/mac*/naru.app 2>/dev/null | head -1)"
+      BUILT="$(ls -d "$WEB"/release/naru-desktop/mac*/naru.app 2>/dev/null | head -1 || true)"
       if [ -n "$BUILT" ]; then
         mkdir -p "$HOME/Applications" && cp -R "$BUILT" "$HOME/Applications/" && APP_DIR="$HOME/Applications/naru.app"
         say "desktop app: installed in ~/Applications"

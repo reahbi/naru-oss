@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Check, Pencil, Plus, RefreshCw, Save, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { buildUsageRows, formatResetText, leftOf, toneFor } from '@/modules/chat/composer/planUsageFormat';
+import { buildUsageRows, formatResetText, formatUpdatedAgo, leftOf, toneFor } from '@/modules/chat/composer/planUsageFormat';
 import { ProviderLoginModal } from '@/modules/provider-auth';
 import {
   useProviderAccountPool,
@@ -37,35 +37,50 @@ function AccountUsageBars({ account, now, locale }: { account: ManagedAccountSum
     return [...rowsData.primaryRows, ...rowsData.modelRows.slice(0, 2)];
   }, [rowsData]);
 
+  const resting = !account.active;
+
   if (allRows.length === 0) {
     return (
       <p className="text-xs text-muted-foreground">
-        {ts('multiAccount.noUsageYet')}
+        {ts(resting ? 'multiAccount.noUsageYetResting' : 'multiAccount.noUsageYet')}
       </p>
     );
   }
 
+  const checkedMs = account.usage?.fetchedAt ? Date.parse(account.usage.fetchedAt) : NaN;
+  const checkedDays = Number.isFinite(checkedMs) ? Math.floor((now - checkedMs) / 86_400_000) : 0;
+  const checkedAgo = checkedDays >= 2
+    ? ts('multiAccount.daysAgo', { count: checkedDays })
+    : formatUpdatedAgo(account.usage?.fetchedAt, now, t);
+
   return (
-    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-      {allRows.map((row) => {
-        const { left } = leftOf(row.window, now);
-        const tone = toneFor(left);
-        const resetText = formatResetText(row.window, now, t, locale);
-        return (
-          <div key={row.key} className="rounded-lg border border-border/60 bg-muted/35 p-2.5">
-            <div className="flex items-baseline justify-between gap-2 text-xs">
-              <span className="truncate font-medium text-muted-foreground">{row.short}</span>
-              <span className={cn('font-semibold tabular-nums', tone.text)}>{ts('multiAccount.leftPct', { pct: left })}</span>
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {allRows.map((row) => {
+          const { left } = leftOf(row.window, now);
+          const tone = toneFor(left);
+          const resetText = formatResetText(row.window, now, t, locale);
+          return (
+            <div key={row.key} className="rounded-lg border border-border/60 bg-muted/35 p-2.5">
+              <div className="flex items-baseline justify-between gap-2 text-xs">
+                <span className="truncate font-medium text-muted-foreground">{row.short}</span>
+                <span className={cn('font-semibold tabular-nums', tone.text)}>{ts('multiAccount.leftPct', { pct: left })}</span>
+              </div>
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                <div className={cn('h-full rounded-full transition-[width] duration-300', tone.bar)} style={{ width: `${left}%` }} />
+              </div>
+              <div className="mt-1.5 truncate text-[11px] text-muted-foreground">
+                {resetText || ts('multiAccount.plentyLeft')}
+              </div>
             </div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-              <div className={cn('h-full rounded-full transition-[width] duration-300', tone.bar)} style={{ width: `${left}%` }} />
-            </div>
-            <div className="mt-1.5 truncate text-[11px] text-muted-foreground">
-              {resetText || ts('multiAccount.plentyLeft')}
-            </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
+      <p className="text-[11px] text-muted-foreground" data-naru="account-usage-checked">
+        {resting
+          ? ts('multiAccount.restingChecked', { ago: checkedAgo })
+          : ts('multiAccount.usageChecked', { ago: checkedAgo })}
+      </p>
     </div>
   );
 }

@@ -79,6 +79,30 @@ test('options are checked when added: bad seeds, unknown assets and long words a
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('words are taken line by line: a long line or verse is left out and named, the rest is kept (theme-pictures §4-E)', async () => {
+  const dir = tmp();
+  try {
+    const draft = await createDraft({ concept: 'x' }, {}, dir);
+    const { option, dropped } = addOption(draft.id, 'words', { name: '냥 말투', value: { kind: 'own', words: {
+      ko: { listLabel: '냥이 일', emptyDescription: '왼쪽에서 고르면 냥이가 달려가요.', verses: [['꾹꾹 누르면', '일이 풀린다'], ['이 줄은 열여섯 글자를 훌쩍 넘어 버립니다', '짧은 줄']] },
+      en: { listLabel: 'Cat jobs', emptyDescription: 'x'.repeat(80) },
+      fr: { listLabel: 'Chat' },
+    } } }, dir);
+    const words = (option.value as { words: Record<string, Record<string, unknown>> }).words;
+    assert.equal(words.ko.listLabel, '냥이 일');
+    assert.deepEqual(words.ko.verses, [['꾹꾹 누르면', '일이 풀린다']]);
+    assert.equal(words.en.listLabel, 'Cat jobs');
+    assert.equal(words.en.emptyDescription, undefined);
+    assert.equal(words.fr, undefined);
+    assert.equal(dropped.length, 3);
+    assert.match(dropped.join(' | '), /verses\[1\].*\| words\.en\.emptyDescription: 1-60.*\| words\.fr: only ko and en|verses\[1\]/);
+    // The kept option composes into a valid pack.
+    pickOption(draft.id, 'words', option.id, {}, dir);
+    const id = applyDraft(draft.id, dir);
+    assert.equal(readPack(id, dir).words.ko?.listLabel, '냥이 일');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('apply: the composed pack with its pictures lands in the themes folder, and the draft closes', async () => {
   const dir = tmp();
   try {

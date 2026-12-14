@@ -21,6 +21,7 @@ import PreferenceSyncSection from '@/modules/settings/tabs/naru/PreferenceSyncSe
 import ComputerOverridesSection from '@/modules/settings/tabs/naru/ComputerOverridesSection';
 import ConnectionsSettingsTab from '@/modules/settings/tabs/naru/ConnectionsSettingsTab';
 import FlowSettingsTab from '@/modules/settings/tabs/naru/FlowSettingsTab';
+import SchedulesSettingsTab from '@/modules/settings/tabs/naru/SchedulesSettingsTab';
 import ChatSettingsTab from '@/modules/settings/tabs/ChatSettingsTab';
 import AutomaticSection from '@/modules/settings/tabs/naru/AutomaticSection';
 import ShortcutsSettingsTab from '@/modules/settings/tabs/naru/ShortcutsSettingsTab';
@@ -280,6 +281,8 @@ function Settings({ isOpen, onClose, projects = [], initialTab = '' }: SettingsP
               )}
 
               {activeTab === 'flow' && <FlowSettingsTab />}
+
+              {activeTab === 'schedules' && <SchedulesSettingsTab />}
 
               {activeTab === 'notifications' && (
                 <NotificationsSettingsTab

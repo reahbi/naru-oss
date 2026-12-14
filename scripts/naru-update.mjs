@@ -42,9 +42,9 @@ export function restartLinux({
   onLog = () => {},
   onFail = (message) => { throw new Error(message); },
 } = {}) {
-  const active = (scopeArgs) => spawn('systemctl', [...scopeArgs, 'is-active', '--quiet', unit], { env: runEnv, stdio: 'ignore' }).status === 0;
+  const active = (scopeArgs) => spawn('systemctl', [...scopeArgs, 'is-active', '--quiet', unit], { env: runEnv, stdio: 'ignore', windowsHide: true }).status === 0;
   const tryRestart = (command, commandArgs, label) => {
-    const result = spawn(command, commandArgs, { env: runEnv, encoding: 'utf8' });
+    const result = spawn(command, commandArgs, { env: runEnv, encoding: 'utf8', windowsHide: true });
     if (result.status === 0) {
       onLog(`restart: ${label}`);
       return 'ok';
@@ -113,14 +113,17 @@ async function main() {
     save({ state: 'failed', error: message, finishedAt: new Date().toISOString() });
     process.exit(1);
   };
+  // The server starts this script detached, so it has no console: on Windows every child below needs
+  // windowsHide, or Windows opens a terminal window for each git, npm and powershell it runs
+  // (2026-12-10, d3 and RM: several windows flashed on every update).
   // Windows: a clone made from an admin shell belongs to Administrators; mark it safe for this unelevated run.
-  const git = (...gitArgs) => execFileSync('git', ['-c', `safe.directory=${repo.replace(/\\/g, '/')}`, ...gitArgs], { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...gitArgs) => execFileSync('git', ['-c', `safe.directory=${repo.replace(/\\/g, '/')}`, ...gitArgs], { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
   const run = (label, command, commandArgs, cwd = web) => {
     log(`${label}: ${command} ${commandArgs.join(' ')}`);
     // npm is a .cmd on Windows, which only starts through a shell. cmd.exe splits the command on
     // spaces, so quote it: Node from the MSI lives in C:\Program Files\nodejs (RM), where the
     // unquoted path failed with "'C:\Program' is not recognized". The args here have no spaces.
-    const result = spawnSync(isWindows ? `"${command}"` : command, commandArgs, { cwd, env, encoding: 'utf8', shell: isWindows, maxBuffer: 64 * 1024 * 1024 });
+    const result = spawnSync(isWindows ? `"${command}"` : command, commandArgs, { cwd, env, encoding: 'utf8', shell: isWindows, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     const tail = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim().split(/\r?\n/).slice(-8).join(' | ');
     if (result.status !== 0) fail(`${label} exited ${result.status ?? result.error?.message}: ${tail}`);
     log(`${label}: ok`);
@@ -140,27 +143,32 @@ $ids = @(Get-NetTCPConnection -LocalPort ${listenPort} -State Listen -ErrorActio
 if ($ids.Count -eq 0) { $ids = @(netstat -ano -p TCP | Select-String '^\\s*TCP\\s+\\S+:${listenPort}\\s+\\S+:0\\s' | ForEach-Object { ($_.Line.Trim() -split '\\s+')[-1] } | Where-Object { $_ -ne '0' }) }
 if ($ids.Count -eq 0) { 'nothing listens on port ${listenPort}'; exit 0 }
 $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
-`]);
+`], { windowsHide: true });
 
   const stopServer = () => {
-    if (process.platform === 'darwin') {
-      execFileSync('launchctl', ['kickstart', '-k', `gui/${process.getuid()}/com.claude.naru`]);
-    } else if (isWindows) {
-      // The server that started this update passes its own pid. Stopping it directly works even
-      // when netstat does not list its port (DESKTOP-ABC1234, 2026-11-15: twice "done" while the
-      // old server kept running). Once it is gone (a restart earlier in this run), ask the port.
-      const serverPid = Number(process.env.NARU_SERVER_PID);
-      if (Number.isInteger(serverPid) && serverPid > 0 && alive(serverPid)) {
-        process.kill(serverPid);
-        log(`stopped the server (pid ${serverPid})`);
-        return;
+    try {
+      if (process.platform === 'darwin') {
+        execFileSync('launchctl', ['kickstart', '-k', `gui/${process.getuid()}/com.claude.naru`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      } else if (isWindows) {
+        // The server that started this update passes its own pid. Stopping it directly works even
+        // when netstat does not list its port (DESKTOP-ABC1234, 2026-11-15: twice "done" while the
+        // old server kept running). Once it is gone (a restart earlier in this run), ask the port.
+        const serverPid = Number(process.env.NARU_SERVER_PID);
+        if (Number.isInteger(serverPid) && serverPid > 0 && alive(serverPid)) {
+          process.kill(serverPid);
+          log(`stopped the server (pid ${serverPid})`);
+          return;
+        }
+        stopWindowsListener(port);
+      } else if (process.platform === 'linux') {
+        const outcome = restartLinux({ env, onLog: log, onFail: fail });
+        if (outcome === 'signaled') process.exit(0);
+      } else {
+        fail('restart is for macOS, Windows, and Linux');
       }
-      stopWindowsListener(port);
-    } else if (process.platform === 'linux') {
-      const outcome = restartLinux({ env, onLog: log, onFail: fail });
-      if (outcome === 'signaled') process.exit(0);
-    } else {
-      fail('restart is for macOS, Windows, and Linux');
+    } catch (error) {
+      const detail = String(error?.stderr || error?.message || error).trim().split(/\r?\n/).slice(-3).join(' | ');
+      fail(`restart failed: ${detail}`);
     }
   };
 
@@ -271,7 +279,7 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
     log('deps: stopping the server for npm ci');
     stopServer();
     await sleep(2000);
-    run('deps', npm, ['ci']);
+    run('deps', npm, ['ci', '--no-audit', '--no-fund', '--include=dev']);
     save({ step: 'build' });
     run('build', npm, ['run', 'build:client']);
     save({ state: 'restarting', step: 'restart' });
@@ -279,7 +287,7 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
   } else {
     if (depsChanged) {
       save({ step: 'deps' });
-      run('deps', npm, ['ci']);
+      run('deps', npm, ['ci', '--no-audit', '--no-fund', '--include=dev']);
     }
     // 4. once nothing is going on: the screen, then the restart (again if a turn began during the build)
     await waitForQuiet();
@@ -293,7 +301,7 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
   if (!(await waitForServer(180))) {
     const unit = process.env.NARU_SYSTEMD_UNIT || 'naru';
     fail(process.platform === 'darwin'
-      ? 'the server did not come back within 3 min — on a Mac a pending privacy prompt can hold it (System Settings > Privacy, or a hidden prompt; see docs/MACHINES.md)'
+      ? 'the server did not come back within 3 min — on a Mac a pending privacy prompt can hold it (System Settings > Privacy, or see ~/Library/Logs/naru/err.log)'
       : isWindows
         ? 'the server did not come back within 3 min — see %LOCALAPPDATA%\\naru\\logs\\server.log'
         : `the server did not come back within 3 min — see journalctl -u ${unit}`);

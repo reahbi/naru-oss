@@ -153,6 +153,7 @@
     "update": "업데이트",
     "security": "보안",
     "flow": "흐름",
+    "schedules": "예약",
     "chat": "대화",
     "theme": "테마"
   },
@@ -704,6 +705,11 @@
     "installPlaceholder": "https://github.com/user/my-plugin",
     "installButton": "설치",
     "installing": "설치 중…",
+    "confirmInstall": {
+      "title": "확인하지 않은 프로그램 설치",
+      "message": "나루가 확인하지 않은 다른 사람의 프로그램입니다. 이 컴퓨터에서 내 권한으로 실행됩니다.",
+      "install": "설치"
+    },
     "securityWarning": "소스 코드를 검토했거나 신뢰할 수 있는 작성자의 플러그인만 설치하세요.",
     "scanningPlugins": "플러그인 스캔 중…",
     "noPluginsInstalled": "설치된 플러그인이 없습니다",
@@ -1111,6 +1117,11 @@
       "defaultModelDescription": "새 대화가 시작할 AI와 모델입니다. 이 컴퓨터의 naru에 저장되어 데스크톱 앱과 브라우저가 같은 값을 씁니다. 대화 안에서 바꾼 모델은 그 대화에만 적용됩니다.",
       "defaultModelNone": "고를 모델이 없습니다",
       "defaultModelFor": "{{provider}} 기본 모델",
+      "defaultEffortLabel": "{{provider}} 생각 깊이",
+      "defaultEffortDescription": "{{model}}에서 \"기본\"으로 둔 대화가 이 깊이로 생각합니다. 예약과 맡긴 일도 같습니다.",
+      "defaultEffortVendor": "제조사 기본 ({{level}})",
+      "defaultEffortVendorUnknown": "제조사 기본",
+      "defaultEffortFor": "{{provider}} 기본 생각 깊이",
       "automaticTitle": "naru가 알아서 하는 일",
       "automaticDescription": "모든 컴퓨터에서 동작합니다. 주간 한도 뒤 재개만 켜고 끌 수 있습니다.",
       "alwaysOn": "항상 켜짐",
@@ -1143,6 +1154,21 @@
       "idleArchiveDays_one": "{{count}}일",
       "idleArchiveDays_other": "{{count}}일",
       "sidebarTitle": "사이드바 정리"
+    },
+    "schedules": {
+      "modelsTitle": "예약 모델",
+      "modelsDescription": "모델을 따로 정하지 않은 예약이 어느 모델로 돌지 정해요. 모든 컴퓨터가 같은 값을 써요.",
+      "primaryLabel": "1차 모델",
+      "primaryDescription": "예약은 이 모델로 돌아요.",
+      "primaryEmpty": "대화의 모델 그대로",
+      "fallbackLabel": "2차 모델",
+      "fallbackDescription": "1차가 사용 한도에 걸리거나, 그 AI가 이 컴퓨터에서 준비되지 않았을 때 대신 이어서 해요.",
+      "fallbackEmpty": "없음 (한도가 풀리면 이어서)",
+      "saveFailed": "저장하지 못했어요. 다시 골라 주세요.",
+      "ruleNamed": "예약을 걸 때 모델을 말하면 그 모델이 먼저예요. 예: “내일 8시에 소넷으로 정리해 줘”",
+      "ruleOtherAi": "대화와 다른 AI의 모델이면 같은 프로젝트에 그 AI로 새 대화를 열어 거기서 돌아요. 새 대화는 원래 대화를 보지 못해요.",
+      "ruleOrder": "한도에 걸리면 같은 AI의 다른 계정 → 2차 모델 → 한도가 풀린 뒤 이어서, 이 순서로 해요.",
+      "ruleNew": "1차 모델은 새로 거는 예약부터, 2차 모델은 바로 적용돼요."
     },
     "shortcuts": {
       "title": "단축키",
@@ -1214,7 +1240,7 @@
     },
     "update": {
       "title": "naru 업데이트",
-      "description": "naru 버전은 각 컴퓨터가 실행 중인 git 커밋입니다. 허브(다른 컴퓨터를 함께 보여 주는 Mac)가 GitHub에서 최신 코드를 받아, 각 컴퓨터에 빠진 커밋만 보냅니다.",
+      "description": "GitHub에서 최신 naru를 받아 이 컴퓨터를 업데이트합니다. 여러 대를 묶어 쓰는 경우 허브가 다른 컴퓨터에 빠진 커밋만 보냅니다.",
       "latest": "최신:",
       "noTarget": "이 저장소에 아직 origin/main이 없습니다.",
       "oldServer": "이 서버는 이 화면이 생기기 전 naru입니다. 한 번은 직접 업데이트해야 합니다.",
@@ -1249,6 +1275,7 @@
         "build": "화면 빌드 중",
         "waiting": "대화가 끝나면 재시작",
         "restart": "재시작 중",
+        "desktop": "데스크톱 앱 교체 중",
         "done": "완료"
       },
       "gitError": "저장소를 읽지 못함",
@@ -1365,7 +1392,7 @@
     "computerOnly": {
       "title": "이 컴퓨터만 다르게",
       "description": "아래 설정은 모든 컴퓨터가 허브(맥)의 값을 같이 써요. 이 컴퓨터만 다르게 쓰고 싶은 것만 켜세요. 켜면 이 컴퓨터에서 바꾼 값은 이 컴퓨터에만 적용돼요.",
-      "hubDescription": "이 컴퓨터가 허브예요. 여기서 바꾼 기본 모델 · 자동 보관 · 한도 이어 하기 · 흐름 요약 · 브라우저 사용이 모든 컴퓨터의 기본이 돼요. 다른 컴퓨터만 다르게 하려면 그 컴퓨터를 열고 이 칸에서 켜세요.",
+      "hubDescription": "이 컴퓨터가 허브예요. 여기서 바꾼 기본 모델 · 자동 보관 · 한도 이어 하기 · 흐름 요약 · 브라우저 사용 · 예약 모델이 모든 컴퓨터의 기본이 돼요. 다른 컴퓨터만 다르게 하려면 그 컴퓨터를 열고 이 칸에서 켜세요.",
       "onHint": "이 컴퓨터만 따로 써요. 끄면 다시 허브 값을 따라요(따로 바꾼 값은 지워져요).",
       "offline": "허브(맥)에 닿지 않아 지금은 바꿀 수 없어요. 설정은 마지막으로 받은 값으로 계속 돌아요.",
       "toggleFor": "{{name}}: 이 컴퓨터만 다르게",
@@ -1391,6 +1418,10 @@
         "browser-use": {
           "label": "브라우저 사용",
           "where": "AI가 쓰는 브라우저 켜기 (추가 기능)"
+        },
+        "schedule-model": {
+          "label": "예약 모델",
+          "where": "예약이 돌 1차 · 2차 모델 (예약)"
         }
       }
     }
@@ -1672,6 +1703,17 @@
       "applyDisabled": "AI가 다 만들면 누를 수 있어요",
       "takeOff": "벗기",
       "takeOffTitle": "원래 테마로"
+    },
+    "aiMaking": "AI가 만드는 중이에요",
+    "picturesMaking": "그림 {{count}}장 만드는 중",
+    "applyLocked": "AI가 다 만들면 누를 수 있어요",
+    "photoForPictures": "이 사진으로 새 그림도 그리기",
+    "photoForPicturesHint": "사진을 {{label}}에 보내 테마에 맞게 다시 그려요. 끄면 사진의 색과 분위기만 써요.",
+    "picturesFailed": "그림 {{count}}장을 못 만들었어요: {{names}}",
+    "pictureService": {
+      "by": "그림은 {{label}}에서 만들어요.",
+      "split": "대화는 {{maker}}, 그림은 {{label}}에서 만들어요.",
+      "none": "이 컴퓨터엔 그림 만드는 도구가 없어서, AI가 직접 그린 그림과 사진 가공으로 채워요. Antigravity를 설치하면 사진을 다시 그린 안도 나와요."
     }
   },
   "multiAccount": {
@@ -1701,8 +1743,12 @@
     "editAlias": "별칭 수정",
     "removeAccount": "계정 삭제",
     "noUsageYet": "아직 조회된 사용량 기록이 없습니다. 상단 새로고침으로 초기화 시각을 확인하세요.",
+    "noUsageYetResting": "아직 본 사용량이 없어요. 이 계정으로 한 번 바꾸면 확인해요.",
     "leftPct": "{{pct}}% 남음",
     "plentyLeft": "여유 있음",
+    "daysAgo": "{{count}}일 전",
+    "usageChecked": "{{ago}} 확인",
+    "restingChecked": "{{ago}} 확인 · 쉬는 계정은 마지막으로 쓸 때 본 값이에요. 이 계정으로 바꾸면 다시 확인해요.",
     "includeInRotation": "자동 로테이션 후보 포함",
     "includeInRotationAria": "{{alias}} 자동 로테이션 포함",
     "policyTitle": "로테이션 및 여러 세션 정책",
@@ -1730,7 +1776,7 @@
     "resumeShortestLabel": "전체 소진 시 최단 초기화 계정 자동 재개",
     "resumeShortestDesc": "모든 계정이 소진되면 가장 먼저 초기화되는 계정의 초기화 시각 + 1분에 자동 전환 후 '이어서'를 실행합니다.",
     "minIntervalLabel": "자동 전환 최소 간격 (안전 가드)",
-    "minIntervalDesc": "자동 전환이 한 번 일어난 뒤 지정된 시간 안에는 다시 급전환하지 않아 짧은 시간 내 반복 전환으로 인한 계정 제한 위험을 줄입니다. 수동 전환은 언제든 가능합니다.",
+    "minIntervalDesc": "자동 전환이 한 번 일어난 뒤 지정된 시간 안에는 미리 바꾸는 전환(잔여 한도 기준·순번 돌리기)을 다시 하지 않습니다. 한도에 걸린 계정에서 벗어나는 전환과 수동 전환은 언제든 됩니다.",
     "offUnlimited": "끄기 (제한 없음)",
     "minutesCount": "{{count}}분",
     "minutesRecommended": "{{count}}분 (권장)",
@@ -1766,5 +1812,40 @@
       "addUpdated": "'{{label}}' 계정 토큰을 최신으로 갱신했어요.",
       "addRestored": "새 로그인을 취소해 기존 계정('{{label}}')을 그대로 복원했어요."
     }
+  },
+  "dictationSetup": {
+    "title": "말로 입력 (받아쓰기)",
+    "description": "마이크 단추를 누르고 말하면 글로 받아 적어 입력창에 넣어요. 받아쓰는 엔진은 이 컴퓨터에 설치해요.",
+    "checking": "이 컴퓨터를 확인하는 중…",
+    "configuredTitle": "말로 입력이 켜져 있어요",
+    "configuredLocal": "이 컴퓨터가 말을 글로 받아 적어요.",
+    "configuredRemote": "내 다른 컴퓨터가 말을 글로 받아 적어요.",
+    "readyTitle": "준비됐어요",
+    "readyBody": "입력창 옆 마이크 단추를 누르고 말해 보세요.",
+    "unsupported": "이 컴퓨터에는 아직 받아쓰기 엔진을 설치할 수 없어요. 애플 칩 맥과 Windows에서 돼요.",
+    "stepPrepare": "준비하는 중",
+    "stepDownload": "받아쓰기 모델을 내려받는 중",
+    "stepStart": "켜는 중",
+    "keepsGoing": "설치는 뒤에서 계속돼요. 다음으로 넘어가도 괜찮아요.",
+    "aboutCohere": "이 맥의 애플 칩으로 돌아가요. 빠르고 소음 속에서도 잘 알아들어요. 약 {{size}} 내려받아요.",
+    "aboutWhisper": "그래픽카드 없이 CPU로 돌아가요. 약 {{size}} 내려받아요.",
+    "private": "목소리는 이 컴퓨터 밖으로 나가지 않아요.",
+    "install": "이 컴퓨터에 설치",
+    "retry": "다시 시도",
+    "details": "자세히",
+    "error": {
+      "disk": "디스크 공간이 모자라요. 약 {{gb}}GB를 비운 뒤 다시 시도해 주세요.",
+      "no-homebrew": "Python을 설치하려면 Homebrew가 필요해요. brew.sh에서 Homebrew를 설치한 뒤 다시 시도하거나, 대화에서 Claude에게 \"받아쓰기 설치해 줘\"라고 맡겨 주세요.",
+      "download": "내려받지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.",
+      "port": "다른 프로그램이 받아쓰기 엔진 자리를 쓰고 있어요. 대화에서 Claude에게 살펴봐 달라고 해 주세요.",
+      "start": "설치는 됐지만 엔진이 켜지지 않았어요. 다시 시도해 보세요.",
+      "platform": "이 컴퓨터에서는 이 엔진을 쓸 수 없어요.",
+      "unknown": "설치하지 못했어요. 다시 시도하거나, 대화에서 Claude에게 \"받아쓰기 설치해 줘\"라고 맡겨 주세요."
+    },
+    "voiceOff": "받아쓰기 엔진은 준비돼 있어요. 위의 음성 활성화를 켜면 마이크 단추가 나와요."
+  },
+  "memory": {
+    "label": "대화끼리 기억 나누기",
+    "description": "Claude · Gemini · Codex가 프로젝트마다 같은 기억을 보고, 쓸모없는 기억은 매일 정돈해요. 끄면 새 대화에 기억을 싣지 않아요(지우지는 않아요). 각 AI의 자체 기억은 나루 대화에서 늘 꺼져 있어요."
   }
 }

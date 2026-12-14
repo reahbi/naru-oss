@@ -96,3 +96,60 @@ test('a relayed notification reaches android devices only, and a second finished
     }
   });
 });
+
+// naru (cross-model-subagents): a hidden child's news is its parent's; a turn that handed work off is not done yet.
+test('sub-agent notifications open the parent, a child\'s own approval is dropped, and a turn waiting on a report stays quiet', async () => {
+  await withIsolatedDatabase(async () => {
+    const { userDb, notificationPreferencesDb, subagentRunsDb } = await import('@/modules/database/index.js');
+    const { registerDesktopNotificationClient, unregisterDesktopNotificationClient } = await import('../services/desktop-notification-clients.service.js');
+    const { notifyUserIfEnabled, notifyRunStopped, createNotificationEvent } = await import('../services/notification-orchestrator.service.js');
+
+    const user = userDb.createUser('owner2', 'hash');
+    const userId = Number(user.id);
+    notificationPreferencesDb.updatePreferences(userId, {
+      channels: { inApp: false, webPush: false, desktop: true, sound: false },
+      events: { actionRequired: true, stop: true, error: true, review: true, resumeFailed: true },
+    });
+    sessionsDb.createAppSession('parent-1', 'claude', '/workspace/demo', 'Plan review');
+    sessionsDb.createAppSession('child-1', 'gemini', '/workspace/demo', 'security check', false, 'parent-1');
+    subagentRunsDb.create({
+      id: 'xa_000000000001', parentSessionId: 'parent-1', childSessionId: 'child-1', userId, parentOptions: {},
+      provider: 'gemini', model: null, role: 'security check', prompt: 'look', wakeParent: true,
+    });
+    const messages: unknown[] = [];
+    const desktop = { OPEN: 1, readyState: 1, send: (text: string) => messages.push(JSON.parse(text)), close: () => {} };
+    registerDesktopNotificationClient({ userId, deviceId: 'desk-2', platform: 'darwin', ws: desktop as never });
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+    type Sent = { body?: string; data?: { sessionId?: string; code?: string } };
+    const sent = () => messages.map((message) => ((message as { payload?: Sent }).payload ?? message) as Sent);
+
+    try {
+      // The child's runtime asks for approval: dropped (the watch sends it as the parent's).
+      notifyUserIfEnabled({ userId, event: createNotificationEvent({ provider: 'gemini', sessionId: 'child-1', kind: 'action_required', code: 'permission.required', meta: { toolName: 'Bash' } } as never) } as never);
+      // The parent's turn that handed the work off ends: held back until the report comes.
+      notifyRunStopped({ userId, provider: 'claude', sessionId: 'parent-1', stopReason: 'completed' });
+      await flush();
+      assert.equal(sent().length, 0);
+
+      notifyUserIfEnabled({ userId, event: createNotificationEvent({
+        provider: 'claude', sessionId: 'parent-1', kind: 'action_required', code: 'subagent.approval',
+        meta: { subagentProvider: 'gemini', subagentRole: 'security check', detail: 'Bash' }, dedupeKey: 'subagent:approval:x',
+      } as never) } as never);
+      await flush();
+      assert.equal(sent().length, 1);
+      assert.equal(sent()[0].data?.sessionId, 'parent-1');
+      assert.equal(sent()[0].data?.code, 'subagent.approval');
+      assert.match(String(sent()[0].body), /Gemini · security check/);
+      assert.match(String(sent()[0].body), /Bash/);
+
+      // The report came back: the wake turn's end is the one "done".
+      subagentRunsDb.finish('xa_000000000001', { status: 'completed', resultText: 'ok' });
+      notifyRunStopped({ userId, provider: 'claude', sessionId: 'parent-1', stopReason: 'completed' });
+      await flush();
+      assert.equal(sent().length, 2);
+      assert.equal(sent()[1].data?.code, 'run.stopped');
+    } finally {
+      unregisterDesktopNotificationClient(desktop as never);
+    }
+  });
+});

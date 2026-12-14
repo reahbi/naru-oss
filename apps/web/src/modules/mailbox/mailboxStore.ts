@@ -58,8 +58,18 @@ export function useMailboxLive(): void {
   }), [subscribeServer]);
   useEffect(() => {
     void refreshMailbox();
-    const timer = window.setInterval(() => void refreshMailbox(), 60_000);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void refreshMailbox();
+    }, 60_000);
+    const onVisible = () => {
+      if (typeof document === 'undefined' || !document.hidden) void refreshMailbox();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 }
 

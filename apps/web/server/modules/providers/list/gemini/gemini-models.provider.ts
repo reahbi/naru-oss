@@ -81,8 +81,10 @@ export function groupAgyModelOptions(options: ProviderModelOption[]): ProviderMo
     grouped.push({
       value: key,
       label: group.label,
+      // naru (2026-12-11): no `default`. Sent without an effort, agy runs "the
+      // server's default for that model, otherwise medium" (agy CHANGELOG) — a
+      // level naru cannot read, so it is not guessed here.
       effort: {
-        default: values.includes('high') ? 'high' : values[values.length - 1],
         values: values.map((value) => ({ value })),
       },
     });

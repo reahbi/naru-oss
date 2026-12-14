@@ -3,6 +3,7 @@ import { ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight
 import { useTranslation } from 'react-i18next';
 
 import { useThemeWords } from '@/shared/context/UiStyleContext';
+import { safeHttpUrl } from '@/shared/safeUrl';
 import { Button } from '@/shared/ui';
 import { cn } from '@/shared/utils';
 import ComputerChip from '@/modules/hub/ComputerChip';
@@ -380,7 +381,8 @@ function groupTurns(turns: FlowTurn[], topics: Array<{ name: string; fromTurn: n
 /** One turn on the session's timeline: time, a dot on the line, what it did. */
 function TurnRow({ turn, onOpen, highlighted = false }: { turn: FlowTurn; onOpen: () => void; highlighted?: boolean }) {
   const { t } = useTranslation();
-  const links = turn.links ?? [];
+  // Only web addresses become links (security-hardening B6).
+  const links = (turn.links ?? []).map(safeHttpUrl).filter((link): link is string => Boolean(link));
   const asks = turn.waiting === 'confirm' || turn.waiting === 'question' || turn.waiting === 'approval';
   return (
     <div className={cn('relative rounded-md transition-colors', highlighted && 'bg-primary/10 ring-1 ring-primary/40')} data-naru="flow-turn-row" data-turn-index={turn.index} data-highlighted={highlighted || undefined}>

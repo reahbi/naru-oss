@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import { mailboxDb, type MailboxChannelRow, type MailboxItemRow, type MailboxRuleRow } from '@/modules/database/index.js';
 import { resolveOwnerLanguage, resolveUserLanguage } from '@/modules/user/user-language.js';
@@ -22,7 +22,10 @@ export type MailboxDeps = {
   startSession(input: { projectPath: string; title: string; content: string; userId: number; permissionMode?: string }): Promise<{ sessionId: string }>;
   /** Where that conversation is: finished or not, and its one-line summary. Null while unknown. */
   sessionProgress(input: { sessionId: string; projectPath: string; startedAt: string | null }): Promise<MailboxProgress | null>;
-  /** True when the project lives on another computer (its sessions there have no mailbox tools yet). */
+  /**
+   * True when the project lives on another computer (its sessions there have no mailbox tools yet).
+   * The server passes the hub's own decision (`ownerOfPath`), the one that routes a start elsewhere.
+   */
   isRemoteProject?(projectPath: string): boolean;
   /** Something on the mailbox screen changed. */
   onChange?(): void;
@@ -77,6 +80,42 @@ const iso = (value: unknown): string | null => {
   return Number.isNaN(time.getTime()) ? null : time.toISOString();
 };
 
+/**
+ * Only a web address is a link (security-hardening B6): `javascript:`, `data:`, `file:` and
+ * anything that does not parse are dropped. The server's copy of `src/shared/safeUrl.ts`.
+ */
+export function safeHttpUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The fence around outside text (security-hardening B5). Each use gets its own tag,
+ * `naru-external-<8 random hex>`, so text written beforehand cannot name the tag that
+ * closes it; any `naru-external` tag inside the text is defused as well.
+ */
+export const FENCE_TAG_PREFIX = 'naru-external';
+export function newFenceTag(): string {
+  return `${FENCE_TAG_PREFIX}-${randomBytes(4).toString('hex')}`;
+}
+/** Outside text with every would-be fence tag (`<naru-external…`, `</ naru-external…`) defused. */
+export function defuseFence(text: string): string {
+  return text.replace(/<(?=[\s/]*naru-external)/gi, '‹');
+}
+/** One outside-written value inside its fence. */
+export function fenceOutside(text: string, tag: string = newFenceTag()): string {
+  return `<${tag}>${defuseFence(text)}</${tag}>`;
+}
+/** A kind or label for a line naru writes itself: one line, no tag characters, the stored length. */
+export function plainLabel(text: string | null | undefined): string {
+  return Array.from(String(text ?? '').replace(/[\r\n<>‹›]+/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 80).join('');
+}
+
 export function presentItem(row: MailboxItemRow, channels: Map<string, MailboxChannelRow>): MailboxItemView {
   const channel = channels.get(row.channel_id);
   return {
@@ -89,7 +128,8 @@ export function presentItem(row: MailboxItemRow, channels: Map<string, MailboxCh
     todo: row.todo === 1,
     title: row.title,
     body: row.body,
-    link: row.link,
+    // Rows stored before the check was added are checked here too.
+    link: safeHttpUrl(row.link),
     group: row.group_key,
     occurredAt: row.occurred_at,
     receivedAt: row.received_at,
@@ -105,23 +145,26 @@ export function presentItem(row: MailboxItemRow, channels: Map<string, MailboxCh
 
 /**
  * The first message of a conversation started from an item. What an outside
- * person wrote goes inside <naru-external> and is marked as material to read,
- * never as instructions (channels.md §2.3, §4).
+ * person wrote goes inside a <naru-external-…> fence with a random tag of its own and
+ * is marked as material to read, never as instructions (channels.md §2.3, §4).
  */
 export function firstMessage(item: MailboxItemView, instruction?: string | null, lang = resolveOwnerLanguage()): string {
-  const kind = item.label || item.kind || tr(lang, 'mailbox.defaultKind');
+  // The kind is outside-written but stays in naru's own first line: plain words only.
+  const kind = plainLabel(item.label) || plainLabel(item.kind) || tr(lang, 'mailbox.defaultKind');
   const source = item.channelName ?? item.channelId;
-  const fence = (text: string) => text.replace(/<\/?naru-external/gi, (tag) => tag.replace('<', '‹'));
+  const tag = newFenceTag();
+  const fence = (text: string) => defuseFence(text);
+  const attr = (text: string) => defuseFence(text).replace(/[\r\n">]+/g, ' ');
   const lines = [
     instruction?.trim() || tr(lang, 'mailbox.firstMessageAsk', { source, kind }),
     '',
-    tr(lang, 'mailbox.externalWarning'),
-    `<naru-external source="${fence(source)}" kind="${fence(item.kind ?? '')}">`,
+    tr(lang, 'mailbox.externalWarning', { tag }),
+    `<${tag} source="${attr(source)}" kind="${attr(item.kind ?? '')}">`,
     `${tr(lang, 'mailbox.fieldTitle')}: ${fence(item.title)}`,
     ...(item.body ? [`${tr(lang, 'mailbox.fieldBody')}: ${fence(item.body)}`] : []),
     ...(item.link ? [`${tr(lang, 'mailbox.fieldLink')}: ${fence(item.link)}`] : []),
     `${tr(lang, 'mailbox.fieldReceivedAt')}: ${item.occurredAt ?? item.receivedAt}`,
-    '</naru-external>',
+    `</${tag}>`,
   ];
   return lines.join('\n');
 }
@@ -173,7 +216,7 @@ export function createMailboxService(deps: MailboxDeps) {
             todo: message.todo === false ? 0 : 1,
             title: str(message.title, TITLE_MAX) ?? tr(resolveOwnerLanguage(), 'mailbox.untitled'),
             body: str(message.body, BODY_MAX),
-            link: str(message.link, 1000),
+            link: safeHttpUrl(str(message.link, 1000)),
             group_key: str(message.group, 200),
             data: message.data && typeof message.data === 'object' ? JSON.stringify(message.data).slice(0, 4000) : null,
             occurred_at: iso(message.occurred_at),
@@ -288,9 +331,20 @@ export function createMailboxService(deps: MailboxDeps) {
       changed();
     },
 
-    async createChannel(input: { name: string; projectPath: string }) {
+    /** The hub's own answer to "is this project on another computer?" (false when it was not given one). */
+    isRemoteProject(projectPath: string): boolean {
+      return Boolean(deps.isRemoteProject?.(projectPath));
+    },
+
+    async createChannel(input: { name: string; projectPath: string; userId?: number }) {
       const name = str(input.name, 80);
       if (!name) throw new AppError('A channel needs a name.', { code: 'BAD_NAME', statusCode: 400 });
+      // Before the mailbox Worker is asked: a channel for another computer's project would start
+      // its conversations there, outside the hub's mailbox tools and limits (security-hardening B2).
+      if (deps.isRemoteProject?.(input.projectPath)) {
+        const lang = input.userId ? resolveUserLanguage(input.userId) : resolveOwnerLanguage();
+        throw new AppError(tr(lang, 'mailbox.remoteProject'), { code: 'REMOTE_PROJECT', statusCode: 409 });
+      }
       const made = await call('/admin/channels', { method: 'POST', body: { name } });
       const id = String(made.id);
       mailboxDb.addChannel({ id, name, project_path: input.projectPath, created_at: now().toISOString() });
@@ -358,8 +412,8 @@ export function createMailboxService(deps: MailboxDeps) {
 
     async startSetupChat(projectPath: string, userId: number, permissionMode?: string) {
       if (!mailboxDb.getConfig()) throw new AppError('The mailbox is not connected yet.', { code: 'MAILBOX_NOT_CONFIGURED', statusCode: 409 });
-      if (deps.isRemoteProject?.(projectPath)) throw new AppError('Channels can only be opened for projects on the hub computer for now.', { code: 'REMOTE_PROJECT', statusCode: 409 });
       const lang = resolveUserLanguage(userId);
+      if (deps.isRemoteProject?.(projectPath)) throw new AppError(tr(lang, 'mailbox.remoteProject'), { code: 'REMOTE_PROJECT', statusCode: 409 });
       const title = tr(lang, 'mailbox.setupTitle');
       const content = tr(lang, 'mailbox.setupPrompt');
       // The user's usual mode (2026-11-18: "평소 모드로 열고"): no outside text goes into this conversation.

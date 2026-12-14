@@ -2,7 +2,12 @@
  * naru (docs/specs/theming.md §4.3, §6.3 — P2): picture generation the server calls
  * itself (the key never enters a conversation).
  *
- * The path measured on 2026-11-30: Vertex AI `gemini-3.1-flash-image` through the
+ * Which service (docs/specs/theme-pictures.md §3-1, 2026-12-10): Antigravity (`agy`, the
+ * user's own Antigravity sign-in; theme.generate.agy.ts) first, then Vertex below; with
+ * neither, the board's AI draws (`theme_asset draw`) and treats the photo. Fixed with
+ * `NARU_THEME_IMAGE_SERVICE=agy|vertex|off`.
+ *
+ * The Vertex path measured on 2026-11-30: Vertex AI `gemini-3.1-flash-image` through the
  * global endpoint of v1beta1 (v1 and the regional endpoints answer 404 for this
  * model), authorised with the user's own `gcloud` login. The access token comes
  * from `gcloud auth print-access-token` and is never logged or returned.
@@ -16,9 +21,21 @@ import { execFile } from 'node:child_process';
 
 import sharp from 'sharp';
 
+import { agyPictureStatus, generateWithAgy } from './theme.generate.agy.js';
+import type { AgyPictureRequest } from './theme.generate.agy.js';
+
 export type ExecLike = (command: string, args: string[]) => Promise<{ stdout: string }>;
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
-export type GenerateDeps = { exec?: ExecLike; fetchImpl?: FetchLike; env?: NodeJS.ProcessEnv; now?: () => number; sleep?: (ms: number) => Promise<void> };
+export type GenerateDeps = {
+  exec?: ExecLike;
+  fetchImpl?: FetchLike;
+  env?: NodeJS.ProcessEnv;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  /** Antigravity: whether it can make pictures here, and one picture (tests replace both). */
+  agyStatus?: () => Promise<{ ok: boolean; why?: string }>;
+  agyGenerate?: (request: AgyPictureRequest) => Promise<Buffer>;
+};
 
 export const DEFAULT_IMAGE_MODEL = 'gemini-3.1-flash-image';
 export const ASPECT_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'] as const;
@@ -79,19 +96,28 @@ const sizeOf = (env: NodeJS.ProcessEnv, request: { sheet?: boolean; purpose?: Pu
 
 // The service answers 429 when several pictures are asked at once (measured: two of four
 // parallel calls refused, free again ~15 s later). Two at a time, and a refused one waits and tries again.
+// Antigravity: its own agy process per picture; the image tool takes ~10 s but each run spends a
+// minute or more on its helper (measured 2026-12-10: ~1 picture a minute at two at a time, and the
+// image service answered "server capacity" to two at once now and then), so two at a time;
+// `NARU_THEME_AGY_AT_ONCE` (1–6) changes it.
 const MAX_AT_ONCE = 2;
-let running = 0;
-const waiting: (() => void)[] = [];
-async function slot<T>(run: () => Promise<T>): Promise<T> {
-  if (running >= MAX_AT_ONCE) await new Promise<void>((resolve) => waiting.push(resolve));
-  running += 1;
-  try {
-    return await run();
-  } finally {
-    running -= 1;
-    waiting.shift()?.();
-  }
+const AGY_AT_ONCE = Math.min(6, Math.max(1, Number(process.env.NARU_THEME_AGY_AT_ONCE) || 2));
+function queue(limit = MAX_AT_ONCE) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(run: () => Promise<T>): Promise<T> => {
+    if (running >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
+    running += 1;
+    try {
+      return await run();
+    } finally {
+      running -= 1;
+      waiting.shift()?.();
+    }
+  };
 }
+const slot = queue();
+const agySlot = queue(AGY_AT_ONCE);
 const RETRY_WAITS = [12_000, 25_000, 45_000];
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -110,11 +136,14 @@ const defaultExec: ExecLike = (command, args) => new Promise((resolve, reject) =
 type Credentials = { token: string; project: string; at: number };
 let credentials: Credentials | null = null;
 let status: { at: number; value: GenerationStatus } | null = null;
+/** Antigravity failed twice in a row on one picture: rest it until then, so each picture does not pay two failed runs first. */
+let agyRestUntil = 0;
 
 /** Forgets the cached token and status (tests, or after the user logs in again). */
 export function resetGenerationCache(): void {
   credentials = null;
   status = null;
+  agyRestUntil = 0;
 }
 
 const modelOf = (env: NodeJS.ProcessEnv) => (env.NARU_THEME_IMAGE_MODEL || DEFAULT_IMAGE_MODEL).trim();
@@ -155,19 +184,59 @@ async function getCredentials(deps: GenerateDeps): Promise<Credentials> {
   return credentials;
 }
 
-export type GenerationStatus = { available: boolean; service: 'vertex' | null; model: string; why?: string };
+export type ImageService = 'agy' | 'vertex';
+export type GenerationStatus = { available: boolean; service: ImageService | null; model: string; label?: string; why?: string };
 
-/** Whether this computer can generate pictures (cached for five minutes). Does not call the service. */
+const SERVICE_LABEL: Record<ImageService, string> = { agy: 'Antigravity', vertex: 'Google Vertex' };
+const AGY_MODEL = 'antigravity';
+
+/** `NARU_THEME_IMAGE_SERVICE`: a fixed service, 'off', or null for "first one that works". */
+function fixedService(env: NodeJS.ProcessEnv): ImageService | 'off' | null {
+  const value = (env.NARU_THEME_IMAGE_SERVICE ?? '').trim().toLowerCase();
+  return value === 'agy' || value === 'vertex' || value === 'off' ? value : null;
+}
+
+async function vertexStatus(deps: GenerateDeps, model: string): Promise<GenerationStatus> {
+  try {
+    await getCredentials(deps);
+    return { available: true, service: 'vertex', model, label: SERVICE_LABEL.vertex };
+  } catch (error) {
+    return { available: false, service: null, model, why: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function agyStatusOf(deps: GenerateDeps): Promise<GenerationStatus> {
+  if ((deps.now ?? Date.now)() < agyRestUntil) return { available: false, service: null, model: AGY_MODEL, why: 'Antigravity did not return pictures just now; resting for a few minutes' };
+  const state = await (deps.agyStatus ?? (() => agyPictureStatus()))().catch(() => ({ ok: false, why: 'could not check Antigravity' }));
+  return state.ok
+    ? { available: true, service: 'agy', model: AGY_MODEL, label: SERVICE_LABEL.agy }
+    : { available: false, service: null, model: AGY_MODEL, why: state.why };
+}
+
+/**
+ * Whether this computer can generate pictures, and with what (cached for five minutes).
+ * Antigravity first, then Vertex. Does not call either service.
+ */
 export async function generationStatus(deps: GenerateDeps = {}): Promise<GenerationStatus> {
   const now = (deps.now ?? Date.now)();
   if (status && now - status.at < STATUS_TTL) return status.value;
-  const model = modelOf(deps.env ?? process.env);
+  const env = deps.env ?? process.env;
+  const model = modelOf(env);
+  const fixed = fixedService(env);
   let value: GenerationStatus;
-  try {
-    await getCredentials(deps);
-    value = { available: true, service: 'vertex', model };
-  } catch (error) {
-    value = { available: false, service: null, model, why: error instanceof Error ? error.message : String(error) };
+  if (fixed === 'off') {
+    value = { available: false, service: null, model, why: 'picture generation is turned off on this computer (NARU_THEME_IMAGE_SERVICE=off)' };
+  } else if (fixed === 'vertex') {
+    value = await vertexStatus(deps, model);
+  } else if (fixed === 'agy') {
+    value = await agyStatusOf(deps);
+  } else {
+    const agy = await agyStatusOf(deps);
+    if (agy.available) value = agy;
+    else {
+      const vertex = await vertexStatus(deps, model);
+      value = vertex.available ? vertex : { available: false, service: null, model, why: `${agy.why ?? 'no Antigravity'}; ${vertex.why ?? 'no Vertex'}` };
+    }
   }
   status = { at: now, value };
   return value;
@@ -182,7 +251,7 @@ export function buildPrompt(prompt: string, sheet = false, purpose?: Purpose): s
 }
 
 export type GenerateRequest = { prompt: string; aspectRatio?: AspectRatio; references?: Buffer[]; sheet?: boolean; purpose?: Purpose };
-export type Generated = { image: Buffer; service: 'vertex'; model: string; prompt: string; date: string };
+export type Generated = { image: Buffer; service: ImageService; model: string; label: string; prompt: string; date: string };
 
 /**
  * One picture from the service (PNG, re-encoded without metadata). `references` are
@@ -198,6 +267,51 @@ export async function generate(request: GenerateRequest, deps: GenerateDeps = {}
   }
   const references = request.references ?? [];
   if (references.length > 3) throw new Error('at most three reference pictures');
+  const chosen = await generationStatus(deps);
+  if (!chosen.available) throw new Error(`picture generation is not set up on this computer (${chosen.why ?? 'no service'})`);
+  if (chosen.service === 'agy') {
+    try {
+      return await generateAgy(request, text, references, deps);
+    } catch (error) {
+      // Antigravity failed twice: Vertex, when this computer has it and nothing fixed the service.
+      if (fixedService(deps.env ?? process.env) === 'agy' || !(await vertexStatus(deps, modelOf(deps.env ?? process.env))).available) throw error;
+    }
+  }
+  return generateVertex(request, text, references, deps);
+}
+
+/** Antigravity: one run, and one more when it brought nothing back. */
+async function generateAgy(request: GenerateRequest, text: string, references: Buffer[], deps: GenerateDeps): Promise<Generated> {
+  const prompt = buildPrompt(text, request.sheet, request.purpose);
+  const refs = await Promise.all(references.map((reference) => sharp(reference, { limitInputPixels: 60_000_000 }).rotate().resize(1536, 1536, { fit: 'inside', withoutEnlargement: true }).png().toBuffer()));
+  const run = deps.agyGenerate ?? ((agyRequest: AgyPictureRequest) => generateWithAgy(agyRequest));
+  const agyRequest: AgyPictureRequest = { prompt, aspectRatio: request.aspectRatio ?? null, references: refs };
+  // A busy image service ("server capacity", measured 2026-12-10) passes: wait and try again, up to three
+  // runs, without resting Antigravity. Anything else gets one more run, then Antigravity rests a while.
+  const passing = (error: unknown) => /capacity|overload|unavailable|temporar|try again|rate limit|quota|429|503/i.test(error instanceof Error ? error.message : String(error));
+  const sleep = deps.sleep ?? defaultSleep;
+  let image: Buffer | null = null;
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3 && !image; attempt++) {
+    try {
+      image = await agySlot(() => run(agyRequest));
+    } catch (error) {
+      lastError = error;
+      if (attempt === 1 && !passing(error)) break;
+      if (attempt < 2 && passing(error)) await sleep(15_000 * (attempt + 1));
+    }
+  }
+  if (!image) {
+    if (!passing(lastError)) {
+      agyRestUntil = (deps.now ?? Date.now)() + STATUS_TTL;
+      status = null;
+    }
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
+  }
+  return { image, service: 'agy', model: AGY_MODEL, label: SERVICE_LABEL.agy, prompt, date: new Date((deps.now ?? Date.now)()).toISOString() };
+}
+
+async function generateVertex(request: GenerateRequest, text: string, references: Buffer[], deps: GenerateDeps): Promise<Generated> {
   const env = deps.env ?? process.env;
   const model = modelOf(env);
   if (!/^[a-z0-9][a-z0-9.-]{0,80}$/i.test(model)) throw new Error('NARU_THEME_IMAGE_MODEL is not a model name');
@@ -260,7 +374,7 @@ export async function generate(request: GenerateRequest, deps: GenerateDeps = {}
   } catch {
     throw new Error('the picture service returned something that is not a picture');
   }
-  return { image, service: 'vertex', model, prompt, date: new Date((deps.now ?? Date.now)()).toISOString() };
+  return { image, service: 'vertex', model, label: SERVICE_LABEL.vertex, prompt, date: new Date((deps.now ?? Date.now)()).toISOString() };
 }
 
 /**

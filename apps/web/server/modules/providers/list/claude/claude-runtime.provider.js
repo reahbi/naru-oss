@@ -53,7 +53,16 @@ import { createSideViewHooks } from '@/modules/side-view/index.js';
 import { isNaruLoopWakeup, loopWakeupFromHook, NARU_DISALLOWED_TOOLS } from '@/modules/scheduled-messages/scheduled-messages.tool.js';
 import { tasksHoldQueuedTurn } from '@/modules/scheduled-messages/services/queued-turn-wait.js';
 import { createPeerNoteHooks, rememberPeerIdentity } from '@/modules/peer-notes/index.js';
+import {
+  buildWarmFingerprint,
+  claudeWarmHold,
+  claudeWarmHoldTtlMs,
+  isClaudeWarmHoldEnabled,
+  isWarmHoldEligible
+} from '@/shared/claude-warm-hold.js';
 import { buildNaruKit } from '@/modules/naru-kit/naru-kit.tools.js';
+import { memoryChangesHook } from '@/modules/memory/memory.hooks.js';
+import { sessionHandoffHook } from '@/modules/providers/services/session-handoff.service.js';
 import { startVoiceTurn, voiceReply } from '@/modules/voice-reply/index.js';
 import { sessionsDb } from '@/modules/database/index.js';
 import {
@@ -289,6 +298,10 @@ export function buildClaudeSdkEnv(hostEnv = process.env) {
     CLAUDE_CODE_ARTIFACT: '1',
     ...hostEnv,
     CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: String(BG_WAIT_CEILING_MS),
+    // naru (docs/specs/memory.md §4.2): naru conversations use naru's project memory, which
+    // Gemini and Codex share. Claude's own (~/.claude/projects/…/memory) stays off here even
+    // when the naru memory switch is off, so the two never drift apart unseen.
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
   };
 }
 
@@ -512,6 +525,7 @@ function addSession(sessionId, queryInstance, writer = null, releaseInput = null
  */
 function releaseHeldSession(sessionId) {
   const held = getSession(sessionId);
+  claudeWarmHold.forgetSession(sessionId);
   if (!held) {
     return;
   }
@@ -1229,8 +1243,21 @@ function createHeldPromptStream(messages) {
   return { stream, release, push };
 }
 
+let claudeMcpConfigCache = null;
+
+async function readClaudeMcpStamp() {
+  try {
+    const stat = await fs.stat(path.join(os.homedir(), '.claude.json'));
+    return `${stat.mtimeMs}:${stat.size}`;
+  } catch {
+    return 'none';
+  }
+}
+
 /**
- * Loads MCP server configurations from ~/.claude.json
+ * Loads MCP server configurations from ~/.claude.json with (path, mtimeMs, size)
+ * caching. Only the small `mcpServers` tables are retained in memory so large
+ * ~/.claude.json files are neither re-parsed every turn nor kept alive on the heap.
  * @param {string} cwd - Current working directory for project-specific configs
  * @returns {Object|null} MCP servers object or null if none found
  */
@@ -1238,44 +1265,57 @@ async function loadMcpConfig(cwd) {
   try {
     const claudeConfigPath = path.join(os.homedir(), '.claude.json');
 
-    // Check if config file exists
+    let stat;
     try {
-      await fs.access(claudeConfigPath);
-    } catch (error) {
-      // File doesn't exist, return null
-      // No config file
+      stat = await fs.stat(claudeConfigPath);
+    } catch {
+      claudeMcpConfigCache = null;
       return null;
     }
 
-    // Read and parse config file
-    let claudeConfig;
-    try {
-      const configContent = await fs.readFile(claudeConfigPath, 'utf8');
-      claudeConfig = JSON.parse(configContent);
-    } catch (error) {
-      console.error('Failed to parse ~/.claude.json:', error.message);
-      return null;
+    if (
+      !claudeMcpConfigCache
+      || claudeMcpConfigCache.path !== claudeConfigPath
+      || claudeMcpConfigCache.mtimeMs !== stat.mtimeMs
+      || claudeMcpConfigCache.size !== stat.size
+    ) {
+      let claudeConfig;
+      try {
+        const configContent = await fs.readFile(claudeConfigPath, 'utf8');
+        claudeConfig = JSON.parse(configContent);
+      } catch (error) {
+        console.error('Failed to parse ~/.claude.json:', error.message);
+        return null;
+      }
+
+      const globalServers = claudeConfig?.mcpServers && typeof claudeConfig.mcpServers === 'object'
+        ? { ...claudeConfig.mcpServers }
+        : {};
+      const projectServers = new Map();
+      if (claudeConfig?.claudeProjects && typeof claudeConfig.claudeProjects === 'object') {
+        for (const [projectPath, projectConfig] of Object.entries(claudeConfig.claudeProjects)) {
+          if (projectConfig && projectConfig.mcpServers && typeof projectConfig.mcpServers === 'object') {
+            projectServers.set(projectPath, { ...projectConfig.mcpServers });
+          }
+        }
+      }
+      claudeMcpConfigCache = {
+        path: claudeConfigPath,
+        mtimeMs: stat.mtimeMs,
+        size: stat.size,
+        globalServers,
+        projectServers,
+      };
     }
 
-    // Extract MCP servers (merge global and project-specific)
-    let mcpServers = {};
-
-    // Add global MCP servers
-    if (claudeConfig.mcpServers && typeof claudeConfig.mcpServers === 'object') {
-      mcpServers = { ...claudeConfig.mcpServers };
-      // Global MCP servers loaded
-    }
-
-    // Add/override with project-specific MCP servers
-    if (claudeConfig.claudeProjects && cwd) {
-      const projectConfig = claudeConfig.claudeProjects[cwd];
-      if (projectConfig && projectConfig.mcpServers && typeof projectConfig.mcpServers === 'object') {
-        mcpServers = { ...mcpServers, ...projectConfig.mcpServers };
-        // Project MCP servers merged
+    let mcpServers = { ...claudeMcpConfigCache.globalServers };
+    if (cwd) {
+      const scoped = claudeMcpConfigCache.projectServers.get(cwd);
+      if (scoped) {
+        mcpServers = { ...mcpServers, ...scoped };
       }
     }
 
-    // Return null if no servers found
     if (Object.keys(mcpServers).length === 0) {
       return null;
     }
@@ -1334,6 +1374,15 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
   // True while the process is being held open for background work, so a later
   // `result` can be recognised as that work reporting back.
   let heldForBackgroundWork = false;
+  // Once a process has held open for background work (agents/workflows/monitors),
+  // release it cleanly once that work settles rather than keeping it in idle warm hold.
+  let hadBackgroundWork = false;
+  // naru (perf-lightweight stage 3): telemetry + warm-hold bookkeeping for this process.
+  let currentTurnStartedAt = Date.now();
+  let currentTurnWasWarm = false;
+  let currentTurnFirstTokenRecorded = false;
+  let warmTurnsServed = 1;
+  let warmFingerprint = null;
   // Set once a turn publishes a budget read from an assistant message, so the
   // turn-ending `result` is only mined for usage when nothing better arrived.
   let assistantBudgetSent = false;
@@ -1385,15 +1434,31 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
   // to the client like its first one: a fresh terminal `complete` at its
   // `result`, a spoken answer when it was a voice turn, and a live steer
   // marker so a task stopping mid-turn does not close stdin under it.
-  const reopenHeldTurn = ({ voice = false } = {}) => {
+  const reopenHeldTurn = ({ voice = false, command: nextCommand = '', warm = false, turnsServed = null } = {}) => {
     turnCompleteSent = false;
     voiceTurn.rearm(voice);
+    if (idleReleaseTimer) {
+      clearTimeout(idleReleaseTimer);
+      idleReleaseTimer = null;
+    }
     const owned = getSession(sessionKey());
     if (owned && owned.instance === queryInstance) {
       owned.turnCompleted = false;
-      owned.steerInFlight = true;
+      owned.steerInFlight = !warm;
     }
-    scheduleRelease();
+    if (warm) {
+      heldForBackgroundWork = false;
+      currentTurnStartedAt = Date.now();
+      currentTurnWasWarm = true;
+      currentTurnFirstTokenRecorded = false;
+      if (typeof turnsServed === 'number') {
+        warmTurnsServed = turnsServed;
+      }
+      cardTurn.onFollowUpTurn(nextCommand);
+      context?.turn?.started({ kind: 'held', prompt: nextCommand, voice });
+    } else {
+      scheduleRelease();
+    }
   };
 
   // naru (M14): steers the CLI will run as a turn of their own, and the
@@ -1427,7 +1492,9 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
   }
   // naru (M4): this turn's work card (registered projects only).
   // naru-turn T5: the skeleton reports the turn to the secretary when it handles `settled`.
-  const cardTurn = startCardTurn({ sessionId, cwd: options.cwd, command, runOptions: carriedRunOptions, reportTurns: !context?.naru?.handles('settled') });
+  // naru (cross-model-subagents): a run_agent child has no card; it is a card in its parent's agent rail.
+  const isSubagentRun = options.naruSubagent === true;
+  const cardTurn = startCardTurn({ sessionId: isSubagentRun ? null : sessionId, cwd: options.cwd, command, runOptions: carriedRunOptions, reportTurns: !context?.naru?.handles('settled') });
   // naru (voice-reply-short): the message itself decides “자세히” (full length) over the short setting.
   // naru (voice-final): the voice is made once, when the work is completely over — no background
   // task (agent · workflow · backgrounded command) still outstanding. Steers are left out on purpose:
@@ -1524,7 +1591,20 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       extraTools: voiceExtra.tools,
       extraToolNames: voiceExtra.toolNames,
       extraInstructions: voiceExtra.instructions,
+      subagent: isSubagentRun,
     });
+    if (isWarmHoldEligible(options)) {
+      warmFingerprint = buildWarmFingerprint({
+        model: options.model,
+        effort: options.effort,
+        permissionMode: options.permissionMode,
+        cwd: options.cwd || options.projectPath,
+        autoCompactAt: options.autoCompactAt,
+        toolsSettings: options.toolsSettings,
+        gateway: readKiroClaudeGatewayConfig(),
+        mcpStamp: await readClaudeMcpStamp(),
+      }, claudeWarmHold.getEpoch());
+    }
     // naru (M12, specs/handoff.md §5.4 A): `/loop`'s next run becomes a naru schedule, so it survives restarts.
     if (naruKit.hasScheduleTools) {
       const loopContext = { sessionId, userId: scheduleUserId, runOptions: carriedRunOptions };
@@ -1553,9 +1633,16 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       providerSessionId: () => capturedSessionId || null,
       userId: Number.isInteger(scheduleUserId) ? scheduleUserId : null,
     });
-    sdkOptions.hooks.PreToolUse = [...(sdkOptions.hooks.PreToolUse ?? []), ...peerNoteHooks.PreToolUse];
-    sdkOptions.hooks.PostToolUse = [...(sdkOptions.hooks.PostToolUse ?? []), ...peerNoteHooks.PostToolUse];
-    sdkOptions.hooks.UserPromptSubmit = [...(sdkOptions.hooks.UserPromptSubmit ?? []), ...peerNoteHooks.UserPromptSubmit];
+    // naru (cross-model-subagents): a run_agent child neither hands work on nor reads notes (one level only).
+    if (!isSubagentRun) {
+      sdkOptions.hooks.PreToolUse = [...(sdkOptions.hooks.PreToolUse ?? []), ...peerNoteHooks.PreToolUse];
+      sdkOptions.hooks.PostToolUse = [...(sdkOptions.hooks.PostToolUse ?? []), ...peerNoteHooks.PostToolUse];
+      sdkOptions.hooks.UserPromptSubmit = [...(sdkOptions.hooks.UserPromptSubmit ?? []), ...peerNoteHooks.UserPromptSubmit];
+      // naru (docs/specs/memory.md §4.2): memories another conversation saved or forgot since this one began.
+      sdkOptions.hooks.UserPromptSubmit.push({ hooks: [async (input) => memoryChangesHook(appSessionId(), input?.prompt ?? null)] });
+      // naru (cross-provider session handoff): context carried from another AI on the first turn.
+      sdkOptions.hooks.UserPromptSubmit.push({ hooks: [async () => sessionHandoffHook(appSessionId())] });
+    }
     // naru (M16, specs/channels.md §5): the 통로 붙이기 skill as a local plugin, on the hub only.
     if (naruKit.mailboxPluginDir) {
       sdkOptions.plugins = [...(sdkOptions.plugins ?? []), { type: 'local', path: naruKit.mailboxPluginDir }];
@@ -1633,7 +1720,9 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       }));
 
       const decision = await waitForToolApproval(requestId, {
-        timeoutMs: requiresInteraction ? 0 : undefined,
+        // naru (cross-model-subagents): a sub-agent's request is answered from its parent's card,
+        // which the user may not be looking at — ten minutes, like Gemini · Codex.
+        timeoutMs: requiresInteraction ? 0 : (isSubagentRun ? Math.max(TOOL_APPROVAL_TIMEOUT_MS, 10 * 60_000) : undefined),
         signal: context?.signal,
         metadata: {
           // Keyed by the app session id so `chat.subscribe` can look pending
@@ -1674,6 +1763,9 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
         }
         if (EXIT_PLAN_TOOLS.has(toolName)) {
           runtimePermissionMode = 'bypassPermissions';
+          // Plan-mode approval mutated runtime permission mode inside this CLI process;
+          // do not reuse it as a warm hold for subsequent turns.
+          warmFingerprint = null;
           return {
             behavior: 'allow',
             updatedInput: decision.updatedInput ?? input,
@@ -1739,7 +1831,7 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
 
       // naru (claude-tools.md §2.3): remember the name Claude Code gives this process, so a
       // reply sent to it after the process is gone still finds this conversation.
-      if (message.type === 'system' && message.subtype === 'init' && message.session_id) {
+      if (message.type === 'system' && message.subtype === 'init' && message.session_id && !isSubagentRun) {
         rememberPeerIdentity(message.session_id);
       }
 
@@ -1796,6 +1888,13 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
         }
         if (isSubagentPromptEcho(msg)) {
           continue;
+        }
+        if (
+          !currentTurnFirstTokenRecorded
+          && (msg.kind === 'stream_delta' || (msg.kind === 'text' && msg.role === 'assistant'))
+        ) {
+          currentTurnFirstTokenRecorded = true;
+          claudeWarmHold.recordFirstToken(currentTurnWasWarm, Date.now() - currentTurnStartedAt);
         }
         ws.send(msg);
       }
@@ -2060,14 +2159,47 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
         sawTaskEventThisTurn = false;
         if (holdForTurn) {
           heldForBackgroundWork = true;
+          hadBackgroundWork = true;
           scheduleRelease();
         } else {
-          // Either nothing was backgrounded, or the background work just
-          // reported in — let the CLI exit now, as it always has.
           heldForBackgroundWork = false;
-          releasePromptStream();
+          const sid = sessionKey();
+          const canWarmHold = Boolean(
+            isClaudeWarmHoldEnabled()
+            && !hadBackgroundWork
+            && !abortPending
+            && !steersPending
+            && message.is_error !== true
+            && !limitSnapshot.limitHit
+            && !supersededInstances.has(queryInstance)
+            && sid
+            && warmFingerprint
+            && isWarmHoldEligible(options),
+          );
+          if (canWarmHold) {
+            const ttlMs = claudeWarmHoldTtlMs();
+            if (idleReleaseTimer) clearTimeout(idleReleaseTimer);
+            idleReleaseTimer = setTimeout(() => {
+              idleReleaseTimer = null;
+              if (!claudeWarmHold.releaseSession(sid, 'idle_ttl')) {
+                releasePromptStream();
+              }
+            }, ttlMs);
+            idleReleaseTimer.unref?.();
+            claudeWarmHold.enterWarmHold({
+              sessionId: sid,
+              fingerprint: warmFingerprint,
+              model: options.model || '',
+              turnsServed: warmTurnsServed,
+              release: () => releasePromptStream(),
+            });
+          } else {
+            // Either nothing was backgrounded, or the background work just
+            // reported in — let the CLI exit now, as it always has.
+            releasePromptStream();
+          }
         }
-      } else if (idleReleaseTimer) {
+      } else if (idleReleaseTimer && heldForBackgroundWork) {
         // Background activity after the turn — push the countdown back out.
         scheduleRelease({ quiet: quietRelease });
       }
@@ -2076,6 +2208,9 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
     // Clean up session on completion — only while this run still owns the map
     // entry. A superseding run may have replaced it, and deleting here would
     // strand that run.
+    if (sessionKey()) {
+      claudeWarmHold.forgetSession(sessionKey());
+    }
     if (sessionKey() && getSession(sessionKey())?.instance === queryInstance) {
       removeSession(sessionKey());
     }
@@ -2116,6 +2251,9 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
 
     // Clean up session on error — only while this run still owns the map entry
     // (a superseding run may have replaced it).
+    if (sessionKey()) {
+      claudeWarmHold.forgetSession(sessionKey());
+    }
     if (sessionKey() && getSession(sessionKey())?.instance === queryInstance) {
       removeSession(sessionKey());
     }
@@ -2257,24 +2395,39 @@ async function steerClaudeSDKSession(sessionId, command, options = {}) {
  *
  * @param {string} sessionId - App session id
  * @param {string} command - User prompt
- * @param {Object} [options] - Same option shape `steerClaudeSDKSession` accepts
- * @param {boolean} [options.naruVoiceTurn] - Speak this turn's answer
+ * @param {Record<string, any>} [options] - Same option shape `steerClaudeSDKSession` / `queryClaudeSDK` accept
  * @returns {Promise<{ uuid: string } | null>} null when there is no held
  *   process with work outstanding to take the message — the caller starts an
  *   ordinary run instead
  */
 async function continueHeldClaudeSDKSession(sessionId, command, options = {}) {
+  const hasBg = backgroundWork.hasOutstanding(sessionId);
+  const hasWarm = !hasBg && claudeWarmHold.isWarmHeld(sessionId);
   const isHeld = (session) => Boolean(
     session
     && session.status === 'active'
     && session.turnCompleted
     && session.pushInput
     && session.reopenTurn
-    && backgroundWork.hasOutstanding(sessionId)
+    && (backgroundWork.hasOutstanding(sessionId) || claudeWarmHold.isWarmHeld(sessionId))
   );
   const session = getSession(sessionId);
-  if (!isHeld(session)) {
+  if ((!hasBg && !hasWarm) || !isHeld(session)) {
     return null;
+  }
+
+  let warmFingerprintNext = null;
+  if (hasWarm) {
+    warmFingerprintNext = buildWarmFingerprint({
+      model: options.model,
+      effort: options.effort,
+      permissionMode: options.permissionMode,
+      cwd: options.cwd || options.projectPath,
+      autoCompactAt: options.autoCompactAt,
+      toolsSettings: options.toolsSettings,
+      gateway: readKiroClaudeGatewayConfig(),
+      mcpStamp: await readClaudeMcpStamp(),
+    }, claudeWarmHold.getEpoch());
   }
 
   const [record] = await buildPromptMessages(command, options.images, options.files, options.cwd);
@@ -2286,6 +2439,17 @@ async function continueHeldClaudeSDKSession(sessionId, command, options = {}) {
     return null;
   }
 
+  let warmTurns = null;
+  const usingWarm = !backgroundWork.hasOutstanding(sessionId);
+  if (usingWarm) {
+    if (!warmFingerprintNext) return null;
+    const reuse = claudeWarmHold.checkWarmReuse(sessionId, warmFingerprintNext, options);
+    if (!reuse.ok) {
+      return null;
+    }
+    warmTurns = reuse.turnsServed;
+  }
+
   const uuid = crypto.randomUUID();
   const pushed = liveSession.pushInput({ ...record, uuid, origin: { kind: 'human' } });
   if (!pushed) {
@@ -2293,7 +2457,12 @@ async function continueHeldClaudeSDKSession(sessionId, command, options = {}) {
   }
   // Synchronously after the push: the CLI's reply needs at least one I/O
   // round trip, so the run is reopened before any of that turn's events.
-  liveSession.reopenTurn({ voice: options.naruVoiceTurn === true });
+  liveSession.reopenTurn({
+    voice: options.naruVoiceTurn === true,
+    command,
+    warm: usingWarm,
+    turnsServed: warmTurns,
+  });
   return { uuid };
 }
 
@@ -2393,8 +2562,9 @@ async function abortClaudeSDKSession(sessionId, options = {}) {
     // Call interrupt() on the query instance
     await session.instance.interrupt();
 
-    // Release the held stdin stream; without this the CLI stays up for the rest
-    // of the post-turn hold even though the user cancelled.
+    // Release any warm-hold tracking and the held stdin stream; without this the CLI
+    // stays up for the rest of the post-turn hold even though the user cancelled.
+    claudeWarmHold.releaseSession(sessionId, 'aborted');
     session.releaseInput?.();
 
     // Whatever steer was pending dies with the interrupted process — the
@@ -2597,6 +2767,8 @@ export const claudeRuntime = {
     listPending: getPendingApprovalsForSession,
   },
   listBackgroundWork: listClaudeSDKBackgroundWork,
+  hasWarmHold: (sessionId) => claudeWarmHold.isWarmHeld(sessionId),
+  stopAllForShutdown: () => { claudeWarmHold.invalidateAll('shutdown'); },
   stopBackgroundTask: stopClaudeSDKTask,
   stopBackgroundWork: stopClaudeSDKBackgroundWork,
 };
@@ -2618,5 +2790,6 @@ export {
   getPendingApprovalsForSession,
   reconnectSessionWriter,
   extractTokenBudget,
-  extractCumulativeTokenBudget
+  extractCumulativeTokenBudget,
+  loadMcpConfig
 };

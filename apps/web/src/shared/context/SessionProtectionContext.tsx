@@ -4,13 +4,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
 } from 'react';
 import type { ReactNode } from 'react';
 
 import {
   useSessionProtection,
 } from '@/shared/hooks/useSessionProtection';
-import type { BackgroundTaskSummary, GetSessionActivity, IsSessionProcessing, MarkSessionBackground, MarkSessionIdle, MarkSessionProcessing, SessionActivity, SessionActivityMap, SyncProcessingSessions } from '@/shared/types';
+import type { BackgroundTaskSummary, SubagentWorkSummary, GetSessionActivity, IsSessionProcessing, MarkSessionBackground, MarkSessionIdle, MarkSessionProcessing, SessionActivity, SessionActivityMap, SyncProcessingSessions } from '@/shared/types';
 import { api } from '@/shared/api';
 
 type RunningSessionApiItem = {
@@ -20,6 +21,7 @@ type RunningSessionApiItem = {
   canInterrupt?: unknown;
   background?: unknown;
   tasks?: unknown;
+  subagents?: unknown;
 };
 
 type RunningSessionsApiPayload = {
@@ -41,6 +43,24 @@ const SessionProtectionStateContext = createContext<SessionActivityMap | null>(n
 const SessionProtectionActionsContext = createContext<SessionProtectionActions | null>(null);
 const BusySessionIdsContext = createContext<ReadonlySet<string> | null>(null);
 const BackgroundSessionIdsContext = createContext<ReadonlySet<string> | null>(null);
+const SubagentWorkContext = createContext<ReadonlyMap<string, SubagentWorkSummary>>(new Map());
+
+/** The poll's sub-agent summary, kept only in the shape the sidebar reads. */
+export const parseSubagentWork = (value: unknown): SubagentWorkSummary | null => {
+  const work = value as Partial<Record<keyof SubagentWorkSummary, unknown>> | null;
+  if (!work || typeof work !== 'object' || typeof work.provider !== 'string' || typeof work.count !== 'number') {
+    return null;
+  }
+  return {
+    count: work.count,
+    provider: work.provider,
+    providers: Array.isArray(work.providers) ? work.providers.filter((item): item is string => typeof item === 'string') : [work.provider],
+    role: typeof work.role === 'string' ? work.role : '',
+    startedAt: parseStartedAt(work.startedAt) ?? Date.now(),
+    awaitingApproval: work.awaitingApproval === true,
+    stalled: work.stalled === true,
+  };
+};
 
 /**
  * The set of session ids whose activity passes `include`, with a stable
@@ -131,6 +151,9 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
     isSessionProcessing,
     getSessionActivity,
   } = useSessionProtection();
+  // naru (cross-model-subagents): held apart from the activity map, which status frames rewrite
+  // many times a second; this changes only with the poll, and keeps its identity while it says the same.
+  const [subagentWork, setSubagentWork] = useState<ReadonlyMap<string, SubagentWorkSummary>>(() => new Map());
 
   const refreshRunningSessions = useCallback(async () => {
     try {
@@ -141,6 +164,12 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
 
       const payload = (await response.json()) as RunningSessionsApiPayload;
       const sessions = Array.isArray(payload.data?.sessions) ? payload.data.sessions : [];
+      const work = new Map<string, SubagentWorkSummary>();
+      for (const session of sessions) {
+        const summary = typeof session.sessionId === 'string' ? parseSubagentWork(session.subagents) : null;
+        if (summary) work.set(session.sessionId as string, summary);
+      }
+      setSubagentWork((prev) => (JSON.stringify([...prev]) === JSON.stringify([...work]) ? prev : work));
 
       syncProcessingSessions(
         sessions
@@ -171,10 +200,22 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
 
   useEffect(() => {
     const interval = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        return;
+      }
       void refreshRunningSessions();
     }, 5000);
+    const onVisible = () => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        void refreshRunningSessions();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
 
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [refreshRunningSessions]);
 
   const actions = useMemo<SessionProtectionActions>(
@@ -204,7 +245,9 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
       <BusySessionIdsContext.Provider value={busySessionIds}>
         <BackgroundSessionIdsContext.Provider value={backgroundSessionIds}>
           <SessionProtectionStateContext.Provider value={processingSessions}>
-            {children}
+            <SubagentWorkContext.Provider value={subagentWork}>
+              {children}
+            </SubagentWorkContext.Provider>
           </SessionProtectionStateContext.Provider>
         </BackgroundSessionIdsContext.Provider>
       </BusySessionIdsContext.Provider>
@@ -252,4 +295,10 @@ export function useSessionProtectionActions(): SessionProtectionActions {
     throw new Error('useSessionProtectionActions must be used within SessionProtectionProvider');
   }
   return actions;
+}
+
+/** naru: the run_agent work still going for one conversation, from the running-sessions poll (null: none). */
+export function useSubagentWork(sessionId: string | null | undefined): SubagentWorkSummary | null {
+  const work = useContext(SubagentWorkContext);
+  return sessionId ? work.get(sessionId) ?? null : null;
 }

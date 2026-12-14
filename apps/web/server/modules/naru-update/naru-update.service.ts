@@ -58,7 +58,7 @@ export function createGit(repo: string) {
   // A clone made from an elevated (admin) shell is owned by Administrators on Windows, and the
   // server runs unelevated: git then refuses it as "dubious ownership" unless it is marked safe.
   const safe = ['-c', `safe.directory=${repo.replace(/\\/g, '/')}`];
-  const git = async (...args: string[]) => (await exec('git', [...safe, ...args], { cwd: repo, env: GIT_ENV, timeout: 60_000, maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
+  const git = async (...args: string[]) => (await exec('git', [...safe, ...args], { cwd: repo, env: GIT_ENV, timeout: 60_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true })).stdout.trim();
   const tryGit = async (...args: string[]) => {
     try {
       return await git(...args);
@@ -96,6 +96,7 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
   const stateFile = path.join(dataDir, 'naru-update.json');
   const script = path.join(repo, 'scripts', 'naru-update.mjs');
   let runningCommit: string | null = null;
+  let inFlightFetch: Promise<string | null> | null = null;
   const started = gitRepo.tryGit('rev-parse', 'HEAD').then((commit) => {
     runningCommit = commit;
   });
@@ -127,11 +128,13 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
   async function target({ fetch = false } = {}): Promise<{ target: CommitInfo | null; fetchError: string | null }> {
     let fetchError: string | null = null;
     if (fetch) {
-      try {
-        await gitRepo.git('fetch', '--quiet', 'origin');
-      } catch (error) {
-        fetchError = String((error as { stderr?: string }).stderr || (error as Error).message).trim().split(/\r?\n/).pop() || 'git fetch failed';
+      if (!inFlightFetch) {
+        inFlightFetch = gitRepo.git('fetch', '--quiet', 'origin')
+          .then(() => null)
+          .catch((error) => String((error as { stderr?: string }).stderr || (error as Error).message).trim().split(/\r?\n/).pop() || 'git fetch failed')
+          .finally(() => { inFlightFetch = null; });
       }
+      fetchError = await inFlightFetch;
     }
     return { target: await gitRepo.commitInfo(await targetRef()), fetchError };
   }

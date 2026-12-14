@@ -9,6 +9,7 @@ import {
   ComposerMenuSurface,
 } from '@/modules/chat/composer/ComposerMenuPrimitives';
 import {
+  buildAccountWindowSummaries,
   buildUsageRows,
   formatResetText,
   formatUpdatedAgo,
@@ -93,16 +94,22 @@ function SecondaryProviderRow({
   locale,
   isRefreshing,
   canSwitchProvider,
+  canHandoffProvider,
+  handoffDisabled,
   onRefresh,
   onSelectProvider,
+  onHandoffProvider,
 }: {
   item: ProviderPlanOverviewItem;
   now: number;
   locale: string | undefined;
   isRefreshing: boolean;
   canSwitchProvider?: boolean;
+  canHandoffProvider?: boolean;
+  handoffDisabled?: boolean;
   onRefresh?: (provider: OverviewProviderId) => void;
   onSelectProvider?: (provider: LLMProvider) => void;
+  onHandoffProvider?: (provider: LLMProvider) => void;
 }) {
   const { t } = useTranslation('chat');
   const [expanded, setExpanded] = useState(false);
@@ -181,6 +188,19 @@ function SecondaryProviderRow({
             {t('planUsage.switchTo', { defaultValue: 'Switch' })}
           </button>
         )}
+
+        {!canSwitchProvider && canHandoffProvider && onHandoffProvider && (
+          <button
+            type="button"
+            data-naru="usage-popover-handoff"
+            data-provider={item.provider}
+            disabled={handoffDisabled}
+            onClick={() => onHandoffProvider(item.provider)}
+            className="shrink-0 rounded-md border border-border/70 bg-background/80 px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary/35 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {t('sessionHandoff.continueButton')}
+          </button>
+        )}
       </div>
 
       {usage && lowest !== null && tone && !expanded && (
@@ -212,6 +232,9 @@ type PlanUsageChipProps = {
   onSelectProvider?: (provider: LLMProvider) => void;
   onSelectAccount?: (provider: OverviewProviderId, accountId: string) => void;
   canSwitchProvider?: boolean;
+  canHandoffProvider?: boolean;
+  handoffDisabled?: boolean;
+  onHandoffProvider?: (provider: LLMProvider) => void;
 };
 
 /**
@@ -229,6 +252,9 @@ function PlanUsageChip({
   onSelectProvider,
   onSelectAccount,
   canSwitchProvider = false,
+  canHandoffProvider = false,
+  handoffDisabled = false,
+  onHandoffProvider,
 }: PlanUsageChipProps) {
   const { t, i18n } = useTranslation('chat');
   const [isOpen, setIsOpen] = useState(false);
@@ -436,11 +462,8 @@ function PlanUsageChip({
                 </ComposerMenuHeading>
                 <div className="space-y-1 px-2 pb-1.5" data-naru="usage-chip-accounts">
                   {activeOverviewItem.accountPool.accounts.map((acc) => {
-                    const primaryWin = acc.usage?.fiveHour ?? acc.usage?.weekly ?? null;
-                    const primaryPrefix = acc.usage?.fiveHour ? '5h' : acc.usage?.weekly ? t('accountPool.weeklyShort') : null;
-                    const primaryLeft = primaryWin ? leftOf(primaryWin, now).left : null;
-                    const accTone = primaryLeft !== null ? toneFor(primaryLeft) : toneFor(100);
-                    const resetShort = primaryWin ? formatResetText(primaryWin, now, t, locale) : '';
+                    const summaries = buildAccountWindowSummaries(acc.usage, now, t, locale);
+                    const resetSummaries = summaries.filter((entry) => Boolean(entry.resetText));
                     return (
                       <button
                         key={acc.id}
@@ -450,26 +473,46 @@ function PlanUsageChip({
                           close();
                         }}
                         className={cn(
-                          'flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors',
+                          'flex w-full flex-col gap-0.5 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors',
                           acc.active
                             ? 'border-primary/40 bg-primary/10 font-semibold text-foreground'
                             : 'border-border/60 bg-muted/30 text-muted-foreground hover:border-primary/30 hover:text-foreground',
                         )}
                       >
-                        <span className="min-w-0 truncate">
-                          {acc.active ? '● ' : '○ '}
-                          {acc.alias}
-                          {acc.planLabel && (
-                            <span className="ml-1 text-[10px] font-normal text-muted-foreground">({acc.planLabel})</span>
-                          )}
-                          {acc.pendingSwitch && (
-                            <span className="ml-1 text-[10px] text-blue-600 dark:text-blue-400">({t('accountPool.pendingSwitchShort')})</span>
-                          )}
+                        <span className="flex w-full items-center justify-between gap-2">
+                          <span className="min-w-0 truncate">
+                            {acc.active ? '● ' : '○ '}
+                            {acc.alias}
+                            {acc.planLabel && (
+                              <span className="ml-1 text-[10px] font-normal text-muted-foreground">({acc.planLabel})</span>
+                            )}
+                            {acc.pendingSwitch && (
+                              <span className="ml-1 text-[10px] text-blue-600 dark:text-blue-400">({t('accountPool.pendingSwitchShort')})</span>
+                            )}
+                          </span>
+                          <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium tabular-nums">
+                            {summaries.length > 0 ? (
+                              summaries.map((entry, idx) => (
+                                <span key={entry.key} className="inline-flex items-center gap-1">
+                                  {idx > 0 && <span className="text-muted-foreground/50" aria-hidden>·</span>}
+                                  <span className="text-muted-foreground">{entry.short}</span>
+                                  <span className={entry.tone.text}>{entry.left}%</span>
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-muted-foreground">{t('accountPool.unchecked')}</span>
+                            )}
+                          </span>
                         </span>
-                        <span className={cn('shrink-0 text-[11px] tabular-nums', accTone.text)}>
-                          {primaryLeft !== null && primaryPrefix ? `${primaryPrefix} ${primaryLeft}%` : t('accountPool.unchecked')}
-                          {resetShort ? ` · ${resetShort}` : ''}
-                        </span>
+                        {resetSummaries.length > 0 && (
+                          <span className="block space-y-0.5 pl-3 text-[10px] font-normal leading-tight text-muted-foreground">
+                            {resetSummaries.map((entry) => (
+                              <span key={entry.key} className="block">
+                                {entry.short} · {entry.resetText}
+                              </span>
+                            ))}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -492,9 +535,15 @@ function PlanUsageChip({
                       locale={locale}
                       isRefreshing={refreshingProvider === 'all' || refreshingProvider === item.provider}
                       canSwitchProvider={canSwitchProvider}
+                      canHandoffProvider={canHandoffProvider}
+                      handoffDisabled={handoffDisabled}
                       onRefresh={onRefresh}
                       onSelectProvider={onSelectProvider ? (next) => {
                         onSelectProvider(next);
+                        close();
+                      } : undefined}
+                      onHandoffProvider={onHandoffProvider ? (next) => {
+                        onHandoffProvider(next);
                         close();
                       } : undefined}
                     />

@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import chokidar from 'chokidar';
 
-import { createWatcherIgnoredMatcher } from '@/modules/providers/services/sessions-watcher.service.js';
+import { createWatcherIgnoredMatcher, shouldUsePollingForWatch } from '@/modules/providers/services/sessions-watcher.service.js';
 
 test('the ignored matcher skips build output, VCS data, subagents and tool results', () => {
   const root = path.join(os.tmpdir(), 'watch-root');
@@ -15,6 +15,10 @@ test('the ignored matcher skips build output, VCS data, subagents and tool resul
   assert.equal(isIgnored(path.join(root, '-home-me-app', 'abc.jsonl')), false);
   assert.equal(isIgnored(path.join(root, '-home-me-app', 'abc', 'subagents', 'agent-1.jsonl')), true);
   assert.equal(isIgnored(path.join(root, '-home-me-app', 'abc', 'tool-results', 'out.txt')), true);
+  assert.equal(isIgnored(path.join(root, 'conv-1', '.system_generated', 'logs', 'transcript.jsonl')), false);
+  assert.equal(isIgnored(path.join(root, 'conv-1', '.system_generated', 'steps', '42', 'output.txt')), true);
+  assert.equal(isIgnored(path.join(root, 'conv-1', '.system_generated', 'tasks', 'task-1.log')), true);
+  assert.equal(isIgnored(path.join(root, 'conv-1', 'scratch', 'tmp.mjs')), true);
   assert.equal(isIgnored(path.join(root, 'pkg', 'node_modules', 'dep', 'index.js')), true);
   assert.equal(isIgnored(path.join(root, 'repo', '.git', 'HEAD')), true);
   assert.equal(isIgnored(path.join(root, '-home-me-app', 'abc.jsonl.tmp')), true);
@@ -73,4 +77,13 @@ test('chokidar reports only session files through the matcher (#1156)', async ()
     await watcher.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('shouldUsePollingForWatch keeps polling on by default to avoid chokidar v4 EMFILE and honors CHOKIDAR_USEPOLLING=false', () => {
+  assert.equal(shouldUsePollingForWatch('/Users/me/.claude/projects', 'darwin', {}), true);
+  assert.equal(shouldUsePollingForWatch('C:\\Users\\me\\.claude\\projects', 'win32', {}), true);
+  assert.equal(shouldUsePollingForWatch('/home/me/.claude/projects', 'linux', {}), true);
+  assert.equal(shouldUsePollingForWatch('/Users/me/.claude/projects', 'darwin', { CHOKIDAR_USEPOLLING: 'true' }), true);
+  assert.equal(shouldUsePollingForWatch('/Users/me/.claude/projects', 'darwin', { CHOKIDAR_USEPOLLING: 'false' }), false);
+  assert.equal(shouldUsePollingForWatch('/home/me/.claude/projects', 'linux', { CHOKIDAR_USEPOLLING: '0' }), false);
 });

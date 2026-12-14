@@ -152,7 +152,12 @@ export function isTestSession(sessionId: string | null | undefined): boolean {
   if (!sessionId) return false;
   try {
     if (testSessionsDb.has(sessionId)) return true;
-    return isTestProject(sessionsDb.getSessionById(sessionId)?.project_path ?? null);
+    const row = sessionsDb.getSessionById(sessionId);
+    // naru (cross-model-subagents): 맡긴 일(run_agent)의 숨은 하위 대화는 서버가 만든다 — 맡긴 대화를 따른다.
+    // 안 그러면 시험 폰이 시험 대화에서 맡긴 일의 허락을 눌러도 "실사용 세션"으로 거절됐다(2026-12-13 실기).
+    const parent = row?.subagent_parent_session_id;
+    if (parent && parent !== sessionId && testSessionsDb.has(parent)) return true;
+    return isTestProject(row?.project_path ?? null);
   } catch {
     return false;
   }

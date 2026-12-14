@@ -19,6 +19,8 @@ type SessionRow = {
   forked_from_session_id: string | null;
   /** naru: 1 until the first message (a session opened before anything was typed); see schema. */
   is_draft: number;
+  /** naru (cross-model-subagents): the conversation that handed this one its work; such a child is in no list. */
+  subagent_parent_session_id: string | null;
   isArchived: number;
   created_at: string;
   updated_at: string;
@@ -38,7 +40,7 @@ type RecentSessionsPage = {
 export type SessionNameSource = 'manual' | 'card' | 'auto';
 
 const SESSION_ROW_COLUMNS =
-  'session_id, provider, provider_session_id, project_path, jsonl_path, custom_name, name_source, model, effort, forked_from_session_id, is_draft, isArchived, created_at, updated_at';
+  'session_id, provider, provider_session_id, project_path, jsonl_path, custom_name, name_source, model, effort, forked_from_session_id, is_draft, subagent_parent_session_id, isArchived, created_at, updated_at';
 
 const SQLITE_UTC_TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
@@ -207,6 +209,7 @@ export const sessionsDb = {
     projectPath: string,
     customName?: string,
     draft = false,
+    subagentParentSessionId: string | null = null,
   ): string {
     const db = getConnection();
     const normalizedProjectPath = normalizeProjectPathForProvider(provider, projectPath);
@@ -216,9 +219,9 @@ export const sessionsDb = {
     // naru: the first-prompt name is only a placeholder ('auto') until Claude
     // writes an ai-title or a card title.
     db.prepare(
-      `INSERT INTO sessions (session_id, provider, provider_session_id, custom_name, name_source, project_path, jsonl_path, is_draft, isArchived, created_at, updated_at)
-       VALUES (?, ?, NULL, ?, 'auto', ?, NULL, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
-    ).run(sessionId, provider, customName ?? null, normalizedProjectPath, draft ? 1 : 0);
+      `INSERT INTO sessions (session_id, provider, provider_session_id, custom_name, name_source, project_path, jsonl_path, is_draft, subagent_parent_session_id, isArchived, created_at, updated_at)
+       VALUES (?, ?, NULL, ?, 'auto', ?, NULL, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+    ).run(sessionId, provider, customName ?? null, normalizedProjectPath, draft ? 1 : 0, subagentParentSessionId);
 
     return sessionId;
   },
@@ -269,6 +272,45 @@ export const sessionsDb = {
         input.forkedFromSessionId,
       );
     })();
+
+    return input.sessionId;
+  },
+
+  /**
+   * naru (cross-provider session handoff): creates an app-owned session on a
+   * different AI provider that continues from an existing conversation. Unlike
+   * `createForkedSession`, the target provider has no transcript file on disk yet
+   * (`provider_session_id` and `jsonl_path` stay NULL until the first turn).
+   */
+  createHandoffSession(input: {
+    sessionId: string;
+    provider: string;
+    projectPath: string;
+    customName: string | null;
+    forkedFromSessionId: string;
+    model: string | null;
+    effort: string | null;
+  }): string {
+    const db = getConnection();
+    const normalizedProjectPath = normalizeProjectPathForProvider(input.provider, input.projectPath);
+
+    projectsDb.ensureProjectRow(normalizedProjectPath);
+
+    const hasName = Boolean(input.customName && input.customName.trim());
+    const nameSource: SessionNameSource = hasName ? 'manual' : 'auto';
+    db.prepare(
+      `INSERT INTO sessions (session_id, provider, provider_session_id, custom_name, name_source, project_path, jsonl_path, model, effort, forked_from_session_id, is_draft, subagent_parent_session_id, isArchived, created_at, updated_at)
+       VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?, 0, NULL, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+    ).run(
+      input.sessionId,
+      input.provider,
+      hasName ? input.customName!.trim() : 'Untitled Session',
+      nameSource,
+      normalizedProjectPath,
+      input.model ?? null,
+      input.effort ?? null,
+      input.forkedFromSessionId,
+    );
 
     return input.sessionId;
   },
@@ -550,6 +592,29 @@ export const sessionsDb = {
     return row ? { name: row.custom_name, source: row.name_source } : null;
   },
 
+  /**
+   * naru (cross-model-subagents): whether a session is the hidden child of another
+   * conversation's run_agent. Accepts the app id or the provider id.
+   */
+  isSubagentChild(sessionIdOrProviderSessionId: string): boolean {
+    if (!sessionIdOrProviderSessionId) return false;
+    const row = getConnection()
+      .prepare(
+        `SELECT 1 FROM sessions
+         WHERE (session_id = ? OR provider_session_id = ?) AND subagent_parent_session_id IS NOT NULL
+         LIMIT 1`
+      )
+      .get(sessionIdOrProviderSessionId, sessionIdOrProviderSessionId);
+    return Boolean(row);
+  },
+
+  /** naru (cross-model-subagents): the hidden children of a conversation. */
+  listSubagentChildIds(parentSessionId: string): string[] {
+    return (getConnection()
+      .prepare('SELECT session_id FROM sessions WHERE subagent_parent_session_id = ?')
+      .all(parentSessionId) as Array<{ session_id: string }>).map((row) => row.session_id);
+  },
+
   getSessionById(sessionId: string): SessionRow | null {
     const db = getConnection();
     const row = db
@@ -631,7 +696,7 @@ export const sessionsDb = {
       .prepare(
         `SELECT ${SESSION_ROW_COLUMNS}
          FROM sessions
-         WHERE isArchived = 0 AND is_draft = 0`
+         WHERE isArchived = 0 AND is_draft = 0 AND subagent_parent_session_id IS NULL`
       )
       .all() as SessionRow[];
 
@@ -650,7 +715,7 @@ export const sessionsDb = {
     const db = getConnection();
     const visibilityClause = `
       sessions.isArchived = 0
-      AND sessions.is_draft = 0
+      AND sessions.is_draft = 0 AND sessions.subagent_parent_session_id IS NULL
       AND (projects.isArchived IS NULL OR projects.isArchived = 0)
       AND ${registeredProjectClause('projects')}
     `;
@@ -690,8 +755,62 @@ export const sessionsDb = {
       .prepare(
         `SELECT ${SESSION_ROW_COLUMNS}
          FROM sessions
-         WHERE isArchived = 1 AND is_draft = 0
+         WHERE isArchived = 1 AND is_draft = 0 AND subagent_parent_session_id IS NULL
          ORDER BY datetime(COALESCE(updated_at, created_at)) DESC, session_id DESC`
+      )
+      .all() as SessionRow[];
+
+    return normalizeSessionRows(rows);
+  },
+
+  /**
+   * naru: active sessions visible to conversation search — mirrors the sidebar's
+   * visible workspace model (non-archived, non-draft, non-archived project, and
+   * registered project when discovery is 'registered'), ordered newest first.
+   */
+  getSearchableActiveSessions(): SessionRow[] {
+    const db = getConnection();
+    const rows = db
+      .prepare(
+        `SELECT sessions.session_id, sessions.provider, sessions.provider_session_id,
+                sessions.project_path, sessions.jsonl_path, sessions.custom_name,
+                sessions.name_source, sessions.model, sessions.effort,
+                sessions.forked_from_session_id, sessions.is_draft, sessions.subagent_parent_session_id, sessions.isArchived,
+                sessions.created_at, sessions.updated_at
+         FROM sessions
+         LEFT JOIN projects ON projects.project_path = sessions.project_path
+         WHERE sessions.isArchived = 0
+           AND sessions.is_draft = 0 AND sessions.subagent_parent_session_id IS NULL
+           AND (projects.isArchived IS NULL OR projects.isArchived = 0)
+           AND (sessions.project_path IS NULL OR ${registeredProjectClause('projects')})
+         ORDER BY julianday(COALESCE(sessions.updated_at, sessions.created_at)) DESC,
+                  sessions.session_id DESC`
+      )
+      .all() as SessionRow[];
+
+    return normalizeSessionRows(rows);
+  },
+
+  /**
+   * naru: every session that belongs in the Archive tab's search — both
+   * individually archived sessions and sessions inside an archived project
+   * (whose own `sessions.isArchived` stays 0 when the project is archived).
+   */
+  getArchivedScopeSessions(): SessionRow[] {
+    const db = getConnection();
+    const rows = db
+      .prepare(
+        `SELECT sessions.session_id, sessions.provider, sessions.provider_session_id,
+                sessions.project_path, sessions.jsonl_path, sessions.custom_name,
+                sessions.name_source, sessions.model, sessions.effort,
+                sessions.forked_from_session_id, sessions.is_draft, sessions.subagent_parent_session_id, sessions.isArchived,
+                sessions.created_at, sessions.updated_at
+         FROM sessions
+         LEFT JOIN projects ON projects.project_path = sessions.project_path
+         WHERE sessions.is_draft = 0 AND sessions.subagent_parent_session_id IS NULL
+           AND (sessions.isArchived = 1 OR projects.isArchived = 1)
+         ORDER BY julianday(COALESCE(sessions.updated_at, sessions.created_at)) DESC,
+                  sessions.session_id DESC`
       )
       .all() as SessionRow[];
 
@@ -706,7 +825,7 @@ export const sessionsDb = {
         `SELECT ${SESSION_ROW_COLUMNS}
          FROM sessions
          WHERE project_path = ?
-           AND is_draft = 0
+           AND is_draft = 0 AND subagent_parent_session_id IS NULL
            AND isArchived = 0`
       )
       .all(normalizedProjectPath) as SessionRow[];
@@ -740,7 +859,7 @@ export const sessionsDb = {
         `SELECT ${SESSION_ROW_COLUMNS}
          FROM sessions
          WHERE project_path = ?
-           AND is_draft = 0
+           AND is_draft = 0 AND subagent_parent_session_id IS NULL
            AND isArchived = 0
          ORDER BY datetime(COALESCE(updated_at, created_at)) DESC, session_id DESC
          LIMIT ? OFFSET ?`
@@ -759,7 +878,7 @@ export const sessionsDb = {
         `SELECT COUNT(*) AS count
          FROM sessions
          WHERE project_path = ?
-           AND is_draft = 0
+           AND is_draft = 0 AND subagent_parent_session_id IS NULL
            AND isArchived = ?`
       )
       .get(normalizedProjectPath, archived ? 1 : 0) as { count: number } | undefined;
@@ -815,7 +934,7 @@ export const sessionsDb = {
         `SELECT session_id
          FROM sessions
          WHERE isArchived = 0
-           AND is_draft = 0
+           AND is_draft = 0 AND subagent_parent_session_id IS NULL
            AND COALESCE(updated_at, created_at) IS NOT NULL
            AND julianday('now') - julianday(COALESCE(updated_at, created_at)) >= ?
          ORDER BY julianday(COALESCE(updated_at, created_at)) ASC`

@@ -190,7 +190,10 @@ export function useSidebarController({
   const [searchMode, setSearchMode] = useState<SidebarSearchMode>('projects');
   const [conversationResults, setConversationResults] = useState<ConversationSearchResults | null>(null);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   const [searchProgress, setSearchProgress] = useState<SearchProgress | null>(null);
+  const [searchProjectId, setSearchProjectId] = useState<string | null>(null);
+  const [searchRetryToken, setSearchRetryToken] = useState(0);
   const [archivedProjects, setArchivedProjects] = useState<ArchivedProjectListItem[]>([]);
   const [archivedSessions, setArchivedSessions] = useState<ArchivedSessionListItem[]>([]);
   const [isArchivedSessionsLoading, setIsArchivedSessionsLoading] = useState(false);
@@ -521,15 +524,18 @@ export function useSidebarController({
     // archiving is only reversible if the session can still be found by what
     // was said in it.
     const searchScope = searchMode === 'archived' ? 'archived' : 'active';
+    const scopedProjectId = searchMode === 'archived' ? searchProjectId : null;
     if ((searchMode !== 'conversations' && searchMode !== 'archived') || query.length < 2) {
       searchSeqRef.current += 1;
       setConversationResults(null);
       setSearchProgress(null);
+      setSearchError(false);
       setIsSearching(false);
       return;
     }
 
     setIsSearching(true);
+    setSearchError(false);
     setConversationResults(null);
     setSearchProgress(null);
     const seq = ++searchSeqRef.current;
@@ -538,7 +544,9 @@ export function useSidebarController({
       return;
     }
 
-    const url = api.searchConversationsUrl(query, 50, searchScope);
+    const url = scopedProjectId
+      ? api.searchConversationsUrl(query, 50, searchScope, scopedProjectId)
+      : api.searchConversationsUrl(query, 50, searchScope);
     const es = new EventSource(url);
     eventSourceRef.current = es;
 
@@ -601,6 +609,7 @@ export function useSidebarController({
       es.close();
       eventSourceRef.current = null;
       setIsSearching(false);
+      setSearchError(false);
       setSearchProgress(null);
       setConversationResults({
         results: [...accumulated],
@@ -616,12 +625,15 @@ export function useSidebarController({
       eventSourceRef.current = null;
       setIsSearching(false);
       setSearchProgress(null);
-      setConversationResults({
-        results: [...accumulated],
-        titleResults: [...titleResults],
-        totalMatches,
-        query,
-      });
+      setSearchError(true);
+      if (accumulated.length > 0 || titleResults.length > 0) {
+        setConversationResults({
+          results: [...accumulated],
+          titleResults: [...titleResults],
+          totalMatches,
+          query,
+        });
+      }
     });
 
     return () => {
@@ -630,7 +642,7 @@ export function useSidebarController({
         eventSourceRef.current = null;
       }
     };
-  }, [debouncedSearchQuery, searchMode]);
+  }, [debouncedSearchQuery, searchMode, searchProjectId, searchRetryToken]);
 
   // All sidebar state keys (expanded, starred, loading, etc.) use the DB
   // `projectId` as their identifier after the migration.
@@ -863,59 +875,85 @@ export function useSidebarController({
   }, [activeSessionIds, sortedProjects]);
 
   const filteredProjects = useMemo(
-    () => filterProjects(searchMode === 'running' ? runningProjects : sortedProjects, debouncedSearchQuery),
-    [debouncedSearchQuery, runningProjects, searchMode, sortedProjects],
+    () => filterProjects(searchMode === 'running' ? runningProjects : sortedProjects, searchFilter),
+    [runningProjects, searchFilter, searchMode, sortedProjects],
   );
 
   const filteredArchivedSessions = useMemo(() => {
-    const normalizedSearch = debouncedSearchQuery.trim().toLowerCase();
+    const normalizedSearch = searchFilter.trim().toLowerCase();
     if (!normalizedSearch) {
+      return archivedSessions;
+    }
+    const terms = normalizedSearch.split(/\s+/).filter(Boolean);
+    if (terms.length === 0) {
       return archivedSessions;
     }
 
     return archivedSessions.filter((session) => {
-      const searchableFields = [
+      const haystack = [
         session.sessionTitle,
         session.projectDisplayName,
         session.projectPath ?? '',
         session.provider,
-      ];
+        session.computerName ?? '',
+      ]
+        .join(' ')
+        .toLowerCase();
 
-      return searchableFields.some((value) => value.toLowerCase().includes(normalizedSearch));
+      return terms.every((term) => haystack.includes(term));
     });
-  }, [archivedSessions, debouncedSearchQuery]);
+  }, [archivedSessions, searchFilter]);
 
   const filteredArchivedProjects = useMemo(() => {
-    const normalizedSearch = debouncedSearchQuery.trim().toLowerCase();
+    const normalizedSearch = searchFilter.trim().toLowerCase();
     if (!normalizedSearch) {
       return archivedProjects;
     }
+    const terms = normalizedSearch.split(/\s+/).filter(Boolean);
+    if (terms.length === 0) {
+      return archivedProjects;
+    }
 
-    return archivedProjects.filter((project) => {
-      const projectMatches = [
+    return archivedProjects.reduce<ArchivedProjectListItem[]>((acc, project) => {
+      const projectHaystack = [
         project.displayName,
         project.fullPath || '',
-      ].some((value) => value.toLowerCase().includes(normalizedSearch));
+        project.computerName || '',
+      ]
+        .join(' ')
+        .toLowerCase();
 
-      if (projectMatches) {
-        return true;
+      if (terms.every((term) => projectHaystack.includes(term))) {
+        acc.push(project);
+        return acc;
       }
 
-      return getAllSessions(project).some((session) => {
+      const matchingSessions = getAllSessions(project).filter((session) => {
         const sessionSummary =
           typeof session.summary === 'string' && session.summary.trim().length > 0
             ? session.summary
             : typeof session.name === 'string'
               ? session.name
               : '';
-
-        return [
+        const sessionHaystack = [
+          projectHaystack,
           sessionSummary,
           session.__provider,
-        ].some((value) => value.toLowerCase().includes(normalizedSearch));
+        ]
+          .join(' ')
+          .toLowerCase();
+        return terms.every((term) => sessionHaystack.includes(term));
       });
-    });
-  }, [archivedProjects, debouncedSearchQuery]);
+
+      if (matchingSessions.length > 0) {
+        acc.push({
+          ...project,
+          sessions: matchingSessions,
+        });
+      }
+      return acc;
+    }, []);
+  }, [archivedProjects, searchFilter]);
 
   // Keyed by projectId so the rename survives display-name mutations that arrive
   // while the input is open.
@@ -1491,7 +1529,12 @@ export function useSidebarController({
     setSearchMode: changeSearchMode,
     conversationResults,
     isSearching,
+    searchError,
     searchProgress,
+    retrySearch: useCallback(() => {
+      setSearchRetryToken((value) => value + 1);
+    }, []),
+    setSearchProjectId,
     clearConversationResults: useCallback(() => {
       searchSeqRef.current += 1;
       if (eventSourceRef.current) {
@@ -1499,6 +1542,7 @@ export function useSidebarController({
         eventSourceRef.current = null;
       }
       setIsSearching(false);
+      setSearchError(false);
       setSearchProgress(null);
       setConversationResults(null);
     }, []),

@@ -9,6 +9,8 @@ import {
   normalizeAttachmentDescriptors
 } from '@/shared/image-attachments.js';
 import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index.js';
+import { sessionHandoffService } from '@/modules/providers/services/session-handoff.service.js';
+import { wrapNaruContext } from '@/shared/naru-context.js';
 import {
   createCompleteMessage,
   createNormalizedMessage,
@@ -321,8 +323,14 @@ async function spawnOpenCode(command, options = {}, ws, context) {
         // to the prompt; the session history reader strips the tag back out.
         // opencode is a .cmd shim on Windows, so the whole argument must be
         // newline-free or cmd.exe silently truncates it at the first newline.
+        const pendingHandoff = sessionHandoffService.takePendingHandoff(sessionId || null);
+        const handoffText = pendingHandoff
+          ? (process.platform === 'win32' ? pendingHandoff.text.slice(0, 5_500) : pendingHandoff.text)
+          : null;
+        const commandWithHandoff = handoffText ? wrapNaruContext(handoffText, command?.trim() || '') : (command?.trim() || '');
+        if (pendingHandoff) pendingHandoff.delivered();
         const promptWithAttachments = appendFilesInputTag(
-          appendImagesInputTag(command?.trim() || '', images),
+          appendImagesInputTag(commandWithHandoff, images),
           files
         );
         args.push(flattenPromptForWindowsShell(promptWithAttachments));

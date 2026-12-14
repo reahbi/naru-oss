@@ -14,6 +14,7 @@ import {
 import { PREVIEW_INSTRUCTIONS_CLAUDE, PREVIEW_INSTRUCTIONS_OTHER, PREVIEW_PLUGIN_DIR } from '@/modules/side-view/side-view.skill.js';
 import { createMailboxTools, MAILBOX_INSTRUCTIONS, MAILBOX_PLUGIN_DIR, MAILBOX_TOOL_NAMES } from '@/modules/mailbox/mailbox.tool.js';
 import { createPeerTools, PEER_NOTE_INSTRUCTIONS, PEER_TOOL_INSTRUCTIONS } from '@/modules/peer-notes/index.js';
+import { createSubagentTools, SUBAGENT_INSTRUCTIONS_CLAUDE, SUBAGENT_INSTRUCTIONS_OTHER, SUBAGENT_TOOL_NAMES } from '@/modules/cross-subagent/cross-subagent.tools.js';
 import { buildWorktreeInstructions } from '@/modules/providers/list/claude/claude-worktree-instructions.js';
 import { createScheduleTools, SCHEDULE_INSTRUCTIONS, SCHEDULE_INSTRUCTIONS_COMMON, SCHEDULE_TOOL_NAMES } from '@/modules/scheduled-messages/scheduled-messages.tool.js';
 import { createSendFileTool, SEND_FILE_INSTRUCTIONS, SEND_FILE_TOOL } from '@/modules/send-file/index.js';
@@ -26,6 +27,7 @@ import { THEME_CHAT_INSTRUCTIONS, THEME_OPEN_INSTRUCTIONS, THEME_OPEN_TOOL, THEM
 import { hubOrigin } from '@/modules/user/preferences.sync.js';
 // oxlint-disable-next-line boundaries/dependencies
 import { resolveUserLanguage } from '@/modules/user/user-language.js';
+import { buildMemoryKit } from '@/modules/memory/memory.instance.js';
 import { getLocaleMeta, type LocaleCode } from '../../../shared/locales.js';
 
 /** One naru tool as the SDK's `tool()` builds it: name, description, zod input shape, handler. */
@@ -55,6 +57,11 @@ export type NaruKitContext = {
   extraTools?: NaruTool[];
   extraToolNames?: string[];
   extraInstructions?: string[];
+  /**
+   * naru (cross-model-subagents): a run_agent child. It gets no naru tools — it does
+   * not hand work on, schedule, open the browser or reach the user — only the language rule.
+   */
+  subagent?: boolean;
 };
 
 export type NaruKit = {
@@ -119,11 +126,31 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
     explicit: runOptions?.userLanguage,
     appId: typeof runOptions?.appId === 'string' ? runOptions.appId : null,
   });
+  if (context.subagent) {
+    return {
+      tools: [],
+      autoAllowNames: [],
+      alwaysAskNames: [],
+      instructions: [languageInstruction(language)],
+      mailboxPluginDir: null,
+      hasScheduleTools: false,
+      themePluginDir: null,
+      previewPluginDir: null,
+      deckPluginDir: null,
+    };
+  }
   const scheduleTools = (() => {
     const sessionId = appSessionId();
     return sessionId && Number.isInteger(userId) ? createScheduleTools({ sessionId, userId: userId as number, runOptions }) : [];
   })();
   const worktreeInstructions = await buildWorktreeInstructions(cwd).catch(() => null);
+  // naru (docs/specs/memory.md §4.2 · §4.3): the project memory index this conversation began
+  // with (the same text every turn) and memory_save · memory_forget · memory_read.
+  // Never blocks a turn: a failure leaves memory out.
+  const memoryKit = await buildMemoryKit({ provider: context.provider, cwd, appSessionId }).catch((error) => {
+    console.warn('[memory] memory for the turn failed:', error instanceof Error ? error.message : error);
+    return { instructions: [] as string[], tools: [] as NaruTool[], toolNames: [] as string[] };
+  });
   // naru (M13, browser-login §6.3): naru Chrome's tools, only while Settings > Browser is on,
   // or while the desktop app lends this conversation its real browser pane (M17 §15.6).
   const chromeEnabled = browserUseService.isEnabled() || hasPaneLink(appSessionId());
@@ -141,6 +168,8 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
   const mailboxTools = createMailboxTools({ cwd });
   const deviceTools = createDeviceTools({ language });
   const peerTools = isClaude ? [] : createPeerTools({ appSessionId, userId });
+  // naru (cross-model-subagents): hand work to another AI as a sub-agent of this conversation.
+  const subagentTools = appSessionId() && Number.isInteger(userId) ? createSubagentTools({ appSessionId, userId, runOptions }) : [];
   // naru (theming §3.4 · §6.2): a chat running in a theme draft's folder is that board's own
   // chat — the theme tools. Every other chat on the hub (where drafts live) can only open a board.
   const themeDraft = themeDraftForCwd(cwd);
@@ -150,7 +179,7 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
 
   const tools: NaruTool[] = [
     createSendFileTool(cwd), browserLoginTool, ...browserTools, ...scheduleTools, ...mailboxTools, ...deviceTools,
-    ...deckTools, ...themeTools, ...themeOpen, ...peerTools, ...(context.extraTools ?? []),
+    ...deckTools, ...themeTools, ...themeOpen, ...peerTools, ...subagentTools, ...(memoryKit.tools as NaruTool[]), ...(context.extraTools ?? []),
   ];
   const autoAllowNames = [
     SEND_FILE_TOOL, BROWSER_LOGIN_TOOL,
@@ -161,6 +190,8 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
     ...(themeTools.length ? [...THEME_TOOL_NAMES, 'mcp__naru__theme_board_pick'] : []),
     ...(themeOpen.length ? [THEME_OPEN_TOOL] : []),
     ...peerTools.map((peerTool) => `mcp__naru__${peerTool.name}`),
+    ...(subagentTools.length ? SUBAGENT_TOOL_NAMES : []),
+    ...memoryKit.toolNames,
     ...(context.extraToolNames ?? []),
   ];
   const alwaysAskNames = [
@@ -171,6 +202,7 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
     languageInstruction(language),
     ...(loginInstructions ? [loginInstructions] : []),
     isClaude ? PEER_NOTE_INSTRUCTIONS : PEER_TOOL_INSTRUCTIONS,
+    ...(subagentTools.length ? [isClaude ? SUBAGENT_INSTRUCTIONS_CLAUDE : SUBAGENT_INSTRUCTIONS_OTHER] : []),
     ...(chromeEnabled ? [browserToolInstructions({ aside: context.aside })] : []),
     ...(!isClaude && context.aside ? [ASIDE_INSTRUCTIONS] : []),
     ...(hasPaneLink(appSessionId()) ? [PANE_TOOL_INSTRUCTIONS] : []),
@@ -190,6 +222,7 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
     ...(themeOpen.length ? [THEME_OPEN_INSTRUCTIONS] : []),
     ...(context.extraInstructions ?? []),
     ...(worktreeInstructions ? [worktreeInstructions] : []),
+    ...memoryKit.instructions,
   ];
   return {
     tools,

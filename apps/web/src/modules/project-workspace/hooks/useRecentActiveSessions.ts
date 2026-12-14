@@ -55,13 +55,21 @@ export function useRecentActiveSessions(enabled = true) {
     if (!enabled) return undefined;
     const controller = new AbortController();
     void load(controller.signal);
-    const timer = window.setInterval(() => void load(), REFRESH_MS);
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void load();
+    }, REFRESH_MS);
     const onFocus = () => void load();
+    const onVisible = () => {
+      if (typeof document === 'undefined' || !document.hidden) void load();
+    };
     window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       controller.abort();
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [enabled, load]);
 

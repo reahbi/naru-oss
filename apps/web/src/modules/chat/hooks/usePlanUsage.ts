@@ -5,6 +5,7 @@ import type { LLMProvider } from '@/shared/types';
 import {
   PROVIDER_ACCOUNTS_CHANGED_EVENT,
   type ProviderAccountPoolView,
+  type ProviderAccountsChangedDetail,
 } from '@/modules/provider-auth/hooks/useProviderAccounts';
 
 export type PlanUsageWindow = { usedPct: number; resetsAt: string | null };
@@ -200,15 +201,20 @@ export function usePlanUsageOverview({
   const fetchOverview = useCallback(async ({
     afterTurn = false,
     manualRefresh = false,
+    waitForInFlight = false,
     targetProvider,
   }: {
     afterTurn?: boolean;
     manualRefresh?: boolean;
+    waitForInFlight?: boolean;
     targetProvider?: OverviewProviderId;
   } = {}) => {
     const params = new URLSearchParams(baseParams);
     if (afterTurn) {
       params.set('afterTurn', '1');
+    }
+    if (waitForInFlight) {
+      params.set('wait', '1');
     }
     if (manualRefresh) {
       params.set('refresh', '1');
@@ -235,10 +241,10 @@ export function usePlanUsageOverview({
     const isAfterTurn = turnsDone > lastFetchedTurn.current;
     lastFetchedTurn.current = turnsDone;
 
-    const load = async (afterTurn = false) => {
+    const load = async (options: { afterTurn?: boolean; waitForInFlight?: boolean } = {}) => {
       if (!data) setIsLoading(true);
       try {
-        const next = await fetchOverview({ afterTurn });
+        const next = await fetchOverview(options);
         if (!cancelled && next) {
           setData(next);
         }
@@ -251,20 +257,28 @@ export function usePlanUsageOverview({
       }
     };
 
-    void load(isAfterTurn);
+    void load({ afterTurn: isAfterTurn });
 
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        void load(false);
+        void load();
       }
     }, POLL_MS);
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        void load(false);
+        void load();
       }
     };
-    const onAccountsChanged = () => {
-      void load(false);
+    const onAccountsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<ProviderAccountsChangedDetail | undefined>).detail;
+      // First update the screen immediately with the newly active account and its last reading,
+      // then follow up once the server's post-switch background probe finishes.
+      void load().then(() => {
+        if (!cancelled && detail?.switched) {
+          return load({ waitForInFlight: true });
+        }
+        return undefined;
+      });
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener(PROVIDER_ACCOUNTS_CHANGED_EVENT, onAccountsChanged);

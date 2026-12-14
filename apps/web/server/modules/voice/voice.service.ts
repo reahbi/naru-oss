@@ -6,6 +6,7 @@ import type {
   VoiceSpeechPayload,
 } from '@/shared/types.js';
 import { getLocaleMeta, matchSupportedLocale } from '../../../shared/locales.js';
+import { applySttCorrections } from '@/shared/stt-corrections.js';
 
 type VoiceServiceDependencies = {
   defaults: {
@@ -208,7 +209,7 @@ export function createVoiceService(dependencies: VoiceServiceDependencies): Voic
       }
 
       const audioCtx = dependencies.fitContext === true ? fitAudioContext(wavSeconds(input.audio.bytes)) : null;
-      const clean = (text: string) => (audioCtx ? dropRepeatedSegments(text) : text);
+      const clean = (text: string) => applySttCorrections(audioCtx ? dropRepeatedSegments(text) : text);
       try {
         const response = await dependencies.fetchBackend(
           `${config.baseUrl}/audio/transcriptions`,
@@ -230,7 +231,7 @@ export function createVoiceService(dependencies: VoiceServiceDependencies): Voic
             value: { text: typeof parsed.text === 'string' ? clean(parsed.text) : '' },
           };
         } catch {
-          return { ok: true, value: { text: responseText } };
+          return { ok: true, value: { text: clean(responseText) } };
         }
       } catch (error) {
         return unreachableBackendFailure(error, dependencies.timeoutMs);

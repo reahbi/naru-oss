@@ -186,6 +186,7 @@
     "reasoning": "Reasoning",
     "model": "Model",
     "effortDefault": "Default",
+    "effortDefaultWithLevel": "Default ({{level}})",
     "loadingModels": "Loading models…",
     "modelMenu": "Select model and reasoning effort",
     "permissionHeading": "How should {{provider}} actions be approved?",
@@ -339,7 +340,7 @@
   },
   "message": {
     "editAndResend": "Edit and resend",
-    "waitingToRead": "Claude will read this when it finishes its current step",
+    "waitingToRead": "{{provider}} will read this when it finishes its current step",
     "steeredIn": "Steered in",
     "forkFromHere": "Fork from here",
     "answeredBy": "Answered by {{model}}"
@@ -393,6 +394,8 @@
     "lastRun": "Last run: {{reason}}",
     "stopRepeating": "Stop repeating",
     "repeatLabel": "Repeat",
+    "modelLabel": "Model",
+    "modelDefault": "Schedule default",
     "repeat": {
       "0": "Don't repeat",
       "15": "Every 15 minutes",
@@ -474,6 +477,11 @@
       "name": "Name",
       "namePlaceholder": "Morning news digest",
       "content": "What to do",
+      "model": "Model",
+      "modelDefault": "Schedule default (Settings › Schedules)",
+      "modelConversation": "The conversation’s own model",
+      "modelHint": "Left as is, it runs on the 1st model in Settings › Schedules, or else starts on the default AI for new chats.",
+      "modelEditHint": "Only models of this conversation’s AI. To run it on another AI, make a new schedule.",
       "contentPlaceholder": "Read yesterday's saved articles and summarize them in three lines",
       "project": "Project",
       "computer": "Computer",
@@ -604,6 +612,7 @@
     "overviewTitle": "Connected AI usage",
     "otherProviders": "Other connected AIs",
     "currentBadge": "Active",
+    "currentAi": "Current AI",
     "activeCount": "{{count}} active",
     "refresh": "Refresh",
     "refreshing": "Refreshing…",
@@ -954,7 +963,17 @@
     "cooldown": "Cooldown",
     "pendingSwitchLong": "Switching after turn",
     "pendingSwitchShort": "after turn",
-    "unchecked": "Not checked"
+    "unchecked": "Not checked",
+    "switch": "Switch",
+    "switching": "Switching…",
+    "inUse": "In use",
+    "pendingSwitchBanner": "Switching to '{{alias}}' after turn",
+    "cancelPending": "Cancel",
+    "switchedNotice": "Switched to '{{alias}}'.",
+    "queuedNotice": "Will switch to '{{alias}}' after the current turn.",
+    "pendingCanceledNotice": "Canceled the scheduled account switch.",
+    "switchFailed": "Failed to switch account.",
+    "switchAria": "Switch to {{alias}}"
   },
   "contextPanel": {
     "title": "Conversation length",
@@ -975,5 +994,88 @@
     "compactAtEstimate": "Auto-compacts at (est.)",
     "explainEstimate": "When the conversation gets this full, the AI summarises the earlier part. agy doesn't say when it compacts, so this is the point other users measured (about 512K).",
     "cannotAdjustGemini": "agy doesn't accept this setting in the way naru connects to it yet, so it can't be changed."
+  },
+  "memory": {
+    "chip": {
+      "used": "Memory used: {{names}}",
+      "saved": "Remembered: {{name}}",
+      "forgotten": "Forgot: {{name}}",
+      "restored": "brought back",
+      "notSaved": "Not saved to memory",
+      "savedByYou": "saved",
+      "missing": "{{name}} (no longer there)"
+    },
+    "action": {
+      "forget": "Forget",
+      "restore": "Bring back",
+      "save": "Save",
+      "edit": "Edit",
+      "done": "Done"
+    },
+    "button": {
+      "empty": "Memory",
+      "count": "Memory {{count}}",
+      "title": "{{count}} memories this project keeps",
+      "offTitle": "Memory is off for this project"
+    },
+    "panel": {
+      "title": "Memory · {{name}}",
+      "summary": "{{count}} memories · {{tokens}} per conversation",
+      "tokens": "about {{count}}k tokens",
+      "tokensSmall": "about {{count}} tokens",
+      "loading": "Loading…",
+      "allOff": "Sharing memory between conversations is off in Settings.",
+      "empty": "Say \"remember this\" in a conversation and it gathers here.",
+      "global": "Every project",
+      "forgotten": "Forgotten {{count}}",
+      "offProject": "Turn memory off in this project",
+      "byUser": "you",
+      "byAi": "{{name}}",
+      "waiting": "waiting for your answer"
+    }
+  },
+  "crossAgent": {
+    "title": "Handed to other AIs",
+    "running": "Working",
+    "awaitingApproval": "Waiting for your OK",
+    "completed": "Done",
+    "failed": "Failed",
+    "stopped": "Stopped",
+    "interrupted": "Cut off",
+    "reported": "Reported back",
+    "openChat": "Open the chat",
+    "stop": "Stop",
+    "task": "Task",
+    "result": "Result",
+    "reportLineOne": "{{name}} reported back",
+    "reportLineMany": "{{count}} AIs reported back",
+    "reportShow": "Show the report",
+    "backToParent": "Back to the chat that handed this over",
+    "childNotice": "Another chat handed this work over. When it ends, the result goes back to that chat.",
+    "approvalAsk": "Waiting for your OK:",
+    "allow": "Allow",
+    "deny": "Deny",
+    "stripWho": "{{name}} sub-agent",
+    "handedTo": "Handed to {{name}}",
+    "starting": "starting",
+    "notStarted": "not started",
+    "stalled": "seems stuck",
+    "activity": "{{name}} is working on handed-off work"
+  },
+  "sessionHandoff": {
+    "sectionHeading": "Continue with another AI",
+    "continueWithDefault": "Continue with default model",
+    "continueButton": "Continue",
+    "busyHint": "Available once this reply finishes",
+    "switching": "Carrying context to another AI…",
+    "failed": "Could not continue on another AI: {{message}}",
+    "bannerPending": "Continued from {{source}} · {{count}} prior turns will be attached to your first message",
+    "bannerPendingEmpty": "Continued from {{source}}",
+    "bannerDelivered": "Continued from {{source}}",
+    "showContext": "Context",
+    "hideContext": "Hide",
+    "openSource": "Original chat",
+    "continueNow": "Continue now",
+    "continueNowPrompt": "Please continue from the previous conversation."
   }
 }

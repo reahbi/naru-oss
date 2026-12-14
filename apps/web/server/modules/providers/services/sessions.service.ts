@@ -58,6 +58,16 @@ type RunningSessionEntry = {
   canInterrupt?: false;
   statusText?: string;
   tasks?: BackgroundTaskSummary[];
+  /** naru (cross-model-subagents): work this conversation handed other AIs that is still going. */
+  subagents?: {
+    count: number;
+    provider: string;
+    providers: string[];
+    role: string;
+    startedAt: number;
+    awaitingApproval: boolean;
+    stalled: boolean;
+  };
 };
 
 type CreateAppSessionResult = {
@@ -245,7 +255,40 @@ export const sessionsService = {
       runningById.set(session.session_id, entries[entries.length - 1]);
     }
 
-    return entries;
+    // naru (cross-model-subagents): a run_agent child is a card in its parent, not a working
+    // conversation of its own; the parent shows as working (in the background) while it runs.
+    const { subagentWorkByParent } = await import('@/modules/cross-subagent/index.js');
+    for (const [parentId, work] of subagentWorkByParent()) {
+      const subagents = {
+        count: work.count,
+        provider: work.provider,
+        providers: work.providers,
+        role: work.role,
+        startedAt: Date.parse(work.startedAt) || Date.now(),
+        awaitingApproval: work.awaitingApproval,
+        stalled: work.stalled,
+      };
+      const running = runningById.get(parentId);
+      if (running) {
+        // Its own turn runs too: the row says that first, and the handed-off work beside it.
+        running.subagents = subagents;
+        continue;
+      }
+      const parent = sessionsDb.getSessionById(parentId);
+      if (!parent || parent.isArchived) continue;
+      const entry: RunningSessionEntry = {
+        sessionId: parentId,
+        provider: parent.provider as LLMProvider,
+        startedAt: subagents.startedAt,
+        lastSeq: chatRunRegistry.getRun(parentId)?.lastSeq ?? 0,
+        background: true,
+        canInterrupt: false,
+        subagents,
+      };
+      entries.push(entry);
+      runningById.set(parentId, entry);
+    }
+    return entries.filter((entry) => !sessionsDb.isSubagentChild(entry.sessionId));
   },
 
   /**
@@ -805,6 +848,18 @@ export const sessionsService = {
     if (session.is_draft) {
       sessionsDb.deleteSessionById(sessionId);
       return { sessionId, action: 'deleted', deletedFromDisk: false };
+    }
+
+    // naru (cross-model-subagents): a conversation's sub-agents go the same way it does.
+    const subagentChildren = sessionsDb.listSubagentChildIds(sessionId);
+    {
+      const { onParentRemoved } = await import('@/modules/cross-subagent/index.js');
+      await onParentRemoved(sessionId, options.force ? 'deleted' : 'archived').catch((error: unknown) => {
+        console.warn('[cross-subagent] could not stop sub-agents:', error instanceof Error ? error.message : error);
+      });
+    }
+    for (const childId of subagentChildren) {
+      await sessionsService.deleteOrArchiveSessionById(childId, options).catch(() => {});
     }
 
     if (!options.force) {

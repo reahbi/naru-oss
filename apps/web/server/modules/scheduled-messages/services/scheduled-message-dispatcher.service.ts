@@ -1,6 +1,6 @@
 import os from 'node:os';
 
-import { appConfigDb, isRepeatingRow, scheduledMessagesDb, sessionDraftsDb } from '@/modules/database/index.js';
+import { appConfigDb, isRepeatingRow, scheduledMessagesDb, sessionDraftsDb, sessionsDb } from '@/modules/database/index.js';
 import type { ClaimRules, QueuedSessionMessageRecord, ScheduledMessageRow } from '@/modules/database/index.js';
 import { isHandoffSchedule, isLoopSchedule, MISSED_AFTER_MS } from '@/modules/scheduled-messages/schedule-time.js';
 import { chatRunRegistry, onRunSettled, runDetachedChatTurn } from '@/modules/websocket/index.js';
@@ -8,6 +8,9 @@ import type { ProviderRuntimeGateway } from '@/modules/websocket/index.js';
 import { isServerCreatedSchedule, isWeeklyResumeSchedule, readResumeAfterWeekly } from '@/modules/rate-limit-resume/index.js';
 import { readQueuedChatMessage } from '@/shared/utils.js';
 import { notifyResumeFailed } from '@/modules/naru-notify/index.js';
+import { runScheduleFallback } from '@/modules/scheduled-messages/schedule-fallback.js';
+import { defaultModelDependencies, readScheduleModels } from '@/modules/scheduled-messages/schedule-models.js';
+import type { LLMProvider } from '@/shared/types.js';
 
 import { tasksHoldQueuedTurn } from './queued-turn-wait.js';
 
@@ -153,6 +156,41 @@ export function scheduledRunOptions(raw: string): Record<string, unknown> {
   return { ...readOptions(raw), permissionMode: 'bypassPermissions' };
 }
 
+/**
+ * naru (2026-12-10, specs/everyday-flow.md §5.4.1): whether this computer can run the conversation's AI now.
+ * Asked only when Settings › Schedules has a 2nd model of another AI to hand the schedule to.
+ */
+let providerReady: (provider: LLMProvider) => Promise<boolean> = (provider) => defaultModelDependencies.ready(provider);
+
+/** For tests: how readiness is judged (null: the real check). */
+export function setScheduleProviderReadyForTest(check: ((provider: LLMProvider) => Promise<boolean>) | null): void {
+  providerReady = check ?? ((provider) => defaultModelDependencies.ready(provider));
+}
+
+/** The 2nd model takes a due schedule whose conversation's AI is not ready here. True when it did. */
+async function handOverIfNotReady(row: ScheduledMessageRow, options: Record<string, unknown>): Promise<boolean> {
+  const fallback = readScheduleModels().fallback;
+  const session = sessionsDb.getSessionById(row.session_id);
+  if (!fallback || !session || fallback.provider === session.provider) return false;
+  if (await providerReady(session.provider as LLMProvider).catch(() => true)) return false;
+  const result = await runScheduleFallback({
+    provider: session.provider as LLMProvider,
+    sessionId: row.session_id,
+    userId: row.user_id,
+    runOptions: options,
+    reason: 'not_ready',
+  }).catch(() => ({ handled: false as const }));
+  if (result.handled) {
+    console.log('[ScheduledMessages] The conversation\'s AI is not ready here; handed to the 2nd model', {
+      scheduleId: row.id,
+      from: session.provider,
+      to: `${result.to.provider}/${result.to.model}`,
+      sessionId: result.sessionId,
+    });
+  }
+  return result.handled;
+}
+
 function formatSlotTime(date: Date): string {
   return date.toISOString().slice(11, 16) + ' UTC';
 }
@@ -191,6 +229,18 @@ async function sendClaimedMessage(
   if (isServerCreatedSchedule(options) && isSessionBusy(row.session_id, runtime)) {
     scheduledMessagesDb.markFailed(row.id, 'Skipped: the session was already running again.');
     return;
+  }
+  // naru (2026-12-10, §5.4.1): a run the user or an AI scheduled carries its schedule, so the 2nd model can
+  // take it over at the limit. naru's own resumes keep the mark they were made with; a `/loop` run or a
+  // hand-off continues its conversation and is not handed elsewhere.
+  if (!isServerCreatedSchedule(options) && !loop) {
+    options.naruSchedule = { id: row.id };
+    if (await handOverIfNotReady(row, options)) return;
+  }
+  // A schedule that names no model runs on the conversation's, at the depth the conversation is on.
+  if (options.model === undefined && options.effort === undefined) {
+    const effort = sessionsDb.getSessionById(row.session_id)?.effort?.trim();
+    if (effort) options.effort = effort;
   }
   try {
     const result = await runDetachedChatTurn(

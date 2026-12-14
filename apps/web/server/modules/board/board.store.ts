@@ -27,8 +27,8 @@ export function createDbCardStore(): CardStore {
       });
       return card;
     },
-    listCards(projectPath) {
-      return boardDb.listCards(projectPath ?? null).map((row) => read(row.data)).filter((card): card is Card => card !== null);
+    listCards(projectPath, options) {
+      return boardDb.listCards(projectPath ?? null, options).map((row) => read(row.data)).filter((card): card is Card => card !== null);
     },
     dropCard(sessionId) {
       boardDb.deleteCard(sessionId);

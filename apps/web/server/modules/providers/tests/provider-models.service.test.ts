@@ -642,3 +642,56 @@ test('a chosen default the catalog stops listing falls back to the catalog defau
 
   assert.equal((await service.getProviderModels('claude')).DEFAULT, 'claude-default');
 });
+
+test('the effort a model runs at on Default is stored per model and shown on its option', async () => {
+  const { service, settings } = createTestService();
+  await service.createCustomModel('claude', {
+    model: 'Gateway', id: 'gateway-model', effort: { values: ['low', 'high'], default: 'low' },
+  });
+
+  const catalog = await service.setDefaultEffort('claude', 'gateway-model', 'high');
+
+  const option = catalog.OPTIONS.find((entry) => entry.value === 'gateway-model');
+  assert.equal(option?.effort?.chosen, 'high');
+  // The maker's default stays alongside it.
+  assert.equal(option?.effort?.default, 'low');
+  assert.equal(settings.values.get('provider_default_effort:claude:gateway-model'), 'high');
+  assert.equal(await service.resolveTurnEffort('claude', 'gateway-model', 'default'), 'high');
+  assert.equal(await service.resolveTurnEffort('claude', 'gateway-model', undefined), 'high');
+  // A level asked for in the chat wins.
+  assert.equal(await service.resolveTurnEffort('claude', 'gateway-model', 'low'), 'low');
+
+  // Back to the maker's default.
+  const cleared = await service.setDefaultEffort('claude', 'gateway-model', 'default');
+  assert.equal(cleared.OPTIONS.find((entry) => entry.value === 'gateway-model')?.effort?.chosen, undefined);
+  assert.equal(await service.resolveTurnEffort('claude', 'gateway-model', 'default'), undefined);
+});
+
+test('only a level the model offers can become its default effort', async () => {
+  const { service, settings } = createTestService();
+  await service.createCustomModel('claude', {
+    model: 'Gateway', id: 'gateway-model', effort: { values: ['low', 'high'] },
+  });
+
+  await assert.rejects(
+    () => service.setDefaultEffort('claude', 'gateway-model', 'max'),
+    (error) => error instanceof AppError && error.code === 'INVALID_MODEL_EFFORT',
+  );
+  await assert.rejects(
+    () => service.setDefaultEffort('claude', 'no-such-model', 'low'),
+    (error) => error instanceof AppError && error.code === 'INVALID_DEFAULT_MODEL',
+  );
+  assert.equal(settings.values.get('provider_default_effort:claude:gateway-model'), undefined);
+});
+
+test('a stored effort the model no longer offers is not applied', async () => {
+  const { service, settings } = createTestService();
+  await service.createCustomModel('claude', {
+    model: 'Gateway', id: 'gateway-model', effort: { values: ['low', 'high'] },
+  });
+  settings.set('provider_default_effort:claude:gateway-model', 'max');
+
+  const option = (await service.getProviderModels('claude')).OPTIONS.find((entry) => entry.value === 'gateway-model');
+  assert.equal(option?.effort?.chosen, undefined);
+  assert.equal(await service.resolveTurnEffort('claude', 'gateway-model', 'default'), undefined);
+});

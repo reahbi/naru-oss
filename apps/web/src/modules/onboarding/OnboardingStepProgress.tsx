@@ -1,20 +1,26 @@
-import { Check, GitBranch, LogIn } from 'lucide-react';
+import { Check, GitBranch, LogIn, Mic } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { useScenes } from '@/shared/context/UiStyleContext';
 
+export type OnboardingStepKey = 'agents' | 'voice' | 'git';
+
 type OnboardingStepProgressProps = {
   currentStep: number;
+  /** naru (2026-12-09): `voice` only when this computer can install speak-to-type. */
+  steps?: OnboardingStepKey[];
 };
 
-const onboardingSteps = [
-  { titleKey: 'onboarding.stepConnectAgents', icon: LogIn, required: false },
+const stepDefinitions = {
+  agents: { titleKey: 'onboarding.stepConnectAgents', icon: LogIn, required: false },
+  voice: { titleKey: 'onboarding.stepVoice', icon: Mic, required: false },
   // Optional: a non-developer may not know or need a git name/email.
-  { titleKey: 'onboarding.stepGit', icon: GitBranch, required: false },
-];
+  git: { titleKey: 'onboarding.stepGit', icon: GitBranch, required: false },
+} as const;
 
 /** Rendered by Onboarding above the active step to show progress through the setup wizard. */
-export default function OnboardingStepProgress({ currentStep }: OnboardingStepProgressProps) {
+export default function OnboardingStepProgress({ currentStep, steps = ['agents', 'git'] }: OnboardingStepProgressProps) {
+  const onboardingSteps = steps.map((key) => stepDefinitions[key]);
   const { t } = useTranslation('auth');
   const isSumuk = useScenes().firstScreen === 'landscape';
   const completedCircleClass = isSumuk
@@ -45,7 +51,8 @@ export default function OnboardingStepProgress({ currentStep }: OnboardingStepPr
                 </div>
 
                 <div className="mt-1.5 text-center">
-                  <p className={`text-sm font-medium ${isActive ? 'text-foreground' : 'text-muted-foreground'}`}>
+                  {/* A paper-coloured backing keeps the name readable where it lands on the ink landscape. */}
+                  <p className={`whitespace-nowrap rounded-md px-1.5 text-sm font-medium ${isSumuk ? 'bg-background/85' : ''} ${isActive ? 'text-foreground' : 'text-muted-foreground'}`}>
                     {t(step.titleKey)}
                   </p>
                   {step.required && <span className="text-xs text-red-500">{t('onboarding.required')}</span>}

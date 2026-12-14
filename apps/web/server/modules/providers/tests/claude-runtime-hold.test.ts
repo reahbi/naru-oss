@@ -24,6 +24,9 @@ import type { NormalizedMessage, ProviderRuntimeContext } from '@/shared/types.j
 
 // The quiet window after a stopped task, shortened so a release is observable here.
 process.env.CLAUDE_STOPPED_QUIET_MS = '50';
+// These tests pin background-work hold semantics in isolation; idle warm-hold
+// behaviour is tested separately in claude-warm-hold.test.ts.
+process.env.NARU_CLAUDE_WARM_HOLD = '0';
 
 const SESSION_ID = 'app-hold-session';
 const NATIVE_ID = 'native-hold-session';

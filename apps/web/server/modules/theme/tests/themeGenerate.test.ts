@@ -9,6 +9,8 @@ import type { ExecLike } from '../theme.generate.js';
 // naru (docs/specs/theming.md §4.3 — P2): generation through Vertex AI, offline with fake exec/fetch.
 
 const TOKEN = 'ya29.fake-token-never-shown';
+// These tests are about Vertex: no Antigravity (the real one may be installed on the test computer).
+const noAgy = { agyStatus: async () => ({ ok: false, why: 'no Antigravity in this test' }) };
 
 function fakeExec(options: { project?: string; missing?: boolean; loggedOut?: boolean } = {}) {
   const calls: string[][] = [];
@@ -19,7 +21,7 @@ function fakeExec(options: { project?: string; missing?: boolean; loggedOut?: bo
     if (options.loggedOut) throw Object.assign(new Error('Command failed'), { stderr: 'ERROR: (gcloud.auth.print-access-token) You do not currently have an active account selected. Please run: gcloud auth login' });
     return { stdout: `${TOKEN}\n` };
   };
-  return { exec, calls };
+  return { ...noAgy, exec, calls };
 }
 
 const png = (colour: string, width = 64, height = 64) => sharp({ create: { width, height, channels: 3, background: colour } }).png().toBuffer();
@@ -27,28 +29,28 @@ const png = (colour: string, width = 64, height = 64) => sharp({ create: { width
 test('generationStatus: available with a gcloud login; plain reasons otherwise; cached', async () => {
   resetGenerationCache();
   const ok = fakeExec();
-  assert.deepEqual(await generationStatus({ exec: ok.exec, env: {} }), { available: true, service: 'vertex', model: 'gemini-3.1-flash-image' });
-  await generationStatus({ exec: ok.exec, env: {} });
+  assert.deepEqual(await generationStatus({ ...noAgy, exec: ok.exec, env: {} }), { available: true, service: 'vertex', model: 'gemini-3.1-flash-image', label: 'Google Vertex' });
+  await generationStatus({ ...noAgy, exec: ok.exec, env: {} });
   assert.equal(ok.calls.length, 2, 'project + token once, then cached');
 
   resetGenerationCache();
-  const missing = await generationStatus({ exec: fakeExec({ missing: true }).exec, env: {} });
+  const missing = await generationStatus({ ...noAgy, exec: fakeExec({ missing: true }).exec, env: {} });
   assert.equal(missing.available, false);
   assert.equal(missing.service, null);
   assert.match(missing.why!, /not installed/);
 
   resetGenerationCache();
-  const out = await generationStatus({ exec: fakeExec({ loggedOut: true }).exec, env: {} });
+  const out = await generationStatus({ ...noAgy, exec: fakeExec({ loggedOut: true }).exec, env: {} });
   assert.match(out.why!, /not logged in/);
 
   resetGenerationCache();
-  const unset = await generationStatus({ exec: fakeExec({ project: '(unset)' }).exec, env: {} });
+  const unset = await generationStatus({ ...noAgy, exec: fakeExec({ project: '(unset)' }).exec, env: {} });
   assert.match(unset.why!, /no Google Cloud project/);
 
   resetGenerationCache();
   const fromEnv = fakeExec();
-  const viaEnv = await generationStatus({ exec: fromEnv.exec, env: { NARU_THEME_VERTEX_PROJECT: 'other-project-9', NARU_THEME_IMAGE_MODEL: 'gemini-9-image' } });
-  assert.deepEqual(viaEnv, { available: true, service: 'vertex', model: 'gemini-9-image' });
+  const viaEnv = await generationStatus({ ...noAgy, exec: fromEnv.exec, env: { NARU_THEME_VERTEX_PROJECT: 'other-project-9', NARU_THEME_IMAGE_MODEL: 'gemini-9-image' } });
+  assert.deepEqual(viaEnv, { available: true, service: 'vertex', model: 'gemini-9-image', label: 'Google Vertex' });
   assert.deepEqual(fromEnv.calls.map((c) => c[1]), ['auth'], 'the env project skips gcloud config');
   resetGenerationCache();
 });
@@ -73,7 +75,7 @@ test('generate: posts to the measured Vertex endpoint and returns a PNG', async 
     seen = { url, init: init! };
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'here' }, { inlineData: { mimeType: 'image/jpeg', data: picture.toString('base64') } }] } }] }), { headers: { 'content-type': 'application/json' } });
   };
-  const result = await generate({ prompt: 'A misty river at dawn', aspectRatio: '16:9', references: [reference] }, { exec, fetchImpl, env: {}, now: () => Date.UTC(2026, 10, 30) });
+  const result = await generate({ prompt: 'A misty river at dawn', aspectRatio: '16:9', references: [reference] }, { ...noAgy, exec, fetchImpl, env: {}, now: () => Date.UTC(2026, 10, 30) });
   assert.equal(seen!.url, 'https://aiplatform.googleapis.com/v1beta1/projects/my-project-123/locations/global/publishers/google/models/gemini-3.1-flash-image:generateContent');
   assert.equal(new Headers(seen!.init.headers).get('authorization'), `Bearer ${TOKEN}`);
   const body = JSON.parse(String(seen!.init.body));
@@ -118,17 +120,17 @@ test('generate: a refused call (429) waits and tries again; the size can be turn
     if (calls < 3) return new Response(JSON.stringify({ error: { status: 'RESOURCE_EXHAUSTED' } }), { status: 429, headers: { 'content-type': 'application/json' } });
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: picture.toString('base64') } }] } }] }), { headers: { 'content-type': 'application/json' } });
   };
-  const made = await generate({ prompt: 'x' }, { exec, fetchImpl, env: { NARU_THEME_IMAGE_SIZE: 'off' }, sleep: async (ms) => { waits.push(ms); } });
+  const made = await generate({ prompt: 'x' }, { ...noAgy, exec, fetchImpl, env: { NARU_THEME_IMAGE_SIZE: 'off' }, sleep: async (ms) => { waits.push(ms); } });
   assert.equal(calls, 3);
   assert.equal(waits.length, 2);
   assert.ok((await sharp(made.image).metadata()).width! > 0);
   assert.deepEqual(configs[0], { responseModalities: ['IMAGE'] });
   calls = 2;
-  await generate({ prompt: 'a heron', purpose: { as: 'mark' } }, { exec, fetchImpl, env: {} });
-  await generate({ prompt: 'a heron', sheet: true, purpose: { as: 'character' } }, { exec, fetchImpl, env: {} });
+  await generate({ prompt: 'a heron', purpose: { as: 'mark' } }, { ...noAgy, exec, fetchImpl, env: {} });
+  await generate({ prompt: 'a heron', sheet: true, purpose: { as: 'character' } }, { ...noAgy, exec, fetchImpl, env: {} });
   assert.deepEqual(configs.slice(-2).map((c) => (c as { imageConfig?: { imageSize?: string } }).imageConfig?.imageSize), ['1K', '2K'], 'one small mark at 1K, a sheet at 2K');
   calls = -10;
-  await assert.rejects(generate({ prompt: 'x' }, { exec, fetchImpl, env: {}, sleep: async () => {} }), /answered 429/);
+  await assert.rejects(generate({ prompt: 'x' }, { ...noAgy, exec, fetchImpl, env: {}, sleep: async () => {} }), /answered 429/);
   resetGenerationCache();
 });
 
@@ -136,17 +138,17 @@ test('generate: errors are plain and never carry the token', async () => {
   resetGenerationCache();
   const { exec } = fakeExec();
   const failing = async () => new Response(JSON.stringify({ error: { status: 'PERMISSION_DENIED', message: `denied for ${TOKEN}` } }), { status: 403, headers: { 'content-type': 'application/json' } });
-  await assert.rejects(generate({ prompt: 'x' }, { exec, fetchImpl: failing, env: {} }), (error: Error) => {
+  await assert.rejects(generate({ prompt: 'x' }, { ...noAgy, exec, fetchImpl: failing, env: {} }), (error: Error) => {
     assert.match(error.message, /answered 403 PERMISSION_DENIED/);
     assert.ok(!error.message.includes(TOKEN));
     return true;
   });
   const blocked = async () => new Response(JSON.stringify({ promptFeedback: { blockReason: 'SAFETY' } }), { headers: { 'content-type': 'application/json' } });
-  await assert.rejects(generate({ prompt: 'x' }, { exec, fetchImpl: blocked, env: {} }), /no picture \(SAFETY\)/);
-  await assert.rejects(generate({ prompt: 'x', aspectRatio: '7:5' as never }, { exec, env: {} }), /aspect ratio/);
-  await assert.rejects(generate({ prompt: '  ' }, { exec, env: {} }), /what to draw/);
+  await assert.rejects(generate({ prompt: 'x' }, { ...noAgy, exec, fetchImpl: blocked, env: {} }), /no picture \(SAFETY\)/);
+  await assert.rejects(generate({ prompt: 'x', aspectRatio: '7:5' as never }, { ...noAgy, exec, env: {} }), /aspect ratio/);
+  await assert.rejects(generate({ prompt: '  ' }, { ...noAgy, exec, env: {} }), /what to draw/);
   resetGenerationCache();
-  await assert.rejects(generate({ prompt: 'x' }, { exec: fakeExec({ missing: true }).exec, env: {} }), /not installed/);
+  await assert.rejects(generate({ prompt: 'x' }, { ...noAgy, exec: fakeExec({ missing: true }).exec, env: {} }), /not installed/);
   resetGenerationCache();
 });
 
@@ -216,4 +218,82 @@ test('D3 cropDeckStrip & splitDeckTiles: 21:9->8:1 center crop WebP and filled-b
   assert.ok(c1[1] > 150 && c1[0] < 110, 'top-right green preserved');
   assert.ok(c2[2] > 180 && c2[0] < 110, 'bottom-left blue preserved');
   assert.ok(c3[0] > 180 && c3[1] > 150, 'bottom-right gold preserved');
+});
+
+// docs/specs/theme-pictures.md §4-A (2026-12-10): Antigravity first, then Vertex; the file agy leaves.
+test('generationStatus: Antigravity first, Vertex next, "off" and fixed services; plain reasons', async () => {
+  const agyOk = { agyStatus: async () => ({ ok: true }) };
+  resetGenerationCache();
+  assert.deepEqual(await generationStatus({ ...agyOk, exec: fakeExec().exec, env: {} }), { available: true, service: 'agy', model: 'antigravity', label: 'Antigravity' });
+  resetGenerationCache();
+  const both = await generationStatus({ ...noAgy, exec: fakeExec({ missing: true }).exec, env: {} });
+  assert.equal(both.available, false);
+  assert.match(both.why!, /no Antigravity in this test; gcloud .*not installed/);
+  resetGenerationCache();
+  assert.equal((await generationStatus({ ...agyOk, exec: fakeExec().exec, env: { NARU_THEME_IMAGE_SERVICE: 'vertex' } })).service, 'vertex');
+  resetGenerationCache();
+  const off = await generationStatus({ ...agyOk, exec: fakeExec().exec, env: { NARU_THEME_IMAGE_SERVICE: 'off' } });
+  assert.equal(off.available, false);
+  assert.match(off.why!, /turned off/);
+  resetGenerationCache();
+  const agyOnly = await generationStatus({ ...noAgy, exec: fakeExec().exec, env: { NARU_THEME_IMAGE_SERVICE: 'agy' } });
+  assert.equal(agyOnly.available, false, 'fixed to agy: Vertex is not tried');
+  resetGenerationCache();
+});
+
+test('generate: through Antigravity with the slot recipe and references; one retry; Vertex when agy fails', async () => {
+  const picture = await png('#ff4fa3', 40, 20);
+  const seen: { prompt: string; aspectRatio: string | null; references: number }[] = [];
+  let fail = 1;
+  const agyGenerate = async (request: { prompt: string; aspectRatio: string | null; references: Buffer[] }) => {
+    seen.push({ prompt: request.prompt, aspectRatio: request.aspectRatio, references: request.references.length });
+    if (fail-- > 0) throw new Error('Antigravity did not return a picture');
+    return picture;
+  };
+  resetGenerationCache();
+  const made = await generate({ prompt: 'A sleeping cat', aspectRatio: '16:9', references: [await png('#00ff00')], purpose: { as: 'landscape-photo' } }, { agyStatus: async () => ({ ok: true }), agyGenerate, env: {}, now: () => Date.UTC(2026, 11, 10) });
+  assert.equal(made.service, 'agy');
+  assert.equal(made.label, 'Antigravity');
+  assert.equal(seen.length, 2, 'one more try after nothing came back');
+  assert.match(seen[0].prompt, /^A sleeping cat\. Wide scene .*no watermark/);
+  assert.equal(seen[0].aspectRatio, '16:9');
+  assert.equal(seen[0].references, 1);
+
+  resetGenerationCache();
+  const picture2 = await png('#123456');
+  const fetchImpl = async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: picture2.toString('base64') } }] } }] }), { headers: { 'content-type': 'application/json' } });
+  const fallback = await generate({ prompt: 'x' }, { agyStatus: async () => ({ ok: true }), agyGenerate: async () => { throw new Error('agy broke'); }, exec: fakeExec().exec, fetchImpl, env: {} });
+  assert.equal(fallback.service, 'vertex', 'agy failed twice: Vertex on a computer that has it');
+  resetGenerationCache();
+  await assert.rejects(generate({ prompt: 'x' }, { agyStatus: async () => ({ ok: true }), agyGenerate: async () => { throw new Error('agy broke'); }, exec: fakeExec({ missing: true }).exec, env: {} }), /agy broke/);
+  resetGenerationCache();
+  await assert.rejects(generate({ prompt: 'x' }, { ...noAgy, exec: fakeExec({ missing: true }).exec, env: {} }), /not set up on this computer/);
+  resetGenerationCache();
+});
+
+test('generate: a busy Antigravity ("server capacity") waits and tries a third time, and is not rested', async () => {
+  const picture = await png('#abcdef');
+  let calls = 0;
+  const waits: number[] = [];
+  const agyGenerate = async () => {
+    calls += 1;
+    if (calls < 3) throw new Error('Antigravity did not return a picture: Unable to generate the image due to a server capacity error');
+    return picture;
+  };
+  resetGenerationCache();
+  const made = await generate({ prompt: 'x' }, { agyStatus: async () => ({ ok: true }), agyGenerate, env: {}, sleep: async (ms) => { waits.push(ms); } });
+  assert.equal(made.service, 'agy');
+  assert.equal(calls, 3);
+  assert.deepEqual(waits, [15_000, 30_000]);
+  // Still Antigravity afterwards (a busy moment does not rest it).
+  assert.equal((await generationStatus({ agyStatus: async () => ({ ok: true }), env: {} })).service, 'agy');
+
+  resetGenerationCache();
+  let broken = 0;
+  await assert.rejects(generate({ prompt: 'x' }, { agyStatus: async () => ({ ok: true }), agyGenerate: async () => { broken += 1; throw new Error('agy broke'); }, exec: fakeExec({ missing: true }).exec, env: {} }), /agy broke/);
+  assert.equal(broken, 2, 'anything else: one more run, then stop');
+  const rested = await generationStatus({ agyStatus: async () => ({ ok: true }), exec: fakeExec({ missing: true }).exec, env: {} });
+  assert.equal(rested.available, false);
+  assert.match(rested.why!, /resting/);
+  resetGenerationCache();
 });

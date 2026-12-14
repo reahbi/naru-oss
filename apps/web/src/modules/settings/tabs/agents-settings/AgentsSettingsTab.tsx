@@ -4,6 +4,7 @@ import type { AgentCategory, AgentContextByProvider, AgentProvider, AgentSetting
 import AgentCategoryContentSection from '@/modules/settings/tabs/agents-settings/sections/AgentCategoryContentSection';
 import AgentCategoryTabsSection from '@/modules/settings/tabs/agents-settings/sections/AgentCategoryTabsSection';
 import AgentSelectorSection from '@/modules/settings/tabs/agents-settings/sections/AgentSelectorSection';
+import MemorySettingRow from '@/modules/memory/MemorySettingRow';
 
 type ProviderAuthStatusByProvider = Record<AgentProvider, ProviderAuthStatus>;
 
@@ -83,6 +84,8 @@ export default function AgentsSettingsTab({
 
   return (
     <div className="-mx-4 -mb-4 -mt-2 flex min-w-0 flex-col md:-mx-6 md:-mb-6 md:-mt-2">
+      {/* naru (docs/specs/memory.md §4.6): one switch for every AI, above the per-AI settings. */}
+      <MemorySettingRow />
       {/* naru: the picker and the category tabs stay in view while a long list (skills, permissions) scrolls under them. */}
       <div className="sticky top-0 z-10 bg-background" data-naru="agents-settings-header">
         <AgentSelectorSection

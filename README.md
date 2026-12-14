@@ -45,7 +45,7 @@ The AI reads [INSTALL.md](INSTALL.md) and sets up prerequisites (git, Node 22, C
 
 When finished, naru opens directly to **AI connection check** and a short walkthrough — no username or password is required on your own computer by default. If you want a lock screen later, enable a password under **Settings › Security**. Re-running the same line is safe — anything already installed is skipped.
 
-> Without an AI: from the cloned folder, run `scripts/install-mac.sh --install-missing` on Mac or `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -InstallMissing` on Windows. Use `--check-only` / `-CheckOnly` to inspect first, `--language en|ko` / `-Language en|ko` to set the default language, `--skip-aside` / `-SkipAside` and `--skip-desktop` / `-SkipDesktop` to skip optional parts, or `-SkipVoice` on Windows to skip local dictation.
+> Without an AI: from the cloned folder, run `scripts/install-mac.sh --install-missing` on Mac or `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -InstallMissing` on Windows. Use `--check-only` / `-CheckOnly` to inspect first, `--language en|ko` / `-Language en|ko` to set the default language, `--skip-aside` / `-SkipAside` and `--skip-desktop` / `-SkipDesktop` to skip optional parts, or `-WithVoice` on Windows to pre-install local dictation (otherwise offered on first run).
 
 ## Requirements
 
@@ -67,6 +67,7 @@ npm run build:client
 ```
 
 - **Mac:** Avoid cloning under `~/Documents`, `~/Desktop`, or `~/Downloads`, where macOS privacy prompts can stall the background server. Use `~/naru`.
+- **Use `git clone` instead of GitHub's Download ZIP:** in-app one-click updates (**Settings › Update**) require a git clone.
 - Run `npm ci` without `--ignore-scripts` so native terminal/SQLite modules build properly.
 
 ### 2. Run as a background service
@@ -122,7 +123,8 @@ Every optional feature stays off until configured:
 
 | Feature | Requirements | How to enable |
 |---|---|---|
-| **Voice dictation** (Windows) | CPU-only `whisper.cpp` (~600 MB one-time download) | Enabled by default in `install-windows.ps1` (`-SkipVoice` to skip), or `scripts\naru-voice-windows.ps1 install -Language en` |
+| **Voice dictation** (Windows) | CPU-only `whisper.cpp` (~600 MB one-time download) | Offered on naru's first-run screen and in Settings › Voice (one button). By hand: `scripts\naru-voice-windows.ps1 install -Language en`, or `install-windows.ps1 -WithVoice` |
+| **Voice dictation** (Mac) | Apple Silicon Mac + Homebrew (Python 3.11 is installed if missing); Cohere Transcribe 2 (~3.4 GB) | Offered on naru's first-run screen and in Settings › Voice. By hand: `scripts/naru-voice-launchd.sh install-dictation` (writes `.env` itself) |
 | **Voice** (dictation & read-aloud on Mac) | Apple Silicon Mac + Homebrew (`whisper-cpp`, `ffmpeg`, `python@3.11`) | `scripts/naru-voice-launchd.sh install`, then set `VOICE_API_BASE_URL=http://127.0.0.1:3011/v1` in `.env` |
 | **Gemini chats** | Antigravity CLI `agy` installed & signed in | Pick Gemini in the provider selector |
 | **Claude via Kiro** | External Kiro gateway (e.g. `kiro-lb`) | Set `KIRO_CLAUDE_BASE_URL` and `KIRO_CLAUDE_AUTH_TOKEN` in `.env` |

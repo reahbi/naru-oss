@@ -1,6 +1,7 @@
 import type { ChatMessage } from '@/shared/types';
 import { getIntrinsicMessageKey } from '@/modules/chat/utils/messageKeys';
-import { NARU_BROWSER_LOGIN_TOOL, NARU_SEND_FILE_TOOL, NARU_SPEAK_TOOL } from '@/modules/chat/utils/naruHiddenTools';
+import { NARU_BROWSER_LOGIN_TOOL, NARU_RUN_AGENT_TOOL, NARU_SEND_FILE_TOOL, NARU_SPEAK_TOOL } from '@/modules/chat/utils/naruHiddenTools';
+import { NARU_MEMORY_FORGET_TOOL, NARU_MEMORY_READ_TOOL, NARU_MEMORY_SAVE_TOOL } from '@/modules/memory/memoryTools';
 import { isToolGroupItem, type MessageListItem } from '@/modules/chat/utils/toolGrouping';
 
 /**
@@ -72,7 +73,9 @@ export function toolKind(toolName: string | undefined, toolInput?: unknown): Too
  * result, not a step.
  */
 // naru (M13): a login handed to the user waits on them, like a question.
-const ALWAYS_VISIBLE_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'exit_plan_mode', NARU_SEND_FILE_TOOL, NARU_SPEAK_TOOL, NARU_BROWSER_LOGIN_TOOL]);
+// naru (docs/specs/memory.md §4.6): memory chips do not fold into the turn's steps either.
+const ALWAYS_VISIBLE_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'exit_plan_mode', NARU_SEND_FILE_TOOL, NARU_SPEAK_TOOL, NARU_BROWSER_LOGIN_TOOL, NARU_RUN_AGENT_TOOL, NARU_MEMORY_SAVE_TOOL, NARU_MEMORY_FORGET_TOOL, NARU_MEMORY_READ_TOOL]);
+export const isAlwaysVisibleTool = (toolName: string): boolean => ALWAYS_VISIBLE_TOOLS.has(toolName);
 
 /** What one tool call contributes to its turn's line. */
 export type ToolFacts = {
@@ -406,6 +409,7 @@ export function isNarrationItem(item: MessageListItem): boolean {
     && !item.isThinking
     && !item.compact
     && !item.isTaskNotification
+    && !item.isSubagentReport
     // An assistant row carrying generated/read images (e.g. Gemini media) is
     // user-facing output, not disposable between-tool narration, so never fold it.
     && !(Array.isArray(item.images) && item.images.length > 0);

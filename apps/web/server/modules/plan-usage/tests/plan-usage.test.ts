@@ -271,3 +271,43 @@ test('get refreshes early once a window reset time has passed', async () => {
   await service.get();
   assert.equal(probes, 1);
 });
+
+test('reset clears cached usage and prevents previous account plan metadata from leaking', () => {
+  let cleared = false;
+  let saved: PlanUsageState | null = null;
+  const service = createPlanUsageService({
+    store: {
+      load: () => saved,
+      save: (next) => { saved = next; },
+      clear: () => { cleared = true; saved = null; },
+    },
+    normalize: (value) => (value && typeof value === 'object' ? value as import('@/modules/plan-usage/plan-usage.service.js').PlanUsage : null),
+    probe: async () => null,
+  });
+
+  service.record({
+    fiveHour: { usedPct: 0, resetsAt: null },
+    weekly: { usedPct: 0, resetsAt: null },
+    models: [],
+    planLabel: 'AI Ultra',
+    planTier: 'ai_ultra',
+    isPaid: true,
+    fetchedAt: '2026-12-11T00:00:00.000Z',
+  });
+  assert.equal(service.getCached()?.available, true);
+
+  service.reset();
+  assert.equal(cleared, true);
+  assert.equal(service.getCached(), null);
+
+  service.record({
+    fiveHour: { usedPct: 60, resetsAt: null },
+    weekly: { usedPct: 30, resetsAt: null },
+    models: [],
+    fetchedAt: '2026-12-11T00:01:00.000Z',
+  });
+  const next = service.getCached();
+  assert.equal(next?.available, true);
+  assert.equal(next?.available ? next.usage.planLabel : undefined, undefined);
+  assert.equal(next?.available ? next.usage.fiveHour?.usedPct : undefined, 60);
+});

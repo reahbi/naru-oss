@@ -49,7 +49,7 @@ import ComposerSendModeMenu from '@/modules/chat/composer/ComposerSendModeMenu';
 import { ScheduleMessagePopover } from '@/modules/chat/composer/ScheduleMessagePopover';
 import { ScheduledMessageList } from '@/modules/chat/composer/ScheduledMessageList';
 import type { ScheduleRequest } from '@/modules/chat/composer/useScheduledMessages';
-import ComposerModelMenu from '@/modules/chat/composer/ComposerModelMenu';
+import ComposerModelMenu, { type HandoffProviderOption } from '@/modules/chat/composer/ComposerModelMenu';
 import ComposerPermissionMenu from '@/modules/chat/composer/ComposerPermissionMenu';
 import { composerSlot, useComposerExtrasCount } from '@/shared/composerExtras';
 
@@ -93,6 +93,10 @@ type ChatComposerProps = {
   onSelectProvider?: (provider: LLMProvider) => void;
   onSelectAccount?: (provider: OverviewProviderId, accountId: string) => void;
   canSwitchProvider?: boolean;
+  handoffProviders?: HandoffProviderOption[];
+  onHandoffToProvider?: (provider: LLMProvider, model?: string | null) => void;
+  handoffDisabled?: boolean;
+  handoffBusy?: boolean;
   slashCommandsCount: number;
   onToggleCommandMenu: () => void;
   hasInput: boolean;
@@ -191,6 +195,10 @@ export default function ChatComposer({
   onSelectProvider,
   onSelectAccount,
   canSwitchProvider = false,
+  handoffProviders = [],
+  onHandoffToProvider,
+  handoffDisabled = false,
+  handoffBusy = false,
   slashCommandsCount,
   onToggleCommandMenu,
   hasInput,
@@ -672,6 +680,9 @@ export default function ChatComposer({
                 onSelectProvider={onSelectProvider}
                 onSelectAccount={onSelectAccount}
                 canSwitchProvider={canSwitchProvider}
+                canHandoffProvider={!canSwitchProvider && Boolean(onHandoffToProvider)}
+                handoffDisabled={handoffDisabled}
+                onHandoffProvider={onHandoffToProvider ? (next) => onHandoffToProvider(next, null) : undefined}
               />
             )}
 
@@ -734,6 +745,10 @@ export default function ChatComposer({
                   ? (accountId) => onSelectAccount(activeProvider, accountId)
                   : undefined
               }
+              handoffProviders={handoffProviders}
+              onHandoffToProvider={onHandoffToProvider}
+              handoffDisabled={handoffDisabled}
+              handoffBusy={handoffBusy}
             />
 
             <ComposerPermissionMenu

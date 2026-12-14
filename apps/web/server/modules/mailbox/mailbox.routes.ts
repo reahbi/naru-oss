@@ -52,7 +52,7 @@ export function createMailboxRouter(service: MailboxService): express.Router {
   }));
 
   router.post('/channels', asyncHandler(async (req: Request, res: Response) => {
-    const made = await service.createChannel({ name: readString(req.body?.name, 'name'), projectPath: readString(req.body?.projectPath, 'projectPath') });
+    const made = await service.createChannel({ name: readString(req.body?.name, 'name'), projectPath: readString(req.body?.projectPath, 'projectPath'), userId: readUserId(req) });
     res.status(201).json(createApiSuccessResponse(made));
   }));
 

@@ -48,8 +48,8 @@ export function withoutHubToken(originalUrl: string): string {
   return `${url.pathname}${url.search}`;
 }
 
-export async function remoteTargetFor(request: express.Request): Promise<RemoteComputer | null> {
-  if (listRemoteComputers().length === 0) return null;
+/** The computer a request names, from what the hub already knows (no request leaves this computer). */
+function knownTargetFor(request: express.Request): RemoteComputer | null {
   const candidates: string[] = [];
   const pathIds = request.path.match(UUID) ?? [];
   collectStrings(request.query, candidates);
@@ -67,18 +67,59 @@ export async function remoteTargetFor(request: express.Request): Promise<RemoteC
       if (owner) return findRemoteComputer(owner);
     }
   }
-  // An id in the path that is neither local nor known: maybe a session just made elsewhere.
-  for (const id of pathIds) {
-    if (!isLocalId(id)) {
-      const owner = await probeSession(id);
-      if (owner) return owner;
-    }
+  return null;
+}
+
+/** Ids in the path that are neither local nor known: maybe a session just made elsewhere. */
+const unknownPathIds = (request: express.Request): string[] => (request.path.match(UUID) ?? []).filter((id) => !isLocalId(id));
+
+async function probeTargetFor(ids: string[], probe: (id: string) => Promise<RemoteComputer | null>): Promise<RemoteComputer | null> {
+  for (const id of ids) {
+    const owner = await probe(id);
+    if (owner) return owner;
   }
   return null;
 }
 
-/** Paths that are always this computer's (login, hub admin, its own identity, notifications). */
-const LOCAL_ONLY = /^\/(auth|hub|mailbox|computer|naru-update|notification-snooze|notifications|settings|user|voice|voice-reply|assets|plugins|browser-use|shared-settings)(\/|$)/;
+export async function remoteTargetFor(request: express.Request): Promise<RemoteComputer | null> {
+  if (listRemoteComputers().length === 0) return null;
+  return knownTargetFor(request) ?? probeTargetFor(unknownPathIds(request), probeSession);
+}
+
+/**
+ * naru (security-hardening N5): whether the caller holds a valid hub login, asked of the
+ * same `authenticate` the routes use but without answering — so a merge or a probe can
+ * be skipped for a stranger while the local route still gives its own answer (401).
+ */
+export function callerIsSignedIn(authenticate: express.RequestHandler, request: express.Request): Promise<boolean> {
+  return new Promise((resolve) => {
+    const refuse = () => { resolve(false); return quiet; };
+    const quiet: Record<string, unknown> = {
+      locals: {},
+      headersSent: false,
+      setHeader: () => quiet,
+      getHeader: () => undefined,
+      status: () => quiet,
+      json: refuse,
+      send: refuse,
+      end: refuse,
+      sendStatus: refuse,
+    };
+    try {
+      void Promise.resolve(authenticate(request, quiet as never, (error?: unknown) => resolve(!error))).catch(() => resolve(false));
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+/**
+ * Paths that are always this computer's (login, hub admin, its own identity, notifications).
+ * naru (security-hardening N5): the two tool bridges too (`naru-mcp`, `browser-use-mcp`) —
+ * they take this computer's own bridge token, not a hub login, so a call whose arguments
+ * named a session of another computer was sent to the relay and refused with 401.
+ */
+const LOCAL_ONLY = /^\/(auth|hub|mailbox|computer|naru-update|notification-snooze|notifications|settings|user|voice|voice-reply|assets|plugins|browser-use|browser-use-mcp|naru-mcp|shared-settings)(\/|$)/;
 
 export function createHubRoutingMiddleware(authenticate: express.RequestHandler): express.RequestHandler {
   return (request, response, next) => {
@@ -86,15 +127,35 @@ export function createHubRoutingMiddleware(authenticate: express.RequestHandler)
       next();
       return;
     }
-    void remoteTargetFor(request).then((computer) => {
-      if (!computer) {
-        next();
-        return;
-      }
-      // The hub relays only for a signed-in hub user.
+    // The hub relays only for a signed-in hub user.
+    const relayTo = (computer: RemoteComputer) => {
       authenticate(request, response, () => {
         void relayHttp(computer, request, response, withoutHubToken(request.originalUrl));
       });
-    }).catch(next);
+    };
+    try {
+      const known = knownTargetFor(request);
+      if (known) {
+        relayTo(known);
+        return;
+      }
+      const unknownIds = unknownPathIds(request);
+      if (unknownIds.length === 0) {
+        next();
+        return;
+      }
+      // naru (security-hardening N5): asking the other computers about an id is itself a
+      // request to them, so it waits for the caller's login. Without one the request
+      // stays local and the local route answers as it always did (401).
+      void callerIsSignedIn(authenticate, request)
+        .then((signedIn) => (signedIn ? probeTargetFor(unknownIds, probeSession) : null))
+        .then((computer) => {
+          if (computer) relayTo(computer);
+          else next();
+        })
+        .catch(next);
+    } catch (error) {
+      next(error);
+    }
   };
 }

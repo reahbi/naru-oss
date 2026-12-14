@@ -146,5 +146,12 @@ export function startCardTurn({ sessionId, cwd, command, runOptions, reportTurns
       safely('turn failed', () => board.onTurnSettled(cardSessionId as string, aborted ? 'aborted' : 'failed'));
       if (reportTurns) safely('turn listeners', () => notifyTurnSettled({ sessionId: cardSessionId as string, outcome: aborted ? 'aborted' : 'failed', fullText: turnText, startedAt: turnStartedAt, endedAt: Date.now() }));
     },
+
+    /** naru (perf-lightweight stage 3): warm-reused turn on the same live Claude process. */
+    onFollowUpTurn(nextCommand = '') {
+      turnText = '';
+      turnStartedAt = Date.now();
+      safely('follow-up turn start', () => board.onTurnStarted(cardSessionId as string, { projectPath, firstLine: nextCommand, runOptions }));
+    },
   };
 }

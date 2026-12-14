@@ -140,7 +140,7 @@ export function normalizePlanUsage(response: RawUsageResponse, now: Date = new D
   return { fiveHour, weekly, models, fetchedAt: now.toISOString() };
 }
 
-type Store = { load(): PlanUsageState | null; save(state: PlanUsageState): void };
+type Store = { load(): PlanUsageState | null; save(state: PlanUsageState): void; clear?: () => void };
 
 export type PlanUsageServiceOptions = {
   store: Store;
@@ -312,6 +312,26 @@ export function createPlanUsageService(options: PlanUsageServiceOptions) {
     /** Marks the cached reading stale so the next poll triggers a throttled background probe. */
     markStale(): void {
       forceStale = true;
+    },
+
+    /**
+     * Clears the cached reading and stored metadata (used when switching accounts
+     * so the previous account's quota or plan tier never leaks onto the next one).
+     */
+    reset(): void {
+      state = null;
+      loaded = true;
+      forceStale = true;
+      lastProbeAt = 0;
+      try {
+        if (options.store.clear) {
+          options.store.clear();
+        } else {
+          options.store.save({ available: false, usage: null, reason: 'unknown' });
+        }
+      } catch {
+        // Best-effort clear; memory state is already reset.
+      }
     },
 
     /**

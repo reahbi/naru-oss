@@ -223,7 +223,7 @@ test('agy model names group by their effort suffix so Reasoning can be chosen', 
     {
       value: 'gemini-4-neon',
       label: 'Gemini 4 Neon',
-      effort: { default: 'high', values: [{ value: 'low' }, { value: 'high' }] },
+      effort: { values: [{ value: 'low' }, { value: 'high' }] },
     },
     { value: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' },
     // Only one effort variant: kept verbatim rather than hidden behind a one-item menu.

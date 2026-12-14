@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api } from '@/shared/api';
-import type { ScheduledMessage, ScheduleRepeatRule } from '@/shared/types';
+import type { ScheduledMessage, ScheduleModelChoice, ScheduleRepeatRule } from '@/shared/types';
 import { announceSchedulesChanged, onSchedulesChanged } from '@/modules/schedules/schedulesStore';
 
 /** What the composer's clock asks for: a time, an interval, or a daily/weekday rule (M11). */
@@ -10,6 +10,8 @@ export type ScheduleRequest = {
   scheduledFor?: Date;
   repeatEveryMinutes?: number;
   repeat?: ScheduleRepeatRule;
+  /** naru (2026-12-10): a model picked for it; left out, Settings › Schedules decides. */
+  modelChoice?: ScheduleModelChoice | null;
 };
 
 /**
@@ -84,6 +86,7 @@ export function useScheduledMessages(sessionId: string | null) {
         options: input.options,
         ...(input.repeatEveryMinutes ? { repeatEveryMinutes: input.repeatEveryMinutes } : {}),
         ...(input.repeat ? { repeat: input.repeat } : {}),
+        ...(input.modelChoice ? { modelChoice: input.modelChoice } : {}),
       });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);

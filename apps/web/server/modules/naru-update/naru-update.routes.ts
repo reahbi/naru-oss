@@ -8,7 +8,7 @@ import { updateRemoteComputer, type UpdateFollower } from './naru-update.follow.
 import type { NaruUpdate, NaruVersion } from './naru-update.service.js';
 
 type Computer = { id: string; name: string; origin: string };
-type RequestWithUser = express.Request & { user?: { id?: number | string; userId?: number | string; username?: string } };
+type RequestWithUser = express.Request & { user?: { id?: number | string; userId?: number | string; username?: string }; deviceId?: string | null };
 
 export type NaruUpdateRouteDependencies = {
   update: NaruUpdate;
@@ -19,7 +19,7 @@ export type NaruUpdateRouteDependencies = {
   remoteJson: <T>(computer: Computer, path: string, timeoutMs?: number) => Promise<T>;
   remoteRequest: (computer: Computer, path: string, init: { method?: string; headers?: Record<string, string>; body?: RequestInit["body"]; timeoutMs?: number }) => Promise<Response>;
   /** A login token for the updater, which waits for running turns through the status API. */
-  issueToken: (user: NonNullable<RequestWithUser['user']>) => string;
+  issueToken: (user: NonNullable<RequestWithUser['user']>, deviceId?: string | null) => string;
   /** The hub: brings the other computers to the version the user last updated to (naru-update.follow.ts). */
   follower?: UpdateFollower;
   /**
@@ -61,9 +61,9 @@ export function createNaruUpdateRouter(dependencies: NaruUpdateRouteDependencies
   const router = express.Router();
   const { update } = dependencies;
   const tokenFor = (request: express.Request) => {
-    const user = (request as RequestWithUser).user;
-    if (!user) throw Object.assign(new Error('Login required'), { status: 401 });
-    return dependencies.issueToken(user);
+    const authed = request as RequestWithUser;
+    if (!authed.user) throw Object.assign(new Error('Login required'), { status: 401 });
+    return dependencies.issueToken(authed.user, authed.deviceId ?? null);
   };
   const send = (response: express.Response, error: unknown) => {
     const status = Number((error as { status?: number }).status) || 500;

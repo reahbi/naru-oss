@@ -58,6 +58,7 @@ export function useComputerStatus(): ComputerStatus & { markRead: (sessionId: st
 
   useEffect(() => {
     let cancelled = false;
+    let lastSignature = '';
     const notReadLocally = (row: FinishedSession) => readLocally.current.get(row.sessionId) !== row.finishedAt;
     const load = async () => {
       try {
@@ -65,7 +66,7 @@ export function useComputerStatus(): ComputerStatus & { markRead: (sessionId: st
         if (!response.ok) return;
         const body = (await response.json()) as Partial<ComputerStatus>;
         if (!cancelled) {
-          setStatus({
+          const next: ComputerStatus = {
             pendingApprovals: Number(body.pendingApprovals ?? 0),
             runningSessions: Number(body.runningSessions ?? 0),
             sessionsAwaitingApproval: Array.isArray(body.sessionsAwaitingApproval) ? body.sessionsAwaitingApproval.map(String) : [],
@@ -79,17 +80,30 @@ export function useComputerStatus(): ComputerStatus & { markRead: (sessionId: st
             sessionsFinishedUnread: Array.isArray(body.sessionsFinishedUnread)
               ? body.sessionsFinishedUnread.map(toFinished).filter((row): row is FinishedSession => row !== null && notReadLocally(row))
               : [],
-          });
+          };
+          const signature = JSON.stringify(next);
+          setStatus((previous) => (JSON.stringify(previous) === signature ? previous : next));
         }
       } catch {
         // offline or restarting: keep the last answer
       }
     };
+    const loadIfVisible = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void load();
+    };
     void load();
-    const timer = window.setInterval(() => void load(), POLL_MS);
+    const timer = window.setInterval(loadIfVisible, POLL_MS);
+    const onVisible = () => {
+      if (typeof document === 'undefined' || !document.hidden) void load();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
     };
   }, []);
 

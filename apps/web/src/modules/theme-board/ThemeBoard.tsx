@@ -9,7 +9,7 @@ import { endThemeTry, startThemeTry, themeTryId } from '@/shared/uiStyle';
 import { authenticatedFetch } from '@/shared/api';
 import { cn } from '@/shared/utils';
 import { SlotHandTools } from '@/modules/theme-board/SlotHandTools';
-import { SLOT_ORDER, assetUrl, boardApi, fileToBase64, loadMakerChoices, splitMaker } from '@/modules/theme-board/themeBoardApi';
+import { SLOT_ORDER, assetUrl, boardAiWorking, boardApi, fileToBase64, loadMakerChoices, splitMaker } from '@/modules/theme-board/themeBoardApi';
 import type { BoardChat, DeckPreview as DeckPreviewData, DraftOption, DraftSummary, DraftView, MakerChoice, PreviewDeviceId, PreviewState, SlotName } from '@/modules/theme-board/themeBoardApi';
 import { FONT_ROLES, FONT_ROLE_KEYS, fetchFontStatus, installCatalogFont, loadCatalogFont, readFontOverride } from '@/shared/fontChoice';
 import { FontPicker } from '@/modules/theme-board/FontPicker';
@@ -607,6 +607,10 @@ export function ThemeBoardRoute() {
   const [applied, setApplied] = useState<string | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const lastStamp = useRef<string>('');
+  // theme-pictures §4-F: the AI's chat state, for keeping [이대로 바꾸기] shut until it is done.
+  const [boardChat, setBoardChat] = useState<BoardChat | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
+  const emptySince = useRef<number | null>(null);
 
   const take = useCallback((next: DraftView) => {
     setView(next);
@@ -615,7 +619,16 @@ export function ThemeBoardRoute() {
       setRound((n) => n + 1);
     }
   }, []);
-  const load = useCallback(() => boardApi.get(draftId).then(take).catch((e: Error) => setError(e.message)), [draftId, take]);
+  const load = useCallback(() => {
+    void boardApi.readChat(draftId).then((chat) => {
+      const now = Date.now();
+      if (chat.sessionId && !chat.messages.length) emptySince.current ??= now;
+      else emptySince.current = null;
+      setBoardChat(chat);
+      setClock(now);
+    }).catch(() => undefined);
+    return boardApi.get(draftId).then(take).catch((e: Error) => setError(e.message));
+  }, [draftId, take]);
   useEffect(() => { void load().then(() => setConcept((c) => c)); }, [load]);
   useEffect(() => { if (view && !concept) setConcept(view.draft.materials.concept); }, [view, concept]);
   // The AI adds options from its own chat: the board keeps up.
@@ -655,6 +668,12 @@ export function ThemeBoardRoute() {
   }
   const { draft, assets } = view;
   const photoFile = draft.materials.photo ? assets[draft.materials.photo]?.file : undefined;
+  const aiWorking = aiReady && boardAiWorking(boardChat, clock, emptySince.current);
+  const picturesRunning = view.pictures?.running ?? 0;
+  const applyLocked = aiWorking || picturesRunning > 0;
+  const pictureLabel = view.pictures?.service?.label ?? null;
+  const makerName = draft.provider === 'gemini' ? 'Gemini' : 'Claude';
+  const failedPictures = view.pictures?.failed ?? [];
 
   const apply = async () => {
     setBusy(true);
@@ -691,7 +710,13 @@ export function ThemeBoardRoute() {
           <button type="button" onClick={() => { startThemeTry(draft.id); navigate('/'); }} data-naru="board-try" title={t('themeBoard.tryOnTitle')}
             className="inline-flex items-center gap-1 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent"><Shirt className="h-4 w-4" />{t('themeBoard.tryOn')}</button>
           <button type="button" onClick={() => navigate('/')} className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent" title={t('themeBoard.leaveTitle')} data-naru="board-leave">{t('themeBoard.leave')}</button>
-          <button type="button" onClick={() => void apply()} disabled={busy} data-naru="board-apply" className="rounded-md bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50">{t('themeBoard.apply')}</button>
+          {applyLocked && (
+            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" data-naru="board-working">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+              {picturesRunning > 0 ? t('themeBoard.picturesMaking', { count: picturesRunning }) : t('themeBoard.aiMaking')}
+            </span>
+          )}
+          <button type="button" onClick={() => void apply()} disabled={busy || applyLocked} title={applyLocked ? t('themeBoard.applyLocked') : undefined} data-naru="board-apply" className="rounded-md bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50">{t('themeBoard.apply')}</button>
         </Toolbar>
       </header>
       {error && <div className="border-b border-destructive/30 bg-destructive/10 px-4 py-1.5 text-sm text-destructive">{error}</div>}
@@ -708,6 +733,13 @@ export function ThemeBoardRoute() {
               <div className="flex flex-col gap-1 text-xs">
                 <button type="button" onClick={() => photoInput.current?.click()} className="rounded-md border border-border px-2 py-1 hover:bg-accent">{photoFile ? t('themeBoard.changePhoto') : t('themeBoard.addPhoto')}</button>
                 {photoFile && <button type="button" onClick={() => void act(() => boardApi.photo(draft.id, null))} className="rounded-md px-2 py-1 text-muted-foreground hover:bg-accent">{t('themeBoard.removePhoto')}</button>}
+                {photoFile && pictureLabel && (
+                  <label className="flex items-center gap-1.5 px-1 text-muted-foreground" title={t('themeBoard.photoForPicturesHint', { label: pictureLabel })} data-naru="board-photo-for-pictures">
+                    <input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={draft.materials.photoForPictures !== false} disabled={busy}
+                      onChange={(event) => { const on = event.target.checked; void act(() => boardApi.patch(draft.id, { photoForPictures: on })); }} />
+                    {t('themeBoard.photoForPictures')}
+                  </label>
+                )}
               </div>
               <input ref={photoInput} type="file" accept="image/*,.heic,.heif" className="hidden" onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -733,6 +765,16 @@ export function ThemeBoardRoute() {
               {aiReady && !draft.chatSessionId && <button type="button" onClick={() => void act(() => boardApi.first(draft.id))} disabled={busy} data-naru="board-first" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"><Sparkles className="h-4 w-4" />{t('themeBoard.fillWithAi')}</button>}
               <button type="button" onClick={() => void act(() => boardApi.refill(draft.id))} disabled={busy} data-naru="board-refill" className="inline-flex items-center gap-1 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"><RefreshCw className="h-4 w-4" />{t('themeBoard.refill')}</button>
             </div>
+            <p className="w-full text-[11px] text-muted-foreground" data-naru="board-picture-service">
+              {pictureLabel
+                ? (makerName !== pictureLabel ? t('themeBoard.pictureService.split', { maker: makerName, label: pictureLabel }) : t('themeBoard.pictureService.by', { label: pictureLabel }))
+                : t('themeBoard.pictureService.none')}
+            </p>
+            {failedPictures.length > 0 && (
+              <p className="w-full text-[11px] text-destructive" title={failedPictures.map((f) => `${f.name}: ${f.why}`).join('\n')} data-naru="board-pictures-failed">
+                {t('themeBoard.picturesFailed', { count: failedPictures.length, names: failedPictures.map((f) => f.name).join(', ') })}
+              </p>
+            )}
           </section>
 
           <BoardFonts view={view} busy={busy} onFont={async (role, id) => { await act(() => boardApi.patch(draft.id, { fonts: { [role]: id } })); }} />

@@ -12,19 +12,35 @@ import type { SchedulesSnapshot } from '@/modules/schedules/schedulesStore';
 
 let mounted = 0;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+let visibilityHandler: (() => void) | null = null;
 
 /** One poll for all the screens that show the list, however many are mounted. */
 function startPolling(): () => void {
   mounted += 1;
   if (mounted === 1) {
     void refreshAllSchedules();
-    pollTimer = setInterval(() => { void refreshAllSchedules(); }, SCHEDULES_POLL_MS);
+    pollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void refreshAllSchedules();
+    }, SCHEDULES_POLL_MS);
+    if (typeof document !== 'undefined') {
+      visibilityHandler = () => {
+        if (!document.hidden) void refreshAllSchedules();
+      };
+      document.addEventListener('visibilitychange', visibilityHandler);
+    }
   }
   return () => {
     mounted -= 1;
-    if (mounted === 0 && pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = null;
+    if (mounted === 0) {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (visibilityHandler && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', visibilityHandler);
+        visibilityHandler = null;
+      }
     }
   };
 }
@@ -39,4 +55,8 @@ export function resetSchedulesPolling(): void {
   mounted = 0;
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
+  if (visibilityHandler && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', visibilityHandler);
+    visibilityHandler = null;
+  }
 }

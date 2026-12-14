@@ -1,6 +1,7 @@
 export { addComputerToHub, createHubAdminRouter, createHubRelayRouter } from './hub.routes.js';
 export { createHubRoutingMiddleware } from './hub.routing.js';
 export { AGGREGATE_DEADLINE_MS, createHubAggregateMiddleware, mergeComputerStatus } from './hub.aggregate.js';
+export { createHubSearchMiddleware } from './hub.search.js';
 export { answering } from './hub.health.js';
 export { attachChatFederation, relayChatFrame } from './hub.chat.js';
 export { startHubNotifications, warmHubIndex } from './hub.notify.js';

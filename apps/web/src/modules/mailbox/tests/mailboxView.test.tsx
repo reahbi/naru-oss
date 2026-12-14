@@ -184,3 +184,22 @@ test('mailbox: an item from an earlier day shows its date, today only the time; 
   assert.ok(!orphan.textContent?.includes('ch_gone'), 'no raw channel id');
   assert.match(orphan.textContent ?? '', /지운 통로|Removed channel/);
 });
+
+test('mailbox: only a web address becomes a link (security-hardening B6)', () => {
+  setMailboxSnapshot(data([
+    item({ id: 'ok', title: '정상 링크', link: 'https://example.com/card/123' }),
+    item({ id: 'js', title: '스크립트 링크', link: 'javascript:alert(1)' }),
+    item({ id: 'data', title: '데이터 링크', todo: false, link: 'data:text/html,<script>alert(1)</script>' }),
+    item({ id: 'file', title: '파일 링크', todo: false, link: 'file:///etc/passwd' }),
+    item({ id: 'notice', title: '알림 링크', todo: false, link: 'http://example.com/n' }),
+  ]));
+  vi.spyOn(mailboxApi, 'view').mockResolvedValue(data([]));
+  render(<MailboxView onOpenSession={() => {}} />);
+  const hrefs = (id: string) => Array.from(document.querySelectorAll(`[data-naru-mailbox-item="${id}"] a`)).map((a) => a.getAttribute('href'));
+  assert.deepEqual(hrefs('ok'), ['https://example.com/card/123']);
+  assert.deepEqual(hrefs('notice'), ['http://example.com/n']);
+  for (const id of ['js', 'data', 'file']) assert.deepEqual(hrefs(id), [], id);
+  // The news itself still shows.
+  assert.ok(screen.getByText('스크립트 링크'));
+  assert.ok(screen.getByText('파일 링크'));
+});

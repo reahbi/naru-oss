@@ -4,13 +4,15 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1                   install naru (needs git, Node 22, and at least one AI CLI: claude, codex, or agy)
 #   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -InstallMissing   first install missing git / Node 22 (and Claude Code if no AI CLI is present) with winget
 #   ... -Language en|ko                                                                      default language (auto-detected from Windows when omitted)
-#   ... -SkipAside -SkipDesktop -SkipVoice                                                   leave out Aside / the desktop app / dictation
+#   ... -SkipAside -SkipDesktop                                                              leave out Aside / the desktop app
+#   ... -WithVoice                                                                           also install dictation now (otherwise naru's first-run screen offers it)
 #
 # Steps: prerequisites -> npm ci -> build the screen -> background task "naru" (scripts\naru-server-windows.ps1)
-# -> dictation engine (scripts\naru-voice-windows.ps1) -> CLAUDE_CLI_PATH in apps\web\.env -> Aside (optional)
+# -> dictation engine only with -WithVoice (scripts\naru-voice-windows.ps1) -> CLAUDE_CLI_PATH in apps\web\.env -> Aside (optional)
 # -> desktop app installer -> naru-doctor -> open naru.
 # Safe to run again. It never opens naru to the network (HOST=127.0.0.1) and never pipes a download into iex.
-param([switch]$CheckOnly, [switch]$InstallMissing, [switch]$SkipAside, [switch]$SkipDesktop, [switch]$SkipVoice, [string]$Language = '')
+# -SkipVoice is kept so older instructions still run; dictation is opt-in now.
+param([switch]$CheckOnly, [switch]$InstallMissing, [switch]$SkipAside, [switch]$SkipDesktop, [switch]$WithVoice, [switch]$SkipVoice, [string]$Language = '')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -25,7 +27,23 @@ $Web = Join-Path $Repo 'apps\web'
 
 function Say($text) { Write-Output "== $text" }
 function Refresh-Path {
-  $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+  $parts = @()
+  foreach ($segment in @([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), $env:Path)) {
+    if (-not $segment) { continue }
+    foreach ($entry in ($segment -split ';')) {
+      $trimmed = $entry.Trim()
+      if ($trimmed -and ($parts -notcontains $trimmed)) { $parts += $trimmed }
+    }
+  }
+  $env:Path = $parts -join ';'
+}
+function Append-EnvLine($path, $line) {
+  $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+  $prefix = if ((Test-Path $path) -and ((Get-Item $path).Length -gt 0)) {
+    $raw = [System.IO.File]::ReadAllText($path, $utf8NoBom)
+    if ($raw.EndsWith("`n")) { '' } else { [Environment]::NewLine }
+  } else { '' }
+  [System.IO.File]::AppendAllText($path, "$prefix$line$([Environment]::NewLine)", $utf8NoBom)
 }
 function Find($name) { Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1 }
 # claude.exe first: an npm install also leaves claude.ps1 / claude.cmd wrappers next to it.
@@ -82,7 +100,7 @@ Write-Output ("  tailscale:   " + $(if (Find 'tailscale.exe') { 'yes' } else { '
 $asideCmd = Find 'aside.exe'; if (-not $asideCmd) { $asideCmd = Find 'aside' }
 Write-Output ("  aside:       " + $(if ($asideCmd) { $asideCmd.Source } else { 'no (optional: your own browser agent, https://aside.com/download)' }))
 $voiceTask = Get-ScheduledTask -TaskName 'naru-voice' -ErrorAction SilentlyContinue
-Write-Output ("  dictation:   " + $(if ($voiceTask) { "installed (task naru-voice: $($voiceTask.State))" } else { 'not installed (about 600 MB download, CPU only)' }))
+Write-Output ("  dictation:   " + $(if ($voiceTask) { "installed (task naru-voice: $($voiceTask.State))" } else { 'not installed (naru offers it on first run; about 600 MB, CPU only)' }))
 $desktopExe = Join-Path $env:LOCALAPPDATA 'Programs\naru\naru.exe'
 Write-Output ("  desktop app: " + $(if (Test-Path $desktopExe) { $desktopExe } else { 'not installed' }))
 if ($claude) {
@@ -109,7 +127,7 @@ $env:Path = "$nodeDir;" + $env:Path
 Push-Location $Web
 try {
   Say 'npm ci (a few minutes)'
-  & npm ci --no-audit --no-fund
+  & npm ci --no-audit --no-fund --include=dev
   if ($LASTEXITCODE -ne 0) { throw 'npm ci failed. If it says a native module could not be built, install the C++ build tools (INSTALL.md) and run this again.' }
   Say 'build the screen'
   & npm run build:client
@@ -125,7 +143,8 @@ $envFile = Join-Path $Web '.env'
 $envBefore = if (Test-Path $envFile) { Get-Content -Raw $envFile } else { '' }
 
 # 4. dictation (speak instead of typing): whisper.cpp on the CPU, 127.0.0.1 only. naru works without it.
-if (-not $SkipVoice) {
+# Opt-in (2026-12-09): naru's first-run screen asks "speak to type?" and installs it there.
+if ($WithVoice -and -not $SkipVoice) {
   Say "dictation engine (about 600 MB, once, language $DefaultLang)"
   try { & (Join-Path $PSScriptRoot 'naru-voice-windows.ps1') install -Language $DefaultLang -NoRestart }
   catch { Write-Output "  dictation was not set up: $($_.Exception.Message) - naru works without it; run scripts\naru-voice-windows.ps1 install later." }
@@ -133,11 +152,11 @@ if (-not $SkipVoice) {
 
 # 5. tell the server default language and where claude is (the task's PATH can differ from this window's), then restart once if .env changed
 if ((Test-Path $envFile) -and -not (Select-String -Path $envFile -Pattern '^NARU_DEFAULT_LANGUAGE=' -Quiet)) {
-  Add-Content -Path $envFile -Value "NARU_DEFAULT_LANGUAGE=$DefaultLang" -Encoding ascii
+  Append-EnvLine $envFile "NARU_DEFAULT_LANGUAGE=$DefaultLang"
   Say "NARU_DEFAULT_LANGUAGE=$DefaultLang"
 }
 if ($claude -and (Test-Path $envFile) -and -not (Select-String -Path $envFile -Pattern '^CLAUDE_CLI_PATH=' -Quiet)) {
-  Add-Content -Path $envFile -Value "CLAUDE_CLI_PATH=$($claude.Source)" -Encoding ascii
+  Append-EnvLine $envFile "CLAUDE_CLI_PATH=$($claude.Source)"
   Say "CLAUDE_CLI_PATH=$($claude.Source)"
 }
 if ((Test-Path $envFile) -and (Get-Content -Raw $envFile) -ne $envBefore) {
@@ -149,7 +168,7 @@ if ((Test-Path $envFile) -and (Get-Content -Raw $envFile) -ne $envBefore) {
 if (-not $SkipAside) {
   if ($asideCmd) {
     Say 'Aside: put its browser skill into the coding agents'
-    & $asideCmd.Source skills install
+    try { & $asideCmd.Source skills install } catch { Write-Output "  Aside skill install skipped: $($_.Exception.Message)" }
     Write-Output '  If Aside is not signed in yet: sign in in the Aside app, then run "aside login" and confirm the code in Aside > Settings > Account > Devices.'
   } else {
     Say 'Aside is not installed (optional - naru works with its built-in side browser; install from https://aside.com/download if you want it)'

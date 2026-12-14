@@ -95,10 +95,13 @@ const handlers = serve?.Web ? Object.values(serve.Web).flatMap((web) => Object.e
 check('tailscale serve proxies to the local server', handlers.some((h) => h.startsWith('/->') && h.includes(`127.0.0.1:${port}`)), handlers.join(', ') || 'none', `${isWin ? 'tailscale' : tsBin} serve --bg ${port}`, !tsWanted);
 
 // 5. AI CLI availability (at least one of Claude Code, Codex, or Gemini agy)
-const claudeAuth = (() => { try { return JSON.parse(run('claude', ['auth', 'status', '--json'], { shell: isWin }) || 'null'); } catch { return null; } })();
+const claudeBin = env.CLAUDE_CLI_PATH || process.env.CLAUDE_CLI_PATH || 'claude';
+const agyBin = env.AGY_PATH || process.env.AGY_PATH || 'agy';
+const runCli = (bin, args) => run(isWin && /\s/.test(bin) ? `"${bin}"` : bin, args, { shell: isWin });
+const claudeAuth = (() => { try { return JSON.parse(runCli(claudeBin, ['auth', 'status', '--json']) || 'null'); } catch { return null; } })();
 const claudeOk = claudeAuth?.loggedIn === true;
-const codexVer = (run('codex', ['--version'], { shell: isWin }) || '').trim().split(/\r?\n/)[0] || '';
-const agyVer = (run('agy', ['--version'], { shell: isWin }) || '').trim().split(/\r?\n/)[0] || '';
+const codexVer = (runCli('codex', ['--version']) || '').trim().split(/\r?\n/)[0] || '';
+const agyVer = (runCli(agyBin, ['--version']) || '').trim().split(/\r?\n/)[0] || '';
 const readyAis = [
   ...(claudeOk ? ['Claude Code (logged in)'] : []),
   ...(codexVer ? [`Codex (${codexVer})`] : []),
@@ -130,11 +133,10 @@ check('database backup in the last 26 hours', ageH < 26, newest ? `${ageH.toFixe
 const historyMirror = path.join(backupDir, 'claude-projects');
 check('conversation history (~/.claude/projects) mirrored', fs.existsSync(historyMirror), fs.existsSync(historyMirror) ? historyMirror : 'no mirror yet', 'node scripts/naru-backup.mjs', true);
 
-// 8. web push (the Mac hub sends every computer's pushes, multi-machine §8)
-if (isMac) {
+// 8. push notifications (only advisory once Tailscale remote access is configured on a Mac hub)
+if (isMac && tsWanted) {
   const subscriptions = readDb((db) => db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get().n);
-  // A phone whose FCM link went stale still looks subscribed; only the phone can tell (STATUS M5 운영 메모).
-  check('a phone is subscribed to web push', subscriptions > 0, subscriptions === null ? 'database not readable' : `${subscriptions} subscription(s); if pushes stop arriving, open the PWA or toggle the phone's Wi-Fi to wake FCM`, 'phone PWA: Settings > Notifications > Enable notifications', true);
+  check('a device is subscribed to push notifications', subscriptions > 0, subscriptions === null ? 'database not readable' : `${subscriptions} subscription(s)`, 'Settings > Notifications > Enable notifications', true);
 }
 
 // 9. side browser (naru-kit §4.6). Advisory: naru runs without it, Claude just has no browser of its own.

@@ -18,6 +18,10 @@ export const CARRIED_RUN_OPTION_KEYS = [
   'accountId',
   'naruTargetAccountId',
   'naruTargetAccountAlias',
+  // naru (2026-12-10, scheduled-messages/schedule-models.ts): a schedule's model for this run only, and the
+  // schedule a turn came from — so a resume after the limit keeps both and can hand over to the 2nd model.
+  'naruRunModelOnly',
+  'naruSchedule',
 ] as const;
 
 /** What every feature piece knows about the run (docs/specs/naru-turn.md §3.4). */

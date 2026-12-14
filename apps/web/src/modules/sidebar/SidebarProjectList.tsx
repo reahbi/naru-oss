@@ -33,6 +33,7 @@ export default function SidebarProjectList({
   alwaysOpen = false,
   projects,
   filteredProjects,
+  isFiltering = false,
   selectedProject,
   selectedSession,
   isLoading,
@@ -113,9 +114,11 @@ export default function SidebarProjectList({
     });
   }, []);
   // naru: a git worktree is listed inside the repository it was made from.
+  // While filtering, keep only matching worktrees nested so unmatched ones do
+  // not tag along under a matched repository.
   const worktreeNesting = useMemo(
-    () => nestWorktreeProjects(projects, filteredProjects),
-    [projects, filteredProjects],
+    () => nestWorktreeProjects(projects, filteredProjects, { isFiltering }),
+    [projects, filteredProjects, isFiltering],
   );
   const sectionGroups = useMemo(() => groupProjectsBySection(worktreeNesting.topLevel), [worktreeNesting]);
 
@@ -209,7 +212,7 @@ export default function SidebarProjectList({
   }, []);
   const reorder = useProjectReorder({
     groups: sectionGroups,
-    enabled: filteredProjects.length === projects.length,
+    enabled: !isFiltering && filteredProjects.length === projects.length,
     onSaved: notifyProjectsChanged,
   });
   const groups = reorder.groups;
@@ -411,7 +414,7 @@ export default function SidebarProjectList({
               if (!group.section) {
                 return <Fragment key={group.key}>{renderGroupProjects(group)}</Fragment>;
               }
-              const collapsed = collapsedSections.has(group.section);
+              const collapsed = !isFiltering && collapsedSections.has(group.section);
               return (
                 <div key={group.key} data-naru-section={group.section}>
                   <button

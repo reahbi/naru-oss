@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { api } from '@/shared/api';
 import { useWorkspaceCommands } from '@/shared/context/WorkspaceCommandsContext';
-import type { Project, ScheduledMessage, ScheduleRepeatRule } from '@/shared/types';
+import type { LLMProvider, Project, ScheduledMessage, ScheduleModelChoice, ScheduleRepeatRule } from '@/shared/types';
 import { Button, Input } from '@/shared/ui';
 import { cn } from '@/shared/utils';
 import {
@@ -17,6 +17,7 @@ import {
   WEEKDAY_DEFAULTS,
 } from '@/modules/schedules/scheduleFormat';
 import { announceSchedulesChanged } from '@/modules/schedules/schedulesStore';
+import { ScheduleModelSelect, scheduleModelOf, useProviderCatalogs } from '@/modules/schedules/scheduleModels';
 
 type WhenKind = 'once' | 'daily' | 'weekdays' | 'weekly' | 'interval';
 
@@ -66,6 +67,11 @@ export default function ScheduleForm({ editing, onDone }: ScheduleFormProps) {
   const [maxRuns, setMaxRuns] = useState(editing?.maxRuns ? String(editing.maxRuns) : '');
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  // naru (2026-12-10, §5.4.1): the model it runs on. A new one may pick any AI (Settings › Schedules when
+  // none); one being changed stays with its conversation's AI, and is sent only when changed here.
+  const catalogs = useProviderCatalogs();
+  const [modelChoice, setModelChoice] = useState<ScheduleModelChoice | null>(() => (editing ? scheduleModelOf(editing.options, editing.provider) : null));
+  const [modelTouched, setModelTouched] = useState(false);
 
   useEffect(() => {
     if (editing) return undefined;
@@ -131,12 +137,13 @@ export default function ScheduleForm({ editing, onDone }: ScheduleFormProps) {
         const options = { ...editing.options };
         if (title) options.naruTitle = title;
         else delete options.naruTitle;
-        response = await api.scheduledMessages.update(editing.id, { content, options, ...timing() });
+        response = await api.scheduledMessages.update(editing.id, { content, options, ...timing(), ...(modelTouched ? { modelChoice } : {}) });
       } else {
         response = await api.scheduledMessages.createInNewChat({
           projectPath: effectivePath,
           content,
           ...(title ? { title } : {}),
+          ...(modelChoice ? { modelChoice } : {}),
           ...timing(),
         });
       }
@@ -180,6 +187,22 @@ export default function ScheduleForm({ editing, onDone }: ScheduleFormProps) {
             onChange={(event) => setContent(event.target.value)}
             className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
           />
+        </div>
+        <div>
+          <label className={FIELD_LABEL_CLASS} htmlFor="schedule-model">{label('model', 'Model')}</label>
+          <ScheduleModelSelect
+            id="schedule-model"
+            value={modelChoice}
+            onChange={(choice) => {
+              setModelChoice(choice);
+              setModelTouched(true);
+            }}
+            catalogs={catalogs}
+            emptyLabel={editing ? label('modelConversation', 'The conversation\'s own model') : label('modelDefault', 'Schedule default')}
+            providers={editing?.provider ? [editing.provider as LLMProvider] : undefined}
+            className="h-9 w-full rounded-md bg-background px-2.5 py-0"
+          />
+          <p className="mt-1 text-[11px] text-muted-foreground">{editing ? label('modelEditHint', '') : label('modelHint', '')}</p>
         </div>
         {!editing && (
           <div>

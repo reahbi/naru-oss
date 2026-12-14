@@ -90,6 +90,7 @@ export const planUsage = createPlanUsageService({
       return raw ? JSON.parse(raw) as PlanUsageState : null;
     },
     save: (state) => appConfigDb.set(CONFIG_KEY, JSON.stringify(state)),
+    clear: () => appConfigDb.delete(CONFIG_KEY),
   },
 });
 
@@ -116,6 +117,7 @@ export const geminiPlanUsage = createPlanUsageService({
       return raw ? JSON.parse(raw) as PlanUsageState : null;
     },
     save: (state) => appConfigDb.set(GEMINI_CONFIG_KEY, JSON.stringify(state)),
+    clear: () => appConfigDb.delete(GEMINI_CONFIG_KEY),
   },
 });
 
@@ -137,5 +139,6 @@ export const codexPlanUsage = createPlanUsageService({
       return raw ? JSON.parse(raw) as PlanUsageState : null;
     },
     save: (state) => appConfigDb.set(CODEX_CONFIG_KEY, JSON.stringify(state)),
+    clear: () => appConfigDb.delete(CODEX_CONFIG_KEY),
   },
 });

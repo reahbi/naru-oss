@@ -79,6 +79,9 @@ describe('Settings > Plugins shows why a git install or update failed', () => {
     const input = await screen.findByLabelText('Plugin git repository URL');
     fireEvent.change(input, { target: { value: 'https://github.com/acme/private-plugin' } });
     fireEvent.keyDown(input, { key: 'Enter' });
+    // A typed address asks once before it installs (security-hardening A3).
+    await waitFor(() => expect(document.querySelector('[data-naru="plugin-install-confirm-ok"]')).toBeTruthy());
+    fireEvent.click(document.querySelector('[data-naru="plugin-install-confirm-ok"]') as HTMLElement);
 
     expect(await screen.findByText(AUTH_MESSAGE)).toBeTruthy();
     expect(screen.getByLabelText('Plugin git repository URL')).toBeTruthy();

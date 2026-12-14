@@ -8,6 +8,8 @@ export const NARU_SEND_FILE_TOOL = 'mcp__naru__send_file';
 export const NARU_SPEAK_TOOL = 'mcp__naru__speak';
 /** naru (M13): a login Claude handed to the user, shown as a card (tools/naru/BrowserLoginCard). */
 export const NARU_BROWSER_LOGIN_TOOL = 'mcp__naru__request_browser_login';
+/** naru: work handed to another AI, shown as a folded card with its live state (transcript/CrossAgents RunAgentCard). */
+export const NARU_RUN_AGENT_TOOL = 'mcp__naru__run_agent';
 
 const inputText = (input: unknown): string => {
   if (typeof input === 'string') return input;

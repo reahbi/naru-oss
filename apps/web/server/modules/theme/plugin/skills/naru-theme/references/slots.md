@@ -88,6 +88,8 @@ naru's face; now a 선비 in a gat on a ferry boat with a laptop, in ink. `file`
 
 Only these keys. Fill both languages, each written natively, not translated (every other UI language shows `en`). Short, calm, in the theme's voice; a non-developer must still know what to do. A key you leave out shows the base look's words. Plain text only (no `<` `>`); the server refuses anything longer than the limit in brackets.
 
+The limits count characters, and English runs long: count before you send. English verse lines are 16 characters at most — "Sun on the sill" (15) / "Paws keep time" (14), not "The sunlight warms the windowsill". `emptyDescription` in English fits 60: "Pick a job to continue, or start a new one on the left." (55). A line over its limit is left out and the base look's words show there.
+
 | Field | Now (수묵) |
 |---|---|
 | `verses` | Up to 6 pairs of lines, each line ≤ 16 characters (~8 reads best): 흐르는 물은 / 앞을 다투지 않는다. Shown one per visit. On narrow windows the two lines are joined as the heading, so they must read as one sentence. |
@@ -111,7 +113,7 @@ One entry per file: `source` (`user` · `found` · `generated`), `by`, `license`
 |---|---|---|
 | 컨셉 · 색 · 질감 · 장면 | `seed`, `scenes`, `fonts` | strip of ground · primary · accent |
 | 첫 화면 그림 | `art.landscape` (+ mode) | the first screen with it |
-| 대화 배경 | `art.chat` ("첫 화면 그림 그대로" · "비우기" + one new) | a chat, blurred and faint |
-| 캐릭터 | `character` (the existing cards + 3). Once the user has pinned one and asks: `character.poses` and `art.boat` (a small silhouette that suits the figure) are added to that option, not offered as separate cards | sidebar top, logo tile, 32 px, day and night |
-| 앱 아이콘 | `icon.mark` (the existing cards + 3), second row `icon.tile` (3) | Dock and taskbar on light and dark desktops, 16 and 32 px |
+| 대화 배경 | `art.chat` ("첫 화면 그림 그대로" · "비우기" + two new) | a chat, blurred and faint |
+| 캐릭터 | `character` (the existing cards + 4, 8 from a photo's subject). Once the user has pinned one and asks: `character.poses` and `art.boat` (a small silhouette that suits the figure) are added to that option, not offered as separate cards | sidebar top, logo tile, 32 px, day and night |
+| 앱 아이콘 | `icon.mark` (the existing cards + 5), second row `icon.tile` (3) | Dock and taskbar on light and dark desktops, 16 and 32 px |
 | 말투 | `words` | the first screen with the words |

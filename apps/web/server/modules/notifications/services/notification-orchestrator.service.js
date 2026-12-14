@@ -1,6 +1,6 @@
 import webPush from 'web-push';
 
-import { notificationPreferencesDb, pushSubscriptionsDb, sessionsDb } from '@/modules/database/index.js';
+import { notificationPreferencesDb, pushSubscriptionsDb, sessionsDb, subagentRunsDb } from '@/modules/database/index.js';
 import { sendDesktopNotification as sendDesktopNotificationToClients } from '@/modules/notifications/services/desktop-notification-clients.service.js';
 import { createSnoozeToken } from '@/modules/notification-snooze/notification-snooze.service.js';
 import { isRealPhoneDeviceId, isTestSession } from '@/modules/devices/test-device.js';
@@ -164,6 +164,13 @@ function resolveSessionName(event) {
   return normalizeSessionName(sessionsDb.getSessionName(event.sessionId, event.provider));
 }
 
+const SUBAGENT_AI_NAMES = { claude: 'Claude', gemini: 'Gemini', codex: 'Codex' };
+/** "Gemini · plan review": the AI and the job of a sub-agent, as its card shows them. */
+function subagentName(meta) {
+  const ai = SUBAGENT_AI_NAMES[meta?.subagentProvider] || meta?.subagentProvider || '';
+  return [ai, meta?.subagentRole].filter(Boolean).join(' · ');
+}
+
 function buildNotificationPayload(event, lang = 'en') {
   const normalizedEvent = normalizeNotificationSession(event);
   const CODE_MAP = {
@@ -188,7 +195,11 @@ function buildNotificationPayload(event, lang = 'en') {
     // naru (M16): outside news arrived in the mailbox.
     'mailbox.new': normalizedEvent.meta?.text || tr(lang, 'notify.mailboxDefault'),
     // naru (M13, browser-login §7): Claude handed a login to the user.
-    'browser.login': normalizedEvent.meta?.text ? String(normalizedEvent.meta.text) : tr(lang, 'notify.browserLoginDefault')
+    'browser.login': normalizedEvent.meta?.text ? String(normalizedEvent.meta.text) : tr(lang, 'notify.browserLoginDefault'),
+    // naru (cross-model-subagents): news of work this conversation handed another AI.
+    'subagent.approval': tr(lang, 'notify.subagentApproval', { name: subagentName(normalizedEvent.meta), tool: normalizedEvent.meta?.detail || '' }),
+    'subagent.stalled': tr(lang, 'notify.subagentStalled', { name: subagentName(normalizedEvent.meta), minutes: normalizedEvent.meta?.minutes ?? '' }),
+    'subagent.wake_failed': tr(lang, 'notify.subagentWakeFailed', { name: subagentName(normalizedEvent.meta) })
   };
   const providerLabel = PROVIDER_LABELS[normalizedEvent.provider] || tr(lang, 'notify.providerFallback');
   const sessionName = resolveSessionName(normalizedEvent);
@@ -199,9 +210,10 @@ function buildNotificationPayload(event, lang = 'en') {
   const isBrowserLogin = normalizedEvent.code === 'browser.login';
   // naru (M16): mailbox news has no session; it reads "Mailbox · bookshop · review" / the item.
   const isMailbox = normalizedEvent.code === 'mailbox.new';
+  const isSubagent = String(normalizedEvent.code || '').startsWith('subagent.');
   return {
     title: isMailbox ? tr(lang, 'notify.mailboxTitle', { source: normalizedEvent.meta?.source || '' }) : sessionName || 'naru',
-    body: isBrowserLogin || isMailbox ? message : `${providerLabel}: ${message}`,
+    body: isBrowserLogin || isMailbox || isSubagent ? message : `${providerLabel}: ${message}`,
     data: {
       ...(isBrowserLogin && normalizedEvent.meta?.handoffId ? { handoffId: String(normalizedEvent.meta.handoffId) } : {}),
       ...(isMailbox && normalizedEvent.meta?.itemId ? { mailboxItemId: String(normalizedEvent.meta.itemId) } : {}),
@@ -310,6 +322,25 @@ function sendThroughChannels({ userId, event, payload, preferences, channels = n
   void Promise.all(sends).then((parts) => logDelivery(code, sessionId, parts.join(' ')));
 }
 
+// A child's approval request is sent by the cross-subagent watch as its parent's notification,
+// so the one the child's own runtime sends (which would open the hidden child) is dropped too.
+const SUBAGENT_QUIET_CODES = new Set(['run.stopped', 'run.background_completed', 'run.failed', 'permission.required']);
+
+/**
+ * naru (cross-model-subagents): a turn that ended having handed work to another AI is not done —
+ * the conversation is woken with the report and that turn's end is the one notification. Only a
+ * plain "completed" is held back; a failure or a stop still goes out.
+ */
+function waitsOnSubagent(event) {
+  if (event.code !== 'run.stopped' || !event.sessionId) return false;
+  if (event.meta?.stopReason && event.meta.stopReason !== 'completed') return false;
+  try {
+    return subagentRunsDb.listForParent(event.sessionId, 10).some((row) => row.status === 'running' && row.wake_parent);
+  } catch {
+    return false;
+  }
+}
+
 function notifyUserIfEnabled({ userId, event }) {
   if (!event) {
     return;
@@ -320,6 +351,16 @@ function notifyUserIfEnabled({ userId, event }) {
   }
 
   const normalizedEvent = normalizeNotificationSession(event);
+  // naru (cross-model-subagents): a run_agent child's turn ending is its parent's news — the
+  // parent is woken with the report and notifies as usual. A child's approval request still goes out.
+  if (SUBAGENT_QUIET_CODES.has(normalizedEvent.code) && normalizedEvent.sessionId && sessionsDb.isSubagentChild(normalizedEvent.sessionId)) {
+    logDelivery(normalizedEvent.code, normalizedEvent.sessionId, 'skipped: sub-agent run');
+    return;
+  }
+  if (waitsOnSubagent(normalizedEvent)) {
+    logDelivery(normalizedEvent.code, normalizedEvent.sessionId, 'skipped: waiting on a sub-agent report');
+    return;
+  }
   const preferences = notificationPreferencesDb.getPreferences(userId);
   if (!isNotificationEventEnabled(preferences, normalizedEvent)) {
     logDelivery(normalizedEvent.code, normalizedEvent.sessionId, 'skipped: turned off in settings');

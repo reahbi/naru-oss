@@ -17,7 +17,10 @@ import MessageModelLabel from '@/modules/chat/transcript/MessageModelLabel';
 import MessageSpeakControl from '@/modules/chat/transcript/MessageSpeakControl';
 import { useIsExportingTranscript } from '@/modules/chat/context/TranscriptRenderContext';
 import { MemoryCitations } from '@/modules/chat/transcript/MemoryCitations';
-import { NARU_BROWSER_LOGIN_TOOL, NARU_SEND_FILE_TOOL, NARU_SPEAK_TOOL } from '@/modules/chat/utils/naruHiddenTools';
+import { SubagentReportLine } from '@/modules/chat/transcript/CrossAgents';
+import { NARU_BROWSER_LOGIN_TOOL, NARU_RUN_AGENT_TOOL, NARU_SEND_FILE_TOOL, NARU_SPEAK_TOOL } from '@/modules/chat/utils/naruHiddenTools';
+import { MemoryUsedChips, NARU_MEMORY_TOOLS } from '@/modules/memory/MemoryChips';
+import { splitMemoryTag } from '@/modules/memory/memoryTags';
 
 type MessageComponentProps = {
   message: ChatMessage;
@@ -57,15 +60,28 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
       (prevMessage.type === 'tool') ||
       (prevMessage.type === 'error'));
   const messageRef = useRef<HTMLDivElement | null>(null);
+  const providerName = provider === 'cursor'
+    ? t('messageTypes.cursor')
+    : provider === 'codex'
+      ? t('messageTypes.codex')
+      : provider === 'opencode'
+        ? t('messageTypes.opencode', { defaultValue: 'OpenCode' })
+        : provider === 'gemini'
+          ? t('messageTypes.gemini', { defaultValue: 'Gemini' })
+          : t('messageTypes.claude');
   const userCopyContent = String(message.content || '');
-  const formattedMessageContent = useMemo(
+  // naru (docs/specs/memory.md §4.2): a trailing `[기억: …]` line becomes a chip, not text.
+  const { formattedMessageContent, usedMemories } = useMemo(
     () => {
       const content = formatUsageLimitText(String(message.content || ''));
-      return provider === 'codex' && message.type === 'assistant' && !message.isThinking
+      const text = provider === 'codex' && message.type === 'assistant' && !message.isThinking
         ? stripProposedPlanEnvelope(content)
         : content;
+      if (message.type !== 'assistant' || message.isThinking || message.isToolUse) return { formattedMessageContent: text, usedMemories: [] as string[] };
+      const split = splitMemoryTag(text);
+      return { formattedMessageContent: split.text, usedMemories: split.names };
     },
-    [message.content, message.isThinking, message.type, provider]
+    [message.content, message.isThinking, message.isToolUse, message.type, provider]
   );
   const assistantCopyContent = message.isToolUse
     ? String(message.displayText || message.content || '')
@@ -154,7 +170,7 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
                   )}
                   {/* naru (M14): same words as naru-android's bubble. */}
                   {message.awaitingRead ? (
-                    <span className="text-amber-700 dark:text-amber-400" data-naru="steer-waiting">{t('message.waitingToRead')}</span>
+                    <span className="text-amber-700 dark:text-amber-400" data-naru="steer-waiting">{t('message.waitingToRead', { provider: providerName })}</span>
                   ) : message.steered ? (
                     <span>{t('message.steeredIn')} ·</span>
                   ) : null}
@@ -204,6 +220,9 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
             </details>
           )}
         </div>
+      ) : message.isSubagentReport && message.subagentReport ? (
+        /* naru (cross-model-subagents): reports of work handed to other AIs, folded */
+        <SubagentReportLine items={message.subagentReport} />
       ) : message.isTaskNotification ? (
         /* Compact task notification on the left */
         <div className="w-full">
@@ -235,15 +254,7 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
                   ? t('messageTypes.error')
                   : message.type === 'tool'
                     ? t('messageTypes.tool')
-                    : (provider === 'cursor'
-                        ? t('messageTypes.cursor')
-                        : provider === 'codex'
-                          ? t('messageTypes.codex')
-                          : provider === 'opencode'
-                            ? t('messageTypes.opencode', { defaultValue: 'OpenCode' })
-                            : provider === 'gemini'
-                              ? t('messageTypes.gemini', { defaultValue: 'Gemini' })
-                              : t('messageTypes.claude'))}
+                    : providerName}
               </div>
             </div>
           )}
@@ -311,7 +322,7 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
                 )}
 
                 {/* Tool Result Section — Bash renders its output inside the command row above. */}
-                {message.toolResult && message.toolName !== 'Bash' && message.toolName !== NARU_SEND_FILE_TOOL && message.toolName !== NARU_SPEAK_TOOL && message.toolName !== NARU_BROWSER_LOGIN_TOOL && !shouldHideToolResult(message.toolName || 'UnknownTool', message.toolResult) && (
+                {message.toolResult && message.toolName !== 'Bash' && message.toolName !== NARU_SEND_FILE_TOOL && message.toolName !== NARU_SPEAK_TOOL && message.toolName !== NARU_BROWSER_LOGIN_TOOL && message.toolName !== NARU_RUN_AGENT_TOOL && !NARU_MEMORY_TOOLS.has(String(message.toolName || '')) && !shouldHideToolResult(message.toolName || 'UnknownTool', message.toolResult) && (
                   message.toolResult.isError ? (
                     // Error results — collapsed red row that expands to the content
                     <div id={`tool-result-${message.toolId}`} className="scroll-mt-4">
@@ -421,6 +432,9 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
                 plain reply or on the plan card it turned that reply into. */}
             {Array.isArray(message.memoryCitations) && message.memoryCitations.length > 0 && (
               <MemoryCitations citations={message.memoryCitations} />
+            )}
+            {usedMemories.length > 0 && !message.isStreaming && (
+              <MemoryUsedChips names={usedMemories} projectId={selectedProject?.projectId ?? null} />
             )}
 
             {/* naru (specs/gemini-agy.md D-1): pictures the agent itself produced

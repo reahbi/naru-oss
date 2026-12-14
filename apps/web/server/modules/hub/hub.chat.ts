@@ -2,6 +2,7 @@ import WebSocket from 'ws';
 
 import { sessionsDb } from '@/modules/database/index.js';
 
+import { invalidateRemoteStatusCache } from './hub.aggregate.js';
 import { indexFromPayload, ownerOf } from './hub.index.js';
 import { findRemoteComputer, listRemoteComputers, type RemoteComputer } from './hub.registry.js';
 import { openRemoteSocket } from './hub.relay.js';
@@ -17,6 +18,18 @@ import { remoteTargetFor } from './hub.routing.js';
 type Upstream = { socket: WebSocket | null; queue: string[]; closed: boolean };
 const perClient = new WeakMap<WebSocket, Map<string, Upstream>>();
 const requestOwners = new Map<string, string>(); // permission requestId -> computerId
+
+const STATUS_INVALIDATING_EVENTS = new Set([
+  'session_upserted',
+  'card_updated',
+  'session_flow',
+  'complete',
+  'chat.run-started',
+  'chat.run-ended',
+  'permission_request',
+  'session-aborted',
+  'error',
+]);
 
 function learnRequestIds(computerId: string, payload: unknown, depth = 0) {
   if (!payload || typeof payload !== 'object' || depth > 4) return;
@@ -38,14 +51,19 @@ function connect(client: WebSocket, computer: RemoteComputer, upstreams: Map<str
     socket.on('message', (data) => {
       const text = data.toString();
       try {
-        const parsed = JSON.parse(text);
+        const parsed = JSON.parse(text) as { kind?: unknown; type?: unknown };
         indexFromPayload(computer.id, parsed);
         learnRequestIds(computer.id, parsed);
+        const eventName = typeof parsed.kind === 'string' ? parsed.kind : typeof parsed.type === 'string' ? parsed.type : '';
+        if (STATUS_INVALIDATING_EVENTS.has(eventName)) {
+          invalidateRemoteStatusCache(computer.id);
+        }
       } catch { /* not JSON */ }
       if (client.readyState === WebSocket.OPEN) client.send(text);
     });
     const retry = () => {
       entry.socket = null;
+      invalidateRemoteStatusCache(computer.id);
       if (!entry.closed && client.readyState === WebSocket.OPEN) setTimeout(() => connect(client, computer, upstreams), 5000).unref();
     };
     socket.on('close', retry);

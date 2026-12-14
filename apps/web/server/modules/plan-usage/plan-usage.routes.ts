@@ -36,6 +36,7 @@ export function createPlanUsageRouter(
         recordModelWindow: () => false,
         getCached: () => null,
         markStale: () => {},
+        reset: () => {},
         refreshInBackground: async () => {},
         refreshNow: async () => ({ available: false, usage: null, reason: 'unknown' }),
         recordFromQuery: async () => false,
@@ -44,6 +45,7 @@ export function createPlanUsageRouter(
 
       const refresh = request.query.refresh === '1' || request.query.refresh === 'true';
       const afterTurn = request.query.afterTurn === '1' || request.query.afterTurn === 'true';
+      const waitForInFlight = request.query.wait === '1' || request.query.wait === 'true';
       const targetProvider = parseTargetProvider(request.query.provider);
 
       const overview = await buildPlanUsageOverview(
@@ -55,7 +57,7 @@ export function createPlanUsageRouter(
           },
           ...overviewOverrides,
         },
-        { refresh, targetProvider, afterTurn },
+        { refresh, targetProvider, afterTurn, waitForInFlight },
       );
 
       response.json(overview);

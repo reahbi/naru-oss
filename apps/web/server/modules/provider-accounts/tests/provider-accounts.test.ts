@@ -15,9 +15,6 @@ import {
   extractClaudePlanMetaFromSnapshot,
   extractCooldownsFromUsage,
   extractEmailFromGeminiPayload,
-  extractGoogleTokenFromSnapshot,
-  parseCloudCodePlanMeta,
-  parseCloudCodeQuotaResponse,
   resolveBucketForModel,
   type AllProviderAccountsState,
   type CredentialAdapter,
@@ -117,9 +114,6 @@ test('Gemini and Claude credential adapters capture and apply snapshots cleanly'
     assert.ok(snapA && snapA.provider === 'gemini');
     assert.equal(snapA.email, 'a@example.com');
     assert.equal(snapA.keychainSecret, agyPayload);
-    const extracted = extractGoogleTokenFromSnapshot(snapA);
-    assert.equal(extracted.accessToken, 'acc-live-A');
-    assert.equal(extracted.refreshToken, 'ref-live-A');
 
     await geminiAdapter.applySnapshot({
       ...snapA,
@@ -157,90 +151,56 @@ test('Gemini and Claude credential adapters capture and apply snapshots cleanly'
   }
 });
 
-test('parseCloudCodeQuotaResponse parses 5h, weekly, and 3P model buckets with reset timestamps', () => {
-  const now = new Date('2026-12-04T08:00:00.000Z');
-  const parsed = parseCloudCodeQuotaResponse({
-    buckets: [
-      { bucketId: 'gemini-5h', remainingFraction: 0.25, resetTime: '2026-12-04T11:30:00Z' },
-      { bucketId: 'gemini-weekly', remainingFraction: 0.7, resetTime: '2026-12-09T00:00:00Z' },
-      { bucketId: '3p-weekly', remainingFraction: 0.9, resetTime: '2026-12-09T00:00:00Z' },
-    ],
-  }, now);
-  assert.ok(parsed);
-  assert.equal(parsed.fiveHour?.usedPct, 75);
-  assert.equal(parsed.fiveHour?.resetsAt, '2026-12-04T11:30:00.000Z');
-  assert.equal(parsed.weekly?.usedPct, 30);
-  assert.equal(parsed.models[0]?.name, 'Claude & GPT');
-  assert.equal(parsed.models[0]?.usedPct, 10);
+test('Gemini usage comes only from agy: the signed-in account asks agy, resting accounts never send a token', async () => {
+  const fetchCalls: string[] = [];
+  const geminiSnap: ProviderCredentialSnapshot = {
+    provider: 'gemini',
+    email: 'rest@example.com',
+    keychainSecret: JSON.stringify({ token: { access_token: 'acc', refresh_token: 'ref' } }),
+    oauthCredsRaw: null,
+    antigravityTokenRaw: null,
+    googleAccountsRaw: null,
+    settingsAuthType: 'oauth',
+    capturedAt: '2026-12-05T00:00:00.000Z',
+  };
+  const agyUsage: PlanUsage = {
+    fiveHour: { usedPct: 7, resetsAt: '2026-12-09T10:27:49.000Z' },
+    weekly: { usedPct: 47, resetsAt: '2026-12-12T23:55:10.000Z' },
+    models: [],
+    modelWindow: 'weekly',
+    fetchedAt: '2026-12-09T09:00:00.000Z',
+  };
+  let agyAnswer: PlanUsage | 'no-plan' | null = agyUsage;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    fetchCalls.push(String(url));
+    return new Response('{}', { status: 200 });
+  }) as typeof fetch;
+  const prober = createAccountQuotaProber({ probeActiveGemini: async () => agyAnswer });
 
-  // Real camelCase `groups[].buckets[]` shape from retrieveUserQuotaSummary when weekly limit is hit
-  const exhausted = parseCloudCodeQuotaResponse({
-    groups: [
-      {
-        displayName: 'Gemini Models',
-        buckets: [
-          {
-            bucketId: 'gemini-weekly',
-            window: 'weekly',
-            resetTime: '2026-12-08T08:07:00Z',
-            description: 'You have hit your weekly limit, it refreshes in 3 days, 5 hours.',
-            remainingFraction: 0,
-          },
-          {
-            bucketId: 'gemini-5h',
-            window: '5h',
-            resetTime: '2026-12-05T07:56:31Z',
-            description: 'You have hit your weekly limit, the 5-hour limit does not currently apply.',
-            disabled: true,
-            remainingFraction: 1,
-          },
-        ],
-      },
-      {
-        displayName: 'Claude and GPT models',
-        buckets: [
-          { bucketId: '3p-weekly', window: 'weekly', remainingFraction: 1 },
-          { bucketId: '3p-5h', window: '5h', remainingFraction: 1 },
-        ],
-      },
-    ],
-  }, new Date('2026-12-05T02:53:00.000Z'));
-  assert.ok(exhausted);
-  assert.equal(exhausted.weekly?.usedPct, 100);
-  assert.equal(exhausted.weekly?.resetsAt, '2026-12-08T08:07:00.000Z');
-  assert.equal(exhausted.fiveHour, null); // disabled 5h bucket is omitted when weekly is exhausted
-  assert.equal(exhausted.models[0]?.name, 'Claude & GPT');
-  assert.equal(exhausted.models[0]?.usedPct, 0);
+  const active = await prober.probeAccount({ provider: 'gemini', isActive: true, snapshot: geminiSnap });
+  assert.deepEqual(active, { ok: true, usage: agyUsage });
 
-  const walls = extractCooldownsFromUsage('gemini', exhausted, Date.parse('2026-12-05T02:53:00.000Z'));
-  assert.equal(walls.gemini_weekly, '2026-12-08T08:07:00.000Z');
+  const resting = await prober.probeAccount({ provider: 'gemini', isActive: false, snapshot: geminiSnap });
+  assert.equal(resting.ok, false);
+  assert.equal(!resting.ok && resting.authExpired, undefined); // keeps the account switchable
+
+  agyAnswer = null;
+  const agyDown = await prober.probeAccount({ provider: 'gemini', isActive: true, snapshot: geminiSnap });
+  assert.equal(agyDown.ok, false);
+  assert.equal(!agyDown.ok && agyDown.authExpired, undefined);
+
+  globalThis.fetch = realFetch;
+  assert.deepEqual(fetchCalls, []);
+
+  // An exhausted weekly window still walls the account until its reset time.
+  const walls = extractCooldownsFromUsage('gemini', {
+    ...agyUsage,
+    weekly: { usedPct: 100, resetsAt: '2026-12-12T23:55:10.000Z' },
+  }, Date.parse('2026-12-09T09:00:00.000Z'));
+  assert.equal(walls.gemini_weekly, '2026-12-12T23:55:10.000Z');
   assert.equal(walls.claude_gpt_weekly, undefined);
 
-  // Proto3 fallback in fetchAvailableModels where remainingFraction=0 is omitted
-  const protoZero = parseCloudCodeQuotaResponse({
-    models: {
-      'gemini-4-carbon-low': { quotaInfo: { resetTime: '2026-12-08T08:07:00Z' } },
-      'claude-sonnet-5-5-low': { quotaInfo: { remainingFraction: 1, resetTime: '2026-12-05T07:56:30Z' } },
-    },
-  }, new Date('2026-12-05T02:53:00.000Z'));
-  assert.ok(protoZero);
-  assert.equal(protoZero.fiveHour?.usedPct, 100);
-  assert.equal(protoZero.fiveHour?.resetsAt, '2026-12-08T08:07:00.000Z');
-  assert.equal(protoZero.models[0]?.usedPct, 0);
-
-  // Per-account plan tier parsing for Gemini (loadCodeAssist) & Claude (OAuth snapshot)
-  assert.deepEqual(
-    parseCloudCodePlanMeta({ currentTier: { id: 'free-tier' }, paidTier: { id: 'g1-ultra-lite-tier', name: 'Google AI Ultra' } }),
-    { planTier: 'ai_ultra', planLabel: 'AI Ultra', isPaid: true },
-  );
-  assert.deepEqual(
-    parseCloudCodePlanMeta({ currentTier: { id: 'free-tier' }, paidTier: { id: 'g1-pro-tier', name: 'Google AI Pro' } }),
-    { planTier: 'ai_pro', planLabel: 'AI Pro', isPaid: true },
-  );
-  assert.deepEqual(
-    parseCloudCodePlanMeta({ currentTier: { id: 'free-tier', name: 'Antigravity' } }),
-    { planTier: 'free', planLabel: 'Free', isPaid: false },
-  );
   assert.deepEqual(
     extractClaudePlanMetaFromSnapshot({
       provider: 'claude',
@@ -281,7 +241,6 @@ test('account rotation handles bucket walls, automatic failover, shortest-reset 
       adapters,
       prober: createAccountQuotaProber({
         probeActiveGemini: async () => null,
-        fetchFn: (async () => new Response('{}', { status: 404 })) as typeof fetch,
       }),
       now: () => new Date(nowMs),
       onAccountSwitched: ({ provider, toAccountId }) => {
@@ -431,7 +390,6 @@ test('prepareAddAnotherAccount detaches local login without losing backup, adds 
       adapters,
       prober: createAccountQuotaProber({
         probeActiveGemini: async () => null,
-        fetchFn: (async () => new Response('{}', { status: 404 })) as typeof fetch,
       }),
     });
 
@@ -569,37 +527,39 @@ test('safety guards enforce minimum auto-switch interval and refresh cooldown wi
     assert.equal(service.getActiveAccount('gemini')?.id, a2.account.id);
     assert.ok(service.getPoolView('gemini').autoSwitchBlockedUntil);
 
-    // 2. Second automatic switch 2 minutes later is blocked by safety guard
+    // 2. 2 minutes later 계정2 hits its limit too: leaving a walled account ignores the guard
+    //    (naru 2026-12-11: the guard used to hold the turn for hours while 계정3 had room).
     nowMs += 2 * 60_000;
     const rot2 = await service.rotateAfterLimit({
       provider: 'gemini',
       model: 'gemini-4-neon-high',
       resetsAtMs: nowMs + 3_600_000,
       swapsSoFar: 1,
+      fromAccountId: a2.account.id,
+      triedAccountIds: new Set([a1.account.id, a2.account.id]),
     });
-    assert.equal(rot2.rotated, false);
-    if (!rot2.rotated) {
-      assert.equal(rot2.reason, 'switch_cooldown_guard');
+    assert.equal(rot2.rotated, true);
+    if (rot2.rotated) {
+      assert.equal(rot2.toAccountId, a3.account.id);
     }
-
-    // 3. Explicit manual switch is NOT blocked by the auto-switch guard
-    const manual = await service.switchAccount('gemini', a3.account.id);
-    assert.equal(manual.switched, true);
     assert.equal(service.getActiveAccount('gemini')?.id, a3.account.id);
 
-    // 4. Advance past 10 minutes -> auto-switch works again
-    await service.switchAccount('gemini', a2.account.id);
-    nowMs += 9 * 60_000; // total 11 min after rot1
-    const rot3 = await service.rotateAfterLimit({
-      provider: 'gemini',
-      model: 'gemini-4-neon-high',
-      resetsAtMs: nowMs + 3_600_000,
-      swapsSoFar: 0,
-    });
-    assert.equal(rot3.rotated, true);
-    if (rot3.rotated) {
-      assert.equal(rot3.toAccountId, a3.account.id);
-    }
+    // 3. Explicit manual switch is NOT blocked by the auto-switch guard — even onto a walled account,
+    //    and the next turn then leaves that walled account at once, guard or not.
+    const manual = await service.switchAccount('gemini', a2.account.id);
+    assert.equal(manual.switched, true);
+    assert.equal(service.getActiveAccount('gemini')?.id, a2.account.id);
+    const leaveWalled = await service.prepareAccountForTurn({ provider: 'gemini', model: 'gemini-4-neon-high', isNewSession: false });
+    assert.equal(leaveWalled.switched, true);
+    assert.equal(leaveWalled.reason, 'cooldown_wall');
+    assert.equal(leaveWalled.accountId, a3.account.id);
+
+    // 4. Optional early switches still wait for the guard (here: rotate per new conversation).
+    service.updatePolicy('gemini', { multiSessionMode: 'per_new_session_rotate', strategy: 'round_robin' });
+    const optional = await service.prepareAccountForTurn({ provider: 'gemini', model: 'gemini-4-neon-high', isNewSession: true });
+    assert.equal(optional.switched, false);
+    assert.equal(optional.reason, 'switch_cooldown_guard');
+    service.updatePolicy('gemini', { multiSessionMode: 'shared_active', strategy: 'sticky' });
 
     // 5. Refresh-all cooldown throttles repeated calls within 60 seconds
     probeCalls = 0;
@@ -624,29 +584,92 @@ test('safety guards enforce minimum auto-switch interval and refresh cooldown wi
   }
 });
 
-test('Claude prober uses direct OAuth usage API with plan tier and avoids false auth_expired on refreshable 401', async () => {
-  let mode: 'ok' | 'expired_401' = 'ok';
-  const prober = createAccountQuotaProber({
-    now: () => new Date('2026-12-05T03:00:00.000Z'),
-    probeIsolatedClaude: async () => null,
-    fetchFn: (async () => {
-      if (mode === 'expired_401') {
-        return new Response('{"error":"unauthorized"}', { status: 401 });
-      }
-      return new Response(JSON.stringify({
-        five_hour: null,
-        seven_day: { utilization: 91.0, resets_at: '2026-12-05T23:59:59+00:00' },
-        limits: [
-          {
-            kind: 'weekly_scoped',
-            percent: 25,
-            resets_at: '2026-12-05T23:59:59+00:00',
-            scope: { model: { display_name: 'Fable' } },
-          },
-        ],
-      }), { status: 200 });
-    }) as typeof fetch,
-  });
+test('several conversations hitting the wall together: the later ones follow the account the first moved to', async () => {
+  // naru (2026-12-11): five agy conversations on 계정1 hit the quota within seconds.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-concurrent-limit-test-'));
+  const nowMs = Date.parse('2026-12-11T08:09:30.000Z');
+  let liveGemini: ProviderCredentialSnapshot | null = null;
+  const adapters: Record<'gemini' | 'claude', CredentialAdapter> = {
+    gemini: {
+      captureCurrent: async () => liveGemini,
+      applySnapshot: async (s) => { liveGemini = s; },
+      clearActiveLocal: async () => { liveGemini = null; },
+    },
+    claude: { captureCurrent: async () => null, applySnapshot: async () => {}, clearActiveLocal: async () => {} },
+  };
+  try {
+    const service = createProviderAccountsService({
+      metadataStore: createMemoryMetadataStore(),
+      vault: createFileSecretVault(tmpDir),
+      adapters,
+      prober: { async probeAccount() { return { ok: true as const, usage: makeUsage(10, null), planTier: 'ai_pro', planLabel: 'AI Pro' }; } },
+      now: () => new Date(nowMs),
+    });
+    const capture = async (email: string, alias: string) => {
+      liveGemini = {
+        provider: 'gemini', email, keychainSecret: email, oauthCredsRaw: null, antigravityTokenRaw: null,
+        googleAccountsRaw: null, settingsAuthType: 'oauth', capturedAt: new Date(nowMs).toISOString(),
+      };
+      return (await service.captureCurrentAccount('gemini', { alias, usage: makeUsage(10, null) })).account;
+    };
+    const a1 = await capture('one@example.com', '계정1');
+    const a2 = await capture('two@example.com', '계정2');
+    await service.switchAccount('gemini', a1.id);
+    const resetsAtMs = Date.parse('2026-12-11T12:34:59.000Z');
+
+    // The first conversation moves the pool to 계정2.
+    const first = await service.rotateAfterLimit({
+      provider: 'gemini', model: 'gemini-4-neon-high', resetsAtMs, swapsSoFar: 0,
+      triedAccountIds: new Set([a1.id]), fromAccountId: a1.id,
+    });
+    assert.equal(first.rotated, true);
+    assert.equal(service.getActiveAccount('gemini')?.id, a2.id);
+
+    // The second, also started on 계정1, follows 계정2 instead of walling it off.
+    const second = await service.rotateAfterLimit({
+      provider: 'gemini', model: 'gemini-4-neon-high', resetsAtMs, swapsSoFar: 0,
+      triedAccountIds: new Set([a1.id]), fromAccountId: a1.id,
+    });
+    assert.equal(second.rotated, true);
+    if (second.rotated) {
+      assert.equal(second.fromAccountId, a1.id);
+      assert.equal(second.toAccountId, a2.id);
+    }
+    assert.equal(service.getActiveAccount('gemini')?.id, a2.id);
+    const view = service.getPoolView('gemini');
+    const two = view.accounts.find((a) => a.id === a2.id);
+    assert.notEqual(two?.status, 'cooldown', '계정2 must not be marked exhausted by a turn that never ran on it');
+
+    // When 계정2 runs dry too, its own turn finds nothing left and gets the soonest reset.
+    const third = await service.rotateAfterLimit({
+      provider: 'gemini', model: 'gemini-4-neon-high', resetsAtMs: resetsAtMs + 3_600_000, swapsSoFar: 1,
+      triedAccountIds: new Set([a1.id, a2.id]), fromAccountId: a2.id,
+    });
+    assert.equal(third.rotated, false);
+    if (!third.rotated) {
+      assert.equal(third.soonestReset?.accountId, a1.id);
+      assert.equal(third.soonestReset?.resetsAtMs, resetsAtMs);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Claude usage comes only from the signed-in Claude Code: resting accounts never send their login', async () => {
+  const fetchCalls: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    fetchCalls.push(String(url));
+    return new Response('{}', { status: 200 });
+  }) as typeof fetch;
+  let activeAnswer: PlanUsage | null = {
+    fiveHour: null,
+    weekly: { usedPct: 91, resetsAt: '2026-12-05T23:59:59+00:00' },
+    models: [{ name: 'Fable', usedPct: 25, resetsAt: '2026-12-05T23:59:59+00:00' }],
+    modelWindow: 'weekly',
+    fetchedAt: '2026-12-05T03:00:00.000Z',
+  };
+  const prober = createAccountQuotaProber({ probeActiveClaude: async () => activeAnswer });
 
   const snap: ProviderCredentialSnapshot = {
     provider: 'claude',
@@ -664,22 +687,143 @@ test('Claude prober uses direct OAuth usage API with plan tier and avoids false 
     capturedAt: '2026-12-05T03:00:00.000Z',
   };
 
-  const okRes = await prober.probeAccount({ provider: 'claude', isActive: false, snapshot: snap });
-  assert.equal(okRes.ok, true);
-  if (okRes.ok) {
-    assert.equal(okRes.usage.fiveHour, null);
-    assert.equal(okRes.usage.weekly?.usedPct, 91);
-    assert.equal(okRes.usage.weekly?.resetsAt, '2026-12-05T23:59:59+00:00');
-    assert.equal(okRes.usage.models[0]?.name, 'Fable');
-    assert.equal(okRes.usage.models[0]?.usedPct, 25);
-    assert.equal(okRes.usage.planLabel, 'Max 20x');
-    assert.equal(okRes.usage.isPaid, true);
-  }
+  try {
+    const okRes = await prober.probeAccount({ provider: 'claude', isActive: true, snapshot: snap });
+    assert.equal(okRes.ok, true);
+    if (okRes.ok) {
+      assert.equal(okRes.usage.weekly?.usedPct, 91);
+      assert.equal(okRes.usage.models[0]?.name, 'Fable');
+      // Plan tier is read from the local snapshot, never fetched.
+      assert.equal(okRes.usage.planLabel, 'Max 20x');
+      assert.equal(okRes.usage.isPaid, true);
+    }
 
-  mode = 'expired_401';
-  const expiredRes = await prober.probeAccount({ provider: 'claude', isActive: false, snapshot: snap });
-  assert.equal(expiredRes.ok, false);
-  if (!expiredRes.ok) {
-    assert.equal(expiredRes.authExpired, false);
+    const resting = await prober.probeAccount({ provider: 'claude', isActive: false, snapshot: snap });
+    assert.equal(resting.ok, false);
+    assert.equal(!resting.ok && resting.authExpired, undefined); // keeps the account switchable
+
+    activeAnswer = null;
+    const down = await prober.probeAccount({ provider: 'claude', isActive: true, snapshot: snap });
+    assert.equal(down.ok, false);
+    assert.equal(!down.ok && down.authExpired, undefined);
+
+    assert.deepEqual(fetchCalls, []);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('a resting account keeps its last reading through "refresh all" and gets a fresh one once it is switched to', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-resting-'));
+  let liveClaude: ProviderCredentialSnapshot | null = null;
+  const nowMs = Date.parse('2026-12-09T09:00:00.000Z');
+  const usageByEmail: Record<string, PlanUsage> = {
+    'a@test.com': makeUsage(40, '2026-12-09T12:00:00.000Z', 30),
+    'b@test.com': makeUsage(5, '2026-12-09T13:00:00.000Z', 10),
+  };
+  const probedEmails: string[] = [];
+  const claudeSnap = (email: string): ProviderCredentialSnapshot => ({
+    provider: 'claude', email, keychainSecret: `kc-${email}`, credentialsFileRaw: null, oauthAccountRaw: null,
+    capturedAt: new Date(nowMs).toISOString(),
+  });
+  const adapters: Record<'gemini' | 'claude', CredentialAdapter> = {
+    gemini: { captureCurrent: async () => null, applySnapshot: async () => {}, clearActiveLocal: async () => {} },
+    claude: {
+      captureCurrent: async () => liveClaude,
+      applySnapshot: async (s) => { liveClaude = s; },
+      clearActiveLocal: async () => { liveClaude = null; },
+    },
+  };
+  try {
+    const service = createProviderAccountsService({
+      metadataStore: createMemoryMetadataStore(),
+      vault: createFileSecretVault(tmpDir),
+      adapters,
+      prober: createAccountQuotaProber({
+        // Stands in for the official Claude Code: it only ever sees the signed-in login.
+        probeActiveClaude: async () => {
+          const email = liveClaude?.email ?? '';
+          probedEmails.push(email);
+          return usageByEmail[email] ?? null;
+        },
+      }),
+      now: () => new Date(nowMs),
+    });
+    service.updatePolicy('claude', { refreshCooldownSeconds: 0, minAutoSwitchIntervalMinutes: 0 });
+
+    liveClaude = claudeSnap('b@test.com');
+    const b = await service.captureCurrentAccount('claude', { usage: makeUsage(70, '2026-12-09T13:00:00.000Z', 60) });
+    liveClaude = claudeSnap('a@test.com');
+    const a = await service.captureCurrentAccount('claude', { usage: makeUsage(40, '2026-12-09T12:00:00.000Z', 30) });
+    await service.switchAccount('claude', a.account.id);
+
+    const refreshed = await service.refreshAccountsUsage('claude');
+    const restingB = refreshed.pool.accounts.find((x) => x.id === b.account.id)!;
+    assert.equal(restingB.status, 'ready'); // never marked as logged out
+    assert.equal(restingB.usage?.fiveHour?.usedPct, 70); // last reading kept
+    assert.deepEqual(probedEmails, ['a@test.com']); // only the signed-in login was asked
+
+    await service.switchAccount('claude', b.account.id);
+    service.recordActiveAccountUsage('claude', usageByEmail['b@test.com']); // what the official probe reports after the switch
+    const after = service.getPoolView('claude');
+    assert.equal(after.accounts.find((x) => x.id === b.account.id)?.usage?.fiveHour?.usedPct, 5);
+    assert.equal(after.accounts.find((x) => x.id === a.account.id)?.usage?.fiveHour?.usedPct, 40);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Gemini credential adapter removes stale sibling files and throws when darwin keychain write fails', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-cred-guard-'));
+  const store = new Map<string, string>();
+  let failKeychainWrite = false;
+  const keychain: KeychainAdapter = {
+    read: (s, a) => store.get(`${s}:${a ?? ''}`) ?? null,
+    write: (s, a, v) => {
+      if (failKeychainWrite) return false;
+      store.set(`${s}:${a ?? ''}`, v);
+      return true;
+    },
+    remove: (s, a) => store.delete(`${s}:${a ?? ''}`),
+  };
+
+  try {
+    fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli'), { recursive: true });
+    const oauthFile = path.join(home, '.gemini', 'oauth_creds.json');
+    const agyFile = path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+    fs.writeFileSync(oauthFile, JSON.stringify({ refresh_token: 'old-oauth' }));
+    fs.writeFileSync(agyFile, JSON.stringify({ token: 'old-agy' }));
+
+    const adapter = createGeminiCredentialAdapter({ homedir: () => home, platform: 'darwin', keychain });
+    await adapter.applySnapshot({
+      provider: 'gemini',
+      email: 'kc-only@example.com',
+      keychainSecret: 'go-keyring-base64:eyJpZF90b2tlbl9lbWFpbCI6ImtjLW9ubHlAZXhhbXBsZS5jb20ifQ==',
+      oauthCredsRaw: null,
+      antigravityTokenRaw: null,
+      googleAccountsRaw: null,
+      settingsAuthType: 'oauth',
+      capturedAt: '2026-12-11T00:00:00.000Z',
+    });
+
+    assert.equal(fs.existsSync(oauthFile), false, 'stale oauth_creds.json should be removed when target snapshot has none');
+    assert.equal(fs.existsSync(agyFile), false, 'stale antigravity-oauth-token should be removed when target snapshot has none');
+
+    failKeychainWrite = true;
+    await assert.rejects(
+      () => adapter.applySnapshot({
+        provider: 'gemini',
+        email: 'kc-fail@example.com',
+        keychainSecret: 'go-keyring-base64:eyJ0ZXN0IjoxfQ==',
+        oauthCredsRaw: null,
+        antigravityTokenRaw: null,
+        googleAccountsRaw: null,
+        settingsAuthType: 'oauth',
+        capturedAt: '2026-12-11T00:00:00.000Z',
+      }),
+      /Keychain/,
+    );
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });

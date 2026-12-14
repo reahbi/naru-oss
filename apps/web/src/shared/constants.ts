@@ -1,6 +1,7 @@
 import {
   Bell,
   Bot,
+  CalendarClock,
   Download,
   GitBranch,
   Info,
@@ -71,6 +72,8 @@ export const SETTINGS_MAIN_TABS: SettingsMainTabMeta[] = [
   { id: 'security', group: 'computers', labelKey: 'mainTabs.security', keywords: 'security lock password pin 보안 잠금 비밀번호', icon: Shield },
   { id: 'agents', group: 'work', labelKey: 'mainTabs.agents', keywords: 'agents model default claude codex cursor opencode gemini account permissions mcp skills', icon: Bot },
   { id: 'flow', group: 'work', labelKey: 'mainTabs.flow', keywords: 'flow summary briefing morning finished archive preview', icon: Waves },
+  // naru (2026-12-10, specs/everyday-flow.md §5.4.1): the 1st and 2nd model schedules run on.
+  { id: 'schedules', group: 'work', labelKey: 'mainTabs.schedules', keywords: 'schedule schedules later repeat model fallback 예약 반복 모델 1차 2차', icon: CalendarClock },
   { id: 'notifications', group: 'work', labelKey: 'mainTabs.notifications', keywords: 'notifications alerts push sound', icon: Bell },
   { id: 'appearance', group: 'screen', labelKey: 'mainTabs.appearance', keywords: 'appearance theme dark light language sidebar editor', icon: Palette },
   // naru (docs/specs/theming.md §3.1): the look — built-in themes and the user's own packs.
@@ -106,13 +109,13 @@ export const PROVIDER_DEFAULT_MODEL_CHANGED_EVENT = 'naru:provider-default-model
 //----------------- FILE UPLOAD LIMITS ------------
 
 /** Largest single file the upload endpoint accepts, in megabytes. Source of truth for the two derived limits below. */
-export const MAX_FILE_UPLOAD_SIZE_MB = 200;
+export const MAX_FILE_UPLOAD_SIZE_MB = 10 * 1024;
 
 /** `MAX_FILE_UPLOAD_SIZE_MB` in bytes, for comparing against `File.size` before uploading. */
 export const MAX_FILE_UPLOAD_SIZE_BYTES = MAX_FILE_UPLOAD_SIZE_MB * 1024 * 1024;
 
 /** Human-readable form of the size limit, shown in the file tree header and in upload errors. */
-export const MAX_FILE_UPLOAD_SIZE_LABEL = `${MAX_FILE_UPLOAD_SIZE_MB}MB`;
+export const MAX_FILE_UPLOAD_SIZE_LABEL = `${MAX_FILE_UPLOAD_SIZE_MB / 1024}GB`;
 
 /**
  * Chat attachments share the file tree's ceiling: one number for "a file the user

@@ -1,6 +1,9 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+
 import express from 'express';
 
 import { browserUseService } from '@/modules/browser-use/browser-use.service.js';
+import { isLocalBridgeRequest } from '@/modules/naru-kit/index.js';
 
 const router = express.Router();
 
@@ -12,10 +15,24 @@ function readBearerToken(header: unknown): string | null {
   return match?.[1]?.trim() || null;
 }
 
+/** Compares in constant time whatever the lengths: both sides are hashed first. */
+export function sameMcpToken(given: string, expected: string): boolean {
+  if (!given || !expected) return false;
+  const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
+  return timingSafeEqual(digest(given), digest(expected));
+}
+
+// naru (security-hardening C6): the only caller is the stdio MCP server on this computer
+// (browser-use-mcp.ts, http://127.0.0.1:<port>), so a request that came through a proxy
+// (tailscale serve) or names another host is refused before the token is read.
 router.use((req, res, next) => {
+  if (!isLocalBridgeRequest(req)) {
+    res.status(403).json({ success: false, error: 'Browser MCP is only reachable from this computer.' });
+    return;
+  }
   const expected = browserUseService.getMcpToken();
   const token = readBearerToken(req.headers.authorization) || String(req.headers['x-browser-use-mcp-token'] || '');
-  if (!token || token !== expected) {
+  if (!sameMcpToken(token, expected)) {
     res.status(401).json({ success: false, error: 'Invalid Browser MCP token.' });
     return;
   }

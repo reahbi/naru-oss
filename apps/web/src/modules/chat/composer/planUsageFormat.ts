@@ -54,6 +54,39 @@ export type UsageRowItem = {
   window: PlanUsageWindow;
 };
 
+export type AccountWindowSummary = {
+  key: '5h' | '7d';
+  short: string;
+  left: number;
+  tone: UsageTone;
+  resetText: string;
+};
+
+export function buildAccountWindowSummaries(
+  usage: PlanUsage | null | undefined,
+  now: number,
+  t: TFunction<'chat'>,
+  locale: string | undefined,
+): AccountWindowSummary[] {
+  if (!usage) return [];
+  const entries: Array<{ key: '5h' | '7d'; short: string; window: PlanUsageWindow | null }> = [
+    { key: '5h', short: t('planUsage.short5h'), window: usage.fiveHour },
+    { key: '7d', short: t('planUsage.short7d'), window: usage.weekly },
+  ];
+  return entries
+    .filter((entry): entry is { key: '5h' | '7d'; short: string; window: PlanUsageWindow } => Boolean(entry.window))
+    .map((entry) => {
+      const { left } = leftOf(entry.window, now);
+      return {
+        key: entry.key,
+        short: entry.short,
+        left,
+        tone: toneFor(left),
+        resetText: formatResetText(entry.window, now, t, locale),
+      };
+    });
+}
+
 /** Whether a plan has any window to report; without one the composer keeps its plain token count. */
 export function hasPlanUsageRows(usage: PlanUsage | null | undefined): usage is PlanUsage {
   return Boolean(usage && (usage.fiveHour || usage.weekly || usage.models.length > 0));

@@ -5,7 +5,7 @@ import { Clock } from 'lucide-react';
 
 import { getLocaleMeta } from '@shared/locales';
 import { cn } from '@/shared/utils';
-import type { ScheduleRepeatRule } from '@/shared/types';
+import type { ScheduleModelChoice, ScheduleRepeatRule } from '@/shared/types';
 import { useComposerMenuAnchor } from '@/modules/chat/hooks/useComposerMenuAnchor';
 import type { ScheduleRequest } from '@/modules/chat/composer/useScheduledMessages';
 import {
@@ -15,6 +15,7 @@ import {
   ComposerMenuSurface,
 } from '@/modules/chat/composer/ComposerMenuPrimitives';
 import { formatScheduleWhen, previewNextOccurrence, readRepeatTime } from '@/modules/schedules/scheduleFormat';
+import { ScheduleModelSelect, useProviderCatalogs } from '@/modules/schedules/scheduleModels';
 
 type ScheduleMessagePopoverProps = {
   /** naru (M11): the clock is always clickable; with an empty box it says what to do instead. */
@@ -55,6 +56,30 @@ function toLocalInputValue(date: Date): string {
 }
 
 /**
+ * naru (2026-12-10, specs/everyday-flow.md §5.4.1): the model it runs on. Mounted only while the menu is
+ * open, so the model lists are fetched then. Left on the first choice, Settings › Schedules decides.
+ */
+function ScheduleModelPicker({ value, onChange }: { value: ScheduleModelChoice | null; onChange: (choice: ScheduleModelChoice | null) => void }) {
+  const { t } = useTranslation('chat');
+  const catalogs = useProviderCatalogs();
+  return (
+    <div className="px-2.5 pb-1.5">
+      <label className="block text-[11px] font-medium text-muted-foreground" htmlFor="schedule-model">
+        {t('schedule.modelLabel', { defaultValue: 'Model' })}
+      </label>
+      <ScheduleModelSelect
+        id="schedule-model"
+        value={value}
+        onChange={onChange}
+        catalogs={catalogs}
+        emptyLabel={t('schedule.modelDefault', { defaultValue: 'Schedule default' })}
+        className="mt-1 w-full rounded-md border-border/60 bg-background px-2 py-1 text-xs"
+      />
+    </div>
+  );
+}
+
+/**
  * Rendered by chat's ChatComposer beside the send button so the message in the
  * box can be sent later instead of now.
  */
@@ -72,9 +97,10 @@ export function ScheduleMessagePopover({ hasContent, canSchedule = true, onSched
   const [repeatMinutes, setRepeatMinutes] = useState(0);
   const [repeatKind, setRepeatKind] = useState<RepeatKind>('none');
   const [ruleTime, setRuleTime] = useState('08:00');
+  const [modelChoice, setModelChoice] = useState<ScheduleModelChoice | null>(null);
 
   const commit = (request: ScheduleRequest) => {
-    onSchedule(request);
+    onSchedule({ ...request, ...(modelChoice ? { modelChoice } : {}) });
     setIsOpen(false);
   };
 
@@ -140,6 +166,8 @@ export function ScheduleMessagePopover({ hasContent, canSchedule = true, onSched
                   ))}
                 </div>
               </div>
+
+              <ScheduleModelPicker value={modelChoice} onChange={setModelChoice} />
 
               {repeatKind === 'none' ? (
                 <>

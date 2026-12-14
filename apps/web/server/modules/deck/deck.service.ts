@@ -156,7 +156,7 @@ export function buildDeckSessions(input: { boardSnapshot: (sessionId: string) =>
   for (const span of spans) {
     const session = sessionsDb.getSessionById(span.session_id);
     // Archived in naru (also from the deck's bottom side key) = off the deck; new activity brings it back.
-    if (!session || session.isArchived) continue;
+    if (!session || session.isArchived || session.subagent_parent_session_id) continue;
     if (session.provider === 'claude' && isScriptedTranscript(session.jsonl_path)) continue;
     const projectPath = session.project_path ?? span.project_path ?? null;
     if (isTestProjectPath(projectPath)) continue;

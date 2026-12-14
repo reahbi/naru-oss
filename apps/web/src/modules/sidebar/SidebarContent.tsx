@@ -45,6 +45,9 @@ type SidebarContentProps = {
   onSearchModeChange: (mode: SidebarSearchMode) => void;
   conversationResults: ConversationSearchResults | null;
   isSearching: boolean;
+  searchError?: boolean;
+  onRetrySearch?: () => void;
+  onSearchProjectIdChange?: (projectId: string | null) => void;
   searchProgress: SearchProgress | null;
   onRestoreArchivedProject: (projectId: string) => void;
   onLoadMoreRecentConversations: () => void;
@@ -97,6 +100,9 @@ export default function SidebarContent({
   onSearchModeChange,
   conversationResults,
   isSearching,
+  searchError = false,
+  onRetrySearch,
+  onSearchProjectIdChange,
   searchProgress,
   onRestoreArchivedProject,
   onLoadMoreRecentConversations,
@@ -176,10 +182,16 @@ export default function SidebarContent({
     tabCallbacksRef.current.onSearchModeChange('archived');
   }, []);
 
+  useEffect(() => {
+    onSearchProjectIdChange?.(searchMode === 'archived' ? archiveFocusKey : null);
+  }, [archiveFocusKey, onSearchProjectIdChange, searchMode]);
+
   // naru: the Archive tab searches its sessions' messages the way the
   // Conversations tab does. Its own list already shows the title matches, so
   // only the content matches are rendered under it.
   const showArchiveSearch = searchMode === 'archived' && searchFilter.trim().length >= 2;
+  const showMinQueryHint = searchMode === 'conversations' && searchFilter.trim().length === 1;
+  const hasArchiveContentResults = Boolean(conversationResults && conversationResults.results.length > 0);
   const hasArchivedListRows = archivedProjects.length > 0 || archivedSessions.length > 0 || archiveFocusKey !== null;
   const isRenamingOnMobile = isMobile && projectListProps.activeRename !== null;
   const alwaysExpanded = useCallback(() => true, []);
@@ -327,27 +339,39 @@ export default function SidebarContent({
           <SidebarSearchResults
             conversationResults={conversationResults}
             isSearching={isSearching}
+            searchError={searchError}
+            onRetrySearch={onRetrySearch}
             searchProgress={searchProgress}
             currentTime={projectListProps.currentTime}
             onConversationResultClick={onConversationResultClick}
             t={t}
           />
         ) : searchMode === 'conversations' ? (
-          <SidebarRecentConversations
-            conversations={recentConversations}
-            total={recentConversationsTotal}
-            hasMore={recentConversationsHasMore}
-            isLoading={isRecentConversationsLoading}
-            isLoadingMore={isLoadingMoreRecentConversations}
-            hasError={recentConversationsError}
-            selectedSession={projectListProps.selectedSession}
-            currentTime={projectListProps.currentTime}
-            sessionActions={projectListProps}
-            onConversationSelect={onConversationResultClick}
-            onLoadMore={onLoadMoreRecentConversations}
-            onRetry={onRetryRecentConversations}
-            t={t}
-          />
+          <>
+            {showMinQueryHint && (
+              <div
+                data-naru="search-min-query-hint"
+                className="mx-2 mb-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-[11px] text-muted-foreground"
+              >
+                {t('search.minQueryHint', 'Type at least 2 characters to search conversations')}
+              </div>
+            )}
+            <SidebarRecentConversations
+              conversations={recentConversations}
+              total={recentConversationsTotal}
+              hasMore={recentConversationsHasMore}
+              isLoading={isRecentConversationsLoading}
+              isLoadingMore={isLoadingMoreRecentConversations}
+              hasError={recentConversationsError}
+              selectedSession={projectListProps.selectedSession}
+              currentTime={projectListProps.currentTime}
+              sessionActions={projectListProps}
+              onConversationSelect={onConversationResultClick}
+              onLoadMore={onLoadMoreRecentConversations}
+              onRetry={onRetryRecentConversations}
+              t={t}
+            />
+          </>
         ) : searchMode === 'running' ? (
           projectListProps.filteredProjects.length === 0 ? (
             <div className="px-4 py-12 text-center md:py-8">
@@ -475,6 +499,11 @@ export default function SidebarContent({
                           <h3 className="truncate text-[13px] font-medium text-foreground">
                             {project.displayName}
                           </h3>
+                          {project.computerName && (
+                            <span className="flex-shrink-0 rounded bg-muted px-1 py-0.5 text-[9px] text-muted-foreground">
+                              {project.computerName}
+                            </span>
+                          )}
                           {projectSessions.length > 0 && (
                             <span className="flex-shrink-0 rounded-md bg-muted/60 px-1.5 py-0.5 text-[9px] tabular-nums text-muted-foreground">
                               {projectSessions.length}
@@ -567,6 +596,7 @@ export default function SidebarContent({
                 focusKey={archiveFocusKey}
                 onClearFocus={() => setArchiveFocusKey(null)}
                 isFiltering={searchFilter.trim().length > 0}
+                suppressEmptyFocusMessage={showArchiveSearch && (isSearching || hasArchiveContentResults || searchError)}
                 currentTime={projectListProps.currentTime}
                 onSessionClick={onArchivedSessionClick}
                 onRestoreSession={onRestoreArchivedSession}
@@ -579,6 +609,8 @@ export default function SidebarContent({
               <SidebarSearchResults
                 conversationResults={conversationResults}
                 isSearching={isSearching}
+                searchError={searchError}
+                onRetrySearch={onRetrySearch}
                 searchProgress={searchProgress}
                 currentTime={projectListProps.currentTime}
                 onConversationResultClick={onConversationResultClick}

@@ -132,6 +132,13 @@ export const scheduledMessagesDb = {
       .all(JSON.stringify(sessionIds)) as ScheduledMessageRow[];
   },
 
+  /** naru (2026-12-10): rewrites a row's options whatever its status (the 2nd model's conversation is kept there). */
+  setOptions(id: string, options: unknown): void {
+    getConnection()
+      .prepare(`UPDATE scheduled_messages SET options = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+      .run(JSON.stringify(options ?? {}), id);
+  },
+
   getById(id: string): ScheduledMessageRow | null {
     return (getConnection().prepare(`SELECT ${COLUMNS} FROM scheduled_messages WHERE id = ?`).get(id) as ScheduledMessageRow | undefined) ?? null;
   },

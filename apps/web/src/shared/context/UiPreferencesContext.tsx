@@ -94,6 +94,11 @@ export function useUiPreferenceOr<K extends UiPreferenceKey>(key: K, fallback: U
   return preferences ? preferences[key] : fallback;
 }
 
+/** The setter, or null outside the provider (a screen that may render on its own, e.g. first run in tests). */
+export function useOptionalSetUiPreference(): UiPreferenceActions['setPreference'] | null {
+  return useContext(UiPreferencesActionsContext)?.setPreference ?? null;
+}
+
 /** Stable setter, so writers never re-render on a preference change. */
 export function useSetUiPreference(): UiPreferenceActions['setPreference'] {
   const actions = useContext(UiPreferencesActionsContext);

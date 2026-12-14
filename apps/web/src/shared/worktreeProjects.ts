@@ -15,12 +15,17 @@ export type WorktreeNesting = {
  * When a search hides the repository but matches the worktree, the worktree
  * stays a row of its own rather than vanishing with its parent.
  */
-export function nestWorktreeProjects(projects: Project[], visible: Project[]): WorktreeNesting {
+export function nestWorktreeProjects(
+  projects: Project[],
+  visible: Project[],
+  options: { isFiltering?: boolean } = {},
+): WorktreeNesting {
   const visibleIds = new Set(visible.map((project) => project.projectId));
   const childrenByParent = new Map<string, Project[]>();
   const nestedIds = new Set<string>();
+  const source = options.isFiltering ? visible : projects;
 
-  for (const project of projects) {
+  for (const project of source) {
     const parentId = project.worktreeOf?.projectId;
     if (!parentId || parentId === project.projectId || !visibleIds.has(parentId)) {
       continue;

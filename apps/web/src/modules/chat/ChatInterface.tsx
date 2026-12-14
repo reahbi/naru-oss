@@ -36,6 +36,9 @@ import {
 import ChatMessagesPane from '@/modules/chat/transcript/ChatMessagesPane';
 import { ChatBackdropLayer } from '@/shared/ui';
 import { AgentRail } from '@/modules/chat/transcript/AgentRail';
+import { CrossAgentsContext, SubagentChildBanner, useCrossAgents, type CrossAgentsValue } from '@/modules/chat/transcript/CrossAgents';
+import { SessionHandoffBanner, useSessionHandoff } from '@/modules/chat/transcript/SessionHandoffBanner';
+import type { HandoffProviderOption } from '@/modules/chat/composer/ComposerModelMenu';
 import { listChangedFiles } from '@/modules/chat/utils/changedFiles';
 import { useWorkspaceCommands } from '@/shared/context/WorkspaceCommandsContext';
 import { PROJECTS_CHANGED_EVENT } from '@/shared/naruComputer';
@@ -45,7 +48,7 @@ import { cn } from '@/shared/utils';
 import ChatComposer from '@/modules/chat/composer/ChatComposer';
 import { usePlanUsageOverview, type OverviewProviderId } from '@/modules/chat/hooks/usePlanUsage';
 import { switchProviderAccount } from '@/modules/provider-auth/hooks/useProviderAccounts';
-import PlanUsageOverviewStrip from '@/modules/chat/composer/PlanUsageOverviewStrip';
+import PlanUsageOverviewStrip, { type AccountSwitchFeedback } from '@/modules/chat/composer/PlanUsageOverviewStrip';
 import { writeSelectedProvider } from '@/shared/selectedProvider';
 import CommandResultModal from '@/modules/chat/modals/CommandResultModal';
 
@@ -452,20 +455,133 @@ function ChatInterface({
     const content = input.trim();
     if (!content) return;
 
+    // naru (2026-12-10): the model the composer is on is not sent — a model picked in the menu is
+    // (`request.modelChoice`); otherwise Settings › Schedules or the conversation's model at the time.
     const scheduled = await scheduleMessage({
       ...request,
       content,
-      options: { model: sendProviderModel, effort: currentProviderEffort, permissionMode },
+      options: { permissionMode },
     });
     if (scheduled) {
       setInput('');
     }
-  }, [currentProviderEffort, sendProviderModel, input, permissionMode, scheduleMessage, setInput]);
+  }, [input, permissionMode, scheduleMessage, setInput]);
 
   // The agent panel sits beside the chat only when the chat is wide enough
   // to give it room; a narrower chat keeps the strip above the transcript.
   const [chatRow, setChatRow] = useState<HTMLDivElement | null>(null);
   const [showAgentRail, setShowAgentRail] = useState(false);
+  // naru (cross-model-subagents): work this conversation handed other AIs (rail cards), and its parent when it is one of them.
+  const crossAgents = useCrossAgents(selectedSession?.id || currentSessionId || null);
+  const openCrossAgentChat = useCallback((targetSessionId: string) => onNavigateToSession?.(targetSessionId), [onNavigateToSession]);
+  // naru: the runs and their actions for the transcript's run_agent cards and the narrow-screen strip.
+  const crossAgentsValue = useMemo<CrossAgentsValue>(() => ({
+    runs: crossAgents.runs,
+    onOpenChat: openCrossAgentChat,
+    onStop: (runId: string) => void crossAgents.stop(runId),
+    // The same frame the chat's approval card sends; requestId routes it to the sub-agent's run.
+    onAnswer: (requestId: string, allow: boolean) => sendMessage({ type: 'chat.permission-response', requestId, allow }),
+  }), [crossAgents.runs, crossAgents.stop, openCrossAgentChat, sendMessage]);
+  // naru (cross-provider session handoff): metadata when this conversation continues from another AI.
+  const activeSessionId = selectedSession?.id || currentSessionId || null;
+  const { handoff: sessionHandoff } = useSessionHandoff(activeSessionId, isProcessing);
+  const [isHandingOff, setIsHandingOff] = useState(false);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
+  const handoffErrorTimerRef = useRef<number | null>(null);
+  const pendingHandoffDraftRef = useRef<{ sessionId: string; text: string } | null>(null);
+
+  useEffect(() => () => {
+    if (handoffErrorTimerRef.current !== null) {
+      window.clearTimeout(handoffErrorTimerRef.current);
+    }
+  }, []);
+
+  useEffect(() => {
+    const carried = pendingHandoffDraftRef.current;
+    if (!carried || carried.sessionId !== activeSessionId) return;
+    pendingHandoffDraftRef.current = null;
+    if (carried.text.trim()) {
+      setInput(carried.text);
+      window.setTimeout(() => textareaRef.current?.focus(), 60);
+    }
+  }, [activeSessionId, setInput, textareaRef]);
+
+  const showHandoffError = useCallback((message: string) => {
+    setHandoffError(message);
+    if (handoffErrorTimerRef.current !== null) {
+      window.clearTimeout(handoffErrorTimerRef.current);
+    }
+    handoffErrorTimerRef.current = window.setTimeout(() => {
+      setHandoffError(null);
+      handoffErrorTimerRef.current = null;
+    }, 6_000);
+  }, []);
+
+  const handoffProviders = useMemo<HandoffProviderOption[]>(() => {
+    if (!activeSessionId) return [];
+    const labels: Record<LLMProvider, string> = {
+      claude: t('messageTypes.claude'),
+      gemini: t('messageTypes.gemini', { defaultValue: 'Gemini' }),
+      codex: t('messageTypes.codex'),
+      cursor: t('messageTypes.cursor'),
+      opencode: t('messageTypes.opencode', { defaultValue: 'OpenCode' }),
+    };
+    const coreProviders: LLMProvider[] = ['claude', 'gemini', 'codex'];
+    const extraProviders: LLMProvider[] = ['cursor', 'opencode'];
+    const candidates: LLMProvider[] = [
+      ...coreProviders,
+      ...extraProviders.filter((candidate) => (providerModelCatalog[candidate]?.OPTIONS?.length ?? 0) > 0),
+    ];
+    return candidates
+      .filter((candidate) => candidate !== provider)
+      .map((candidate) => ({
+        provider: candidate,
+        label: labels[candidate],
+        models: (providerModelCatalog[candidate]?.OPTIONS ?? []).filter(
+          (option) => option.value !== 'auto' && option.value !== 'default',
+        ),
+      }));
+  }, [activeSessionId, provider, providerModelCatalog, t]);
+
+  const handleHandoffToProvider = useCallback(async (targetProvider: LLMProvider, targetModel?: string | null) => {
+    const sourceSessionId = selectedSession?.id || currentSessionId || null;
+    if (!sourceSessionId || isProcessing || isHandingOff || targetProvider === provider) return;
+
+    setIsHandingOff(true);
+    setHandoffError(null);
+    const draftToCarry = input;
+    try {
+      const response = await api.handoffSession(sourceSessionId, {
+        targetProvider,
+        model: targetModel ?? null,
+      });
+      const payload = (await response.json()) as {
+        data?: { sessionId?: string };
+        error?: { message?: string };
+        message?: string;
+      };
+      const nextSessionId = payload?.data?.sessionId;
+      if (!response.ok || typeof nextSessionId !== 'string') {
+        throw new Error(payload?.error?.message || payload?.message || `HTTP ${response.status}`);
+      }
+      if (draftToCarry.trim()) {
+        pendingHandoffDraftRef.current = { sessionId: nextSessionId, text: draftToCarry };
+      }
+      onNavigateToSession?.(nextSessionId);
+    } catch (error) {
+      const message = error instanceof Error && error.message ? error.message : String(error);
+      showHandoffError(t('sessionHandoff.failed', { message }));
+    } finally {
+      setIsHandingOff(false);
+    }
+  }, [currentSessionId, input, isHandingOff, isProcessing, onNavigateToSession, provider, selectedSession?.id, showHandoffError, t]);
+
+  const handleContinueHandoffNow = useCallback((prompt: string) => {
+    const draft = input;
+    void submitComposerText(prompt).finally(() => {
+      if (draft.trim()) setInput(draft);
+    });
+  }, [input, setInput, submitComposerText]);
   useEffect(() => {
     if (!chatRow || typeof ResizeObserver === 'undefined') {
       return undefined;
@@ -568,17 +684,82 @@ function ChatInterface({
     window.setTimeout(() => textareaRef.current?.focus(), 60);
   }, [setProvider, textareaRef]);
 
+  const [switchingAccountProvider, setSwitchingAccountProvider] = useState<OverviewProviderId | null>(null);
+  const [accountFeedback, setAccountFeedback] = useState<AccountSwitchFeedback | null>(null);
+  const accountFeedbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (accountFeedbackTimerRef.current !== null) {
+        window.clearTimeout(accountFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showAccountFeedback = useCallback((next: AccountSwitchFeedback) => {
+    setAccountFeedback(next);
+    if (accountFeedbackTimerRef.current !== null) {
+      window.clearTimeout(accountFeedbackTimerRef.current);
+    }
+    accountFeedbackTimerRef.current = window.setTimeout(() => {
+      setAccountFeedback(null);
+      accountFeedbackTimerRef.current = null;
+    }, next.tone === 'error' ? 6_000 : 3_500);
+  }, []);
+
   const handleSelectAccount = useCallback((targetProvider: OverviewProviderId, accountId: string) => {
-    if (isNewChat && targetProvider !== provider) {
-      setProvider(targetProvider);
-      writeSelectedProvider(targetProvider);
+    if (targetProvider !== 'gemini' && targetProvider !== 'claude') {
+      return;
     }
-    if (targetProvider === 'gemini' || targetProvider === 'claude') {
-      void switchProviderAccount(targetProvider, accountId).catch((error) => {
+    setSwitchingAccountProvider(targetProvider);
+    setAccountFeedback((prev) => (prev?.provider === targetProvider ? null : prev));
+    void switchProviderAccount(targetProvider, accountId, {
+      sessionId: selectedSession?.id ?? currentSessionId ?? null,
+      projectPath: selectedProject?.fullPath ?? null,
+    })
+      .then((result) => {
+        if (result.queued) {
+          showAccountFeedback({
+            provider: targetProvider,
+            tone: 'info',
+            message: t('accountPool.queuedNotice', {
+              alias: result.alias,
+              defaultValue: "Will switch to '{{alias}}' after the current turn.",
+            }),
+          });
+        } else if (result.switched) {
+          showAccountFeedback({
+            provider: targetProvider,
+            tone: 'success',
+            message: t('accountPool.switchedNotice', {
+              alias: result.alias,
+              defaultValue: "Switched to '{{alias}}'.",
+            }),
+          });
+        } else {
+          showAccountFeedback({
+            provider: targetProvider,
+            tone: 'info',
+            message: t('accountPool.pendingCanceledNotice', {
+              defaultValue: 'Canceled the scheduled account switch.',
+            }),
+          });
+        }
+      })
+      .catch((error) => {
         console.warn('[multi-account] switch failed:', error);
+        showAccountFeedback({
+          provider: targetProvider,
+          tone: 'error',
+          message: error instanceof Error && error.message
+            ? error.message
+            : t('accountPool.switchFailed', { defaultValue: 'Failed to switch account.' }),
+        });
+      })
+      .finally(() => {
+        setSwitchingAccountProvider((current) => (current === targetProvider ? null : current));
       });
-    }
-  }, [isNewChat, provider, setProvider]);
+  }, [currentSessionId, selectedProject?.fullPath, selectedSession?.id, showAccountFeedback, t]);
 
   if (!selectedProject) {
     return (
@@ -598,10 +779,22 @@ function ChatInterface({
 
   return (
     <PermissionContext.Provider value={permissionContextValue}>
+      <CrossAgentsContext.Provider value={crossAgentsValue}>
       <div ref={setChatRow} className="flex h-full min-h-0">
       <div className={cn('relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col', isNewChat && 'justify-center')}>
         {/* naru (2026-12-01): the theme's picture, faint, behind the chat — only when turned on in Settings › 테마. */}
         <ChatBackdropLayer />
+        {crossAgents.parentSessionId && !isNewChat && (
+          <SubagentChildBanner parentSessionId={crossAgents.parentSessionId} onOpenChat={openCrossAgentChat} />
+        )}
+        {sessionHandoff && !isNewChat && (
+          <SessionHandoffBanner
+            handoff={sessionHandoff}
+            isProcessing={isProcessing}
+            onOpenSource={openCrossAgentChat}
+            onContinueNow={handleContinueHandoffNow}
+          />
+        )}
         {worktreeName && !isNewChat && (
           <WorktreeBar
             key={selectedProject.projectId}
@@ -694,6 +887,16 @@ function ChatInterface({
             </div>
           )}
 
+          {handoffError && (
+            <div
+              role="alert"
+              data-naru="session-handoff-error"
+              className="mx-auto mb-1.5 max-w-4xl rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+            >
+              {handoffError}
+            </div>
+          )}
+
           <ChatComposer
           extrasSessionId={selectedSession?.id || currentSessionId || null}
           pendingPermissionRequests={pendingPermissionRequests}
@@ -723,6 +926,10 @@ function ChatInterface({
           onSelectProvider={isNewChat ? handleSelectOverviewProvider : undefined}
           onSelectAccount={handleSelectAccount}
           canSwitchProvider={isNewChat}
+          handoffProviders={isNewChat ? [] : handoffProviders}
+          onHandoffToProvider={isNewChat ? undefined : handleHandoffToProvider}
+          handoffDisabled={isProcessing || isHandingOff}
+          handoffBusy={isProcessing}
           isEditingSentMessage={Boolean(editingAnchorId)}
           onCancelEditMessage={cancelEditMessage}
           scheduledMessages={showAgentRail ? [] : scheduledMessages}
@@ -786,8 +993,9 @@ function ChatInterface({
             activeProvider={provider}
             fetchedAt={planUsageOverview.fetchedAt}
             refreshingProvider={planUsageOverview.refreshingProvider}
+            switchingProvider={switchingAccountProvider}
+            accountFeedback={accountFeedback}
             onRefresh={planUsageOverview.refresh}
-            onSelectProvider={handleSelectOverviewProvider}
             onSelectAccount={handleSelectAccount}
           />
         )}
@@ -809,6 +1017,9 @@ function ChatInterface({
             changedFiles={changedFiles}
             onFileOpen={onFileOpen}
             onShowChanges={workspaceCommands?.showChanges}
+            crossAgents={crossAgents.runs}
+            onOpenCrossAgentChat={openCrossAgentChat}
+            onStopCrossAgent={crossAgents.stop}
           />
         )}
       </div>
@@ -823,6 +1034,7 @@ function ChatInterface({
         currentSessionId={currentSessionId || selectedSession?.id || null}
         onSelectProviderModel={selectProviderModel}
       />
+      </CrossAgentsContext.Provider>
     </PermissionContext.Provider>
   );
 }

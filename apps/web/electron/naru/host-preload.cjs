@@ -11,6 +11,8 @@ const on = (channel) => (callback) => {
 
 contextBridge.exposeInMainWorld('naruDesktop', {
   setLanguage: (language) => ipcRenderer.send('naru:language', language),
+  // naru (perf-lightweight): push theme look changes to Electron instead of 1.5 s polling.
+  setLook: (look) => ipcRenderer.send('naru:look', look),
   // naru (2026-11-27): the sidebar's computer button — the app's computers, switch and right-click menu.
   computers: {
     // 2: addAddress — a computer the page's naru added, into the app's list without switching to it.

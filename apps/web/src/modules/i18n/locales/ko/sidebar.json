@@ -67,7 +67,11 @@
       "retry": "눌러서 다시 시도"
     },
     "workTreeHint": "워크트리 {{name}}에서 작업 중 · 브랜치 {{branch}}\n{{path}}",
-    "backgroundShort": "백그라운드"
+    "backgroundShort": "백그라운드",
+    "subagentShort": "맡긴 일",
+    "subagentRunning": "{{name}}에게 맡긴 일 진행 중 · {{minutes}}분",
+    "subagentApproval": "{{name}}에게 맡긴 일이 허락을 기다려요",
+    "subagentStalled": "{{name}}에게 맡긴 일이 멈춘 것 같아요"
   },
   "tooltips": {
     "viewEnvironments": "환경 보기",
@@ -175,6 +179,10 @@
     "conversationContents": "대화 내용",
     "noResults": "결과를 찾을 수 없습니다",
     "tryDifferentQuery": "다른 검색어로 시도해보세요",
+    "minQueryHint": "2글자 이상 입력하면 대화 내용을 검색합니다",
+    "errorTitle": "검색 중 오류가 발생했습니다",
+    "errorDescription": "잠시 후 다시 시도해 주세요",
+    "retry": "다시 시도",
     "matches_one": "{{count}}개 일치",
     "matches_other": "{{count}}개 일치",
     "projectsScanned_one": "프로젝트 {{count}}개 검색됨",
@@ -254,6 +262,8 @@
   "archived": {
     "showMore": "{{count}}개 더 보기",
     "allProjects": "모든 프로젝트",
+    "searchAllArchive": "전체 보관함에서 찾기",
+    "searchingInProject": "이 프로젝트 안에서만 찾는 중",
     "otherFolders": "다른 폴더",
     "openForProject": "보관된 세션 {{count}}개 보기",
     "title": "보관함",

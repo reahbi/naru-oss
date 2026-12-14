@@ -43,7 +43,7 @@ type Calls = {
   replaceTurn: Array<{ sessionId: string; command: string }>;
 };
 
-function createRuntimeStub(state: { backgroundWork: boolean; heldTakesMessage: boolean; turnTakesMessage?: boolean }) {
+function createRuntimeStub(state: { backgroundWork: boolean; warmHold?: boolean; heldTakesMessage: boolean; turnTakesMessage?: boolean }) {
   const calls: Calls = { run: [], continueHeld: [], stopAll: [], abort: [], replaceTurn: [] };
   const runtime: ProviderRuntimeGateway = {
     hasRuntime: () => true,
@@ -60,6 +60,7 @@ function createRuntimeStub(state: { backgroundWork: boolean; heldTakesMessage: b
       return state.backgroundWork;
     },
     hasBackgroundWork: () => state.backgroundWork,
+    hasWarmHold: () => state.warmHold === true,
     listBackgroundTasks: () => (state.backgroundWork
       ? [{ taskId: 'a1', toolUseId: 'toolu_a1', taskType: 'local_agent', description: 'agent', startedAt: 1 }]
       : []),
@@ -80,7 +81,7 @@ function createRuntimeStub(state: { backgroundWork: boolean; heldTakesMessage: b
 }
 
 async function withGateway(
-  state: { backgroundWork: boolean; heldTakesMessage: boolean; completedRun: boolean; turnTakesMessage?: boolean },
+  state: { backgroundWork: boolean; warmHold?: boolean; heldTakesMessage: boolean; completedRun: boolean; turnTakesMessage?: boolean },
   runTest: (context: { socket: ReturnType<typeof createFakeSocket>; calls: Calls }) => Promise<void>,
 ): Promise<void> {
   const previousDatabasePath = process.env.DATABASE_PATH;
@@ -285,5 +286,39 @@ test('a scheduled message that interrupts a running turn keeps its agents', asyn
 
     assert.deepEqual(calls.abort, [{ sessionId: SESSION_ID, options: { keepBackgroundWork: true } }]);
     assert.deepEqual(calls.run, ['scheduled now']);
+  });
+});
+
+test('a warm-held idle session reuses continueHeld without reporting busy, and notifies other tabs', async () => {
+  await withGateway({ backgroundWork: false, warmHold: true, heldTakesMessage: true, completedRun: true }, async ({ socket, calls }) => {
+    const otherTab = createFakeSocket();
+    connectedClients.add(otherTab as never);
+
+    // While warm-held and idle, subscribing reports idle + no background tasks.
+    socket.emit('message', JSON.stringify({ type: 'chat.subscribe', sessions: [{ sessionId: SESSION_ID, lastSeq: 0 }] }));
+    await settle();
+    const subscribed = socket.frames.find((frame) => frame.kind === 'chat_subscribed');
+    assert.equal(subscribed?.isProcessing, false);
+    assert.deepEqual(subscribed?.backgroundTasks, []);
+
+    // Sending a follow-up reuses the warm process and broadcasts session_run_started to other tabs.
+    socket.emit('message', JSON.stringify({ type: 'chat.send', sessionId: SESSION_ID, content: 'quick follow-up' }));
+    await settle();
+
+    assert.equal(calls.continueHeld.length, 1);
+    assert.equal(calls.continueHeld[0].command, 'quick follow-up');
+    assert.deepEqual(calls.run, []);
+    assert.equal(chatRunRegistry.isProcessing(SESSION_ID), true);
+    assert.equal(otherTab.frames.some((frame) => frame.kind === 'session_run_started' && frame.sessionId === SESSION_ID), true);
+  });
+});
+
+test('a warm-held session whose fingerprint misses cleanly falls back to a cold run', async () => {
+  await withGateway({ backgroundWork: false, warmHold: true, heldTakesMessage: false, completedRun: true }, async ({ socket, calls }) => {
+    socket.emit('message', JSON.stringify({ type: 'chat.send', sessionId: SESSION_ID, content: 'switched model' }));
+    await settle();
+
+    assert.equal(calls.continueHeld.length, 1);
+    assert.deepEqual(calls.run, ['switched model']);
   });
 });

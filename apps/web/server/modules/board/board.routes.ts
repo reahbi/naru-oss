@@ -2,7 +2,7 @@ import express from 'express';
 
 import { projectsDb, sessionsDb } from '@/modules/database/index.js';
 
-import { presentCard as present } from './board.present.js';
+import { presentCard as present, presentCards } from './board.present.js';
 import type { BoardService } from './board.service.js';
 
 export type BoardRouteDependencies = {
@@ -41,7 +41,10 @@ export function createBoardRouter(dependencies: BoardRouteDependencies): express
       response.status(404).json({ error: 'Project not found' });
       return;
     }
-    response.json({ cards: board.listCards(projectPath).filter((card) => dependencies.isRegisteredProjectPath(card.projectPath)).map(present) });
+    const rawDays = typeof request.query.recentDays === 'string' ? Number(request.query.recentDays) : NaN;
+    const recentDays = Number.isFinite(rawDays) && rawDays > 0 ? Math.min(365, Math.floor(rawDays)) : null;
+    const list = board.listCards(projectPath, recentDays ? { recentDays } : undefined);
+    response.json({ cards: presentCards(list, { isRegisteredProjectPath: dependencies.isRegisteredProjectPath }) });
   });
 
   router.get('/cards/:sessionId', (request, response) => {

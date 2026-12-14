@@ -45,7 +45,7 @@ import { readFile } from 'node:fs/promises';
  * menu, "이어서", schedules and usage.
  */
 
-/** @type {Map<string, { run: import('./gemini-acp.run.js').AcpRun | null, aborted: boolean, cwd: string }>} */
+/** @type {Map<string, { run: import('./gemini-acp.run.js').AcpRun | null, aborted: boolean, cwd: string, ready: Promise<void>, settleReady: () => void }>} */
 const activeGeminiRuns = new Map();
 const VALID_EFFORT_LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
@@ -199,6 +199,33 @@ export function isAgyQuotaStop(failureText) {
   return AGY_LIMIT_TEXT.test(failureText || '');
 }
 
+/**
+ * naru (2026-12-11): how agy over ACP says it hit the quota. Every limit stop since
+ * the ACP switch (10 of 10 in agy's own logs, 2026-12-02..11) looked the same: agy
+ * streams its own warning line as the answer's last text, `⚠ Individual quota
+ * reached. Please upgrade … Resets in 4h25m3s.`, then ends the prompt as a normal
+ * `end_turn` — no error. Only that closing line counts: one short line that begins
+ * with agy's ⚠ marker and says the quota is reached/exhausted (agy's wording), so an
+ * answer that merely talks about quotas is not mistaken for one.
+ */
+const AGY_QUOTA_WARNING = /^\u26A0\uFE0F?[^\S\n]*[^\n]*\b(quota (reached|exceeded|exhausted)|resource[_ ]?exhausted|rate[ _-]?limit(ed| exceeded| reached)|usage limit (reached|exceeded)|out of ai credits)\b[^\n]*$/i;
+
+/** The quota warning that ends this text, or null. */
+export function agyQuotaWarningIn(text) {
+  const at = String(text || '').lastIndexOf('\u26A0');
+  if (at < 0) return null;
+  const tail = text.slice(at).trim();
+  return tail.length <= 400 && !tail.includes('\n') && AGY_QUOTA_WARNING.test(tail) ? tail : null;
+}
+
+/** "Resets in 4h25m3s" (agy's words) as an absolute time; null when agy named none. */
+export function agyQuotaResetMs(text, now = Date.now()) {
+  const match = /resets in\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+(?:\.\d+)?)s)?/i.exec(String(text || ''));
+  if (!match || (!match[1] && !match[2] && !match[3])) return null;
+  const ms = ((Number(match[1] || 0) * 60 + Number(match[2] || 0)) * 60 + Number(match[3] || 0)) * 1000;
+  return ms > 0 ? now + ms : null;
+}
+
 // naru (naru-turn T2): moved to the turn skeleton's limit piece; kept here for callers and tests.
 export { nextQuotaResetMs } from '@/modules/naru-turn/index.js';
 
@@ -243,12 +270,14 @@ export function createAcpMessageMapper({
 }) {
   let segment = 0;
   let textOpen = false;
+  let segmentText = '';
   let thoughtSegment = 0;
   let thoughtText = '';
   const tools = new Map();
   const finished = new Set();
   let sawTool = false;
   let sawTodoTool = false;
+  let sawOutput = false;
   const base = (extra) => createNormalizedMessage({ provider: 'gemini', sessionId: sessionId(), ...extra });
 
   const hasNonEmptyArgs = (rawArgs) => {
@@ -263,6 +292,7 @@ export function createAcpMessageMapper({
   };
 
   const closeText = (out) => {
+    segmentText = '';
     if (!textOpen) return;
     textOpen = false;
     segment += 1;
@@ -271,6 +301,19 @@ export function createAcpMessageMapper({
 
   return {
     get sawTool() { return sawTool; },
+    /** Whether this run showed anything yet (agy took the prompt in). */
+    get sawOutput() { return sawOutput; },
+    /** agy's quota warning when it is the last thing this run said (see AGY_QUOTA_WARNING). */
+    quotaWarning() {
+      return textOpen ? agyQuotaWarningIn(segmentText) : null;
+    },
+    /** Ends the open answer so a retried run starts a new one rather than adding to it. */
+    breakText() {
+      const out = [];
+      closeThought();
+      closeText(out);
+      return out;
+    },
     end() {
       const out = [];
       closeThought();
@@ -279,12 +322,14 @@ export function createAcpMessageMapper({
     },
     map(update) {
       const out = [];
+      if (/^(agent_message_chunk|agent_thought_chunk|tool_call|tool_call_update|plan)$/.test(String(update?.sessionUpdate ?? ''))) sawOutput = true;
       switch (update?.sessionUpdate) {
         case 'agent_message_chunk': {
           const text = update.content?.type === 'text' ? update.content.text : '';
           if (text) {
             closeThought();
             textOpen = true;
+            segmentText += text;
             out.push(base({ id: `acp_${runKey}_msg_${segment}`, kind: 'stream_delta', content: text }));
           }
           break;
@@ -403,6 +448,29 @@ function askGeminiApproval(ws, sessionId, toolName, toolInput, appSessionId = nu
   });
 }
 
+/**
+ * Answers agy's permission question (ACP `session/request_permission`) with one of its
+ * own option ids. "묻지 않고 실행" allows whatever agy still asks. naru's own tools are
+ * allowed here because the bridge asks on its own card, tool by tool. Everything else —
+ * naru (security-hardening N1, 2026-12-11): Aside too, the user's signed-in browser,
+ * which used to pass unasked in every mode — goes to naru's approval card (`ask`).
+ */
+export function createAgyPermissionHandler({ bypassing, ask }) {
+  return async ({ toolCall, options: choices }) => {
+    const pick = (test) => choices.find((choice) => test(String(choice?.kind ?? ''), String(choice?.optionId ?? '')));
+    const allowOnce = pick((kind, id) => kind === 'allow_once') ?? pick((kind, id) => /allow/.test(kind) || /allow/.test(id));
+    const allowAlways = pick((kind) => kind === 'allow_always');
+    const reject = pick((kind) => kind === 'reject_once') ?? pick((kind, id) => /reject|deny/.test(kind) || /deny|reject/.test(id));
+    const args = toolCall?.args ?? toolCall?.rawInput ?? {};
+    const mcpServer = toolCall?.name === 'call_mcp_tool' ? String(args?.ServerName ?? '') : readAcpMcpToolName(toolCall?.name)?.server ?? '';
+    if (bypassing || mcpServer === 'naru') return allowOnce?.optionId ?? null;
+    const { toolName, toolInput } = mapAgyToolCall(toolCall?.name, args);
+    const decision = await ask(toolName, toolInput);
+    if (!decision?.allow) return reject?.optionId ?? null;
+    return (decision.rememberEntry && allowAlways ? allowAlways : allowOnce)?.optionId ?? null;
+  };
+}
+
 function promptBlocks(text, images, files) {
   return [{ type: 'text', text: appendFilesInputTag(appendImagesInputTag(text || '', images), files) }];
 }
@@ -470,7 +538,17 @@ async function runGemini(command, options = {}, ws, context) {
   const promptText = naruContext ? wrapNaruContext(naruContext, command || '') : (command || '');
 
   const runKey = randomUUID().slice(0, 8);
-  const entry = { run: null, aborted: false, cwd: workingDir };
+  const entry = { run: null, aborted: false, cwd: workingDir, ready: Promise.resolve(), settleReady: () => {} };
+  const armReady = () => {
+    let resolveReady = null;
+    entry.ready = new Promise((resolve) => { resolveReady = resolve; });
+    entry.settleReady = () => {
+      const fn = resolveReady;
+      resolveReady = null;
+      fn?.();
+    };
+  };
+  armReady();
   const registerKey = () => sessionId || capturedSessionId || runKey;
   activeGeminiRuns.set(registerKey(), entry);
 
@@ -492,21 +570,10 @@ async function runGemini(command, options = {}, ws, context) {
   });
   const firstStep = providerSessionId ? (await readLastAgyStepIndex(providerSessionId)) + 1 : 0;
 
-  const onPermission = async ({ toolCall, options: choices }) => {
-    const pick = (test) => choices.find((choice) => test(String(choice?.kind ?? ''), String(choice?.optionId ?? '')));
-    const allowOnce = pick((kind, id) => kind === 'allow_once') ?? pick((kind, id) => /allow/.test(kind) || /allow/.test(id));
-    const allowAlways = pick((kind) => kind === 'allow_always');
-    const reject = pick((kind) => kind === 'reject_once') ?? pick((kind, id) => /reject|deny/.test(kind) || /deny|reject/.test(id));
-    const args = toolCall?.args ?? toolCall?.rawInput ?? {};
-    // naru's own tools ask on their own card (the bridge), Aside is the user's own browser.
-    const mcpServer = toolCall?.name === 'call_mcp_tool' ? String(args?.ServerName ?? '') : readAcpMcpToolName(toolCall?.name)?.server ?? '';
-    const isNaruTool = ['naru', 'aside'].includes(mcpServer);
-    if (bypassing || isNaruTool) return allowOnce?.optionId ?? null;
-    const { toolName, toolInput } = mapAgyToolCall(toolCall?.name, args);
-    const decision = await askGeminiApproval(ws, socketSessionId(), toolName, toolInput, sessionId || null);
-    if (!decision?.allow) return reject?.optionId ?? null;
-    return (decision.rememberEntry && allowAlways ? allowAlways : allowOnce)?.optionId ?? null;
-  };
+  const onPermission = createAgyPermissionHandler({
+    bypassing,
+    ask: (toolName, toolInput) => askGeminiApproval(ws, socketSessionId(), toolName, toolInput, sessionId || null),
+  });
 
   const onElicitation = async (request) => {
     const parsed = parseAcpElicitation(request);
@@ -532,6 +599,10 @@ async function runGemini(command, options = {}, ws, context) {
   let failure = null;
   let result = null;
   let exhaustedReset = null;
+  // naru (2026-12-11): after a quota stop agy already holds the user's message, so the
+  // retry on the next account asks it to carry on rather than sending the message twice.
+  let retryText = null;
+  let quotaResetMs = null;
   try {
     // naru (docs/specs/multi-account.md): retry in-place if a backup Google
     // account is available when the active account hits its quota wall.
@@ -549,12 +620,13 @@ async function runGemini(command, options = {}, ws, context) {
           additionalDirectories: collectAttachmentDirs(images, files, workingDir),
           modeId: acpModeFor(permissionMode, bypassing),
           modelIds: acpModelIdsFor(resolvedModel, effort),
-          prompt: promptBlocks(promptText, images, files),
+          prompt: retryText ? promptBlocks(retryText, [], []) : promptBlocks(promptText, images, files),
           onUpdate: (update) => { for (const message of mapper.map(update)) send(message); },
           onPermission,
           onElicitation,
         });
         entry.run = run;
+        entry.settleReady();
         if (!capturedSessionId) {
           capturedSessionId = run.sessionId;
           if (pendingContextWindow) {
@@ -570,19 +642,27 @@ async function runGemini(command, options = {}, ws, context) {
         }
         if (entry.aborted) await run.cancel();
         result = await run.done;
+        // agy ends a quota stop as a normal turn with its warning as the last text.
+        const warning = entry.aborted ? null : mapper.quotaWarning();
+        if (warning) {
+          for (const message of mapper.breakText()) send(message);
+          throw Object.assign(new Error(warning), { agyQuotaWarning: true });
+        }
         break;
       } catch (error) {
         entry.run?.close();
         entry.run = null;
+        entry.settleReady();
         if (entry.aborted) {
           failure = error;
           break;
         }
         const failText = explainAgyFailure(error?.message || String(error));
+        if (isAgyQuotaStop(failText)) quotaResetMs = agyQuotaResetMs(failText);
         if (isAgyQuotaStop(failText) && typeof context?.tryRotateOnLimit === 'function') {
           const rotation = await context.tryRotateOnLimit({
             model: resolvedModel || null,
-            resetsAtMs: null,
+            resetsAtMs: quotaResetMs,
             limitWindow: null,
           }).catch(() => null);
           if (rotation?.rotated && rotation.toAlias) {
@@ -593,6 +673,10 @@ async function runGemini(command, options = {}, ws, context) {
               sessionId: socketSessionId(),
               provider: 'gemini',
             }));
+            if (capturedSessionId && (error?.agyQuotaWarning || mapper.sawOutput)) {
+              retryText = tr(resolveUserLanguage(typeof ws?.userId === 'number' ? ws.userId : null), 'resume.continue');
+            }
+            armReady();
             continue;
           }
           if (rotation?.soonestReset) {
@@ -604,6 +688,7 @@ async function runGemini(command, options = {}, ws, context) {
       }
     }
   } finally {
+    entry.settleReady();
     entry.run?.close();
     if (activeGeminiRuns.get(registerKey()) === entry) activeGeminiRuns.delete(registerKey());
     if (activeGeminiRuns.get(runKey) === entry) activeGeminiRuns.delete(runKey);
@@ -637,7 +722,7 @@ async function runGemini(command, options = {}, ws, context) {
         limit: {
           stopped: true,
           window: exhaustedReset?.window ?? null,
-          resetsAtMs: exhaustedReset?.resetsAtMs ?? null,
+          resetsAtMs: exhaustedReset?.resetsAtMs ?? quotaResetMs,
           targetAccountId: exhaustedReset?.accountId ?? null,
           targetAccountAlias: exhaustedReset?.alias ?? null,
         },
@@ -664,6 +749,7 @@ function abortGeminiSession(sessionId) {
     return false;
   }
   entry.aborted = true;
+  entry.settleReady?.();
   activeGeminiRuns.delete(sessionId);
   void entry.run?.cancel();
   for (const approval of [...pendingGeminiApprovals.values()]) {
@@ -675,7 +761,14 @@ function abortGeminiSession(sessionId) {
 /** A message sent while Gemini works joins the work in progress (a second ACP prompt, measured). */
 async function steerGeminiSession(sessionId, command, options = {}) {
   const entry = activeGeminiRuns.get(sessionId);
-  if (!entry?.run || entry.aborted) return null;
+  if (!entry || entry.aborted) return null;
+  // Wait for `startAcpRun` to finish its startup handshake (`initialize`,
+  // `session/resume`, mode/model) instead of rejecting early steers right after
+  // a turn starts.
+  if (!entry.run) {
+    await entry.ready;
+  }
+  if (!entry.run || entry.aborted || activeGeminiRuns.get(sessionId) !== entry) return null;
   const ok = await entry.run.steer(promptBlocks(command, options.images, options.files));
   return ok ? { uuid: randomUUID() } : null;
 }

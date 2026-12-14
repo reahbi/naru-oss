@@ -1,5 +1,6 @@
 import { geminiPlanUsage, planUsage } from '@/modules/plan-usage/index.js';
 import { invalidateClaudePlanMetaCache } from '@/modules/plan-usage/claude-plan-meta.js';
+import { claudeWarmHold } from '@/shared/claude-warm-hold.js';
 import { resetResidentAgyBrains } from '@/modules/secretary/index.js';
 
 import { createAccountQuotaProber } from './account-quota.prober.js';
@@ -17,14 +18,18 @@ export const providerAccountsService = createProviderAccountsService({
   onAccountSwitched: ({ provider, account }) => {
     if (provider === 'gemini') {
       resetResidentAgyBrains();
-      geminiPlanUsage.markStale();
+      geminiPlanUsage.reset();
       if (account.usage) {
         geminiPlanUsage.record(account.usage);
       }
       void geminiPlanUsage.refreshInBackground({ force: true });
     } else if (provider === 'claude') {
+      claudeWarmHold.invalidateAll('account_switched');
       invalidateClaudePlanMetaCache();
-      planUsage.markStale();
+      planUsage.reset();
+      if (account.usage) {
+        planUsage.record(account.usage);
+      }
       void planUsage.refreshInBackground({ force: true });
     }
   },

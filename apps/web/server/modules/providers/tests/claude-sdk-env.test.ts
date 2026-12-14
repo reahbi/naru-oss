@@ -16,3 +16,8 @@ test('a host CLAUDE_CODE_ARTIFACT value wins over the default', () => {
 test('host env vars are still forwarded', () => {
   assert.equal(buildClaudeSdkEnv({ ANTHROPIC_BASE_URL: 'http://proxy' }).ANTHROPIC_BASE_URL, 'http://proxy');
 });
+
+test('naru conversations keep Claude’s own auto memory off, whatever the host says (memory.md §4.2)', () => {
+  assert.equal(buildClaudeSdkEnv({}).CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
+  assert.equal(buildClaudeSdkEnv({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' }).CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
+});

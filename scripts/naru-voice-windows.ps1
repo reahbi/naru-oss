@@ -4,7 +4,8 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\naru-voice-windows.ps1 uninstall  stop and remove the task and naru's lines in .env (keeps the download)
 #   powershell -ExecutionPolicy Bypass -File scripts\naru-voice-windows.ps1 status
 #   ... install -Language en     dictation language (default ko; "auto" detects it)
-#   ... install -NoRestart       leave the naru server running (install-windows.ps1 restarts it itself)
+#   ... install -NoRestart       leave the naru server running (install-windows.ps1 restarts it itself; naru's
+#                                first-run "speak to type" step and Settings > Voice run it this way and reread .env)
 #
 # Only dictation: the desktop screen sends what you say as text. Reading answers aloud is for the
 # phone app; Settings > Voice lists voice models that also run without a graphics card.
@@ -49,6 +50,8 @@ $ServerExe = Join-Path $BinDir 'Release\whisper-server.exe'
 $ModelPath = Join-Path $VoiceDir $Model.Name
 
 function Say($text) { Write-Output "== $text" }
+# naru's server reads `== step <name>` lines to show where an install is (voice-setup.ts).
+function Step($name) { Write-Output "== step $name" }
 
 # curl.exe ships with Windows 10 1803+. Downloads go to a file and are checked before use.
 function Get-Checked($url, $dest, $sha) {
@@ -140,6 +143,7 @@ switch ($Command) {
       $owner = (Get-Process -Id $busy[0].OwningProcess -ErrorAction SilentlyContinue).ProcessName
       if ($owner -ne 'whisper-server') { throw "port $Port is used by another program ($owner, pid $($busy[0].OwningProcess))." }
     }
+    Step 'prepare'
     New-Item -ItemType Directory -Force -Path $VoiceDir | Out-Null
     Say "dictation engine: whisper.cpp $WhisperTag ($($Zip.Name))"
     $zipPath = Join-Path $VoiceDir $Zip.Name
@@ -147,8 +151,10 @@ switch ($Command) {
     Stop-Voice
     if (-not (Test-Path $ServerExe)) { Expand-Archive -Force -Path $zipPath -DestinationPath $BinDir }
     if (-not (Test-Path $ServerExe)) { throw "whisper-server.exe is not in $($Zip.Name)" }
+    Step 'download'
     Say "speech model: $($Model.Name) (574 MB, once)"
     Get-Checked "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$($Model.Name)" $ModelPath $Model.Sha
+    Step 'start'
     Write-LoopScript
     $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Loop`"" -WorkingDirectory $VoiceDir
     $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name

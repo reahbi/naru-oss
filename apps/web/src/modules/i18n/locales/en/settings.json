@@ -153,6 +153,7 @@
     "update": "Update",
     "security": "Security",
     "flow": "Flow",
+    "schedules": "Schedules",
     "chat": "Chat",
     "theme": "Theme"
   },
@@ -704,6 +705,11 @@
     "installPlaceholder": "https://github.com/user/my-plugin",
     "installButton": "Install",
     "installing": "Installing…",
+    "confirmInstall": {
+      "title": "Install an unchecked program",
+      "message": "This is someone else's program that naru has not checked. It will run on this computer with your permissions.",
+      "install": "Install"
+    },
     "securityWarning": "Only install plugins whose source code you have reviewed or from authors you trust.",
     "scanningPlugins": "Scanning plugins…",
     "noPluginsInstalled": "No plugins installed",
@@ -1114,6 +1120,11 @@
       "defaultModelDescription": "The AI and model a new chat opens with. Stored on this computer's naru, so the desktop app and a browser tab use the same ones. A model picked inside a chat stays with that chat.",
       "defaultModelNone": "No models to choose from",
       "defaultModelFor": "{{provider}} default model",
+      "defaultEffortLabel": "{{provider}} thinking depth",
+      "defaultEffortDescription": "Chats left on \"Default\" with {{model}} think this deep. Schedules and handed-off work too.",
+      "defaultEffortVendor": "Maker default ({{level}})",
+      "defaultEffortVendorUnknown": "Maker default",
+      "defaultEffortFor": "{{provider}} default thinking depth",
       "automaticTitle": "What naru does on its own",
       "automaticDescription": "These run on every computer. Only resuming after the weekly limit has a switch.",
       "alwaysOn": "Always on",
@@ -1146,6 +1157,21 @@
       "idleArchiveDays_one": "{{count}} day",
       "idleArchiveDays_other": "{{count}} days",
       "sidebarTitle": "Sidebar"
+    },
+    "schedules": {
+      "modelsTitle": "Schedule models",
+      "modelsDescription": "Which model runs a schedule that was not given a model of its own. Every computer uses the same values.",
+      "primaryLabel": "1st model",
+      "primaryDescription": "Schedules run on this model.",
+      "primaryEmpty": "The conversation’s own model",
+      "fallbackLabel": "2nd model",
+      "fallbackDescription": "Takes over when the 1st model hits its usage limit, or when its AI is not ready on this computer.",
+      "fallbackEmpty": "None (continue when the limit resets)",
+      "saveFailed": "Could not save. Please pick again.",
+      "ruleNamed": "A model you name when you schedule comes first, e.g. “Tidy this up at 8 tomorrow with Sonnet”.",
+      "ruleOtherAi": "A model of another AI than the conversation’s runs in a new conversation of the same project, on that AI. The new conversation cannot see the original one.",
+      "ruleOrder": "At the usage limit naru tries another account of the same AI, then the 2nd model, then continues when the limit resets.",
+      "ruleNew": "A new 1st model applies to schedules made from now on; the 2nd model applies right away."
     },
     "shortcuts": {
       "title": "Shortcuts",
@@ -1217,7 +1243,7 @@
     },
     "update": {
       "title": "naru update",
-      "description": "naru's version is the git commit each computer runs. The hub (the Mac that shows the other computers) gets the latest from GitHub and sends each computer only the commits it is missing.",
+      "description": "Gets the latest naru from GitHub and updates this computer. When multiple computers are linked, the hub sends each one only the commits it is missing.",
       "latest": "Latest:",
       "noTarget": "No origin/main in this clone yet.",
       "oldServer": "This server runs a naru from before this page. Update it once by hand.",
@@ -1252,6 +1278,7 @@
         "build": "building the screen",
         "waiting": "restarts when the running turns end",
         "restart": "restarting",
+        "desktop": "updating desktop app",
         "done": "done"
       },
       "gitError": "Can't read its git clone",
@@ -1368,7 +1395,7 @@
     "computerOnly": {
       "title": "Only on this computer",
       "description": "These settings follow the hub (Mac) on every computer. Turn one on only if this computer should keep its own value; then changes made here stay on this computer.",
-      "hubDescription": "This computer is the hub. The default model, idle archive, limit resume, flow summary and browser use set here are every computer's default. To make one computer differ, open that computer and turn it on in this section.",
+      "hubDescription": "This computer is the hub. The default model, idle archive, limit resume, flow summary, browser use and schedule models set here are every computer's default. To make one computer differ, open that computer and turn it on in this section.",
       "onHint": "This computer keeps its own value. Turn off to follow the hub again (its own value is dropped).",
       "offline": "The hub (Mac) is not answering, so this cannot change now. The settings keep running on the last values.",
       "toggleFor": "{{name}}: only on this computer",
@@ -1394,6 +1421,10 @@
         "browser-use": {
           "label": "Browser use",
           "where": "The browser the AI can use (Extensions)"
+        },
+        "schedule-model": {
+          "label": "Schedule models",
+          "where": "The 1st and 2nd model schedules run on (Schedules)"
         }
       }
     }
@@ -1675,6 +1706,17 @@
       "applyDisabled": "Available once the AI finishes",
       "takeOff": "Take off",
       "takeOffTitle": "Back to previous theme"
+    },
+    "aiMaking": "The AI is still working",
+    "picturesMaking": "Making pictures: {{count}}",
+    "applyLocked": "You can apply once the AI is done",
+    "photoForPictures": "Also redraw this photo",
+    "photoForPicturesHint": "Sends the photo to {{label}} to redraw it for the theme. Off: only its colours and mood are used.",
+    "picturesFailed": "Couldn't make {{count}} picture(s): {{names}}",
+    "pictureService": {
+      "by": "Pictures are made with {{label}}.",
+      "split": "{{maker}} talks, {{label}} makes the pictures.",
+      "none": "This computer has no picture tool, so the AI fills the board with pictures it draws itself and treated photos. Install Antigravity to get redrawn photos too."
     }
   },
   "multiAccount": {
@@ -1704,8 +1746,12 @@
     "editAlias": "Edit alias",
     "removeAccount": "Remove account",
     "noUsageYet": "No usage checked yet. Click Refresh all above to inspect reset times.",
+    "noUsageYetResting": "No usage seen yet. Switch to this account once to check it.",
     "leftPct": "{{pct}}% left",
     "plentyLeft": "Available",
+    "daysAgo": "{{count}} days ago",
+    "usageChecked": "Checked {{ago}}",
+    "restingChecked": "Checked {{ago}} · A resting account shows what it had when last used. Switching to it checks again.",
     "includeInRotation": "Include in auto-rotation",
     "includeInRotationAria": "Include {{alias}} in auto-rotation",
     "policyTitle": "Rotation & multi-session policy",
@@ -1733,7 +1779,7 @@
     "resumeShortestLabel": "Auto-resume on soonest reset when all exhausted",
     "resumeShortestDesc": "When every account is exhausted, automatically switch to the earliest-resetting account 1 minute after reset and continue.",
     "minIntervalLabel": "Minimum auto-switch interval (safety guard)",
-    "minIntervalDesc": "Prevents rapid back-to-back automatic switches within the chosen interval to reduce account-limit risk. Manual switching is always allowed.",
+    "minIntervalDesc": "After an automatic switch, optional early switches (remaining-quota threshold, round robin) wait for the chosen interval. Leaving an account that hit its limit, and manual switching, are always allowed.",
     "offUnlimited": "Off (unlimited)",
     "minutesCount": "{{count}} min",
     "minutesRecommended": "{{count}} min (recommended)",
@@ -1769,5 +1815,40 @@
       "addUpdated": "Updated token for '{{label}}'.",
       "addRestored": "Sign-in cancelled — restored previous account ('{{label}}')."
     }
+  },
+  "dictationSetup": {
+    "title": "Speak to type (dictation)",
+    "description": "Press the mic button and speak: what you say is written into the message box. The speech engine is installed on this computer.",
+    "checking": "Checking this computer…",
+    "configuredTitle": "Speak to type is on",
+    "configuredLocal": "This computer turns what you say into text.",
+    "configuredRemote": "Another of your computers turns what you say into text.",
+    "readyTitle": "Ready to speak",
+    "readyBody": "Press the mic button next to the message box and speak.",
+    "unsupported": "A speech engine cannot be installed on this computer yet. It works on Macs with Apple chips and on Windows.",
+    "stepPrepare": "Getting things ready",
+    "stepDownload": "Downloading the speech model",
+    "stepStart": "Starting it",
+    "keepsGoing": "It keeps going in the background — you can move on.",
+    "aboutCohere": "Runs on this Mac's Apple chip. Fast, and good in noise. About {{size}} download.",
+    "aboutWhisper": "Runs on the processor, no graphics card needed. About {{size}} download.",
+    "private": "Your voice stays on this computer.",
+    "install": "Install on this computer",
+    "retry": "Try again",
+    "details": "Details",
+    "error": {
+      "disk": "Not enough disk space. Free about {{gb}} GB and try again.",
+      "no-homebrew": "Installing Python needs Homebrew. Install it from brew.sh and try again, or ask Claude in a conversation to \"set up speak to type\".",
+      "download": "The download failed. Check the internet connection and try again.",
+      "port": "Another program is using the speech engine's place. Ask Claude in a conversation to look into it.",
+      "start": "It was installed but the engine did not start. Try again.",
+      "platform": "This engine cannot run on this computer.",
+      "unknown": "It could not be installed. Try again, or ask Claude in a conversation to \"set up speak to type\"."
+    },
+    "voiceOff": "The speech engine is ready. Turn on voice above to show the mic button."
+  },
+  "memory": {
+    "label": "Share memory between conversations",
+    "description": "Claude, Gemini and Codex see the same memory in each project, and memories nobody needs are tidied away every day. Off: new conversations carry no memory (nothing is deleted). Each AI's own memory stays off in naru conversations either way."
   }
 }

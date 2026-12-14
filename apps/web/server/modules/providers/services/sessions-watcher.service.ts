@@ -53,6 +53,13 @@ const IGNORED_DIRECTORY_NAMES = new Set([
   // watcher from walking them at all.
   'subagents',
   'tool-results',
+  // Gemini (agy) stores tens of thousands of per-step outputs, background task
+  // logs and scratch files alongside `.system_generated/logs/transcript.jsonl`.
+  // Only `transcript.jsonl` is indexed; skipping these keeps polling fast and
+  // avoids walking ~20,000+ irrelevant files every interval.
+  'steps',
+  'tasks',
+  'scratch',
 ]);
 const IGNORED_FILE_NAMES = new Set(['.DS_Store']);
 const IGNORED_FILE_SUFFIXES = ['.tmp', '.swp'];
@@ -66,6 +73,23 @@ const IGNORED_FILE_SUFFIXES = ['.tmp', '.swp'];
  * Exported for the providers module's tests, which run it against chokidar on
  * a real directory tree.
  */
+/**
+ * naru: chokidar v4 dropped native macOS `fsevents` and opens one `fs.watch`
+ * handle per subdirectory/file when `usePolling` is false. On a Mac with
+ * thousands of Gemini/Codex session folders that hits EMFILE (~27,000 handles)
+ * and breaks subprocess spawning (`spawn EBADF`). Keep `usePolling: true` by
+ * default everywhere unless `CHOKIDAR_USEPOLLING=false|0` explicitly opts in.
+ */
+export function shouldUsePollingForWatch(
+  _rootPath: string,
+  _platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const override = env.CHOKIDAR_USEPOLLING?.trim().toLowerCase();
+  if (override === 'false' || override === '0') return false;
+  return true;
+}
+
 export function createWatcherIgnoredMatcher(
   rootPath: string,
   /** naru (M3): when given, a top-level folder under the root is only watched if this allows it. */
@@ -370,19 +394,15 @@ export async function initializeSessionsWatcher(): Promise<void> {
           return allowed === null || allowed(folderName);
         }
         : undefined;
+      const usePolling = shouldUsePollingForWatch(rootPath);
       const watcher = chokidar.watch(rootPath, {
         ignored: createWatcherIgnoredMatcher(rootPath, allowTopLevel),
         persistent: true,
         ignoreInitial: true,
         followSymlinks: false,
         depth: 6,
-        // Polling reaches filesystems that native events cannot: WSL's /mnt/c,
-        // network shares, some container mounts. Where native events do work,
-        // chokidar's own CHOKIDAR_USEPOLLING=false overrides this and a finished
-        // turn reaches the sidebar at once instead of up to 6 s later.
-        usePolling: true,
-        interval: 6_000,
-        binaryInterval: 6_000,
+        usePolling,
+        ...(usePolling ? { interval: 6_000, binaryInterval: 6_000 } : {}),
       });
 
       watcher

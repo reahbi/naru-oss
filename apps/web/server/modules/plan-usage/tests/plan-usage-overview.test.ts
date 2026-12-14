@@ -361,3 +361,99 @@ test('normalizeCodexPlanUsage handles exhausted 0% omitted usedPercent, remainin
   assert.equal(exhausted.weekly?.usedPct, 100);
   assert.equal(exhausted.weekly?.resetsAt, new Date(1799000000 * 1000).toISOString());
 });
+
+test('buildPlanUsageOverview with waitForInFlight awaits switch probe and reads updated accountPool afterwards', async () => {
+  let finishProbe: () => void = () => {};
+  let poolUsagePct = 0;
+  const geminiService = createPlanUsageService({
+    store: { load: () => null, save: () => {} },
+    probeOnRead: true,
+    normalize: (value) => (value && typeof value === 'object' ? value as PlanUsage : null),
+    probe: async () => {
+      await new Promise<void>((resolve) => { finishProbe = resolve; });
+      poolUsagePct = 58;
+      return {
+        fiveHour: { usedPct: 58, resetsAt: '2026-11-27T04:00:00.000Z' },
+        weekly: { usedPct: 32, resetsAt: '2026-12-03T00:00:00.000Z' },
+        models: [],
+        planLabel: 'AI Pro',
+        planTier: 'ai_pro',
+        isPaid: true,
+        fetchedAt: NOW.toISOString(),
+      };
+    },
+  });
+
+  void geminiService.refreshInBackground({ force: true });
+
+  const overviewPromise = buildPlanUsageOverview(
+    {
+      services: {
+        claude: makeMemoryService(null),
+        gemini: geminiService,
+        codex: makeMemoryService(null),
+      },
+      now: () => NOW,
+      getAuthStatus: async (provider) => ({
+        installed: true,
+        provider,
+        authenticated: provider === 'gemini',
+        email: null,
+        method: provider === 'gemini' ? 'agy_cli' : null,
+      }),
+      getClaudeMeta: async () => ({ planTier: null, planLabel: null, isPaid: false }),
+      getCodexLocalMeta: async () => ({ planTier: null, planLabel: null, isPaid: false, isApiKeyOnly: false }),
+      getAccountPool: (provider) => (provider === 'gemini'
+        ? {
+          provider: 'gemini',
+          activeAccountId: 'acc-1',
+          pendingSwitchAccountId: null,
+          autoSwitchBlockedUntil: null,
+          refreshCooldownUntil: null,
+          policy: {
+            autoRotate: true,
+            strategy: 'sticky',
+            priorityMode: 'most_remaining',
+            thresholdPct: 0,
+            multiSessionMode: 'shared_active',
+            resumeShortestReset: true,
+            minAutoSwitchIntervalMinutes: 10,
+            refreshCooldownSeconds: 60,
+          },
+          accounts: [
+            {
+              id: 'acc-1',
+              provider: 'gemini',
+              alias: 'work_account',
+              email: 'work@example.com',
+              planTier: 'ai_pro',
+              planLabel: 'AI Pro',
+              priority: 0,
+              enabled: true,
+              active: true,
+              pendingSwitch: false,
+              status: 'ready',
+              cooldowns: {},
+              soonestResetAt: null,
+              usage: {
+                fiveHour: { usedPct: poolUsagePct, resetsAt: null },
+                weekly: null,
+                models: [],
+                fetchedAt: NOW.toISOString(),
+              },
+              lastUsedAt: null,
+            },
+          ],
+        }
+        : null),
+    },
+    { waitForInFlight: true },
+  );
+
+  setTimeout(() => finishProbe(), 20);
+  const overview = await overviewPromise;
+  const gemini = overview.providers[1];
+  assert.equal(gemini.usage?.fiveHour?.usedPct, 58);
+  assert.equal(gemini.planLabel, 'AI Pro');
+  assert.equal(gemini.accountPool?.accounts[0]?.usage?.fiveHour?.usedPct, 58);
+});

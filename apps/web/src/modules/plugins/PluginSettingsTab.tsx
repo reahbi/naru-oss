@@ -1,17 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Activity,
   BarChart3,
   BookOpen,
-  Calculator,
-  Clock,
   Download,
   ExternalLink,
-  Github,
   GitBranch,
   Loader2,
-  ListTodo,
   RefreshCw,
   ServerCrash,
   ShieldAlert,
@@ -21,22 +16,13 @@ import {
 } from 'lucide-react';
 
 import { usePlugins } from '@/modules/plugins/context/PluginsContext';
+import { safeHttpUrl } from '@/shared/safeUrl';
 import type { Plugin } from '@/shared/types';
+import { Button, Dialog, DialogContent, DialogTitle } from '@/shared/ui';
 import PluginIcon from '@/modules/plugins/PluginIcon';
 
 const STARTER_PLUGIN_URL = 'https://github.com/cloudcli-ai/cloudcli-plugin-starter';
 const TERMINAL_PLUGIN_URL = 'https://github.com/cloudcli-ai/cloudcli-plugin-terminal';
-const SCHEDULED_PROMPT_PLUGIN_URL = 'https://github.com/grostim/cloudcli-cron';
-const PRISM_PLUGIN_URL = 'https://github.com/jakeefr/cloudcli-plugin-prism';
-const SESSION_MANAGER_PLUGIN_URL = 'https://github.com/strykereye2/cloudcli-plugin-session-manager';
-const TOKEN_COST_CALCULATOR_PLUGIN_URL = 'https://github.com/NightmareAway/cloudcli-plugin-token-cost-calculator';
-const TASK_QUEUE_PLUGIN_URL = 'https://github.com/TadMSTR/cloudcli-plugin-task-queue';
-const GITHUB_ISSUES_BOARD_PLUGIN_URL = 'https://github.com/szmidtpiotr/claude-github-issue';
-const CLAUDE_USAGE_PLUGIN_URL = 'https://github.com/HandyS11/cloudcli-plugin-claude-usage';
-const CODEX_USAGE_PLUGIN_URL = 'https://github.com/dongwook-chan/cloudcli-plugin-codex-usage';
-const GLM_USAGE_PLUGIN_URL = 'https://github.com/realjustinwu/CloudCLI-GLM-Usage';
-const AGENT_MONITOR_PLUGIN_URL = 'https://github.com/notetook/cloudcli-plugin-agent-monitor';
-
 type PluginRecommendation = {
   id: string;
   translationKey: string;
@@ -65,88 +51,9 @@ const OFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
   },
 ];
 
-const UNOFFICIAL_PLUGIN_RECOMMENDATIONS: PluginRecommendation[] = [
-  {
-    id: 'workspace-scheduled-prompts',
-    translationKey: 'scheduledPromptPlugin',
-    repoUrl: SCHEDULED_PROMPT_PLUGIN_URL,
-    installedNames: ['workspace-scheduled-prompts'],
-    icon: Clock,
-    source: 'unofficial',
-  },
-  {
-    id: 'prism',
-    translationKey: 'prism',
-    repoUrl: PRISM_PLUGIN_URL,
-    installedNames: ['prism'],
-    icon: Activity,
-    source: 'unofficial',
-  },
-  {
-    id: 'session-manager',
-    translationKey: 'sessionManagerPlugin',
-    repoUrl: SESSION_MANAGER_PLUGIN_URL,
-    installedNames: ['session-manager'],
-    icon: Activity,
-    source: 'unofficial',
-  },
-  {
-    id: 'token-cost-calculator',
-    translationKey: 'tokenCostCalculatorPlugin',
-    repoUrl: TOKEN_COST_CALCULATOR_PLUGIN_URL,
-    installedNames: ['token-cost-calculator'],
-    icon: Calculator,
-    source: 'unofficial',
-  },
-  {
-    id: 'task-queue',
-    translationKey: 'taskQueuePlugin',
-    repoUrl: TASK_QUEUE_PLUGIN_URL,
-    installedNames: ['task-queue'],
-    icon: ListTodo,
-    source: 'unofficial',
-  },
-  {
-    id: 'claude-github-issue',
-    translationKey: 'githubIssuesBoardPlugin',
-    repoUrl: GITHUB_ISSUES_BOARD_PLUGIN_URL,
-    installedNames: ['claude-github-issue'],
-    icon: Github,
-    source: 'unofficial',
-  },
-  {
-    id: 'claude-usage',
-    translationKey: 'claudeUsagePlugin',
-    repoUrl: CLAUDE_USAGE_PLUGIN_URL,
-    installedNames: ['claude-usage'],
-    icon: BarChart3,
-    source: 'unofficial',
-  },
-  {
-    id: 'codex-usage',
-    translationKey: 'codexUsagePlugin',
-    repoUrl: CODEX_USAGE_PLUGIN_URL,
-    installedNames: ['codex-usage'],
-    icon: BarChart3,
-    source: 'unofficial',
-  },
-  {
-    id: 'glm-usage',
-    translationKey: 'glmUsagePlugin',
-    repoUrl: GLM_USAGE_PLUGIN_URL,
-    installedNames: ['glm-usage'],
-    icon: BarChart3,
-    source: 'unofficial',
-  },
-  {
-    id: 'agent-monitor',
-    translationKey: 'agentMonitorPlugin',
-    repoUrl: AGENT_MONITOR_PLUGIN_URL,
-    installedNames: ['agent-monitor'],
-    icon: Activity,
-    source: 'unofficial',
-  },
-];
+// naru (docs/specs/security-hardening.md A3): only the two official `cloudcli-ai` repositories
+// are recommended. The ten personal-account repositories that used to be listed here installed
+// whatever their latest commit was; anything else is installed by its address, after one question.
 
 function repoSlug(repoUrl: string) {
   return repoUrl.replace(/^https?:\/\/(www\.)?github\.com\//, '');
@@ -154,6 +61,12 @@ function repoSlug(repoUrl: string) {
 
 function normalizeRepoUrl(repoUrl: string | null) {
   return repoUrl?.replace(/\.git$/, '').replace(/\/$/, '').toLowerCase() ?? null;
+}
+
+/** One of the two official repositories, typed by hand: no extra question, like its recommendation row. */
+function isOfficialRepoUrl(repoUrl: string) {
+  const typed = normalizeRepoUrl(repoUrl);
+  return OFFICIAL_PLUGIN_RECOMMENDATIONS.some((recommendation) => normalizeRepoUrl(recommendation.repoUrl) === typed);
 }
 
 function pluginMatchesRecommendation(plugin: Plugin, recommendation: PluginRecommendation) {
@@ -232,6 +145,8 @@ function PluginCard({
   const accentColor = plugin.enabled
     ? 'bg-emerald-500'
     : 'bg-muted-foreground/20';
+  // Only a web address is a link (security-hardening B6); an ssh remote and the like stay plain text.
+  const repoLink = safeHttpUrl(plugin.repoUrl);
 
   return (
     <div
@@ -279,16 +194,22 @@ function PluginCard({
                     {plugin.author}
                   </span>
                 )}
-                {plugin.repoUrl && (
+                {plugin.repoUrl && !repoLink && (
+                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground/60">
+                    <GitBranch className="h-3 w-3" />
+                    <span className="max-w-[200px] truncate">{plugin.repoUrl}</span>
+                  </span>
+                )}
+                {repoLink && (
                   <a
-                    href={plugin.repoUrl}
+                    href={repoLink}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-xs text-muted-foreground/60 transition-colors hover:text-foreground"
                   >
                     <GitBranch className="h-3 w-3" />
                     <span className="max-w-[200px] truncate">
-                      {plugin.repoUrl.replace(/^https?:\/\/(www\.)?github\.com\//, '')}
+                      {(plugin.repoUrl ?? repoLink).replace(/^https?:\/\/(www\.)?github\.com\//, '')}
                     </span>
                   </a>
                 )}
@@ -468,6 +389,7 @@ export default function PluginSettingsTab() {
 
   const [gitUrl, setGitUrl] = useState('');
   const [installing, setInstalling] = useState(false);
+  const [confirmInstallUrl, setConfirmInstallUrl] = useState<string | null>(null);
   const [installingRecommendation, setInstallingRecommendation] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
   const [confirmUninstall, setConfirmUninstall] = useState<string | null>(null);
@@ -484,11 +406,28 @@ export default function PluginSettingsTab() {
     setUpdatingPlugins((prev) => { const next = new Set(prev); next.delete(name); return next; });
   };
 
-  const handleInstall = async () => {
-    if (!gitUrl.trim()) return;
+  // A typed address asks once first; the two official recommendations install straight away.
+  const handleInstall = () => {
+    const url = gitUrl.trim();
+    if (!url || installing) return;
+    if (isOfficialRepoUrl(url)) {
+      void installFromUrl(url);
+      return;
+    }
+    setInstallError(null);
+    setConfirmInstallUrl(url);
+  };
+
+  const confirmInstall = async () => {
+    const url = confirmInstallUrl;
+    setConfirmInstallUrl(null);
+    if (url) await installFromUrl(url);
+  };
+
+  const installFromUrl = async (url: string) => {
     setInstalling(true);
     setInstallError(null);
-    const result = await installPlugin(gitUrl.trim());
+    const result = await installPlugin(url);
     if (result.success) {
       setGitUrl('');
     } else {
@@ -540,11 +479,8 @@ export default function PluginSettingsTab() {
   const officialRecommendations = OFFICIAL_PLUGIN_RECOMMENDATIONS.filter(
     (recommendation) => !isRecommendationInstalled(recommendation),
   );
-  const unofficialRecommendations = UNOFFICIAL_PLUGIN_RECOMMENDATIONS.filter(
-    (recommendation) => !isRecommendationInstalled(recommendation),
-  );
   const hasOfficialSection = officialPlugins.length > 0 || officialRecommendations.length > 0;
-  const hasOtherSection = otherPlugins.length > 0 || unofficialRecommendations.length > 0;
+  const hasOtherSection = otherPlugins.length > 0;
 
   const renderPluginCard = (plugin: Plugin, index: number) => {
     const handleToggle = async (enabled: boolean) => {
@@ -572,6 +508,30 @@ export default function PluginSettingsTab() {
 
   return (
     <div className="space-y-6">
+      {/* naru (security-hardening A3): one question before a program from a typed address is installed. */}
+      <Dialog open={confirmInstallUrl !== null} onOpenChange={(open) => { if (!open) setConfirmInstallUrl(null); }}>
+        <DialogContent aria-describedby="plugin-install-confirm-description" className="max-w-md p-5" wrapperClassName="z-[10000]" data-naru="plugin-install-confirm">
+          <DialogTitle className="not-sr-only flex items-center gap-1.5 text-base font-semibold text-foreground">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-500" aria-hidden />
+            {t('pluginSettings.confirmInstall.title')}
+          </DialogTitle>
+          <p id="plugin-install-confirm-description" className="mt-2 text-sm leading-relaxed text-foreground">
+            {t('pluginSettings.confirmInstall.message')}
+          </p>
+          <p className="mt-2 break-all rounded border border-border bg-muted/40 px-2 py-1.5 font-mono text-xs text-muted-foreground">
+            {confirmInstallUrl}
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setConfirmInstallUrl(null)}>
+              {t('pluginSettings.cancel')}
+            </Button>
+            <Button type="button" onClick={() => void confirmInstall()} data-naru="plugin-install-confirm-ok">
+              {t('pluginSettings.confirmInstall.install')}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* Header */}
       <div>
         <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
@@ -598,7 +558,7 @@ export default function PluginSettingsTab() {
           aria-label={t('pluginSettings.installAriaLabel')}
           className="flex-1 bg-transparent px-2 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none"
           onKeyDown={(e) => {
-            if (e.key === 'Enter') void handleInstall();
+            if (e.key === 'Enter') handleInstall();
           }}
         />
         <button
@@ -657,15 +617,6 @@ export default function PluginSettingsTab() {
               description={t('pluginSettings.sections.unofficialDescription')}
             >
               {otherPlugins.map((plugin, index) => renderPluginCard(plugin, officialPlugins.length + index))}
-              {unofficialRecommendations.map((recommendation) => (
-                <PluginRecommendationCard
-                  key={recommendation.id}
-                  recommendation={recommendation}
-                  onInstall={() => void handleInstallRecommendation(recommendation)}
-                  disabled={!!installingRecommendation}
-                  installing={installingRecommendation === recommendation.id}
-                />
-              ))}
             </RecommendationSection>
           )}
         </div>

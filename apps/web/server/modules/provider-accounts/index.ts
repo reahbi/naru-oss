@@ -41,11 +41,8 @@ export type { CredentialAdapter, KeychainAdapter } from './credential-adapters.j
 export {
   createAccountQuotaProber,
   extractClaudePlanMetaFromSnapshot,
-  extractGoogleTokenFromSnapshot,
-  parseCloudCodePlanMeta,
-  parseCloudCodeQuotaResponse,
 } from './account-quota.prober.js';
-export type { AccountPlanMeta, AccountProbeResult, ExtractedGoogleToken } from './account-quota.prober.js';
+export type { AccountPlanMeta, AccountProbeResult } from './account-quota.prober.js';
 export {
   createProviderAccountsService,
   extractCooldownsFromUsage,

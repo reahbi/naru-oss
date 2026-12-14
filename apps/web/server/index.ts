@@ -18,7 +18,8 @@ import {
     resolveNewChatProvider,
     sessionsService,
 } from '@/modules/providers/index.js';
-import { chatRunRegistry, createWebSocketServer, handleChatConnection, runDetachedChatTurn } from '@/modules/websocket/index.js';
+import { chatRunRegistry, createWebSocketServer, handleChatConnection, onRunSettled, runDetachedChatTurn } from '@/modules/websocket/index.js';
+import { initializeCrossSubagents } from '@/modules/cross-subagent/index.js';
 import { createAccessGuardMiddleware, createAccessPolicy } from '@/modules/access-guard/index.js';
 import { codexPlanUsage, createPlanUsageRouter, geminiPlanUsage, planUsage } from '@/modules/plan-usage/index.js';
 import { setPlanUsageRecordedListener } from '@/modules/plan-usage/plan-usage.instance.js';
@@ -32,24 +33,27 @@ import { createComputerRouter, readComputerInfo, readComputerStatus, type Comput
 import { createNaruUpdate, createNaruUpdateRouter, createUpdateFollower } from '@/modules/naru-update/index.js';
 import { closeIdleSessionArchiver, createIdleArchiveRouter, initializeIdleSessionArchiver } from '@/modules/naru-idle-archive/index.js';
 import { createDriveLogRouter, createTripStore } from '@/modules/drive-log/index.js';
+import { createMemoryService, createMemoryTidier, memoryStore, projectCommitTitles, projectUserLines, readMemoryUsage, registeredProjects, runTidyWithCodex, trackMemoryUsage, createMemoryRouter, readMemorySettings, setMemoryEnabled, setMemoryProjectOff, sessionMemoryProject, emitMemoryEvent } from '@/modules/memory/index.js';
 import { generateToken, LOCK_POLICY_CONFIG_KEY, readLockPolicy } from '@/modules/auth/index.js';
 import { board, boardChangeListeners, createBoardRouter, isRegisteredProjectPath, turnSettledListeners } from '@/modules/board/index.js';
 import { closeDay, createBriefingRouter, createDayDigests, createFlowRouter, createMorningBriefing, createSummarizer, createSummaryModel, dayRange, readSessionFlows, readSummarizerSettings, setSessionFlowBoard, setTurnStopListener, setWorkLogListener, startWorkLog } from '@/modules/flow/index.js';
+import { claudeWarmHold } from '@/shared/claude-warm-hold.js';
 import { buildKiroClaudeEnv, readKiroClaudeGatewayConfig } from '@/modules/providers/list/claude/kiro-claude-gateway.js';
 import { connectedClients, WS_OPEN_STATE } from '@/modules/websocket/services/websocket-state.service.js';
 import { broadcastSessionUpsertedBatch } from '@/modules/websocket/index.js';
 import { setVoiceDefaults } from '@/modules/voice/index.js';
 import { createVoiceReplyRouter, setVoiceReportLength, setVoiceTtsPreference, speechBackendConfigured, speechStartListeners, synthesizeWithBackend, voiceReply } from '@/modules/voice-reply/index.js';
 import { providerModelsService } from '@/modules/providers/services/provider-models.service.js';
+import { matchModel } from '@/modules/providers/services/model-names.js';
 import { closeSecretaryAuxBrains, createLoopbackPort, createSecretaryRouter, effectiveAuxProvider, ensureReadyProviders, listSecretaryDispatches, listSecretaryItems, listSecretaryTurns, noteFlowSummarized, noteVoiceReplySpoken, runFlowSummaryWithGemini, secretaryReportLength, secretaryAuxMode, secretaryTtsPreference, secretaryVoiceSample, setSecretaryVoiceReply, secretary, secretaryBriefer, secretaryRelays, secretarySendOptions, secretaryClips, secretaryDispatcher, secretaryHistory, secretaryOnCardChanged, secretaryOnTurnSettled, secretaryPhone, setSecretaryDispatchPort, setSecretaryRuntime, setSecretaryStatus, secretaryHome, secretaryLearner, secretaryDue, offerSecretaryDue, secretaryItemFor, setSecretaryItemDue, parseSecretaryWhen, secretaryProjects, setSecretaryLearnClock, secretaryRepos, setSecretaryRepoRemotes, secretaryApps, secretaryHandsHub, secretaryHands, secretaryLanes, secretaryLaneFor, secretaryDeviceOf, secretaryIsTestRequest, secretaryLaneOf } from '@/modules/secretary/index.js';
 import { getGlobalImageAssetsDir } from '@/shared/image-attachments.js';
 import { assetsPublicRoutes, startAssetsRetention } from '@/modules/assets/index.js';
 import { createDeckRouter, setDeckAppRoot, startDeckPluginSync } from './modules/deck/index.js';
-import { addComputerToHub, AGGREGATE_DEADLINE_MS, answering, createHubAdminRouter, createHubAssetsFallback, createHubAggregateMiddleware, createHubRelayRouter, mergeComputerStatus, createHubRoutingMiddleware, dispatchRemoteQueuedMessages, findRemoteComputer, indexFromPayload, listRemoteComputers, remoteProjectFolder, listUpdateComputers, ownerOfPath, refreshRemoteNames, remoteJson, remoteRequest, setRemoteComputersListener, startHubNotifications, warmHubIndex } from '@/modules/hub/index.js';
+import { addComputerToHub, AGGREGATE_DEADLINE_MS, answering, createHubAdminRouter, createHubAssetsFallback, createHubAggregateMiddleware, createHubRelayRouter, createHubSearchMiddleware, mergeComputerStatus, createHubRoutingMiddleware, dispatchRemoteQueuedMessages, findRemoteComputer, indexFromPayload, listRemoteComputers, remoteProjectFolder, listUpdateComputers, ownerOfPath, refreshRemoteNames, remoteJson, remoteRequest, setRemoteComputersListener, startHubNotifications, warmHubIndex } from '@/modules/hub/index.js';
 import { claimDueSnoozes, createNotificationSnoozeRouter } from '@/modules/notification-snooze/index.js';
 import { closeBrowserLive, createBrowserLoginRouter, setHandoffQueueKick, startHandoffExpiry, stopHandoffExpiry } from '@/modules/browser-live/index.js';
 import { createSideViewRouter, setSideViewSender, stopSideView } from '@/modules/side-view/index.js';
-import { resendNotificationPayload } from '@/modules/notifications/index.js';
+import { createNotificationEvent, notifyUserIfEnabled, resendNotificationPayload } from '@/modules/notifications/index.js';
 import { listSessionsAwaitingApproval } from '@/modules/providers/list/claude/claude-runtime.provider.js';
 
 import { getConnectableHost } from '../shared/networkHosts.js';
@@ -102,6 +106,33 @@ import { createPreferenceSync } from '@/modules/user/index.js';
 import { notifyMailboxItem } from '@/modules/naru-notify/index.js';
 import { configureWebPush } from './modules/notifications/index.js';
 import { precompressedStatic } from '@/shared/precompressed-static.js';
+import { createJsonCompressionMiddleware } from '@/shared/json-compression.js';
+
+// naru (docs/specs/memory.md 1a): project memory Claude · Gemini · Codex share, in ~/.naru/memory.
+// On start it brings in this computer's Claude memories once; after 04:00 each day it tidies the
+// projects that changed (§5, a tool-free call to the flow summary's cheap model) and commits a backup.
+const projectMemory = createMemoryService({
+    store: memoryStore,
+    projects: registeredProjects,
+    // NARU_MEMORY_TIDY=off: no daily tidy (test servers on a DB copy).
+    tidier: process.env.NARU_MEMORY_TIDY === 'off' ? null : createMemoryTidier({
+        store: memoryStore,
+        // Claude (Haiku) or Gemini as the flow summary picks; Codex when neither can run (§5.2).
+        model: async (prompt, job) => {
+            try {
+                return await flowModel(prompt, readSummarizerSettings().route, job);
+            } catch (error) {
+                console.warn('[memory] tidy model failed, trying Codex:', error instanceof Error ? error.message : error);
+                return runTidyWithCodex(prompt, job);
+            }
+        },
+        projects: registeredProjects,
+        userLines: projectUserLines,
+        commits: projectCommitTitles,
+        usage: readMemoryUsage,
+        applyNow: process.env.NARU_MEMORY_TIDY_APPLY === '1',
+    }),
+});
 
 const __dirname = getModuleDirectory(import.meta.url);
 // The server source runs from /server, while the compiled output runs from /dist-server/server.
@@ -142,6 +173,10 @@ const accessPolicy = createAccessPolicy({
 
 const app = express();
 const server = http.createServer(app);
+// naru: Node cuts any request after 5 minutes by default (requestTimeout), which
+// would abort a multi-GB upload (attachments and file-tree uploads go up to 10 GB)
+// on a slow link. Header arrival is still bounded by headersTimeout.
+server.requestTimeout = 0;
 const queryClaude = providerRuntimeService.getRunner('claude');
 const queryCursor = providerRuntimeService.getRunner('cursor');
 const queryCodex = providerRuntimeService.getRunner('codex');
@@ -161,8 +196,9 @@ const agentRoutes = createAgentModule({
 
 // Single WebSocket server that handles chat, shell, and plugin proxy paths.
 // A completed run stays subscribable while its session's background work
-// (agents, workflows, backgrounded commands) is still reporting through it.
-chatRunRegistry.setRetentionGuard((sessionId) => providerRuntimeService.hasBackgroundWork(sessionId));
+// (agents, workflows, backgrounded commands) is still reporting through it,
+// or while an idle Claude process is kept warm for a fast follow-up turn.
+chatRunRegistry.setRetentionGuard((sessionId) => providerRuntimeService.hasBackgroundWork(sessionId) || providerRuntimeService.hasWarmHold(sessionId));
 
 createWebSocketServer(server, {
     accessPolicy,
@@ -273,7 +309,9 @@ app.use('/api/assets', createHubAssetsFallback(authenticateToken));
 app.use('/c/:computerId', createTestDeviceGuard({ authenticate: authenticateToken, stripApi: true, projectFolder: remoteProjectFolder }));
 app.use('/c/:computerId', authenticateToken, createHubRelayRouter());
 app.use('/api', createTestDeviceGuard({ authenticate: authenticateToken, speechSession: (id) => voiceReply?.sessionOf(id) ?? null, projectFolder: remoteProjectFolder }));
-app.use('/api', createHubAggregateMiddleware());
+app.use('/api', createJsonCompressionMiddleware());
+app.use('/api', createHubAggregateMiddleware({ authenticate: authenticateToken }));
+app.use('/api', createHubSearchMiddleware(authenticateToken));
 app.use('/api', createHubRoutingMiddleware(authenticateToken));
 
 // naru (M3): JWT for an owner's Tailscale identity (multi-machine §5). Mounted
@@ -465,6 +503,19 @@ app.use('/api/naru/idle-archive', authenticateToken, createIdleArchiveRouter());
 app.use('/api/naru/limit-resume', authenticateToken, createLimitResumeRouter());
 // 폰 운행 기록(naru-android drive-remote) — `~/.naru/trips/<기기>/<날짜>.log`
 app.use('/api/diag', authenticateToken, createDriveLogRouter(createTripStore()));
+// naru (docs/specs/memory.md §4.6): the project memory screen — list, fix a line, forget, bring back, switches.
+app.use('/api/memory', authenticateToken, createMemoryRouter({
+    store: memoryStore,
+    settings: readMemorySettings,
+    setEnabled: setMemoryEnabled,
+    setProjectOff: setMemoryProjectOff,
+    sessionProject: sessionMemoryProject,
+    lastTidy: () => (memoryStore.readState<{ lastRun?: unknown }>('tidy') as { lastRun?: unknown }).lastRun ?? null,
+    emitChange: (change) => {
+      claudeWarmHold.invalidateAll('memory_changed');
+      emitMemoryEvent({ appSessionId: '', projectId: change.projectId, kind: change.kind === 'forgotten' ? 'forgotten' : 'saved', scope: change.projectId ? 'project' : 'global', name: change.name });
+    },
+}));
 // naru (M6): snooze from a push notification (service worker; the signed token is the check).
 app.use('/api/notification-snooze', createNotificationSnoozeRouter());
 setInterval(() => {
@@ -491,7 +542,9 @@ setSecretaryRuntime({
             secretaryCliBusy = { ...secretaryCliBusy, at: Date.now() };
             void sessionsService.listRunningSessions().then((entries) => { secretaryCliBusy = { at: Date.now(), ids: entries.map((entry) => entry.sessionId) }; }, () => {});
         }
-        return [...chatRunRegistry.listRunningRuns().map((entry) => entry.sessionId), ...providerRuntimeService.listSessionsWithBackgroundWork(), ...secretaryCliBusy.ids];
+        // naru (cross-model-subagents): a run_agent child is its parent's work, not one the secretary reports.
+        return [...chatRunRegistry.listRunningRuns().map((entry) => entry.sessionId), ...providerRuntimeService.listSessionsWithBackgroundWork(), ...secretaryCliBusy.ids]
+            .filter((sessionId) => !sessionsDb.isSubagentChild(sessionId));
     },
 });
 boardChangeListeners.add((card, change) => secretaryOnCardChanged(card, change));
@@ -514,8 +567,13 @@ setSecretaryDispatchPort(createLoopbackPort({
     isLocalSession: (sessionId) => Boolean(sessionsDb.getSessionById(sessionId)),
     queue: ({ userId, sessionId, content, options }) => Boolean(sessionDraftsDb.appendQueuedMessage(userId, sessionId, { content, options, attachments: [] })),
     // 새 대화 기본 AI(설정 › 새 대화 기본 AI)로 연다 — 연 AI를 함께 돌려줘 그 AI의 기본 모델을 싣는다(sec-multi-ai 0단계).
-    createLocal: async ({ projectPath, title }) => {
-        const provider = await resolveNewChatProvider(Number(userDb.getFirstUser()?.id) || null);
+    // 말로 고른 AI(sec-spoken-model, “안티그레이비티 네온으로 …”)가 있으면 그것 — 준비 안 됐으면 Claude로 몰래 열지 않고 못 연다고 알린다.
+    createLocal: async ({ projectPath, title, provider: asked }) => {
+        const owner = Number(userDb.getFirstUser()?.id) || null;
+        const provider = asked
+            ? await resolveNewChatProvider(owner, { readChoice: () => asked })
+            : await resolveNewChatProvider(owner);
+        if (asked && provider !== asked) throw Object.assign(new Error(`${asked} is not ready on this computer.`), { code: 'provider-not-ready' });
         return { sessionId: sessionsService.createAppSession(provider, projectPath, title).sessionId, provider };
     },
     remoteForPath: (projectPath) => {
@@ -523,13 +581,15 @@ setSecretaryDispatchPort(createLoopbackPort({
         if (!owner) return null;
         return findRemoteComputer(owner) ?? { id: owner, name: owner };
     },
-    createRemote: async (ref, { projectPath, title }) => {
+    createRemote: async (ref, { projectPath, title, provider: asked }) => {
         const computer = findRemoteComputer(ref.id);
         if (!computer) throw new Error(`The computer for ${projectPath} is not connected to this hub.`);
-        // 허브의 “새 대화 기본 AI”를 따르되, 준비됐는지는 그 컴퓨터에 묻는다(안 깔렸거나 로그인 안 됐으면 Claude).
+        // 허브의 “새 대화 기본 AI”(말로 고른 AI가 있으면 그것)를 따르되, 준비됐는지는 그 컴퓨터에 묻는다(안 깔렸거나 로그인 안 됐으면 Claude).
         const provider = await resolveNewChatProvider(Number(userDb.getFirstUser()?.id) || null, {
             authStatus: async (candidate) => (await remoteJson<{ data?: ProviderAuthStatus }>(computer, `/api/providers/${candidate}/auth/status`, fetch, 4_000)).data as ProviderAuthStatus,
+            ...(asked ? { readChoice: () => asked } : {}),
         });
+        if (asked && provider !== asked) throw Object.assign(new Error(`${asked} is not ready on ${computer.name}.`), { code: 'provider-not-ready' });
         // The same endpoint the phone reaches through the hub (POST /api/providers/sessions).
         const response = await remoteRequest(computer, '/api/providers/sessions', {
             method: 'POST',
@@ -544,6 +604,14 @@ setSecretaryDispatchPort(createLoopbackPort({
     // 폰이 보내는 것과 같은 값(sec-presets): 권한 방식은 폰의 보내기 기본 · 새 작업은 “새 세션 기본 모델”(폰이 새 세션 첫 말에 싣는 카탈로그 기본값)
     sendOptions: () => secretarySendOptions(),
     newSessionModel: async (provider) => (await providerModelsService.getProviderModels(provider as LLMProvider)).DEFAULT ?? null,
+    // 말로 고른 모델 낱말 → 그 컴퓨터의 모델 목록에서 값(다른 컴퓨터면 그 컴퓨터에 묻는다 — 게이트웨이 모델은 컴퓨터마다 다르다)
+    findModel: async (provider, token, ref) => {
+        const computer = ref ? findRemoteComputer(ref.id) : null;
+        const models = computer
+            ? ((await remoteJson<{ data?: { models?: { OPTIONS?: Array<{ value: string; label?: string }> } } }>(computer, `/api/providers/${provider}/models`, fetch, 4_000)).data?.models)
+            : await providerModelsService.getProviderModels(provider as LLMProvider);
+        return matchModel(models?.OPTIONS ?? [], token);
+    },
     log: (line) => console.log(line),
 }));
 // naru (M3): who this computer is, and what is waiting on it (computer rail).
@@ -620,12 +688,12 @@ app.use('/api/naru-update', authenticateToken, createNaruUpdateRouter({
     remoteComputers: () => listUpdateComputers(),
     remoteJson: (computer, remotePath, timeoutMs) => remoteJson(computer, remotePath, fetch, timeoutMs),
     remoteRequest: (computer, remotePath, init) => remoteRequest(computer, remotePath, init),
-    issueToken: (user) => generateToken(user),
+    issueToken: (user, deviceId) => generateToken(user, { deviceId: deviceId ?? null }),
     follower: naruUpdateFollower,
     checksOrigin,
 }));
 setInterval(() => {
-    if (checksOrigin()) void naruUpdate.target({ fetch: true });
+    if (checksOrigin()) void naruUpdate.target({ fetch: true }).catch(() => undefined);
 }, 30 * 60_000).unref();
 setInterval(() => void naruUpdateFollower.tick().catch(() => undefined), 2 * 60_000).unref();
 setTimeout(() => void naruUpdateFollower.tick().catch(() => undefined), 60_000).unref();
@@ -1001,6 +1069,55 @@ async function startServer() {
             // then keeps polling.
             // naru (2026-11-25): queued messages of other computers' sessions go to those computers.
             initializeScheduledMessageDispatcher(providerRuntimeService, { dispatchOtherQueuedMessages: () => dispatchRemoteQueuedMessages() });
+            // naru (cross-model-subagents): run_agent — work handed to another AI as a hidden
+            // sub-agent of the conversation, reported back by waking it.
+            initializeCrossSubagents({
+                runTurn: ({ sessionId, userId, content, options }) => runDetachedChatTurn({ sessionId, userId, content, options }, { runtime: providerRuntimeService } as never),
+                hasRuntime: (provider) => providerRuntimeService.hasRuntime(provider),
+                isProcessing: (sessionId) => chatRunRegistry.isProcessing(sessionId),
+                hasBackgroundWork: (sessionId) => providerRuntimeService.hasBackgroundWork(sessionId),
+                runEvents: (sessionId) => chatRunRegistry.getRun(sessionId)?.events ?? [],
+                abort: async (provider, sessionId) => {
+                    await providerRuntimeService.abort(provider, sessionId, {});
+                    chatRunRegistry.completeRun(sessionId, { exitCode: 0, aborted: true });
+                },
+                pendingApprovals: (sessionId) => providerRuntimeService.getPendingApprovalsForSession(sessionId),
+                onRunSettled: (listener) => { onRunSettled(listener); },
+                // The parent's notification: it opens the conversation the user knows, not the hidden child.
+                notify: (notice) => {
+                    const parent = sessionsDb.getSessionById(notice.parentSessionId);
+                    notifyUserIfEnabled({
+                        userId: notice.userId,
+                        event: createNotificationEvent({
+                            provider: parent?.provider ?? notice.provider,
+                            sessionId: notice.parentSessionId,
+                            kind: notice.code === 'subagent.approval' ? 'action_required' : 'error',
+                            code: notice.code,
+                            meta: { subagentProvider: notice.provider, subagentRole: notice.role, detail: notice.detail, minutes: notice.minutes },
+                            severity: notice.code === 'subagent.approval' ? 'warning' : 'error',
+                            requiresUserAction: notice.code === 'subagent.approval',
+                            dedupeKey: notice.dedupeKey,
+                        } as never),
+                    } as never);
+                },
+                broadcast: (event) => {
+                    const payload = JSON.stringify(event);
+                    connectedClients.forEach((client) => {
+                        if (client.readyState === WS_OPEN_STATE) client.send(payload);
+                    });
+                },
+                resolveModel: async (provider, requested) => {
+                    const catalog = await providerModelsService.getProviderModels(provider).catch(() => null);
+                    const options = catalog?.OPTIONS ?? [];
+                    const choices = options.map((option) => option.value);
+                    if (!requested) return { model: null, choices };
+                    const wanted = requested.toLowerCase();
+                    const exact = options.find((option) => option.value.toLowerCase() === wanted);
+                    const loose = exact ?? options.find((option) => option.value.toLowerCase().includes(wanted) || String(option.label ?? '').toLowerCase().includes(wanted));
+                    // An empty catalog (not read yet): pass the name through and let the AI judge it.
+                    return { model: loose?.value ?? (options.length ? null : requested), choices };
+                },
+            });
             // naru (M16): fetch the mailbox every minute (only once it is connected).
             const mailboxTick = () => void mailbox.tick().catch((error: unknown) => console.warn('[mailbox] poll failed:', getErrorMessage(error)));
             setInterval(mailboxTick, 60_000).unref();
@@ -1032,6 +1149,10 @@ async function startServer() {
             const followNames = () => void refreshRemoteNames().catch(() => 0);
             setTimeout(followNames, 20_000).unref?.();
             setInterval(followNames, 5 * 60_000).unref?.();
+            // naru: check for a newer release once shortly after boot so short sessions still see the update banner.
+            setTimeout(() => {
+                if (checksOrigin()) void naruUpdate.target({ fetch: true }).catch(() => undefined);
+            }, 5_000).unref?.();
             // naru (specs/file-transfer.md P1): nothing used to delete a stored
             // asset, so ~/.cloudcli/assets only ever grew.
             startAssetsRetention();
@@ -1042,6 +1163,8 @@ async function startServer() {
             secretaryLearner.start();
             // 때가 된 약속(sec-ledger-alert B6): 5분마다 한가한지 보고 하나 꺼낸다(말을 안 걸어도 때는 지난다)
             secretaryDue.start();
+            trackMemoryUsage();
+            projectMemory.start();
 
             // Start server-side plugin processes for enabled plugins
             startEnabledPluginServers().catch(err => {
@@ -1061,6 +1184,7 @@ async function startServer() {
             // 음성 비서의 두뇌 프로세스를 닫는다.
             secretary.close();
             secretaryLanes.close();
+            projectMemory.close();
             closeSecretaryAuxBrains();
             // naru (M13): stop live captures and the Aside process.
             stopHandoffExpiry();

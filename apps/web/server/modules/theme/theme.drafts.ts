@@ -85,7 +85,8 @@ export type Draft = {
   basedOn: string | null;
   createdAt: string;
   updatedAt: string;
-  materials: { concept: string; photo: string | null };
+  /** photoForPictures: the board's switch beside the photo — may the photo go to the picture service as a reference (theme-pictures §3-3). Absent = yes. */
+  materials: { concept: string; photo: string | null; photoForPictures?: boolean };
   model: string | null;
   /** Which AI the board chat runs on (the model is that provider's). */
   provider?: 'claude' | 'gemini';
@@ -285,7 +286,46 @@ export async function storeAsset(
 
 // ── options ───────────────────────────────────────────────────────────────
 
-function checkValue(draft: Draft, slot: Slot, value: unknown, dir?: string): SlotValue {
+/**
+ * Words the AI wrote, taken line by line (docs/specs/theme-pictures.md §4-E, 2026-12-10): a key or
+ * a verse that breaks a limit is left out and named in `dropped`, the rest is kept, so one long
+ * English line no longer throws away a whole option (the 2026-12-02 board lost all three).
+ * Only a language left with nothing, or nothing at all, is refused.
+ */
+export function takeWords(raw: unknown, dropped: string[]): ThemePack['words'] {
+  const check = (words: unknown) => validatePack({ id: 'words-check', name: { ko: 'x', en: 'x' }, base: 'sumuk', seed: BUILTIN_THEMES.sumuk.seed, words }).words;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return check(raw ?? {});
+  const out: Record<string, PackWords> = {};
+  for (const [language, entries] of Object.entries(raw as Record<string, unknown>)) {
+    try {
+      check({ [language]: entries && typeof entries === 'object' && !Array.isArray(entries) ? {} : entries });
+    } catch (error) { dropped.push((error as Error).message); continue; }
+    const kept: PackWords = {};
+    for (const [key, value] of Object.entries(entries as Record<string, unknown>)) {
+      if (key === 'verses' && Array.isArray(value)) {
+        const verses: [string, string][] = [];
+        value.forEach((verse, index) => {
+          if (verses.length >= 6) { dropped.push(`words.${language}.verses[${index}]: at most 6 verses`); return; }
+          try {
+            const one = check({ [language]: { verses: [verse] } })[language as WordLanguage]?.verses?.[0];
+            if (one) verses.push(one);
+          } catch (error) { dropped.push((error as Error).message.replace('verses[0]', `verses[${index}]`)); }
+        });
+        if (verses.length) kept.verses = verses;
+        continue;
+      }
+      try {
+        Object.assign(kept, check({ [language]: { [key]: value } })[language as WordLanguage]);
+      } catch (error) { dropped.push((error as Error).message); }
+    }
+    if (Object.keys(kept).length) out[language] = kept;
+    else dropped.push(`words.${language}: nothing was left`);
+  }
+  if (!Object.keys(out).length) throw new Error(`no words were usable (${dropped.slice(0, 3).join('; ')})`);
+  return check(out);
+}
+
+function checkValue(draft: Draft, slot: Slot, value: unknown, dir?: string, dropped: string[] | null = null): SlotValue {
   const v = value as Record<string, unknown>;
   if (!v || typeof v !== 'object') throw new Error(`${slot}: value must be an object`);
   const asset = (id: unknown, kinds: AssetNote['kind'][]) => {
@@ -327,8 +367,9 @@ function checkValue(draft: Draft, slot: Slot, value: unknown, dir?: string): Slo
     }
     case 'words': {
       if (v.kind === 'current') return { kind: 'current' };
-      const pack = validatePack({ id: 'words-check', name: { ko: 'x', en: 'x' }, base: 'sumuk', seed: BUILTIN_THEMES.sumuk.seed, words: v.words ?? {} });
-      return { kind: 'own', words: pack.words };
+      // The AI's words are taken line by line (`dropped` given); words the user typed are checked whole, so nothing they wrote vanishes quietly.
+      if (dropped) return { kind: 'own', words: takeWords(v.words ?? {}, dropped) };
+      return { kind: 'own', words: validatePack({ id: 'words-check', name: { ko: 'x', en: 'x' }, base: 'sumuk', seed: BUILTIN_THEMES.sumuk.seed, words: v.words ?? {} }).words };
     }
     default:
       throw new Error(`unknown slot ${String(slot)}`);
@@ -339,23 +380,25 @@ function checkValue(draft: Draft, slot: Slot, value: unknown, dir?: string): Slo
 export function addOption(
   id: string,
   slot: Slot,
-  input: { name: string; line?: string; value: unknown; source?: DraftOption['source']; select?: boolean },
+  input: { name: string; line?: string; value: unknown; source?: DraftOption['source']; select?: boolean; undoable?: boolean },
   dir?: string,
-): { draft: Draft; option: DraftOption } {
+): { draft: Draft; option: DraftOption; dropped: string[] } {
   if (!SLOTS.includes(slot)) throw new Error(`unknown slot "${slot}"`);
   const draft = readDraft(id, dir);
   const name = String(input.name ?? '').trim().slice(0, 40);
   if (!name) throw new Error('an option needs a short name');
+  const dropped: string[] = [];
   const option: DraftOption = {
     id: `o${hex(4)}`, name, ...(input.line ? { line: String(input.line).slice(0, 120) } : {}),
-    value: checkValue(draft, slot, input.value, dir), source: input.source ?? 'ai', createdAt: now(),
+    value: checkValue(draft, slot, input.value, dir, (input.source ?? 'ai') === 'user' ? null : dropped), source: input.source ?? 'ai', createdAt: now(),
   };
   const target = draft.slots[slot];
   target.options.push(option);
   if (input.select && !target.pinned) target.picked = option.id;
   if (!target.picked) target.picked = option.id;
-  saveDraft(draft, { dir, undoable: true });
-  return { draft, option };
+  // A picture arriving on its own (theme_asset `add`) is not an undo step: undoing the user's last change must not take it away.
+  saveDraft(draft, { dir, undoable: input.undoable ?? true });
+  return { draft, option, dropped };
 }
 
 /** The board picked an option: it goes on at once, the slot pins itself, and the chat gets a note. */
@@ -382,8 +425,9 @@ export function setPinned(id: string, slot: Slot, pinned: boolean, dir?: string)
   return draft;
 }
 
-export function updateDraftInfo(id: string, input: { name?: { ko?: string; en?: string }; concept?: string; model?: string | null; provider?: string | null; fonts?: Record<string, unknown> }, dir?: string): Draft {
+export function updateDraftInfo(id: string, input: { name?: { ko?: string; en?: string }; concept?: string; model?: string | null; provider?: string | null; fonts?: Record<string, unknown>; photoForPictures?: boolean }, dir?: string): Draft {
   const draft = readDraft(id, dir);
+  if (typeof input.photoForPictures === 'boolean') draft.materials.photoForPictures = input.photoForPictures;
   if (input.name?.ko) draft.name.ko = input.name.ko.trim().slice(0, 40);
   if (input.name?.en) draft.name.en = input.name.en.trim().slice(0, 40);
   if (typeof input.concept === 'string') draft.materials.concept = input.concept.trim().slice(0, 600);
@@ -913,7 +957,9 @@ export async function refillConcept(id: string, photo: Buffer | null, dir?: stri
 /** Text the AI reads (theme_board read): the draft in words, with the picked options' values. */
 export function describeDraft(draft: Draft): string {
   const lines = [`draft ${draft.id} → pack "${draft.packId}" (${draft.name.ko} / ${draft.name.en})${draft.basedOn ? `, editing ${draft.basedOn}` : ''}`,
-    `materials: concept "${draft.materials.concept || '(none)'}", photo ${draft.materials.photo ? 'attached (shown below)' : 'none'}`];
+    `materials: concept "${draft.materials.concept || '(none)'}", photo ${draft.materials.photo
+      ? `${draft.materials.photo} (shown below) — ${draft.materials.photoForPictures === false ? 'the user turned OFF sending it to the picture service: colours and mood only, or from_photo with treat' : 'the user allows redrawing it: generate with reference = this id'}`
+      : 'none'}`];
   for (const slot of SLOTS) {
     const s = draft.slots[slot];
     lines.push(`\n[${slot}${s.pinned ? ', pinned by the user — do not change' : ''}]`);

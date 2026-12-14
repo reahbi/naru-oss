@@ -8,7 +8,7 @@ import { indexFromPayload, indexRemoteProjects, rememberOwner } from './hub.inde
 import { listRemoteComputers, type RemoteComputer } from './hub.registry.js';
 import { remoteJson } from './hub.relay.js';
 import type { FetchLike } from './hub.tokens.js';
-import { withoutHubToken } from './hub.routing.js';
+import { callerIsSignedIn, withoutHubToken } from './hub.routing.js';
 
 /**
  * naru (M7): lists the screen shows across computers — projects (sidebar),
@@ -33,6 +33,26 @@ const MERGES: Record<string, Merge> = {
       merged.push(...body.map((project: Record<string, unknown>) => tag(project, computer)));
     }
     return merged;
+  },
+  '/projects/archived': (local, remotes) => {
+    const projects = [...(local?.data?.projects ?? [])];
+    for (const { computer, body } of remotes) {
+      const remoteProjects = Array.isArray(body?.data?.projects) ? body.data.projects : [];
+      indexRemoteProjects(computer, remoteProjects);
+      projects.push(...remoteProjects.map((project: Record<string, unknown>) => tag(project, computer)));
+    }
+    return { ...local, data: { ...(local?.data ?? {}), projects } };
+  },
+  '/providers/sessions/archived': (local, remotes) => {
+    const sessions = [...(local?.data?.sessions ?? [])];
+    for (const { computer, body } of remotes) {
+      for (const row of Array.isArray(body?.data?.sessions) ? body.data.sessions : []) {
+        indexFromPayload(computer.id, row);
+        sessions.push(tag(row, computer));
+      }
+    }
+    sessions.sort((a, b) => String(b.lastActivity ?? b.updatedAt ?? '').localeCompare(String(a.lastActivity ?? a.updatedAt ?? '')));
+    return { ...local, data: { ...(local?.data ?? {}), sessions } };
   },
   '/providers/sessions/recent': (local, remotes) => {
     const conversations = [...(local?.data?.conversations ?? [])];
@@ -157,11 +177,41 @@ export const RETURN_CHECK_FOR_MS = 10 * 60_000;
 /** A remote answer slower than this is logged even when it arrives (L0). */
 const SLOW_REMOTE_MS = 1_000;
 
+/**
+ * naru (perf-lightweight stage 3): short TTL + in-flight deduplicated cache for hot
+ * remote status lists (`/computer/status`, `/providers/sessions/running`). Multiple
+ * concurrent clients (web sidebar, phone, Deck, secretary) share one remote fetch,
+ * while live WebSocket events in `hub.chat.ts` and `hub.notify.ts` immediately
+ * invalidate the affected computer so status transitions stay instant.
+ */
+export const REMOTE_STATUS_CACHE_TTL_MS = 4_000;
+const CACHED_STATUS_PATHS = new Set(['/computer/status', '/providers/sessions/running']);
+const remoteStatusCache = new Map<string, { at: number; body: unknown }>();
+const remoteStatusInFlight = new Map<string, Promise<unknown>>();
+
+export function invalidateRemoteStatusCache(computerId?: string): void {
+  if (!computerId) {
+    remoteStatusCache.clear();
+    return;
+  }
+  const prefix = `${computerId}\0`;
+  for (const key of remoteStatusCache.keys()) {
+    if (key.startsWith(prefix)) remoteStatusCache.delete(key);
+  }
+}
+
 type AggregateOptions = {
+  /**
+   * naru (security-hardening N5): the routes' own login check. With it, a list is merged
+   * (and the other computers asked) only for a signed-in caller; anyone else gets the
+   * local route's answer (401) and nothing leaves this computer. The server always passes it.
+   */
+  authenticate?: express.RequestHandler;
   fetchImpl?: FetchLike;
   deadlineMs?: number;
   returnCheckMs?: number;
   returnCheckForMs?: number;
+  statusCacheTtlMs?: number;
   /** Tells every open screen to fetch the project list again (L2). */
   onComputerBack?: (computer: RemoteComputer) => void;
   log?: (line: string) => void;
@@ -171,10 +221,12 @@ const LATE = Symbol('late');
 
 export function createHubAggregateMiddleware(options: AggregateOptions = {}): express.RequestHandler {
   const {
+    authenticate,
     fetchImpl = fetch,
     deadlineMs = AGGREGATE_DEADLINE_MS,
     returnCheckMs = RETURN_CHECK_MS,
     returnCheckForMs = RETURN_CHECK_FOR_MS,
+    statusCacheTtlMs = REMOTE_STATUS_CACHE_TTL_MS,
     onComputerBack = (computer) => broadcastProjectsRefresh(computer.id),
     log = (line) => console.log(line),
   } = options;
@@ -229,11 +281,29 @@ export function createHubAggregateMiddleware(options: AggregateOptions = {}): ex
     // middleware has called `next()`, before the remote answers come back.
     const listPath = request.path;
     const merge = request.method === 'GET' ? MERGES[listPath] : undefined;
+    if (!merge) {
+      next();
+      return;
+    }
+    // No other computer: nothing to merge and nothing to check twice.
+    if (!authenticate || listRemoteComputers().length === 0) {
+      gather(request, response, next, listPath, merge);
+      return;
+    }
+    // Before anything is asked of another computer (the lists, and the health probe
+    // of one that is down): the caller's login.
+    void callerIsSignedIn(authenticate, request).then((signedIn) => {
+      if (signedIn) gather(request, response, next, listPath, merge);
+      else next();
+    }).catch(next);
+  };
+
+  function gather(request: express.Request, response: express.Response, next: express.NextFunction, listPath: string, merge: Merge) {
     const isSidebarList = listPath === '/projects';
     // A computer that just failed to answer is left out rather than waited for (hub.health.ts).
-    const registered = merge ? listRemoteComputers() : [];
+    const registered = listRemoteComputers();
     const computers = answering(registered, fetchImpl);
-    if (!merge || isRailRequest(request) || isOneSessionSchedules(request)) {
+    if (isRailRequest(request) || isOneSessionSchedules(request)) {
       next();
       return;
     }
@@ -247,9 +317,36 @@ export function createHubAggregateMiddleware(options: AggregateOptions = {}): ex
       return;
     }
     const target = withoutHubToken(request.originalUrl);
+    const cacheableStatus = CACHED_STATUS_PATHS.has(listPath) && statusCacheTtlMs > 0;
     const remotesPromise = Promise.all(computers.map(async (computer) => {
+      const cacheKey = `${computer.id}\0${target}`;
+      if (cacheableStatus) {
+        const hit = remoteStatusCache.get(cacheKey);
+        if (hit && Date.now() - hit.at < statusCacheTtlMs) {
+          return { computer, body: hit.body };
+        }
+      }
       const startedAt = performance.now();
-      const answer = remoteJson(computer, target, fetchImpl).then(
+      const loadRemote = () => {
+        if (!cacheableStatus) return remoteJson(computer, target, fetchImpl);
+        const existing = remoteStatusInFlight.get(cacheKey);
+        if (existing) return existing;
+        const created = remoteJson(computer, target, fetchImpl).then(
+          (body) => {
+            remoteStatusCache.set(cacheKey, { at: Date.now(), body });
+            return body;
+          },
+          (error: unknown) => {
+            remoteStatusCache.delete(cacheKey);
+            throw error;
+          },
+        ).finally(() => {
+          if (remoteStatusInFlight.get(cacheKey) === created) remoteStatusInFlight.delete(cacheKey);
+        });
+        remoteStatusInFlight.set(cacheKey, created);
+        return created;
+      };
+      const answer = loadRemote().then(
         (body) => {
           const ms = performance.now() - startedAt;
           lastMs.set(`${computer.id} ${listPath}`, ms);
@@ -286,5 +383,5 @@ export function createHubAggregateMiddleware(options: AggregateOptions = {}): ex
       return response;
     }) as typeof response.json;
     next();
-  };
+  }
 }

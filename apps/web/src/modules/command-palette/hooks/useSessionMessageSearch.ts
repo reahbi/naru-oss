@@ -48,7 +48,7 @@ export function useSessionMessageSearch(
 
     const handle = setTimeout(() => {
       const seq = ++seqRef.current;
-      const url = api.searchConversationsUrl(trimmed);
+      const url = api.searchConversationsUrl(trimmed, 50, 'active', projectId);
       const es = new EventSource(url);
       esRef.current = es;
       const accumulated: SessionMessageMatch[] = [];

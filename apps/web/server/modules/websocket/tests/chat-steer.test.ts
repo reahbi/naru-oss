@@ -476,3 +476,58 @@ test('chat.send tells every other open client the turn started, with the message
     );
   });
 });
+
+test('chat.steer whose session becomes busy during deliverIdleSteer folds into the new run instead of emitting RUN_IN_PROGRESS', async () => {
+  const calls: Calls = { steer: [], run: [], order: [] };
+  const runtime: ProviderRuntimeGateway = {
+    hasRuntime: () => true,
+    run: async (provider, command, options) => {
+      calls.run.push({ provider, command, options });
+      calls.order.push('run');
+    },
+    abort: async () => true,
+    stopBackgroundTask: async () => false,
+    hasBackgroundWork: () => true,
+    continueHeld: async () => {
+      // Simulate another run (e.g. queued dispatcher or second tab) starting
+      // while deliverIdleSteer awaits continueHeld.
+      chatRunRegistry.startRun({
+        appSessionId: SESSION_ID,
+        provider: 'claude',
+        providerSessionId: null,
+        connection: null,
+        userId: 1,
+      });
+      return null;
+    },
+    resolveToolApproval: () => {},
+    getPendingApprovalsForSession: () => [],
+    canSteer: () => true,
+    steer: async (provider, sessionId, command, options) => {
+      calls.steer.push({ provider, sessionId, command, options });
+      return { uuid: 'folded-after-race' };
+    },
+  };
+
+  await withCustomGateway(runtime, calls, async ({ socket }) => {
+    // Seed a completed run so continueHeldRun enters its async await.
+    chatRunRegistry.startRun({
+      appSessionId: SESSION_ID,
+      provider: 'claude',
+      providerSessionId: null,
+      connection: socket as never,
+      userId: 1,
+    });
+    chatRunRegistry.completeRun(SESSION_ID, { exitCode: 0 });
+
+    socket.emit('message', JSON.stringify({ type: 'chat.steer', sessionId: SESSION_ID, content: 'steer me' }));
+    await settle();
+
+    assert.equal(socket.frames.some((frame) => frame.kind === 'protocol_error' && frame.code === 'RUN_IN_PROGRESS'), false);
+    assert.equal(calls.steer.length, 1, 'folds into the newly started run instead of failing with RUN_IN_PROGRESS');
+    assert.equal(calls.run.length, 0, 'does not dispatch a competing run');
+    const acks = socket.frames.filter((frame) => frame.kind === 'chat_steered');
+    assert.equal(acks.length, 1);
+    assert.equal(acks[0]?.uuid, 'folded-after-race');
+  });
+});

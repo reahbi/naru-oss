@@ -94,6 +94,12 @@ test('시험 세션: 시험 폰이 만든 세션 · naru-scratch와 그 안 워�
     assert.equal(isTestSession(REAL), false);
     noteSessionCreated(REAL, NOTE20);
     assert.equal(isTestSession(REAL), true);
+    // 시험 폰의 대화가 맡긴 일(숨은 하위 대화)도 시험 세션 — 그 허락을 시험 폰이 누를 수 있다.
+    sessionsDb.createAppSession('55555555-5555-4555-8555-555555555555', 'claude', '/Users/me/projects/ps5', 'child', false, MINE);
+    assert.equal(isTestSession('55555555-5555-4555-8555-555555555555'), true);
+    assert.equal(blocksSessionWrite(NOTE20, '55555555-5555-4555-8555-555555555555'), false);
+    sessionsDb.createAppSession('66666666-6666-4666-8666-666666666666', 'claude', '/Users/me/projects/ps5', 'child', false, '77777777-7777-4777-8777-777777777777');
+    assert.equal(isTestSession('66666666-6666-4666-8666-666666666666'), false, '실사용 대화가 맡긴 일은 실사용');
   });
 });
 

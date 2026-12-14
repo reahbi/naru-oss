@@ -6,9 +6,13 @@ import { resolveUserLanguage } from '@/modules/user/user-language.js';
 import type { VoiceRequestOverrides, VoiceService, VoiceServiceResult } from '@/shared/types.js';
 import { asyncHandler } from '@/shared/utils.js';
 
+import type { VoiceSetup } from './voice-setup.js';
+
 type VoiceRouterDependencies = {
   voiceService: VoiceService;
   parseAudioUpload: express.RequestHandler;
+  /** "Speak to type" install from the screen (first-run step, Settings › Voice). */
+  setup?: VoiceSetup;
 };
 
 function readHeaderValue(value: string | string[] | undefined): string | undefined {
@@ -58,6 +62,26 @@ export function createVoiceRouter(dependencies: VoiceRouterDependencies): expres
 
   router.get('/health', (_request, response) => {
     response.json(dependencies.voiceService.getHealth());
+  });
+
+  router.get('/setup', (_request, response) => {
+    if (!dependencies.setup) {
+      response.status(404).json({ error: 'not available' });
+      return;
+    }
+    response.json(dependencies.setup.status());
+  });
+
+  router.post('/setup/install', (request, response) => {
+    if (!dependencies.setup) {
+      response.status(404).json({ error: 'not available' });
+      return;
+    }
+    const userId = (request as express.Request & { user?: { id?: number } }).user?.id ?? null;
+    // whisper.cpp takes a two-letter code (ko, en...); Cohere reads the language per request.
+    const language = (resolveUserLanguage(userId) || 'ko').split(/[-_]/)[0].toLowerCase();
+    const status = dependencies.setup.install(language);
+    response.status(status.supported ? 202 : 400).json(status);
   });
 
   router.post('/transcribe', (request, response, next) => {

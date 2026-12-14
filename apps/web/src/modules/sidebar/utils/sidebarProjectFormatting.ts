@@ -206,12 +206,21 @@ export const filterProjects = (projects: Project[], searchFilter: string): Proje
     return projects;
   }
 
+  const terms = normalizedSearch.split(/\s+/).filter(Boolean);
+  if (terms.length === 0) {
+    return projects;
+  }
+
   return projects.filter((project) => {
-    const displayName = (project.displayName || project.projectId).toLowerCase();
-    // `project.path`/`fullPath` is the most useful search target now that the
-    // folder-derived name is gone; fall back to displayName above.
-    const searchPath = (project.path || project.fullPath || '').toLowerCase();
-    return displayName.includes(normalizedSearch) || searchPath.includes(normalizedSearch);
+    const haystack = [
+      project.displayName || project.projectId,
+      project.path || project.fullPath || '',
+      project.computerName || '',
+      project.section || '',
+    ]
+      .join(' ')
+      .toLowerCase();
+    return terms.every((term) => haystack.includes(term));
   });
 };
 

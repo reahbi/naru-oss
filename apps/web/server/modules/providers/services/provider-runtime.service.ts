@@ -26,6 +26,7 @@ type ProviderRuntimeServiceDependencies = {
     requestedModel?: string | null,
   ): Promise<string | undefined>;
   getProviderModels: typeof providerModelsService.getProviderModels;
+  resolveTurnEffort: typeof providerModelsService.resolveTurnEffort;
   /** naru (docs/specs/naru-turn.md): the turn skeleton every run passes. */
   turns: Pick<typeof naruTurns, 'run' | 'markAborted' | 'freeze'>;
 };
@@ -37,7 +38,21 @@ const defaultDependencies: ProviderRuntimeServiceDependencies = {
   resolveResumeModel: (provider, sessionId, requestedModel) =>
     providerModelsService.resolveResumeModel(provider, sessionId, requestedModel),
   getProviderModels: (provider) => providerModelsService.getProviderModels(provider),
+  resolveTurnEffort: (provider, model, requested) => providerModelsService.resolveTurnEffort(provider, model, requested),
   turns: naruTurns,
+};
+
+/** The model a run uses without it becoming the conversation's (`naruRunModelOnly` with `model`), else null. */
+export function readRunModelOnly(options: AnyRecord | null | undefined): string | null {
+  if (options?.naruRunModelOnly !== true || typeof options.model !== 'string') return null;
+  const model = options.model.trim();
+  return model || null;
+}
+
+/** True when a turn left the effort to its default (none sent, or the picker's "Default"). */
+const asksForDefaultEffort = (options: AnyRecord | null | undefined): boolean => {
+  const effort = typeof options?.effort === 'string' ? options.effort.trim() : '';
+  return !effort || effort === 'default';
 };
 
 /**
@@ -54,11 +69,15 @@ export function createProviderRuntimeService(
 
   const createRuntimeContext = (
     provider: IProvider,
-    rotationState?: { swaps: number; tried: Set<string> },
+    rotationState?: { swaps: number; tried: Set<string>; ranOn: string | null },
+    runModelOnly: string | null = null,
   ): ProviderRuntimeContext => ({
     resolveProviderSessionId: dependencies.resolveProviderSessionId,
-    resolveResumeModel: (sessionId, requestedModel) =>
-      dependencies.resolveResumeModel(provider.id, sessionId, requestedModel),
+    // naru (2026-12-10, scheduled-messages/schedule-models.ts): a schedule's model for this run only wins over
+    // the model the conversation is on, which stays recorded as it was.
+    resolveResumeModel: (sessionId, requestedModel) => (runModelOnly
+      ? Promise.resolve(runModelOnly)
+      : dependencies.resolveResumeModel(provider.id, sessionId, requestedModel)),
     getProviderModels: async () => dependencies.getProviderModels(provider.id),
     normalizeMessage: (raw, sessionId) => provider.sessions.normalizeMessage(raw, sessionId),
     async isProviderInstalled() {
@@ -79,9 +98,11 @@ export function createProviderRuntimeService(
             limitWindow: limitWindow ?? null,
             swapsSoFar: rotationState.swaps,
             triedAccountIds: rotationState.tried,
+            fromAccountId: rotationState.ranOn,
           });
           if (decision.rotated) {
             rotationState.swaps += 1;
+            rotationState.ranOn = decision.toAccountId;
             if (decision.fromAccountId) rotationState.tried.add(decision.fromAccountId);
             rotationState.tried.add(decision.toAccountId);
             return {
@@ -101,15 +122,43 @@ export function createProviderRuntimeService(
       : {}),
   });
 
+  const resolveDefaultEffortIfNeeded = async (
+    providerName: LLMProvider,
+    requestedOptions: AnyRecord,
+  ): Promise<AnyRecord> => {
+    if (!asksForDefaultEffort(requestedOptions)) {
+      return requestedOptions;
+    }
+    try {
+      const sessionId = typeof requestedOptions?.sessionId === 'string' ? requestedOptions.sessionId : undefined;
+      const requestedModel = typeof requestedOptions?.model === 'string' ? requestedOptions.model : null;
+      const model = readRunModelOnly(requestedOptions)
+        ?? await dependencies.resolveResumeModel(providerName, sessionId, requestedModel)
+        ?? (await dependencies.getProviderModels(providerName)).DEFAULT;
+      const chosen = await dependencies.resolveTurnEffort(providerName, model, requestedOptions?.effort);
+      if (chosen) {
+        return { ...requestedOptions, effort: chosen };
+      }
+    } catch (error) {
+      console.warn(`[provider-runtime] default effort lookup failed for ${providerName}:`, error instanceof Error ? error.message : error);
+    }
+    return requestedOptions;
+  };
+
   const run = async (
     providerName: LLMProvider,
     command: string,
-    options: AnyRecord,
+    requestedOptions: AnyRecord,
     writer: ProviderRuntimeWriter,
   ): Promise<unknown> => {
     const provider = dependencies.resolveProvider(providerName);
     const managed = isManagedProviderId(providerName);
-    const rotationState = managed ? { swaps: 0, tried: new Set<string>() } : undefined;
+
+    // naru (2026-12-11): a turn on "Default" effort runs at the level picked in
+    // Settings for its model, so chats, schedules and hand-offs all follow it.
+    // The conversation's own record stays "Default".
+    const options = await resolveDefaultEffortIfNeeded(providerName, requestedOptions);
+    const rotationState = managed ? { swaps: 0, tried: new Set<string>(), ranOn: null as string | null } : undefined;
 
     if (managed) {
       const requestedAccountId = typeof options?.naruTargetAccountId === 'string' && options.naruTargetAccountId.trim()
@@ -130,6 +179,7 @@ export function createProviderRuntimeService(
         });
         if (prep.accountId && rotationState) {
           rotationState.tried.add(prep.accountId);
+          rotationState.ranOn = prep.accountId;
         }
         if (prep.switched && prep.toAlias && prep.reason && prep.reason !== 'requested') {
           const reasonLabel = prep.reason === 'cooldown_wall'
@@ -159,7 +209,7 @@ export function createProviderRuntimeService(
         command,
         options,
         writer,
-        context: createRuntimeContext(provider, rotationState),
+        context: createRuntimeContext(provider, rotationState, readRunModelOnly(options)),
         invoke: (turnWriter, turnContext) => provider.runtime.run(command, options, turnWriter, turnContext),
       });
     } finally {
@@ -246,7 +296,9 @@ export function createProviderRuntimeService(
       options: AnyRecord,
     ): Promise<{ uuid: string } | null> {
       const { runtime } = dependencies.resolveProvider(providerName);
-      return (await runtime.continueHeld?.(sessionId, command, options)) ?? null;
+      if (!runtime.continueHeld) return null;
+      const resolvedOptions = await resolveDefaultEffortIfNeeded(providerName, { ...options, sessionId });
+      return (await runtime.continueHeld(sessionId, command, resolvedOptions)) ?? null;
     },
 
     async replaceTurn(
@@ -285,6 +337,10 @@ export function createProviderRuntimeService(
     hasBackgroundWork(sessionId: string): boolean {
       return dependencies.listProviders().some((provider) =>
         (provider.runtime.listBackgroundWork?.() ?? []).some((entry) => entry.sessionId === sessionId));
+    },
+
+    hasWarmHold(sessionId: string): boolean {
+      return dependencies.listProviders().some((provider) => provider.runtime.hasWarmHold?.(sessionId) === true);
     },
 
     resolveToolApproval(requestId: string, decision: ProviderPermissionDecision): void {

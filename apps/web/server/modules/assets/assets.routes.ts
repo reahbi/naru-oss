@@ -50,7 +50,7 @@ const upload = multer({
  * (~30MB) from the phone. Keep in step with `MAX_ATTACHMENT_SIZE_BYTES` in
  * src/shared/constants.ts, which the composer checks against before uploading.
  */
-const ATTACHMENT_MAX_BYTES = 200 * 1024 * 1024;
+const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024 * 1024;
 const ATTACHMENT_MAX_FILES = 10;
 
 const attachmentUpload = multer({
@@ -95,7 +95,7 @@ router.post('/files', (req, res) => {
       const code = err instanceof Error && 'code' in err ? String(err.code) : null;
       if (code === 'LIMIT_FILE_SIZE') {
         return res.status(400).json({
-          error: `File too large. Maximum size is ${ATTACHMENT_MAX_BYTES / 1024 / 1024}MB.`,
+          error: `File too large. Maximum size is ${ATTACHMENT_MAX_BYTES / 1024 / 1024 / 1024}GB.`,
         });
       }
       if (code === 'LIMIT_FILE_COUNT') {

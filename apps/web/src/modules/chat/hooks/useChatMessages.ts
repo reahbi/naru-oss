@@ -3,7 +3,7 @@
  * Converts NormalizedMessage[] from the session store into ChatMessage[] for the UI.
  */
 
-import type { ChatMessage, LiveTaskStatus, NormalizedMessage, SubagentActivity } from '@/shared/types';
+import type { ChatMessage, LiveTaskStatus, NormalizedMessage, SubagentActivity, SubagentReportItem } from '@/shared/types';
 import { formatUsageLimitText } from '@/modules/chat/utils/chatFormatting';
 
 function formatToolResultContent(content: unknown): string {
@@ -48,6 +48,37 @@ const projectionCache = new WeakMap<NormalizedMessage, CachedMessageProjection>(
  * Fields are extracted independently so the block renders as an assistant
  * notification plus, when present, the agent's markdown result.
  */
+/**
+ * naru (cross-model-subagents): the message a conversation is woken with when
+ * work it handed another AI with run_agent ends. It is naru's, not the user's,
+ * so it shows as one folded line with the reports inside.
+ */
+const SUBAGENT_REPORT_MARK = '[naru:subagent-report]';
+const SUBAGENT_REPORT_BLOCK = /<subagent-report\s+([^>]*)>([\s\S]*?)<\/subagent-report>/g;
+const REPORT_ATTRIBUTE = /(\w+)="([^"]*)"/g;
+
+export function parseSubagentReport(content: string): SubagentReportItem[] | null {
+  if (!content.trimStart().startsWith(SUBAGENT_REPORT_MARK)) {
+    return null;
+  }
+  const items: SubagentReportItem[] = [];
+  for (const block of content.matchAll(SUBAGENT_REPORT_BLOCK)) {
+    const attributes: Record<string, string> = {};
+    for (const attribute of block[1].matchAll(REPORT_ATTRIBUTE)) {
+      attributes[attribute[1]] = attribute[2];
+    }
+    items.push({
+      id: attributes.id ?? '',
+      provider: attributes.provider ?? '',
+      model: attributes.model ?? null,
+      role: attributes.role ?? '',
+      status: attributes.status ?? 'completed',
+      body: block[2].trim(),
+    });
+  }
+  return items;
+}
+
 function parseTaskNotification(content: string): ParsedTaskNotification | null {
   if (!content.trimStart().startsWith('<task-notification>')) {
     return null;
@@ -421,9 +452,20 @@ export function normalizedToChatMessages(messages: NormalizedMessage[]): ChatMes
         if (!content.trim() && !images && !files) break;
 
         if (msg.role === 'user') {
+          // naru (cross-model-subagents): reports of work handed to other AIs, one folded line.
+          const subagentReport = parseSubagentReport(content);
           // Parse task notifications
-          const taskNotif = parseTaskNotification(content);
-          if (taskNotif) {
+          const taskNotif = subagentReport ? null : parseTaskNotification(content);
+          if (subagentReport) {
+            converted.push({
+              type: 'assistant',
+              content: '',
+              timestamp: msg.timestamp,
+              isSubagentReport: true,
+              subagentReport,
+              ...sharedMetadata,
+            });
+          } else if (taskNotif) {
             converted.push({
               type: 'assistant',
               content: taskNotif.summary,

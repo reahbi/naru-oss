@@ -44,7 +44,7 @@ function createProvider(id: LLMProvider, runtime: IProviderRuntime): IProvider {
   } as unknown as IProvider;
 }
 
-function createService(providers: IProvider[]) {
+function createService(providers: IProvider[], chosenEfforts: Record<string, string> = {}) {
   const providerMap = new Map(providers.map((provider) => [provider.id, provider]));
   return createProviderRuntimeService({
     listProviders: () => providers,
@@ -64,6 +64,11 @@ function createService(providers: IProvider[]) {
         OPTIONS: [],
         DEFAULT: 'default-model',
       };
+    },
+    async resolveTurnEffort(_provider, model, requested) {
+      const asked = typeof requested === 'string' ? requested.trim() : '';
+      if (asked && asked !== 'default') return asked;
+      return model ? chosenEfforts[model] : undefined;
     },
   });
 }
@@ -110,6 +115,30 @@ test('dispatches runs and aborts through the runtime owned by providerRegistry',
     ['run', 'hello', { model: 'sonnet' }, writer],
     ['abort', 'session-1'],
   ]);
+});
+
+test('a turn on Default effort runs at the level chosen in Settings for its model', async () => {
+  const seen: unknown[] = [];
+  const runtime = createRuntime({
+    async run(_command, options) {
+      seen.push(options.effort);
+      return 'complete';
+    },
+  });
+  const service = createService([createProvider('claude', runtime)], { 'default-model': 'xhigh', sonnet: 'low' });
+  const writer = { send() {} };
+  const run = service.getRunner('claude');
+
+  // No model named: the catalog default's chosen level.
+  await run('a', { effort: 'default' }, writer);
+  // A named model uses its own chosen level; no effort at all counts as Default.
+  await run('b', { model: 'sonnet' }, writer);
+  // A level picked in the chat wins.
+  await run('c', { model: 'sonnet', effort: 'max' }, writer);
+  // A model with nothing chosen stays on the maker's default.
+  await run('d', { model: 'haiku', effort: 'default' }, writer);
+
+  assert.deepEqual(seen, ['xhigh', 'low', 'max', 'default']);
 });
 
 test('routes permission decisions through provider-owned runtime capabilities', () => {

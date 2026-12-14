@@ -1,6 +1,7 @@
 import type { ChatMessage, ToolGroupItem } from '@/shared/types';
 import { getToolConfig } from '@/modules/chat/tools/configs/toolConfigs';
-import { NARU_BROWSER_LOGIN_TOOL, NARU_SEND_FILE_TOOL, NARU_SPEAK_TOOL } from '@/modules/chat/utils/naruHiddenTools';
+import { NARU_BROWSER_LOGIN_TOOL, NARU_RUN_AGENT_TOOL, NARU_SEND_FILE_TOOL, NARU_SPEAK_TOOL } from '@/modules/chat/utils/naruHiddenTools';
+import { NARU_MEMORY_TOOLS } from '@/modules/memory/memoryTools';
 
 export const TOOL_GROUP_THRESHOLD = 2;
 
@@ -61,7 +62,7 @@ export function isToolGroupItem(item: MessageListItem): item is ToolGroupItem {
 // so it never folds into a collapsed run with its neighbours.
 function isGroupableToolMessage(message: ChatMessage): message is ChatMessage & { toolName: string } {
   // naru (M5): each file Claude sends stays its own card.
-  return Boolean(message.isToolUse && message.toolName && !message.isSubagentContainer && message.toolName !== 'Workflow' && message.toolName !== NARU_SEND_FILE_TOOL && message.toolName !== NARU_SPEAK_TOOL && message.toolName !== NARU_BROWSER_LOGIN_TOOL);
+  return Boolean(message.isToolUse && message.toolName && !message.isSubagentContainer && message.toolName !== 'Workflow' && message.toolName !== NARU_SEND_FILE_TOOL && message.toolName !== NARU_SPEAK_TOOL && message.toolName !== NARU_BROWSER_LOGIN_TOOL && message.toolName !== NARU_RUN_AGENT_TOOL && !NARU_MEMORY_TOOLS.has(message.toolName));
 }
 
 // Messages that render nothing (e.g. reasoning hidden when showThinking is off)

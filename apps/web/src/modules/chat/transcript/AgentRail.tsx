@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Bot, CalendarClock, CircleAlert, CircleCheck, CircleDashed, FileDiff, FileText, Loader2, PanelRightClose, PanelRightOpen } from 'lucide-react';
 
-import type { BackgroundTaskStatus, BackgroundTaskSummary, ChatMessage, DiffLine, Project, ScheduledMessage } from '@/shared/types';
+import type { BackgroundTaskStatus, BackgroundTaskSummary, ChatMessage, CrossAgentRun, DiffLine, Project, ScheduledMessage } from '@/shared/types';
 import { cn } from '@/shared/utils';
 import {
   firstParagraph,
@@ -17,6 +17,7 @@ import { describeWorkflowAgent } from '@/modules/chat/utils/backgroundTasks';
 import type { ChangedFile } from '@/modules/chat/utils/changedFiles';
 import { orderScheduleCards, ScheduleRailCard, scheduleNeedsLook, ScheduleStatusIcon } from '@/modules/chat/transcript/ScheduleRailCards';
 import { AgentDetailDialog } from '@/modules/chat/transcript/AgentDetailDialog';
+import { CrossAgentSection } from '@/modules/chat/transcript/CrossAgents';
 
 type AgentRailProps = {
   /** Every loaded row of the session. */
@@ -37,6 +38,10 @@ type AgentRailProps = {
   changedFiles?: ChangedFile[];
   onFileOpen?: (filePath: string, diffInfo?: unknown) => void;
   onShowChanges?: () => void;
+  /** naru (cross-model-subagents): work handed to other AIs with run_agent, one card each. */
+  crossAgents?: CrossAgentRun[];
+  onOpenCrossAgentChat?: (sessionId: string) => void;
+  onStopCrossAgent?: (runId: string) => void;
 };
 
 /** How long a panel whose work all finished stays up, so the finish is seen. */
@@ -294,7 +299,7 @@ function ChangedFilesCard({ files, onFileOpen, onShowChanges }: { files: Changed
  * icons. It appears while work runs and leaves shortly after it all finishes
  * (it stays while anything failed, until the next message).
  */
-export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendMessage, createDiff, selectedProject, schedules, onCancelSchedule, changedFiles = [], onFileOpen, onShowChanges }: AgentRailProps) => {
+export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendMessage, createDiff, selectedProject, schedules, onCancelSchedule, changedFiles = [], onFileOpen, onShowChanges, crossAgents = [], onOpenCrossAgentChat, onStopCrossAgent }: AgentRailProps) => {
   const { t } = useTranslation();
   const { t: tChat } = useTranslation('chat');
   const scheduleCards = useMemo(() => orderScheduleCards(schedules ?? []), [schedules]);
@@ -346,7 +351,9 @@ export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendM
   const agentsVisible = items.length > 0 && (active || lingering || (failed && sawActive.current) || detailItem !== null);
   const schedulesVisible = scheduleCards.length > 0;
   const filesVisible = changedFiles.length > 0;
-  if (!agentsVisible && !schedulesVisible && !filesVisible) {
+  const crossVisible = crossAgents.length > 0;
+  const crossRunning = crossAgents.filter((run) => run.status === 'running').length;
+  if (!agentsVisible && !schedulesVisible && !filesVisible && !crossVisible) {
     return null;
   }
   const scheduleNow = new Date();
@@ -389,7 +396,8 @@ export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendM
     ? t('workflow.rail.finished', { count: finishedCount, defaultValue: '{{count}} done' })
     : '';
   const longest = Math.max(0, ...items.map((item) => elapsedOf(item, now) ?? 0));
-  const toggleLabel = agentsVisible
+  const crossLabel = tChat('crossAgent.title', 'Handed to other AIs');
+  const toggleLabel = agentsVisible || (crossVisible && !schedulesVisible)
     ? (collapsed ? t('workflow.rail.expand', 'Show agents') : t('workflow.rail.collapse', 'Hide agents'))
     : schedulesVisible
       ? (collapsed ? tChat('schedule.railExpand', 'Show schedules') : tChat('schedule.railCollapse', 'Hide schedules'))
@@ -401,7 +409,7 @@ export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendM
       data-collapsed={collapsed}
       data-agents={agentsVisible}
       data-schedules={scheduleCards.length}
-      aria-label={agentsVisible ? t('workflow.rail.title', 'Agents') : schedulesVisible ? tChat('schedule.panelTitle', 'Scheduled') : filesLabel}
+      aria-label={agentsVisible ? t('workflow.rail.title', 'Agents') : crossVisible ? crossLabel : schedulesVisible ? tChat('schedule.panelTitle', 'Scheduled') : filesLabel}
       className={cn(
         'flex h-full min-h-0 flex-shrink-0 flex-col border-l border-border/60 bg-background',
         collapsed ? 'w-11' : 'w-80',
@@ -419,22 +427,22 @@ export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendM
           collapsed ? 'flex-col px-0 py-3' : 'h-11 px-3',
         )}
       >
-        {agentsVisible
+        {agentsVisible || crossVisible
           ? <Bot className="h-4 w-4 flex-shrink-0 text-purple-600 dark:text-purple-400" />
           : schedulesVisible
             ? <CalendarClock className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
             : <FileDiff className="h-4 w-4 flex-shrink-0 text-muted-foreground" />}
         {collapsed ? (
-          agentsVisible ? (
+          agentsVisible || crossVisible ? (
             <span className="text-[11px] font-semibold tabular-nums text-purple-600 dark:text-purple-400">
-              {runningCount > 0 ? runningCount : '✓'}
+              {runningCount + crossRunning > 0 ? runningCount + crossRunning : '✓'}
             </span>
           ) : (
             <span className="text-[11px] font-semibold tabular-nums text-muted-foreground">{schedulesVisible ? pendingSchedules : changedFiles.length}</span>
           )
         ) : !agentsVisible ? (
           <>
-            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">{schedulesVisible ? schedulesLabel : filesLabel}</span>
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">{crossVisible ? crossLabel : schedulesVisible ? schedulesLabel : filesLabel}</span>
             <PanelRightClose className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
           </>
         ) : (
@@ -529,9 +537,19 @@ export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendM
               />
             );
           })}
+          {crossVisible && (
+            <CrossAgentSection
+              runs={crossAgents}
+              withHeading={agentsVisible}
+              onOpenChat={(id) => onOpenCrossAgentChat?.(id)}
+              onStop={(id) => onStopCrossAgent?.(id)}
+              // The same frame the chat's approval card sends; requestId routes it to the sub-agent's run.
+              onAnswer={(requestId, allow) => sendMessage({ type: 'chat.permission-response', requestId, allow })}
+            />
+          )}
           {schedulesVisible && (
             <section data-naru="schedule-rail" className="flex flex-col gap-1.5">
-              {agentsVisible && (
+              {(agentsVisible || crossVisible) && (
                 <h3 className="mt-2 flex items-center gap-1.5 px-1 text-[11px] font-semibold text-muted-foreground">
                   <CalendarClock className="h-3.5 w-3.5" aria-hidden />
                   {schedulesLabel}

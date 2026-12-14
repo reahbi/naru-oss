@@ -356,3 +356,25 @@ test('"Now" on a queued draft sends it without asking about background work', as
   assert.equal(sent.filter((message) => message.type === 'chat.send').length, 1, 'sent now');
   assert.equal(readQueuedMessage(SESSION.id), null, 'and taken off the queue');
 });
+
+test('explicit steer on an existing Gemini session still sends chat.steer even if local isLoading is false', async () => {
+  const sent: Array<{ type: string; content?: string }> = [];
+  const view = renderHook(() => useChatComposerState(baseConfig({
+    provider: 'gemini',
+    isLoading: false,
+    sendMessage: (message: unknown) => { sent.push(message as { type: string; content?: string }); },
+  }) as never));
+
+  await act(async () => { view.result.current.setInput('steer while stale idle'); });
+  await act(async () => {
+    await view.result.current.handleSubmit(
+      { preventDefault: () => undefined } as never,
+      undefined,
+      { mode: 'steer' },
+    );
+  });
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]?.type, 'chat.steer', 'must not downgrade steer to chat.send and risk RUN_IN_PROGRESS');
+  assert.equal(sent[0]?.content, 'steer while stale idle');
+});

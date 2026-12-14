@@ -101,7 +101,10 @@ function Sidebar({
     setSearchMode,
     conversationResults,
     isSearching,
+    searchError,
     searchProgress,
+    retrySearch,
+    setSearchProjectId,
     clearConversationResults,
     runningSessionsCount,
     deletingProjects,
@@ -252,6 +255,7 @@ function Sidebar({
   const projectListProps: SidebarProjectListProps = {
     projects,
     filteredProjects,
+    isFiltering: searchFilter.trim().length > 0,
     selectedProject,
     selectedSession,
     isLoading,
@@ -359,6 +363,9 @@ function Sidebar({
             }}
             conversationResults={conversationResults}
             isSearching={isSearching}
+            searchError={searchError}
+            onRetrySearch={retrySearch}
+            onSearchProjectIdChange={setSearchProjectId}
             searchProgress={searchProgress}
             onRestoreArchivedProject={restoreArchivedProject}
             onLoadMoreRecentConversations={loadMoreRecentConversations}
@@ -378,7 +385,11 @@ function Sidebar({
               // the search hit; treat that as "no project" and still navigate
               // to the session so the user can open it from the URL.
               const resolvedProvider = (provider || 'claude') as LLMProvider;
-              const project = projectId ? projects.find(p => p.projectId === projectId) : null;
+              const project = projectId
+                ? (projects.find(p => p.projectId === projectId)
+                  ?? archivedProjects.find(p => p.projectId === projectId)
+                  ?? null)
+                : null;
               const searchTarget = { __searchTargetTimestamp: messageTimestamp || null, __searchTargetSnippet: messageSnippet || null };
               const sessionObj = {
                 id: sessionId,

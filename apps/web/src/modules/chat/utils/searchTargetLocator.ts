@@ -39,13 +39,14 @@ function getSearchableText(message: ChatMessage): string {
     parts.push(toolResultContent);
   }
 
-  return parts.filter(Boolean).join('\n').toLowerCase();
+  return parts.filter(Boolean).join('\n').replace(/\s+/g, ' ').toLowerCase();
 }
 
 function normalizeSearchSnippet(snippet: string): string {
   return snippet
     .replace(/^\.{3}/, '')
     .replace(/\.{3}$/, '')
+    .replace(/\s+/g, ' ')
     .trim()
     .slice(0, MAX_SNIPPET_LENGTH)
     .toLowerCase()

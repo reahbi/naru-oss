@@ -67,7 +67,11 @@
       "retry": "Click to try again."
     },
     "workTreeHint": "Working in worktree {{name}} · branch {{branch}}\n{{path}}",
-    "backgroundShort": "Background"
+    "backgroundShort": "Background",
+    "subagentShort": "Handed off",
+    "subagentRunning": "Work handed to {{name}} · {{minutes}} min",
+    "subagentApproval": "Work handed to {{name}} needs your approval",
+    "subagentStalled": "Work handed to {{name}} seems stuck"
   },
   "tooltips": {
     "viewEnvironments": "View Environments",
@@ -174,6 +178,10 @@
     "conversationContents": "Conversation contents",
     "noResults": "No results found",
     "tryDifferentQuery": "Try a different search query",
+    "minQueryHint": "Type at least 2 characters to search conversations",
+    "errorTitle": "Search failed",
+    "errorDescription": "Please try again in a moment",
+    "retry": "Try again",
     "matches_one": "{{count}} match",
     "matches_other": "{{count}} matches",
     "projectsScanned_one": "{{count}} project scanned",
@@ -245,6 +253,8 @@
   "archived": {
     "showMore": "Show {{count}} more",
     "allProjects": "All projects",
+    "searchAllArchive": "Search all archive",
+    "searchingInProject": "Searching in this project only",
     "otherFolders": "Other folders",
     "openForProject": "Archived sessions ({{count}})",
     "title": "Archive",

@@ -79,10 +79,12 @@ export type CardUpdate = {
   decision?: string;
 };
 
+export type CardListOptions = { recentSinceIso?: string | null };
+
 export type CardStore = {
   getCard(sessionId: string): Card | null;
   saveCard(card: Card): Card;
-  listCards(projectPath?: string | null): Card[];
+  listCards(projectPath?: string | null, options?: CardListOptions): Card[];
   dropCard(sessionId: string): void;
   recordTransition(sessionId: string, from: string | null, to: string, cause: string, at: string): void;
 };
@@ -249,6 +251,14 @@ export function createBoardService({ store, autoCompleteFor = () => false, onCha
   const iso = (ms = now()) => new Date(ms).toISOString();
   // Per session, what Claude reported this turn via update_card; applied when the turn settles.
   const turnReports = new Map<string, { proposeDone: boolean; evidence: string[] }>();
+  // naru (perf-lightweight): `listFinishedUnread` runs on every 5s/3s status poll; keep its
+  // result in memory and invalidate on every card write/drop so we never re-parse hundreds
+  // of card JSON blobs when nothing changed.
+  let finishedUnreadCache: FinishedUnread[] | null = null;
+  const persistCard = (card: Card): Card => {
+    finishedUnreadCache = null;
+    return store.saveCard(card);
+  };
 
   function emit(card: Card, change: { from: string; cause: string } | null = null) {
     try {
@@ -264,7 +274,7 @@ export function createBoardService({ store, autoCompleteFor = () => false, onCha
     const at = iso();
     const locks = { ...(defaults.locks ?? {}) };
     const purpose = defaults.purpose ? clip(defaults.purpose, 200) : null;
-    const card = store.saveCard({
+    const card = persistCard({
       sessionId,
       projectPath: defaults.projectPath ?? null,
       purpose,
@@ -300,7 +310,7 @@ export function createBoardService({ store, autoCompleteFor = () => false, onCha
     if (!card || !BOARD_STATES[toState]) return card;
     const at = iso();
     const changed = card.state !== toState;
-    const next = store.saveCard({
+    const next = persistCard({
       ...card,
       ...patch,
       state: toState,
@@ -316,7 +326,7 @@ export function createBoardService({ store, autoCompleteFor = () => false, onCha
   function update(sessionId: string, patch: Partial<Card>): Card | null {
     const card = store.getCard(sessionId);
     if (!card) return null;
-    const next = store.saveCard({ ...card, ...patch });
+    const next = persistCard({ ...card, ...patch });
     emit(next);
     return next;
   }
@@ -441,24 +451,35 @@ export function createBoardService({ store, autoCompleteFor = () => false, onCha
 
   /** Sessions in "Finished": newest first. */
   function listFinishedUnread(): FinishedUnread[] {
-    return store.listCards(null)
+    if (finishedUnreadCache !== null) return [...finishedUnreadCache];
+    finishedUnreadCache = store.listCards(null)
       .filter(isFinishedUnread)
       .map((card) => ({ sessionId: card.sessionId, projectPath: card.projectPath, purpose: card.purpose, summary: card.summary, finishedAt: card.turnEndedAt as string, outcome: card.turnOutcome as TurnOutcome, state: card.state }))
       .sort((a, b) => Date.parse(b.finishedAt) - Date.parse(a.finishedAt));
+    return [...finishedUnreadCache];
   }
   const reopen = (sessionId: string) => transition(sessionId, 'idle', 'reopened', { waitingFor: null });
 
   /** The session itself is gone (permanent delete), so its card goes with it. */
   function dropCard(sessionId: string): void {
     if (!store.getCard(sessionId)) return;
+    finishedUnreadCache = null;
     store.dropCard(sessionId);
     turnReports.delete(sessionId);
   }
   const setPinned = (sessionId: string, pinned: boolean) => update(sessionId, { pinned: Boolean(pinned) });
 
   /** Board order: pinned → state order → most recent activity (bridge renderBoard). */
-  function listCards(projectPath?: string | null): Card[] {
-    return store.listCards(projectPath).sort((a, b) =>
+  function listCards(projectPath?: string | null, options?: { recentDays?: number | null }): Card[] {
+    const recentDays = options?.recentDays;
+    const cutoffIso = typeof recentDays === 'number' && Number.isFinite(recentDays) && recentDays > 0
+      ? new Date(now() - recentDays * 24 * 60 * 60 * 1000).toISOString()
+      : null;
+    const raw = store.listCards(projectPath, cutoffIso ? { recentSinceIso: cutoffIso } : undefined);
+    const filtered = cutoffIso
+      ? raw.filter((card) => card.state !== 'done' || card.lastActivityAt >= cutoffIso)
+      : raw;
+    return filtered.sort((a, b) =>
       Number(b.pinned) - Number(a.pinned)
       || BOARD_STATES[a.state].order - BOARD_STATES[b.state].order
       || Date.parse(b.lastActivityAt) - Date.parse(a.lastActivityAt));

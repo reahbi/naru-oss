@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { api } from '@/shared/api';
@@ -88,6 +88,39 @@ export default function DefaultModelSection({ providers = PROVIDERS.map(({ id })
     }
   };
 
+  // naru (2026-12-11): the effort the default model runs at on "Default".
+  const saveDefaultEffort = async (provider: LLMProvider, model: string, effort: string) => {
+    const previous = catalogs[provider];
+    setSaving(provider);
+    setCatalogs((current) => (previous
+      ? {
+        ...current,
+        [provider]: {
+          ...previous,
+          OPTIONS: previous.OPTIONS.map((option) => (option.value === model && option.effort
+            ? { ...option, effort: { ...option.effort, chosen: effort || undefined } }
+            : option)),
+        },
+      }
+      : current));
+    try {
+      const response = await api.providers.setDefaultEffort(provider, model, effort);
+      const body = (await response.json()) as ProviderModelsApiResponse;
+      const models = body.success ? body.data?.models : undefined;
+      if (!response.ok || !models) {
+        throw new Error('save failed');
+      }
+      setCatalogs((current) => ({ ...current, [provider]: models }));
+      window.dispatchEvent(new Event(PROVIDER_DEFAULT_MODEL_CHANGED_EVENT));
+    } catch {
+      setCatalogs((current) => (previous ? { ...current, [provider]: previous } : current));
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const selectClassName = 'w-44 touch-manipulation rounded-lg border border-input bg-card p-2.5 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60 sm:w-56';
+
   return (
     <SettingsSection
       badge={<ComputerOnlyBadge group="default-model" />}
@@ -115,9 +148,13 @@ export default function DefaultModelSection({ providers = PROVIDERS.map(({ id })
           const catalog = catalogs[id];
           const options = catalog?.OPTIONS ?? [];
           const selected = catalog?.DEFAULT ?? '';
+          const selectedOption = options.find((option) => option.value === selected);
+          const effortLevels = selectedOption?.effort?.values ?? [];
+          const vendorEffort = selectedOption?.effort?.default;
+          const modelName = selectedOption?.label || selected;
           return (
+            <Fragment key={id}>
             <SettingsRow
-              key={id}
               label={name}
               description={options.length > 0 ? selected : t('naru.work.defaultModelNone')}
               // The chosen model id wraps rather than truncating: at phone width
@@ -139,6 +176,31 @@ export default function DefaultModelSection({ providers = PROVIDERS.map(({ id })
                 ))}
               </select>
             </SettingsRow>
+            {effortLevels.length > 0 && (
+              <SettingsRow
+                label={t('naru.work.defaultEffortLabel', { provider: name })}
+                description={t('naru.work.defaultEffortDescription', { model: modelName })}
+                className="py-3"
+              >
+                <select
+                  value={selectedOption?.effort?.chosen ?? ''}
+                  disabled={saving === id}
+                  onChange={(event) => void saveDefaultEffort(id, selected, event.target.value)}
+                  aria-label={t('naru.work.defaultEffortFor', { provider: name })}
+                  className={selectClassName}
+                >
+                  <option value="">
+                    {vendorEffort
+                      ? t('naru.work.defaultEffortVendor', { level: vendorEffort })
+                      : t('naru.work.defaultEffortVendorUnknown')}
+                  </option>
+                  {effortLevels.map((level) => (
+                    <option key={level.value} value={level.value}>{level.value}</option>
+                  ))}
+                </select>
+              </SettingsRow>
+            )}
+            </Fragment>
           );
         })}
       </SettingsCard>

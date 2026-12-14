@@ -36,9 +36,8 @@ const TS_RECHECK_MS = Number(process.env.NARU_DESKTOP_RECHECK_MS) || 30_000;
 const QUICK_ASK_ACCELERATOR = process.env.NARU_QUICK_ASK_KEY ?? 'Alt+Space';
 // Same, and starts voice dictation right away. NARU_QUICK_VOICE_KEY overrides it, '' turns it off.
 const QUICK_VOICE_ACCELERATOR = process.env.NARU_QUICK_VOICE_KEY ?? 'Alt+Shift+Space';
-// How often the window re-reads the colours (and day/night) the open computer's page wears.
-const LOOK_SYNC_MS = 1500;
-// The page's theme tokens: the frame wears them, and a view still loading shows their background.
+// The page's theme tokens: pushed on theme/dark-mode change via `naru:look`, and probed on
+// load/switch/focus as a fallback for older remote servers without `naruDesktop.setLook`.
 const LOOK_PROBE = `(() => {
   const root = document.documentElement;
   const css = getComputedStyle(root);
@@ -147,15 +146,7 @@ async function loadLook() {
   } catch { /* first run: frame.css's own colours */ }
 }
 
-/**
- * The frame is a separate local page, so it cannot see the app's look. Ask the
- * open computer's page and keep what it wears; a page still loading (or an error
- * page) has no tokens yet, and the last look stays so nothing flickers.
- */
-async function syncLook() {
-  const view = views.get(activeHostId);
-  if (!view || view.webContents.isDestroyed() || !mainWindow?.isVisible() || failedLoads.has(activeHostId)) return;
-  const seen = await view.webContents.executeJavaScript(LOOK_PROBE).catch(() => null);
+function applyLook(seen) {
   if (!seen || typeof seen !== 'object') return;
   const themeId = String(seen.themeId || '');
   // The first sighting asks too: in local mode the page brings this computer's token only once it has loaded.
@@ -174,6 +165,18 @@ async function syncLook() {
   for (const other of views.values()) other.setBackgroundColor(background);
   void fs.writeFile(lookFile(), `${JSON.stringify(look)}\n`).catch(() => undefined);
   pushState();
+}
+
+/**
+ * The frame is a separate local page, so it cannot see the app's look. Ask the
+ * open computer's page on load/switch/focus (and older servers); modern pages also
+ * push changes immediately through `naru:look`, replacing the old 1.5 s polling loop.
+ */
+async function syncLook() {
+  const view = views.get(activeHostId);
+  if (!view || view.webContents.isDestroyed() || !mainWindow?.isVisible() || failedLoads.has(activeHostId)) return;
+  const seen = await view.webContents.executeJavaScript(LOOK_PROBE).catch(() => null);
+  applyLook(seen);
 }
 
 // ── views ────────────────────────────────────────────────────────────────
@@ -234,21 +237,35 @@ function getOrCreateView(host) {
   const background = lookBackground();
   if (background) view.setBackgroundColor(background);
   view.webContents.setWindowOpenHandler(({ url }) => {
-    // Only a real web address goes to the system browser. A blob:/data:/file:
-    // URL has no handler on Windows, which answers with "find an app in the
-    // Store", so the page opens it in a plain window of our own instead.
-    if (/^https?:$/.test(urlScheme(url))) {
+    // Only a real web address goes to the system browser. A blob: URL has no
+    // handler on Windows, which answers with "find an app in the Store", so
+    // the page opens it in a plain window of our own instead.
+    const scheme = urlScheme(url);
+    if (/^https?:$/.test(scheme)) {
       void shell.openExternal(url);
       return { action: 'deny' };
     }
-    return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } } };
+    // security-hardening B6: a window of our own only for what the page itself
+    // made — blob: (PDF and media previews, a shared file opened in a tab) and
+    // the empty window the HTML preview fills in (`window.open('')`, which
+    // arrives here as about:blank). data:, file:, javascript: and app schemes
+    // from a link in outside text open nothing.
+    if (scheme === 'blob:' || url === 'about:blank' || url === '') {
+      return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } } };
+    }
+    // A mail link goes to the mail program, as in the side browser.
+    if (scheme === 'mailto:') void shell.openExternal(url);
+    return { action: 'deny' };
   });
   // A file dropped outside a drop zone makes Chromium open it in place, which
   // would replace the naru tab with the file. The page never links to file:.
   view.webContents.on('will-navigate', (event, url) => {
     if (urlScheme(url) === 'file:') event.preventDefault();
   });
-  view.webContents.on('did-finish-load', () => void syncLocalToken(hostsStore.get(host.id) || host, view));
+  view.webContents.on('did-finish-load', () => {
+    void syncLocalToken(hostsStore.get(host.id) || host, view);
+    if (host.id === activeHostId) void syncLook();
+  });
   // A reloading page drops its browser pane's place; it attaches again once loaded.
   view.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) panes?.forgetHost(host.id);
@@ -337,6 +354,7 @@ async function selectHost(hostId, { sessionId = null } = {}) {
   const view = getOrCreateView(host);
   layout();
   pushState();
+  void syncLook();
   if (sessionId) {
     if (!existing || !(await openInPlace(view, host, sessionId))) {
       void view.webContents.loadURL(`${host.url}/session/${encodeURIComponent(sessionId)}`);
@@ -759,6 +777,10 @@ function registerIpc() {
     if (!paneCaller(event)) return;
     applyLanguage(lang);
   });
+  ipcMain.on('naru:look', (event, seen) => {
+    if (paneCaller(event) !== activeHostId) return;
+    applyLook(seen);
+  });
   registerBrowserPaneIpc();
   registerComputerIpc();
 }
@@ -947,6 +969,9 @@ async function bootstrap() {
   poller = new ComputerStatusPoller({
     getHosts: hosts,
     getToken,
+    fetchJson,
+    isQuiet: () => !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized(),
+    shouldAlwaysNotify: () => failedLoads.size > 0,
     onUpdate: (snapshot) => { statusSnapshot = snapshot; globalThis.__naruStatus = snapshot; reloadRecoveredViews(snapshot); pushState(); },
   });
   poller.start();
@@ -964,10 +989,13 @@ async function bootstrap() {
     language: () => currentLanguage,
   });
   deck.start().catch((error) => console.warn('[naru] deck link did not start', error?.message || error));
-  setInterval(() => { void syncLook(); }, LOOK_SYNC_MS);
   appIcon.start();
   // The window coming to the front asks too (a theme applied on another computer shows at once).
-  app.on('browser-window-focus', () => { void appIcon?.refresh(); });
+  app.on('browser-window-focus', () => {
+    void appIcon?.refresh();
+    void syncLook();
+    void poller?.pollAll();
+  });
   startTsRecheck();
   void refreshHubFlags().then(refreshSeals).then(syncComputersFromHub);
   setInterval(() => { void refreshSeals(); void syncComputersFromHub(); }, SEALS_SYNC_MS);

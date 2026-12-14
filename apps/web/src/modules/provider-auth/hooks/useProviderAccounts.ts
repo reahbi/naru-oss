@@ -51,10 +51,25 @@ export type ProviderAccountPoolView = {
   accounts: ManagedAccountSummary[];
 };
 
+export type ProviderAccountTarget = {
+  sessionId?: string | null;
+  projectPath?: string | null;
+};
+
+export type ProviderAccountsChangedDetail = {
+  provider?: ManagedProviderId;
+  switched?: boolean;
+  queued?: boolean;
+};
+
 export const PROVIDER_ACCOUNTS_CHANGED_EVENT = 'naru:provider-accounts-changed';
 
-export function notifyProviderAccountsChanged(provider?: ManagedProviderId): void {
-  window.dispatchEvent(new CustomEvent(PROVIDER_ACCOUNTS_CHANGED_EVENT, { detail: { provider } }));
+export function notifyProviderAccountsChanged(
+  provider?: ManagedProviderId,
+  meta?: { switched?: boolean; queued?: boolean },
+): void {
+  const detail: ProviderAccountsChangedDetail = { provider, ...meta };
+  window.dispatchEvent(new CustomEvent(PROVIDER_ACCOUNTS_CHANGED_EVENT, { detail }));
 }
 
 export async function fetchProviderAccountPool(
@@ -156,12 +171,23 @@ export async function finishAddProviderAccount(
 export async function switchProviderAccount(
   provider: ManagedProviderId,
   accountId: string,
+  target?: ProviderAccountTarget,
 ): Promise<{ pool: ProviderAccountPoolView; switched: boolean; queued: boolean; alias: string }> {
-  const response = await authenticatedFetch(`/api/provider-accounts/${provider}/switch`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ accountId }),
-  });
+  const params = new URLSearchParams();
+  if (target?.sessionId) {
+    params.set('sessionId', target.sessionId);
+  } else if (target?.projectPath) {
+    params.set('projectPath', target.projectPath);
+  }
+  const suffix = params.toString();
+  const response = await authenticatedFetch(
+    `/api/provider-accounts/${provider}/switch${suffix ? `?${suffix}` : ''}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId }),
+    },
+  );
   const body = (await response.json()) as {
     success?: boolean;
     pool?: ProviderAccountPoolView;
@@ -173,11 +199,13 @@ export async function switchProviderAccount(
   if (!response.ok || !body.pool) {
     throw new Error(body.error || ts('multiAccount.errors.switch'));
   }
-  notifyProviderAccountsChanged(provider);
+  const switched = Boolean(body.switched);
+  const queued = Boolean(body.queued);
+  notifyProviderAccountsChanged(provider, { switched, queued });
   return {
     pool: body.pool,
-    switched: Boolean(body.switched),
-    queued: Boolean(body.queued),
+    switched,
+    queued,
     alias: body.alias || '',
   };
 }

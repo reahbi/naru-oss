@@ -1,4 +1,4 @@
-# Keep the naru server running on this Windows PC (MILESTONES M3, docs/specs/multi-machine.md §7).
+﻿# Keep the naru server running on this Windows PC (MILESTONES M3, docs/specs/multi-machine.md §7).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\naru-server-windows.ps1 install    write the loop script + .env, register and start the task
 #   powershell -ExecutionPolicy Bypass -File scripts\naru-server-windows.ps1 uninstall  stop and remove the task
@@ -39,17 +39,16 @@ function Wait-Server {
 function Write-EnvFile {
   $envPath = Join-Path $Web '.env'
   if (Test-Path $envPath) { return }
-  $tsHost = ''
-  try {
-    $tsHost = ((& tailscale status --json | ConvertFrom-Json).Self.DNSName).TrimEnd('.')
-  } catch {}
-  @(
+  # Leave NARU_TS_HOST unset on a fresh local install: Tailscale remote access is opted into via
+  # "Open this computer to my devices" (otherwise naru-doctor fails when Tailscale is installed but serve is off).
+  $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+  $content = @(
     'HOST=127.0.0.1',
     'SERVER_PORT=3001',
-    "NARU_TS_HOST=$tsHost",
     'CLAUDE_TOOL_APPROVAL_TIMEOUT_MS=300000'
-  ) | Set-Content -Path $envPath -Encoding ascii
-  Write-Output "wrote $envPath (NARU_TS_HOST=$tsHost)"
+  ) -join [Environment]::NewLine
+  [System.IO.File]::WriteAllText($envPath, "$content$([Environment]::NewLine)", $utf8NoBom)
+  Write-Output "wrote $envPath (local 127.0.0.1)"
 }
 
 function Write-LoopScript {

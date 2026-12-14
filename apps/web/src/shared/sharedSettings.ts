@@ -7,8 +7,8 @@ import { authenticatedFetch } from '@/shared/api';
  * which it keeps as its own ("이 컴퓨터만 다르게"). One fetch per screen, shared by the
  * Computer tab's switches and the small marks beside each setting.
  */
-export type SharedGroupId = 'default-model' | 'auto-archive' | 'limit-resume' | 'flow-summary' | 'browser-use';
-export const SHARED_GROUP_IDS: SharedGroupId[] = ['default-model', 'auto-archive', 'limit-resume', 'flow-summary', 'browser-use'];
+export type SharedGroupId = 'default-model' | 'auto-archive' | 'limit-resume' | 'flow-summary' | 'browser-use' | 'schedule-model';
+export const SHARED_GROUP_IDS: SharedGroupId[] = ['default-model', 'auto-archive', 'limit-resume', 'flow-summary', 'browser-use', 'schedule-model'];
 
 export type SharedSettingsStatus = {
   where: 'this' | 'hub' | 'none';

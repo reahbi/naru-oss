@@ -102,6 +102,40 @@ const MATH_DELIMITER = /\$\$/;
 
 const EMPTY_PLUGINS: never[] = [];
 
+const HTML_BR_PATTERN = /^<br\s*\/?>$/i;
+
+type MdastNode = {
+  type: string;
+  value?: string;
+  children?: MdastNode[];
+};
+
+/**
+ * Turns inline `<br>` / `<br/>` / `<br />` HTML tokens (most commonly emitted
+ * by models inside GFM table cells for multi-line lists) into real Markdown
+ * `break` nodes without enabling raw HTML rendering (`rehype-raw`). Code spans
+ * and fenced blocks stay untouched because remark parses them as `inlineCode` /
+ * `code`, never `html`, and every other HTML tag stays escaped.
+ */
+function remarkHtmlBr() {
+  return (tree: MdastNode) => {
+    const visit = (node: MdastNode, isRoot: boolean) => {
+      if (!Array.isArray(node.children)) {
+        return;
+      }
+      for (let index = 0; index < node.children.length; index += 1) {
+        const child = node.children[index];
+        if (!isRoot && child.type === 'html' && typeof child.value === 'string' && HTML_BR_PATTERN.test(child.value.trim())) {
+          node.children[index] = { type: 'break' };
+        } else {
+          visit(child, false);
+        }
+      }
+    };
+    visit(tree, true);
+  };
+}
+
 type CodeBlockProps = {
   node?: any;
   className?: string;
@@ -254,19 +288,28 @@ const markdownComponents = {
       {children}
     </blockquote>
   ),
-  hr: () => <hr className="my-4 border-t border-border" />,
-  p: ({ children }: { children?: React.ReactNode }) => <div className="mb-2 last:mb-0">{children}</div>,
+  hr: () => <hr className="my-5 border-t border-border/80" />,
+  h2: ({ children }: { children?: React.ReactNode }) => (
+    <h2 className="mb-[0.65em] mt-[1.5em] text-[1.4em] font-bold leading-snug text-foreground first:mt-0">{children}</h2>
+  ),
+  h3: ({ children }: { children?: React.ReactNode }) => (
+    <h3 className="mb-[0.55em] mt-[1.35em] text-[1.25em] font-semibold leading-snug text-foreground first:mt-0">{children}</h3>
+  ),
+  h4: ({ children }: { children?: React.ReactNode }) => (
+    <h4 className="mb-[0.45em] mt-[1.15em] text-[1.08em] font-semibold leading-snug text-foreground first:mt-0">{children}</h4>
+  ),
+  p: ({ children }: { children?: React.ReactNode }) => <div className="mb-3 last:mb-0">{children}</div>,
   ul: ({ children }: { children?: React.ReactNode }) => (
-    <ul className="mb-2 list-outside list-disc space-y-1 pl-5 marker:text-current last:mb-0">{children}</ul>
+    <ul className="mb-3 list-outside list-disc space-y-2 pl-5 marker:text-current last:mb-0 [&_ol]:mb-1.5 [&_ol]:mt-1.5 [&_ol]:space-y-1 [&_ul]:mb-1.5 [&_ul]:mt-1.5 [&_ul]:space-y-1">{children}</ul>
   ),
   ol: ({ children }: { children?: React.ReactNode }) => (
-    <ol className="mb-2 list-outside list-decimal space-y-1 pl-5 marker:text-current last:mb-0">{children}</ol>
+    <ol className="mb-3 list-outside list-decimal space-y-2 pl-5 marker:text-current last:mb-0 [&_ol]:mb-1.5 [&_ol]:mt-1.5 [&_ol]:space-y-1 [&_ul]:mb-1.5 [&_ul]:mt-1.5 [&_ul]:space-y-1">{children}</ol>
   ),
-  li: ({ children }: { children?: React.ReactNode }) => <li className="[&>div:last-child]:mb-0 [&>div]:mb-1">{children}</li>,
+  li: ({ children }: { children?: React.ReactNode }) => <li className="[&>div:last-child]:mb-0 [&>div]:mb-1.5">{children}</li>,
   table: ({ children }: { children?: React.ReactNode }) => (
-    <div className="my-3 overflow-x-auto rounded-lg border border-border">
-      {/* my-0 cancels Tailwind Typography's table margin, which would show as blank bands inside the border */}
-      <table className="my-0 min-w-full border-collapse text-sm">{children}</table>
+    <div className="my-3.5 overflow-x-auto rounded-lg border border-border">
+      {/* my-0 cancels Tailwind Typography's table margin; max-w-none frees wide tables from .chat-message *'s max-width: 100% cap */}
+      <table className="my-0 min-w-full max-w-none border-collapse text-sm">{children}</table>
     </div>
   ),
   thead: ({ children }: { children?: React.ReactNode }) => <thead className="bg-muted/60">{children}</thead>,
@@ -274,10 +317,10 @@ const markdownComponents = {
     <tr className="[&:last-child>td]:border-b-0">{children}</tr>
   ),
   th: ({ children }: { children?: React.ReactNode }) => (
-    <th className="border-b border-border px-3 py-2 text-left font-semibold text-foreground">{children}</th>
+    <th className="border-b border-border px-3 py-2 text-left align-top font-semibold text-foreground">{children}</th>
   ),
   td: ({ children }: { children?: React.ReactNode }) => (
-    <td className="border-b border-border/60 px-3 py-2 align-top">{children}</td>
+    <td className="border-b border-border/60 px-3 py-2 align-top leading-relaxed">{children}</td>
   ),
 };
 
@@ -303,7 +346,9 @@ function MarkdownBodyRenderer({ children, breaks = false }: Omit<MarkdownProps, 
       // 4~6%, and two of those in a paragraph struck out the text between.
       // cjk-friendly: **강조**이라 — a closing ** after punctuation and before
       // a Korean letter is left as literal asterisks by plain CommonMark.
-      const plugins: unknown[] = [remarkCjkFriendly, [remarkGfm, { singleTilde: false }]];
+      // remarkHtmlBr: models (especially Gemini) emit `<br>` inside table cells
+      // for multi-line lists; turn only `<br>` into real line breaks safely.
+      const plugins: unknown[] = [remarkCjkFriendly, [remarkGfm, { singleTilde: false }], remarkHtmlBr];
       if (hasMath) {
         plugins.push([remarkMath, { singleDollarTextMath: false }]);
       }

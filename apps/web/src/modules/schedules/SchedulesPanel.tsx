@@ -19,6 +19,7 @@ import {
 } from '@/modules/schedules/scheduleFormat';
 import { announceSchedulesChanged, refreshAllSchedules } from '@/modules/schedules/schedulesStore';
 import ScheduleForm from '@/modules/schedules/ScheduleForm';
+import { choiceLabel, scheduleModelOf, useProviderCatalogs, type ModelCatalogs } from '@/modules/schedules/scheduleModels';
 import { useSchedules } from '@/modules/schedules/useSchedules';
 
 type SchedulesPanelProps = {
@@ -53,8 +54,10 @@ export function ScheduleCreatorMark({ message, className }: { message: Pick<Sche
   );
 }
 
-function ScheduleRow({ message, now, onOpen, onEdit }: { message: ScheduledMessage; now: Date; onOpen: (message: ScheduledMessage) => void; onEdit: (message: ScheduledMessage) => void }) {
+function ScheduleRow({ message, now, onOpen, onEdit, catalogs }: { message: ScheduledMessage; now: Date; onOpen: (message: ScheduledMessage) => void; onEdit: (message: ScheduledMessage) => void; catalogs: ModelCatalogs }) {
   const { t, i18n } = useTranslation('chat');
+  // naru (2026-12-10, §5.4.1): the model it runs on, when one is set for it (else the conversation's).
+  const model = scheduleModelOf(message.options, message.provider);
   const [busy, setBusy] = useState(false);
   const isMissed = message.status === 'missed';
   const when = formatScheduleWhen(isMissed ? (message.missedAt ?? message.scheduledFor) : message.scheduledFor, now, i18n.language, t);
@@ -116,6 +119,7 @@ function ScheduleRow({ message, now, onOpen, onEdit }: { message: ScheduledMessa
         <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <span className="shrink-0 tabular-nums" data-naru="schedule-when">{when}</span>
           {rule && <span className="truncate" data-naru="schedule-rule">· {rule}</span>}
+          {model && <span className="truncate" data-naru="schedule-model">· {choiceLabel(model, catalogs)}</span>}
           {message.maxRuns ? <span className="shrink-0 tabular-nums">· {t('schedule.runsLeft', { done: message.runCount ?? 0, max: message.maxRuns, defaultValue: '{{done}}/{{max}} runs' })}</span> : null}
           {paused && <span className="shrink-0 font-medium text-amber-700 dark:text-amber-400" data-naru="schedule-paused">· {t('schedule.paused', { defaultValue: 'Paused' })}</span>}
         </div>
@@ -182,6 +186,7 @@ export default function SchedulesPanel({ open, onOpenChange }: SchedulesPanelPro
   }, [open]);
 
   const { pending, missed } = useMemo(() => groupSchedules(rows, now), [rows, now]);
+  const catalogs = useProviderCatalogs(open);
 
   const openSession = (message: ScheduledMessage) => {
     onOpenChange(false);
@@ -229,7 +234,7 @@ export default function SchedulesPanel({ open, onOpenChange }: SchedulesPanelPro
                   : t('schedule.loading', { defaultValue: 'Loading…' })}
               </p>
             ) : (
-              <ul>{pending.map((message) => <ScheduleRow key={`${message.computerId ?? 'local'}:${message.id}`} message={message} now={now} onOpen={openSession} onEdit={setForm} />)}</ul>
+              <ul>{pending.map((message) => <ScheduleRow key={`${message.computerId ?? 'local'}:${message.id}`} message={message} now={now} onOpen={openSession} onEdit={setForm} catalogs={catalogs} />)}</ul>
             )}
           </section>
           {missed.length > 0 && (
@@ -237,7 +242,7 @@ export default function SchedulesPanel({ open, onOpenChange }: SchedulesPanelPro
               <h3 className="px-2 pb-1 pt-1 text-[11px] font-semibold text-muted-foreground">
                 {t('schedule.groupMissed', { count: missed.length, defaultValue: 'Not sent (last 7 days) · {{count}}' })}
               </h3>
-              <ul>{missed.map((message) => <ScheduleRow key={`${message.computerId ?? 'local'}:${message.id}`} message={message} now={now} onOpen={openSession} onEdit={setForm} />)}</ul>
+              <ul>{missed.map((message) => <ScheduleRow key={`${message.computerId ?? 'local'}:${message.id}`} message={message} now={now} onOpen={openSession} onEdit={setForm} catalogs={catalogs} />)}</ul>
             </section>
           )}
         </div>}

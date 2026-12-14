@@ -984,3 +984,144 @@ export async function checkPicture(buf: Buffer, slot: PictureSlot): Promise<Pict
   }
   return check;
 }
+
+// ---------------------------------------------------------------------------
+// Pictures the board's AI draws itself, and photo treatments
+// (docs/specs/theme-pictures.md §4-B, §4-C, 2026-12-10)
+// ---------------------------------------------------------------------------
+
+/** The size an AI-drawn SVG is rendered at, by what it is for. */
+const SVG_TARGET: Record<'landscape-photo' | 'landscape-mask' | 'chat-photo' | 'character' | 'boat' | 'mark', [number, number]> = {
+  'landscape-photo': [2400, 1350],
+  'landscape-mask': [2400, 1350],
+  'chat-photo': [1920, 1080],
+  character: [1024, 1024],
+  boat: [1024, 1024],
+  mark: [1024, 1024],
+};
+export const SVG_MAX_BYTES = 200 * 1024;
+
+/**
+ * Whether an SVG the AI wrote is safe to render: nothing outside the document is reached
+ * (no <image>, no href/src/url() other than "#…", no @import, no entities or doctype),
+ * nothing runs (<script>, on…= handlers, <foreignObject>). Returns the reason it is not.
+ */
+export function svgProblem(svg: string): string | null {
+  if (typeof svg !== 'string' || !svg.trim()) return 'empty SVG';
+  if (Buffer.byteLength(svg, 'utf8') > SVG_MAX_BYTES) return `the SVG is larger than ${SVG_MAX_BYTES / 1024} KB`;
+  const text = svg.replace(/<!--[\s\S]*?-->/g, '');
+  if (/<!DOCTYPE|<!ENTITY/i.test(text)) return 'no DOCTYPE or ENTITY';
+  if (!/^\s*(<\?xml[^>]*\?>\s*)?<svg[\s>]/i.test(text)) return 'it must start with <svg>';
+  if (/<\?xml-stylesheet/i.test(text)) return 'no stylesheets from outside';
+  if (/<\s*(script|foreignObject|image|iframe|object|embed|audio|video|feImage)\b/i.test(text)) return 'no <script>, <foreignObject>, <image>, <feImage> or embedded content; draw with shapes and paths';
+  if (/\son[a-z]+\s*=/i.test(text)) return 'no event attributes';
+  if (/@import/i.test(text)) return 'no @import';
+  for (const match of text.matchAll(/\b(?:xlink:href|href|src)\s*=\s*(["'])(.*?)\1/gi)) {
+    if (!match[2].trim().startsWith('#')) return 'links may only point inside the SVG (href="#id")';
+  }
+  for (const match of text.matchAll(/url\(\s*(["']?)(.*?)\1\s*\)/gi)) {
+    if (!match[2].trim().startsWith('#')) return 'url() may only point inside the SVG (url(#id))';
+  }
+  if (!/viewBox\s*=\s*["'][^"']+["']/i.test(text)) return 'give the <svg> a viewBox';
+  return null;
+}
+
+/**
+ * An AI-drawn SVG as a PNG of the size its slot needs. The root's width and height are
+ * replaced by the target size, so the renderer never starts from a huge canvas.
+ */
+export async function renderModelSvg(svg: string, as: keyof typeof SVG_TARGET): Promise<Buffer> {
+  const problem = svgProblem(svg);
+  if (problem) fail(`SVG refused: ${problem}`);
+  const [width, height] = SVG_TARGET[as] ?? fail(`unknown picture use "${as}"`);
+  // A wide picture fills its frame (never black bands); a figure keeps its shape on clear ground.
+  const wide = as === 'landscape-photo' || as === 'landscape-mask' || as === 'chat-photo';
+  const sized = svg.replace(/<svg\b([^>]*)>/i, (_tag, attrs: string) => {
+    let rest = attrs.replace(/\s(width|height)\s*=\s*(["']).*?\2/gi, '');
+    if (wide) rest = rest.replace(/\spreserveAspectRatio\s*=\s*(["']).*?\1/gi, '') + ' preserveAspectRatio="xMidYMid slice"';
+    return `<svg${rest} width="${width}" height="${height}">`;
+  });
+  try {
+    return await sharp(Buffer.from(sized, 'utf8'), { limitInputPixels: MAX_INPUT_PIXELS })
+      .timeout({ seconds: 20 })
+      .resize(width, height, { fit: wide ? 'cover' : 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .ensureAlpha().png().toBuffer();
+  } catch {
+    return fail('the SVG could not be drawn; check that it is well-formed');
+  }
+}
+
+export const PHOTO_TREATMENTS = ['duotone', 'poster', 'paper', 'ink', 'soft'] as const;
+export type PhotoTreatment = (typeof PHOTO_TREATMENTS)[number];
+export type TreatColours = { ink: string; ground: string; primary: string; accent: string };
+
+const rgbOf = (hex: string): [number, number, number] => {
+  const value = /^#?([0-9a-f]{6})$/i.exec(hex.trim())?.[1] ?? '808080';
+  return [parseInt(value.slice(0, 2), 16), parseInt(value.slice(2, 4), 16), parseInt(value.slice(4, 6), 16)];
+};
+
+/** Lightness 0–1 of each pixel mapped between two colours (dark → `dark`, light → `light`). */
+async function mapTwoColours(src: Buffer, dark: string, light: string, curve: (l: number) => number): Promise<Buffer> {
+  const { data, info } = await open(src).rotate().resize(2400, 2400, { fit: 'inside', withoutEnlargement: true }).greyscale().normalise().raw().toBuffer({ resolveWithObject: true });
+  const a = rgbOf(dark), b = rgbOf(light);
+  const out = Buffer.alloc(info.width * info.height * 3);
+  for (let i = 0, j = 0; i < data.length; i += info.channels, j += 3) {
+    const l = curve(data[i] / 255);
+    out[j] = Math.round(a[0] + (b[0] - a[0]) * l);
+    out[j + 1] = Math.round(a[1] + (b[1] - a[1]) * l);
+    out[j + 2] = Math.round(a[2] + (b[2] - a[2]) * l);
+  }
+  return sharp(out, { raw: { width: info.width, height: info.height, channels: 3 } }).png().toBuffer();
+}
+
+/** Fine grain for a paper feel: random light and dark specks, mostly transparent. */
+async function grain(width: number, height: number, strength = 22): Promise<Buffer> {
+  const data = Buffer.alloc(width * height * 4);
+  let seed = 12345;
+  for (let i = 0; i < data.length; i += 4) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    const v = seed % 256;
+    data[i] = data[i + 1] = data[i + 2] = v > 127 ? 255 : 0;
+    data[i + 3] = Math.round((Math.abs(v - 127) / 128) * strength);
+  }
+  return sharp(data, { raw: { width, height, channels: 4 } }).png().toBuffer();
+}
+
+/**
+ * A photo made to read as a picture in the theme's colours, for when no picture service can
+ * redraw it: duotone (ink to ground), poster (few flat colours), paper (soft colours on grain),
+ * ink (ink lines and masses on the ground), soft (blurred, for the chat backdrop).
+ */
+export async function treatPhoto(src: Buffer, treat: PhotoTreatment, colours: TreatColours): Promise<Buffer> {
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  switch (treat) {
+    case 'duotone':
+      return mapTwoColours(src, colours.ink, colours.ground, (l) => clamp(l * 1.05));
+    case 'ink':
+      return mapTwoColours(src, colours.ink, colours.ground, (l) => clamp((l - 0.28) / 0.42));
+    case 'poster': {
+      const base = await open(src).rotate().resize(2400, 2400, { fit: 'inside', withoutEnlargement: true }).median(5).modulate({ saturation: 1.15 }).removeAlpha().png({ palette: true, colors: 7, dither: 0 }).toBuffer();
+      return sharp(base).removeAlpha().png().toBuffer();
+    }
+    case 'paper': {
+      // Painted on paper: detail melted into soft patches (small median at a third of the size, then
+      // back up), paler colours, a wash of the ground colour and a visible grain.
+      const sized = await open(src).rotate().resize(2400, 2400, { fit: 'inside', withoutEnlargement: true }).removeAlpha().png().toBuffer();
+      const { width = 1, height = 1 } = await sharp(sized).metadata();
+      const small = await sharp(sized).resize(Math.max(1, Math.round(width / 3)), Math.max(1, Math.round(height / 3))).median(5).png().toBuffer();
+      const painted = await sharp(small).resize(width, height, { kernel: 'cubic' }).blur(1.2).modulate({ saturation: 0.62, brightness: 1.1 }).png().toBuffer();
+      const [r, g, b] = rgbOf(colours.ground);
+      const wash = await sharp({ create: { width, height, channels: 4, background: { r, g, b, alpha: 0.3 } } }).png().toBuffer();
+      return sharp(painted).composite([{ input: wash }, { input: await grain(width, height, 40), blend: 'overlay' }]).removeAlpha().png().toBuffer();
+    }
+    case 'soft': {
+      const flat = await open(src).rotate().resize(1920, 1920, { fit: 'inside', withoutEnlargement: true }).removeAlpha().blur(18).modulate({ saturation: 0.8 }).png().toBuffer();
+      const { width = 1, height = 1 } = await sharp(flat).metadata();
+      const [r, g, b] = rgbOf(colours.ground);
+      const wash = await sharp({ create: { width, height, channels: 4, background: { r, g, b, alpha: 0.3 } } }).png().toBuffer();
+      return sharp(flat).composite([{ input: wash }]).removeAlpha().png().toBuffer();
+    }
+    default:
+      return fail(`unknown treatment "${String(treat)}"`);
+  }
+}

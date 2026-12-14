@@ -1,4 +1,4 @@
-"""Voice wrapper STT: resident naru-whisperd, ffmpeg skip, CLI fallback, prompt-echo filter.
+"""Voice wrapper STT: resident Cohere Transcribe 2 and naru-whisperd, ffmpeg skip, fallbacks, prompt-echo filter.
 
   python3 -m unittest discover -s scripts/voice/tests -v     (stdlib only; no model needed)
 """
@@ -39,7 +39,9 @@ class Env(unittest.TestCase):
         model = os.path.join(self.tmp.name, "model.bin")
         open(model, "wb").close()
         self.daemon_bin = self.shim("naru-whisperd", "daemon")
+        self.cohere_bin = self.shim("cohere-python", "cohere")
         self.env = {
+            "NARU_STT_ENGINE": "whisper", "NARU_STT_COHERE_PYTHON": self.cohere_bin,
             "NARU_WHISPERD": self.daemon_bin, "NARU_WHISPER_CLI": self.shim("whisper-cli", "cli"),
             "NARU_STT_MODEL_PATH": model, "NARU_FFMPEG": os.path.join(self.tmp.name, "no-ffmpeg"),
             "NARU_STT_START_TIMEOUT_S": "10",
@@ -68,8 +70,9 @@ class Env(unittest.TestCase):
         return [row for row in rows if mode is None or row["mode"] == mode]
 
     def tearDown(self):
-        if getattr(self.voice, "_resident", None) is not None:
-            self.voice._resident.stop()
+        for child in ("_resident", "_cohere"):
+            if getattr(self.voice, child, None) is not None:
+                getattr(self.voice, child).stop()
         for key, value in self.saved.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -116,7 +119,7 @@ class Resident(Env):
         self.voice.transcribe(wav(), "say.wav", None, None)
         self.voice.transcribe(wav(), "say.wav", "en", "나루, 메인브릿지")
         first, second = self.calls("request")
-        self.assertEqual((first["language"], first["prompt"]), ("ko", self.voice.STT_PROMPT))
+        self.assertEqual((first["language"], first["prompt"]), ("ko", self.voice.STT_PROMPT_KO))
         self.assertEqual((second["language"], second["prompt"]), ("en", "나루, 메인브릿지"))
 
     def test_whisper_wav_skips_ffmpeg(self):
@@ -154,6 +157,73 @@ class Resident(Env):
         proc.stdin.close()  # what the OS does when the wrapper is killed
         proc.wait(timeout=5)
         self.assertEqual(len(self.calls("daemon-exit")), 1)
+
+
+class Cohere(Env):
+    def setUp(self):
+        super().setUp()
+        os.environ["NARU_STT_ENGINE"] = "cohere"
+        self.voice = self.load()
+
+    def test_cohere_answers_and_whisper_is_not_started(self):
+        timings = {}
+        for _ in range(2):
+            self.assertEqual(self.voice.transcribe(wav(), "say.wav", None, None, timings), "코히어 글.")
+        self.assertEqual(timings["engine"], "cohere")
+        self.assertEqual(len(self.calls("cohere-start")), 1)
+        self.assertEqual(self.calls("cohere-start")[0]["argv"], [self.voice.COHERED, self.voice.COHERE_MODEL])
+        self.assertEqual(self.calls("daemon-start"), [])
+        self.assertEqual(self.calls("cli"), [])
+
+    def test_language_goes_but_no_prompt(self):
+        self.voice.transcribe(wav(), "say.wav", "en", "나루, 메인브릿지")
+        request = self.calls("cohere-request")[0]
+        self.assertEqual((request["language"], request["prompt"]), ("en", ""))
+
+    def test_text_is_not_run_through_the_echo_filter(self):
+        os.environ["NARU_STT_COHERE_PYTHON"] = self.shim("cohere-python2", "cohere")
+        self.voice = self.load()
+        self.assertEqual(self.voice.transcribe(wav(), "say.wav", None, "코히어 글"), "코히어 글.")
+
+    def test_model_that_does_not_load_falls_back_to_resident_whisper(self):
+        os.environ["NARU_STT_COHERE_PYTHON"] = self.shim("cohere-broken", "cohere-broken")
+        self.voice = self.load()
+        timings = {}
+        self.assertEqual(self.voice.transcribe(wav(), "say.wav", None, None, timings), "첫 줄이고 둘째 줄.")
+        self.assertEqual(timings["engine"], "resident")
+        self.assertEqual(self.calls("request")[0]["prompt"], self.voice.STT_PROMPT_KO)  # whisper keeps its prompt
+
+    def test_failed_start_is_not_retried_on_every_request(self):
+        os.environ["NARU_STT_COHERE_PYTHON"] = self.shim("cohere-broken", "cohere-broken")
+        self.voice = self.load()
+        for _ in range(3):
+            self.voice.transcribe(wav(), "say.wav", None, None)
+        self.assertEqual(len(self.calls("cohere-start")), 1)
+        self.assertEqual(len(self.calls("request")), 3)
+
+    def test_missing_venv_falls_back_without_starting_anything(self):
+        os.remove(self.cohere_bin)
+        timings = {}
+        self.voice.transcribe(wav(), "say.wav", None, None, timings)
+        self.assertEqual(timings["engine"], "resident")
+        self.assertEqual(self.calls("cohere-start"), [])
+
+    def test_whisper_engine_by_env_skips_cohere(self):
+        os.environ["NARU_STT_ENGINE"] = "whisper"
+        self.voice = self.load()
+        self.assertIsNone(self.voice._cohere)
+        self.voice.transcribe(wav(), "say.wav", None, None)
+        self.assertEqual(self.calls("cohere-start"), [])
+
+
+class CoheredLanguage(unittest.TestCase):
+    def test_known_languages_pass_and_others_let_the_model_pick(self):
+        import naru_cohered
+        self.assertEqual(naru_cohered.language_code("ko"), "ko")
+        self.assertEqual(naru_cohered.language_code("ko-KR"), "ko")
+        self.assertEqual(naru_cohered.language_code("en_US"), "en")
+        self.assertIsNone(naru_cohered.language_code("th"))
+        self.assertIsNone(naru_cohered.language_code(""))
 
 
 class Fallback(Env):
@@ -197,7 +267,7 @@ class PromptEcho(unittest.TestCase):
     def setUp(self):
         import naru_voice_server
         self.drop = naru_voice_server.drop_prompt_echo
-        self.prompt = naru_voice_server.STT_PROMPT
+        self.prompt = naru_voice_server.STT_PROMPT_KO
         self.hints = "나루, 메인브릿지, 나루 안드로이드, 클로드"
 
     def test_echo_of_default_prompt_is_dropped(self):

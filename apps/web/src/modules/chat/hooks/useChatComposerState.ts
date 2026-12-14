@@ -1007,130 +1007,134 @@ export function useChatComposerState({
       // A turn is already in flight: fold the message into it (steer), stop it
       // and start a new one (interrupt falls through to the direct-send path
       // below instead), or stash it for after (queue — the pre-existing
-      // behaviour). Idle sends always fall through unconditionally.
-      if (isLoading && mode !== 'interrupt') {
+      // behaviour). An explicit `steer` on an existing session always sends
+      // `chat.steer` even if local `isLoading` briefly disagrees with the
+      // server: the server folds it when busy and falls back to an ordinary run
+      // when idle, avoiding a spurious `chat.send` RUN_IN_PROGRESS error.
+      if ((isLoading || mode === 'steer') && mode !== 'interrupt') {
         if (mode === 'steer') {
           const steerSessionId = sessionKey;
-          if (!steerSessionId) {
+          if (steerSessionId) {
+            const steerOptions = queuedSubmission?.options ?? buildSendOptions(currentInput);
+            let steerUploadedAttachments = previouslyUploadedAttachments;
+            const needsSteerUpload = steerUploadedAttachments.length === 0 && currentAttachments.length > 0;
+
+            // Clear the composer now, before the upload below, not after it —
+            // otherwise a second steer submitted while the first one's
+            // attachments are still uploading fires against the same text and
+            // files a second time. Restored below only if the upload fails.
+            //
+            // Only when this steer came FROM the live composer: a steer
+            // replayed from a queued draft (`queuedSubmission` set, via
+            // `sendQueuedDraft('steer')`) never put its content in the
+            // composer in the first place, so clearing here would wipe
+            // whatever the user is currently typing instead.
+            if (!queuedSubmission) {
+              setInput('');
+              inputValueRef.current = '';
+              setAttachedFiles([]);
+              setFileErrors(new Map());
+              setIsTextareaExpanded(false);
+              if (textareaRef.current) {
+                textareaRef.current.style.height = 'auto';
+              }
+              if (draftScopeRef.current) {
+                writeDraftText(draftScopeRef.current, '');
+              }
+            }
+
+            if (needsSteerUpload) {
+              try {
+                steerUploadedAttachments = await uploadWithProgress(currentAttachments, selectedProject?.computerId);
+              } catch (error) {
+                const message = error instanceof Error ? error.message : 'Unknown error';
+                console.error('Steer file upload failed:', error);
+                // Put the composer back the way the user left it instead of
+                // silently dropping their text and attachments.
+                if (queuedSubmission) {
+                  restoreQueuedSubmission(queuedSubmission);
+                } else {
+                  setInput(typedInput);
+                  inputValueRef.current = typedInput;
+                  setAttachedFiles(typedAttachments);
+                }
+                addMessage({
+                  type: 'error',
+                  content: `Failed to upload files: ${message}`,
+                  timestamp: new Date(),
+                });
+                return;
+              }
+            }
+
+            // Remembered until the server acks (`chat_steered`, dropped) or
+            // rejects (`STEER_UNSUPPORTED`/`RUN_IN_PROGRESS`, silently
+            // re-queued) — see handleSteerAcked/handleSteerRejected below.
+            // Appended, not overwritten: a second steer can be sent for this
+            // session before the first one's ack/rejection comes back.
+            const pendingSteer: PendingSteer = {
+              sessionId: steerSessionId,
+              content: currentInput,
+              attachments: currentAttachments,
+              uploadedAttachments: steerUploadedAttachments,
+              options: steerOptions,
+            };
+            const existingPendingSteers = pendingSteerRef.current.get(steerSessionId) ?? [];
+            pendingSteerRef.current.set(steerSessionId, [...existingPendingSteers, pendingSteer]);
+
+            sendMessage({
+              type: 'chat.steer',
+              sessionId: steerSessionId,
+              content: currentInput,
+              options: {
+                ...steerOptions,
+                attachments: steerUploadedAttachments,
+              },
+            });
+            if (extras) extras.delivered = true;
+
+            recordSentMessage(currentInput, steerSessionId);
+            resetCommandMenuState();
+            return;
+          }
+          if (isLoading) {
+            return;
+          }
+        } else if (isLoading) {
+          // A run can restart in the tiny gap between scheduling and flushing a
+          // queued submission. Put the same durable draft back without uploading
+          // its files again.
+          if (queuedSubmission) {
+            queuedDraftSessionRef.current = sessionKey;
+            setQueuedDraft(queuedSubmission);
             return;
           }
 
-          const steerOptions = queuedSubmission?.options ?? buildSendOptions(currentInput);
-          let steerUploadedAttachments = previouslyUploadedAttachments;
-          const needsSteerUpload = steerUploadedAttachments.length === 0 && currentAttachments.length > 0;
-
-          // Clear the composer now, before the upload below, not after it —
-          // otherwise a second steer submitted while the first one's
-          // attachments are still uploading fires against the same text and
-          // files a second time. Restored below only if the upload fails.
-          //
-          // Only when this steer came FROM the live composer: a steer
-          // replayed from a queued draft (`queuedSubmission` set, via
-          // `sendQueuedDraft('steer')`) never put its content in the
-          // composer in the first place, so clearing here would wipe
-          // whatever the user is currently typing instead.
-          if (!queuedSubmission) {
-            setInput('');
-            inputValueRef.current = '';
-            setAttachedFiles([]);
-            setFileErrors(new Map());
-            setIsTextareaExpanded(false);
-            if (textareaRef.current) {
-              textareaRef.current.style.height = 'auto';
-            }
-            if (draftScopeRef.current) {
-              writeDraftText(draftScopeRef.current, '');
-            }
+          const queuedOptions = buildSendOptions(currentInput);
+          const queuedSessionKey = sessionKey;
+          let uploadedAttachments: unknown[] = [];
+          try {
+            uploadedAttachments = await uploadWithProgress(currentAttachments, selectedProject?.computerId);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'Unknown error';
+            console.error('Queued file upload failed:', error);
+            addMessage({
+              type: 'error',
+              content: `Failed to upload files: ${message}`,
+              timestamp: new Date(),
+            });
+            return;
           }
 
-          if (needsSteerUpload) {
-            try {
-              steerUploadedAttachments = await uploadWithProgress(currentAttachments, selectedProject?.computerId);
-            } catch (error) {
-              const message = error instanceof Error ? error.message : 'Unknown error';
-              console.error('Steer file upload failed:', error);
-              // Put the composer back the way the user left it instead of
-              // silently dropping their text and attachments.
-              if (queuedSubmission) {
-                restoreQueuedSubmission(queuedSubmission);
-              } else {
-                setInput(typedInput);
-                inputValueRef.current = typedInput;
-                setAttachedFiles(typedAttachments);
-              }
-              addMessage({
-                type: 'error',
-                content: `Failed to upload files: ${message}`,
-                timestamp: new Date(),
-              });
-              return;
-            }
-          }
-
-          // Remembered until the server acks (`chat_steered`, dropped) or
-          // rejects (`STEER_UNSUPPORTED`/`RUN_IN_PROGRESS`, silently
-          // re-queued) — see handleSteerAcked/handleSteerRejected below.
-          // Appended, not overwritten: a second steer can be sent for this
-          // session before the first one's ack/rejection comes back.
-          const pendingSteer: PendingSteer = {
-            sessionId: steerSessionId,
+          await queueMessage({
             content: currentInput,
             attachments: currentAttachments,
-            uploadedAttachments: steerUploadedAttachments,
-            options: steerOptions,
-          };
-          const existingPendingSteers = pendingSteerRef.current.get(steerSessionId) ?? [];
-          pendingSteerRef.current.set(steerSessionId, [...existingPendingSteers, pendingSteer]);
-
-          sendMessage({
-            type: 'chat.steer',
-            sessionId: steerSessionId,
-            content: currentInput,
-            options: {
-              ...steerOptions,
-              attachments: steerUploadedAttachments,
-            },
-          });
+            uploadedAttachments,
+            options: queuedOptions,
+          }, queuedSessionKey);
           if (extras) extras.delivered = true;
-
-          recordSentMessage(currentInput, steerSessionId);
-          resetCommandMenuState();
           return;
         }
-
-        // A run can restart in the tiny gap between scheduling and flushing a
-        // queued submission. Put the same durable draft back without uploading
-        // its files again.
-        if (queuedSubmission) {
-          queuedDraftSessionRef.current = sessionKey;
-          setQueuedDraft(queuedSubmission);
-          return;
-        }
-
-        const queuedOptions = buildSendOptions(currentInput);
-        const queuedSessionKey = sessionKey;
-        let uploadedAttachments: unknown[] = [];
-        try {
-          uploadedAttachments = await uploadWithProgress(currentAttachments, selectedProject?.computerId);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Unknown error';
-          console.error('Queued file upload failed:', error);
-          addMessage({
-            type: 'error',
-            content: `Failed to upload files: ${message}`,
-            timestamp: new Date(),
-          });
-          return;
-        }
-
-        await queueMessage({
-          content: currentInput,
-          attachments: currentAttachments,
-          uploadedAttachments,
-          options: queuedOptions,
-        }, queuedSessionKey);
-        if (extras) extras.delivered = true;
-        return;
       }
 
       // Intercept slash commands only when "/" is the first input character.

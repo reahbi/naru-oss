@@ -13,7 +13,7 @@ export const SHIPPED_PACKS: Record<string, unknown>[] = [
     seed: { ground: '#F5F7FC', ink: '#3A3242', primary: '#6B7FE8', accent: '#EB7D9B', first: 'light', corners: 'round', surface: 'glass' },
     scenes: { firstScreen: 'landscape', providerLogo: 'colour', tabs: 'pill', wordmark: 'brush' },
     fonts: { heading: 'jua', brush: 'dongle', body: 'gowun-dodum' },
-    character: { file: 'art/character.png', mode: 'colour', small: 'art/character-small.png' },
+    character: { file: 'art/character.webp', mode: 'colour', small: 'art/character-small.webp' },
     art: {
       landscape: { file: 'art/landscape.webp', mode: 'photo', anchor: 'bottom-right' },
       chat: { file: 'art/chat.webp' },
@@ -57,7 +57,7 @@ export const SHIPPED_PACKS: Record<string, unknown>[] = [
     credits: [
       { file: 'art/landscape.webp', source: 'server', by: null, license: null, url: null, service: null, prompt: null, date: '2026-12-02' },
       { file: 'art/chat.webp', source: 'server', by: null, license: null, url: null, service: null, prompt: null, date: '2026-12-02' },
-      { file: 'art/character.png', source: 'server', by: null, license: null, url: null, service: null, prompt: null, date: '2026-12-02' },
+      { file: 'art/character.webp', source: 'server', by: null, license: null, url: null, service: null, prompt: null, date: '2026-12-02' },
       { file: 'art/boat.png', source: 'server', by: null, license: null, url: null, service: null, prompt: null, date: '2026-12-03' },
     ],
   },

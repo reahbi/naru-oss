@@ -16,7 +16,7 @@ import type {
 } from '@/shared/types.js';
 import { WORKSPACES_ROOT, resolveReadOnlyRootPath, validateWorkspacePath } from '@/shared/utils.js';
 
-const MAXIMUM_UPLOAD_SIZE_MEGABYTES = 200;
+const MAXIMUM_UPLOAD_SIZE_MEGABYTES = 10 * 1024;
 const MAXIMUM_UPLOAD_SIZE_BYTES = MAXIMUM_UPLOAD_SIZE_MEGABYTES * 1024 * 1024;
 const MAXIMUM_UPLOAD_FILE_COUNT = 20;
 

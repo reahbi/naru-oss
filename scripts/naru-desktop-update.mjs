@@ -222,7 +222,8 @@ async function replaceWholeApp({ app, stageDir, workDir, log, relaunch }) {
   const builder = path.join(web, 'node_modules', '.bin', isWindows ? 'electron-builder.cmd' : 'electron-builder');
   const target = isWindows ? ['--win', 'nsis'] : ['--mac', 'dir'];
   log(`desktop: building the whole app (${target.join(' ')}), a few minutes`);
-  const result = spawnSync(isWindows ? `"${builder}"` : builder, ['--projectDir', stageDir, ...target, `-c.directories.output=${outDir}`], {
+  const quoteWin = (value) => (isWindows ? `"${value}"` : value);
+  const result = spawnSync(quoteWin(builder), ['--projectDir', quoteWin(stageDir), ...target, quoteWin(`-c.directories.output=${outDir}`)], {
     cwd: web, encoding: 'utf8', shell: isWindows, windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' },
   });
   if (result.status !== 0) throw new Error(`electron-builder exited ${result.status}: ${`${result.stdout}\n${result.stderr}`.trim().split(/\r?\n/).slice(-4).join(' | ')}`);

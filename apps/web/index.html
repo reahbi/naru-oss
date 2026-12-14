@@ -18,8 +18,36 @@
     <title>naru</title>
 
     <!-- Font: Pretendard (Korean + Latin in one family), served by naru itself so
-         the app looks the same on every computer and works with no internet. -->
-    <link rel="preload" href="/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin />
+         the app looks the same on every computer and works with no internet.
+         Skipped on preload when the user's saved theme/font already overrides body font
+         so custom-font themes do not compete with a 2 MB unused font download. -->
+    <script>
+      (function () {
+        var skip = false;
+        try {
+          var rawPrefs = localStorage.getItem('user-preferences');
+          var prefs = rawPrefs ? JSON.parse(rawPrefs) : null;
+          if (prefs && prefs.fontChoice && typeof prefs.fontChoice.body === 'string' && prefs.fontChoice.body) {
+            skip = true;
+          } else if (prefs && typeof prefs.uiStyle === 'string' && prefs.uiStyle !== 'sumuk' && prefs.uiStyle !== 'warm' && prefs.uiStyle !== 'classic') {
+            var rawPack = localStorage.getItem('naru-theme-pack-cache');
+            var pack = rawPack ? JSON.parse(rawPack) : null;
+            if (pack && pack.id === prefs.uiStyle && pack.fonts && typeof pack.fonts.body === 'string' && pack.fonts.body) {
+              skip = true;
+            }
+          }
+        } catch (_) {}
+        if (!skip) {
+          var link = document.createElement('link');
+          link.rel = 'preload';
+          link.href = '/fonts/PretendardVariable.woff2';
+          link.as = 'font';
+          link.type = 'font/woff2';
+          link.crossOrigin = 'anonymous';
+          document.head.appendChild(link);
+        }
+      })();
+    </script>
 
     <!-- PWA Manifest -->
     <link rel="manifest" href="/manifest.json" crossorigin="use-credentials"  />

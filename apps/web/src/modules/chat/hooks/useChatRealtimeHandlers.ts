@@ -395,12 +395,16 @@ export function useChatRealtimeHandlers({
           // sends no `requestType` (older build) is treated as ordinary.
           // `onSteerRejected` also reports whether it actually consumed a
           // pending steer for this session; both checks must agree.
+          // A rejected `chat.steer` (provider can't steer, process winding down,
+          // or a `chat.steer`/turn-end race) is never a failed run — even when
+          // an interleaved `complete` already cleared `pendingSteerRef`, it
+          // must not surface a red RUN_IN_PROGRESS row or idle an active turn.
           if (
             sid &&
             msg.requestType === 'chat.steer' &&
-            (msg.code === 'STEER_UNSUPPORTED' || msg.code === 'RUN_IN_PROGRESS') &&
-            onSteerRejected?.(sid, msg.code as string) === true
+            (msg.code === 'STEER_UNSUPPORTED' || msg.code === 'RUN_IN_PROGRESS')
           ) {
+            onSteerRejected?.(sid, msg.code as string);
             return;
           }
           if (sid) {

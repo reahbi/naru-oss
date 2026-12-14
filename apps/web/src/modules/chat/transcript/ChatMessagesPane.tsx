@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useContext, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import type { Dispatch, ReactElement, RefObject, SetStateAction } from 'react';
 
@@ -28,6 +28,7 @@ import TurnLine from '@/modules/chat/transcript/TurnLine';
 import LoadAllMessagesOverlay from '@/modules/chat/transcript/LoadAllMessagesOverlay';
 import ChatExportMenu from '@/modules/chat/transcript/ChatExportMenu';
 import { BackgroundTasksStrip } from '@/modules/chat/transcript/BackgroundTasksStrip';
+import { CrossAgentStrip, CrossAgentsContext } from '@/modules/chat/transcript/CrossAgents';
 import ChatFindPanel from '@/modules/chat/transcript/ChatFindPanel';
 import type { RevealOptions } from '@/modules/chat/hooks/useChatSessionState';
 import { useShortcut, useShortcutLabel } from '@/shared/shortcuts';
@@ -184,6 +185,7 @@ function ChatMessagesPane({
   assistantName = 'Claude',
 }: ChatMessagesPaneProps) {
   const { t } = useTranslation('chat');
+  const crossAgents = useContext(CrossAgentsContext);
   const lazyRows = useLazyRowObserver(scrollContainerRef);
   const groupedVisibleMessages = useMemo(
     () => groupConsecutiveTools(visibleMessages.filter((message) => !isNaruHiddenToolMessage(message)), Boolean(showThinking)),
@@ -307,6 +309,8 @@ function ChatMessagesPane({
               onLoadAll={loadAllMessages}
               commandsOnly={agentRailBeside}
             />
+            {/* naru: the agent rail lists the work handed to other AIs; without it, this strip does. */}
+            {crossAgents && !agentRailBeside && <CrossAgentStrip {...crossAgents} />}
           </div>
           <div className="pointer-events-auto flex items-center gap-1">
             <button

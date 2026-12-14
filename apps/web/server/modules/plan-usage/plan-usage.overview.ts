@@ -82,6 +82,7 @@ export async function buildPlanUsageOverview(
     refresh?: boolean;
     targetProvider?: OverviewProviderId | null;
     afterTurn?: boolean;
+    waitForInFlight?: boolean;
   } = {},
 ): Promise<PlanUsageOverviewResponse> {
   const now = deps.now ?? (() => new Date());
@@ -91,14 +92,17 @@ export async function buildPlanUsageOverview(
 
   const shouldRefresh = (provider: OverviewProviderId) =>
     Boolean(options.refresh && (!options.targetProvider || options.targetProvider === provider));
+  const shouldWaitForInFlight = Boolean(options.afterTurn || options.waitForInFlight);
+  const readPoolField = (provider: OverviewProviderId) => {
+    const accountPool = (provider === 'gemini' || provider === 'claude') && deps.getAccountPool
+      ? deps.getAccountPool(provider)
+      : null;
+    return accountPool && accountPool.accounts.length > 0 ? { accountPool } : {};
+  };
 
   const items = await Promise.all(
     PROVIDER_ORDER.map(async (provider): Promise<ProviderPlanOverviewItem> => {
       const service = deps.services[provider];
-      const accountPool = (provider === 'gemini' || provider === 'claude') && deps.getAccountPool
-        ? deps.getAccountPool(provider)
-        : null;
-      const poolField = accountPool && accountPool.accounts.length > 0 ? { accountPool } : {};
       const auth = await getAuthStatus(provider).catch(() => null);
       const installed = auth ? auth.installed : true;
       const authenticated = auth ? auth.authenticated : false;
@@ -128,7 +132,7 @@ export async function buildPlanUsageOverview(
           })),
           shouldRefresh('claude')
             ? service.refreshNow({ waitMs: 12_000 })
-            : service.get({ waitMs: 4_000, waitForInFlight: Boolean(options.afterTurn) }),
+            : service.get({ waitMs: shouldWaitForInFlight ? 12_000 : 4_000, waitForInFlight: shouldWaitForInFlight }),
         ]);
 
         const usage = state.available && hasUsageWindows(state.usage)
@@ -154,7 +158,7 @@ export async function buildPlanUsageOverview(
           available: Boolean(usage),
           usage,
           status: usage ? 'ready' : activePaid ? 'needs_refresh' : 'unavailable',
-          ...poolField,
+          ...readPoolField('claude'),
         };
       }
 
@@ -162,13 +166,15 @@ export async function buildPlanUsageOverview(
         const state: PlanUsageState = shouldRefresh('gemini')
           ? await service.refreshNow({ waitMs: 25_000 })
           : await service.get({
-            waitMs: options.afterTurn ? 15_000 : 4_000,
-            waitForInFlight: Boolean(options.afterTurn),
+            waitMs: shouldWaitForInFlight ? 15_000 : 4_000,
+            waitForInFlight: shouldWaitForInFlight,
           });
 
         const usage = state.available && hasUsageWindows(state.usage) ? state.usage : null;
-        const planTier = usage?.planTier ?? null;
-        const planLabel = usage?.planLabel ?? null;
+        const poolField = readPoolField('gemini');
+        const activePoolAcc = poolField.accountPool?.accounts.find((acc) => acc.active) ?? null;
+        const planTier = usage?.planTier ?? activePoolAcc?.planTier ?? null;
+        const planLabel = usage?.planLabel ?? activePoolAcc?.planLabel ?? null;
         const explicitPaid = usage?.isPaid ?? null;
 
         // Antigravity CLI (`agy`) keeps `probeOnRead: false` so opening the screen
@@ -225,7 +231,7 @@ export async function buildPlanUsageOverview(
       } else if (localMeta.isPaid === false) {
         state = service.getCached() ?? { available: false, usage: null, reason: 'no-plan' };
       } else {
-        state = await service.get({ waitMs: 4_000, waitForInFlight: Boolean(options.afterTurn) });
+        state = await service.get({ waitMs: 4_000, waitForInFlight: shouldWaitForInFlight });
       }
 
       const usage = state.available && hasUsageWindows(state.usage)

@@ -298,12 +298,12 @@ test('the open list names each row\'s session and project so the "예약" panel 
 
 // --- Claude's tools ---------------------------------------------------------
 
-test('schedule_message stores Claude\'s request for this session with the turn\'s settings, and returns the local time', async () => {
+test('schedule_message stores Claude\'s request for this session with the turn\'s permission mode, and returns the local time', async () => {
   await inZone('Asia/Seoul', async () => {
     await withDb(async (userId) => {
       const now = new Date('2026-11-04T06:30:00.000Z');
       const context = { sessionId: SESSION_ID, userId, runOptions: { permissionMode: 'acceptEdits', model: 'haiku', naruAuto: 'rate_limit_resume', naruAutoAttempt: 1, cwd: '/x' } };
-      const result = scheduleFromTool({ content: 'README 첫 줄을 읽어서 알려 줘', in_minutes: 5 }, context, now);
+      const result = await scheduleFromTool({ content: 'README 첫 줄을 읽어서 알려 줘', in_minutes: 5 }, context, now);
       assert.equal(result.scheduled, true);
       assert.equal(result.local, '2026-11-04 15:35');
       assert.equal(result.now, '2026-11-04 15:30');
@@ -313,16 +313,19 @@ test('schedule_message stores Claude\'s request for this session with the turn\'
       const row = scheduledMessagesDb.getById(result.id)!;
       assert.equal(row.session_id, SESSION_ID);
       assert.equal(row.created_by, 'claude');
-      assert.deepEqual(JSON.parse(row.options), { permissionMode: 'acceptEdits', model: 'haiku' }, 'never marked as naru\'s own resume');
+      // naru (2026-12-10): the turn's model is not copied — it runs on the conversation's model then.
+      assert.deepEqual(JSON.parse(row.options), { permissionMode: 'acceptEdits' }, 'never marked as naru\'s own resume');
+      assert.equal(result.conversation, 'this conversation');
+      assert.match(result.runsOn, /conversation's model/);
 
-      const daily = scheduleFromTool({ content: '오늘 할 일 정리', at: '08:00', repeat: 'weekdays' }, context, now);
+      const daily = await scheduleFromTool({ content: '오늘 할 일 정리', at: '08:00', repeat: 'weekdays' }, context, now);
       assert.equal(daily.local, '2026-11-05 08:00');
       assert.equal(daily.repeat, 'weekdays 08:00');
-      const titled = scheduleFromTool({ content: '[운영 예약] 길게 쓴 요청', title: '  일본어   유튜브 업로드 ', in_minutes: 10 }, context, now);
+      const titled = await scheduleFromTool({ content: '[운영 예약] 길게 쓴 요청', title: '  일본어   유튜브 업로드 ', in_minutes: 10 }, context, now);
       assert.equal(titled.title, '일본어 유튜브 업로드');
-      assert.deepEqual(JSON.parse(scheduledMessagesDb.getById(titled.id)!.options), { permissionMode: 'acceptEdits', model: 'haiku', naruTitle: '일본어 유튜브 업로드' });
+      assert.deepEqual(JSON.parse(scheduledMessagesDb.getById(titled.id)!.options), { permissionMode: 'acceptEdits', naruTitle: '일본어 유튜브 업로드' });
       assert.equal(listFromTool(context, now).scheduled.find((entry) => entry.id === titled.id)?.title, '일본어 유튜브 업로드');
-      const every = scheduleFromTool({ content: '빌드 확인', every_minutes: 30 }, context, now);
+      const every = await scheduleFromTool({ content: '빌드 확인', every_minutes: 30 }, context, now);
       assert.equal(every.repeat, 'every 30 min');
       assert.equal(every.local, '2026-11-04 16:00');
     });
@@ -332,9 +335,9 @@ test('schedule_message stores Claude\'s request for this session with the turn\'
 test('list_scheduled and cancel_scheduled only see this session\'s user and Claude schedules', async () => {
   await withDb(async (userId) => {
     const context = { sessionId: SESSION_ID, userId, runOptions: {} };
-    const mine = scheduleFromTool({ content: 'later', in_minutes: 10 }, context);
+    const mine = await scheduleFromTool({ content: 'later', in_minutes: 10 }, context);
     const resume = scheduledMessagesDb.create({ userId, sessionId: SESSION_ID, content: '이어서', options: buildResumeOptions({}, 1), scheduledFor: new Date(Date.now() + 60_000) });
-    const elsewhere = scheduleFromTool({ content: 'other', in_minutes: 10 }, { ...context, sessionId: OTHER_SESSION });
+    const elsewhere = await scheduleFromTool({ content: 'other', in_minutes: 10 }, { ...context, sessionId: OTHER_SESSION });
 
     assert.deepEqual(listFromTool(context).scheduled.map((row) => [row.id, row.by]), [[mine.id, 'claude']]);
     assert.throws(() => cancelFromTool(resume.id, context), /No schedule/);

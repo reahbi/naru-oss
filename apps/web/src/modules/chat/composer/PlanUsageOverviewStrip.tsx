@@ -1,8 +1,9 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, RefreshCw } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, Clock, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  buildAccountWindowSummaries,
   buildUsageRows,
   formatResetText,
   formatUpdatedAgo,
@@ -20,13 +21,20 @@ import type { LLMProvider } from '@/shared/types';
 import { LLMProviderLogo } from '@/shared/ui';
 import { cn } from '@/shared/utils';
 
+export type AccountSwitchFeedback = {
+  provider: OverviewProviderId;
+  tone: 'success' | 'info' | 'error';
+  message: string;
+};
+
 type PlanUsageOverviewStripProps = {
   providers: ProviderPlanOverviewItem[];
   activeProvider: LLMProvider;
   fetchedAt?: string | null;
   refreshingProvider?: 'all' | OverviewProviderId | null;
+  switchingProvider?: OverviewProviderId | null;
+  accountFeedback?: AccountSwitchFeedback | null;
   onRefresh?: (provider?: OverviewProviderId) => void;
-  onSelectProvider?: (provider: LLMProvider) => void;
   onSelectAccount?: (provider: OverviewProviderId, accountId: string) => void;
 };
 
@@ -60,19 +68,21 @@ function ProviderQuotaCard({
   item,
   isSelected,
   isRefreshing,
+  isSwitching,
+  feedback,
   now,
   locale,
   onRefresh,
-  onSelect,
   onSelectAccount,
 }: {
   item: ProviderPlanOverviewItem;
   isSelected: boolean;
   isRefreshing: boolean;
+  isSwitching: boolean;
+  feedback: AccountSwitchFeedback | null;
   now: number;
   locale: string | undefined;
   onRefresh?: (provider: OverviewProviderId) => void;
-  onSelect?: (provider: LLMProvider) => void;
   onSelectAccount?: (provider: OverviewProviderId, accountId: string) => void;
 }) {
   const { t } = useTranslation('chat');
@@ -81,6 +91,20 @@ function ProviderQuotaCard({
   const accounts = item.accountPool?.accounts ?? [];
   const activeAccount = accounts.find((acc) => acc.active) ?? accounts[0] ?? null;
   const activeAccountIdx = activeAccount ? accounts.findIndex((acc) => acc.id === activeAccount.id) + 1 : 0;
+  const pendingAccount = accounts.find((acc) => acc.pendingSwitch && acc.id !== activeAccount?.id) ?? null;
+
+  const nextSwitchTarget = useMemo(() => {
+    if (!activeAccount || accounts.length < 2) return null;
+    const startIdx = accounts.findIndex((acc) => acc.id === activeAccount.id);
+    const ordered = startIdx >= 0
+      ? [...accounts.slice(startIdx + 1), ...accounts.slice(0, startIdx)]
+      : accounts.filter((acc) => acc.id !== activeAccount.id);
+    return (
+      ordered.find((acc) => acc.enabled && acc.status !== 'auth_expired')
+      ?? ordered.find((acc) => acc.status !== 'auth_expired')
+      ?? null
+    );
+  }, [accounts, activeAccount]);
 
   const usage = hasPlanUsageRows(item.usage) ? item.usage : null;
   const rowsData = useMemo(() => (usage ? buildUsageRows(usage, t) : null), [usage, t]);
@@ -93,18 +117,6 @@ function ProviderQuotaCard({
   const lefts = (rowsData?.chipRows ?? []).map((row) => leftOf(row.window, now).left);
   const lowest = lefts.length > 0 ? Math.min(...lefts) : null;
   const isExhausted = lowest !== null && lowest <= 10;
-
-  // Surface the reset countdown for the tightest (lowest remaining) window.
-  const urgentRow = useMemo(() => {
-    if (visibleBars.length === 0) return null;
-    return visibleBars.reduce((tightest, row) => {
-      const a = leftOf(tightest.window, now).left;
-      const b = leftOf(row.window, now).left;
-      return b < a ? row : tightest;
-    }, visibleBars[0]);
-  }, [visibleBars, now]);
-
-  const resetLine = urgentRow ? formatResetText(urgentRow.window, now, t, locale) : '';
 
   return (
     <div
@@ -122,17 +134,12 @@ function ProviderQuotaCard({
     >
       <div>
         <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => onSelect?.(item.provider)}
-            disabled={!onSelect}
-            className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-md"
-          >
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background/80">
               <LLMProviderLogo provider={item.provider} className="h-3.5 w-3.5" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-1.5">
+              <span className="flex flex-wrap items-center gap-1.5">
                 <span className="truncate text-[13px] font-semibold tracking-tight text-foreground">
                   {item.displayName}
                 </span>
@@ -141,9 +148,17 @@ function ProviderQuotaCard({
                     {item.planLabel}
                   </span>
                 )}
+                {isSelected && (
+                  <span
+                    data-naru="usage-overview-current-ai"
+                    className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary"
+                  >
+                    {t('planUsage.currentAi', { defaultValue: 'Current AI' })}
+                  </span>
+                )}
               </span>
             </span>
-          </button>
+          </div>
 
           {lowest !== null ? (
             <MiniRing pct={lowest} />
@@ -162,57 +177,191 @@ function ProviderQuotaCard({
         </div>
 
         {accounts.length >= 2 && activeAccount && (
-          <div className="mt-2">
-            <button
-              type="button"
-              onClick={() => setAccountsExpanded((prev) => !prev)}
-              aria-expanded={accountsExpanded}
-              data-naru="usage-overview-account-chip"
-              className="flex w-full items-center justify-between rounded-lg border border-border/60 bg-muted/40 px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary/35"
-            >
-              <span className="truncate">
-                {activeAccount.alias} ({activeAccountIdx}/{accounts.length})
-              </span>
-              <ChevronDown
-                className={cn('h-3 w-3 shrink-0 text-muted-foreground transition-transform', accountsExpanded && 'rotate-180')}
-                aria-hidden
-              />
-            </button>
+          <div className="mt-2 space-y-1.5">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAccountsExpanded((prev) => !prev)}
+                aria-expanded={accountsExpanded}
+                data-naru="usage-overview-account-chip"
+                className="flex min-w-0 flex-1 items-center justify-between rounded-lg border border-border/60 bg-muted/40 px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary/35"
+              >
+                <span className="truncate">
+                  {activeAccount.alias} ({activeAccountIdx}/{accounts.length})
+                </span>
+                <ChevronDown
+                  className={cn('h-3 w-3 shrink-0 text-muted-foreground transition-transform', accountsExpanded && 'rotate-180')}
+                  aria-hidden
+                />
+              </button>
+              {onSelectAccount && nextSwitchTarget && (
+                <button
+                  type="button"
+                  disabled={isSwitching}
+                  data-naru="usage-overview-account-switch"
+                  title={t('accountPool.switchAria', {
+                    alias: nextSwitchTarget.alias,
+                    defaultValue: 'Switch to {{alias}}',
+                  })}
+                  aria-label={t('accountPool.switchAria', {
+                    alias: nextSwitchTarget.alias,
+                    defaultValue: 'Switch to {{alias}}',
+                  })}
+                  onClick={() => {
+                    onSelectAccount(item.provider, nextSwitchTarget.id);
+                    setAccountsExpanded(false);
+                  }}
+                  className="inline-flex h-[26px] shrink-0 items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground disabled:cursor-wait disabled:opacity-60"
+                >
+                  {isSwitching ? (
+                    <RefreshCw className="h-3 w-3 animate-spin" aria-hidden />
+                  ) : (
+                    <ArrowLeftRight className="h-3 w-3" aria-hidden />
+                  )}
+                  <span>
+                    {isSwitching
+                      ? t('accountPool.switching', { defaultValue: 'Switching…' })
+                      : t('accountPool.switch', { defaultValue: 'Switch' })}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {pendingAccount && (
+              <div
+                data-naru="usage-overview-account-pending"
+                className="flex items-center justify-between gap-2 rounded-md bg-blue-500/10 px-2 py-1 text-[10.5px] font-medium text-blue-700 dark:text-blue-300"
+              >
+                <span className="flex min-w-0 items-center gap-1 truncate">
+                  <Clock className="h-3 w-3 shrink-0" aria-hidden />
+                  <span className="truncate">
+                    {t('accountPool.pendingSwitchBanner', {
+                      alias: pendingAccount.alias,
+                      defaultValue: "Switching to '{{alias}}' after turn",
+                    })}
+                  </span>
+                </span>
+                {onSelectAccount && (
+                  <button
+                    type="button"
+                    disabled={isSwitching}
+                    onClick={() => onSelectAccount(item.provider, activeAccount.id)}
+                    className="shrink-0 underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
+                  >
+                    {t('accountPool.cancelPending', { defaultValue: 'Cancel' })}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {feedback && !(pendingAccount && feedback.tone === 'info') && (
+              <p
+                data-naru="usage-overview-account-feedback"
+                role={feedback.tone === 'error' ? 'alert' : 'status'}
+                className={cn(
+                  'rounded-md px-2 py-1 text-[10.5px] font-medium leading-snug',
+                  feedback.tone === 'error'
+                    ? 'bg-destructive/10 text-destructive'
+                    : feedback.tone === 'info'
+                      ? 'bg-blue-500/10 text-blue-700 dark:text-blue-300'
+                      : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                )}
+              >
+                {feedback.message}
+              </p>
+            )}
+
             {accountsExpanded && (
-              <div className="mt-1.5 space-y-1 border-t border-dashed border-border/60 pt-1.5">
+              <div className="space-y-1 border-t border-dashed border-border/60 pt-1.5">
                 {accounts.map((acc) => {
-                  const primaryWin = acc.usage?.fiveHour ?? acc.usage?.weekly ?? null;
-                  const primaryPrefix = acc.usage?.fiveHour ? '5h' : acc.usage?.weekly ? t('accountPool.weeklyShort') : null;
-                  const primaryLeft = primaryWin ? leftOf(primaryWin, now).left : null;
-                  const accTone = primaryLeft !== null ? toneFor(primaryLeft) : toneFor(100);
-                  const resetShort = primaryWin ? formatResetText(primaryWin, now, t, locale) : '';
-                  return (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectAccount?.(item.provider, acc.id);
-                        setAccountsExpanded(false);
-                      }}
-                      className={cn(
-                        'flex w-full items-center justify-between gap-2 rounded-md border px-2 py-1 text-left text-[11px] transition-colors',
-                        acc.active
-                          ? 'border-primary/35 bg-primary/10 font-semibold text-foreground'
-                          : 'border-transparent bg-muted/35 text-muted-foreground hover:border-primary/30 hover:text-foreground',
-                      )}
-                    >
-                      <span className="min-w-0 truncate">
-                        {acc.active ? '● ' : '○ '}
-                        {acc.alias}
-                        {acc.planLabel && (
-                          <span className="ml-1 text-[10px] font-normal text-muted-foreground">({acc.planLabel})</span>
+                  const summaries = buildAccountWindowSummaries(acc.usage, now, t, locale);
+                  const resetSummaries = summaries.filter((entry) => Boolean(entry.resetText));
+                  const canSwitchRow = !acc.active && !acc.pendingSwitch && Boolean(onSelectAccount) && acc.status !== 'auth_expired';
+                  const rowContent = (
+                    <>
+                      <span className="flex w-full items-center justify-between gap-2">
+                        <span className={cn('min-w-0 truncate', acc.active && 'font-semibold')}>
+                          {acc.active ? '● ' : '○ '}
+                          {acc.alias}
+                          {acc.planLabel && (
+                            <span className="ml-1 text-[10px] font-normal text-muted-foreground">({acc.planLabel})</span>
+                          )}
+                        </span>
+                        {acc.active ? (
+                          <span className="shrink-0 text-[10px] font-semibold text-primary">
+                            {t('accountPool.inUse', { defaultValue: 'In use' })}
+                          </span>
+                        ) : acc.pendingSwitch ? (
+                          <span className="shrink-0 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                            {t('accountPool.pendingSwitchShort', { defaultValue: 'after turn' })}
+                          </span>
+                        ) : (
+                          <span
+                            data-naru="usage-overview-account-option-switch"
+                            className="shrink-0 rounded border border-primary/35 bg-background px-1.5 py-0.5 text-[10px] font-semibold text-primary transition-colors group-hover/acc:bg-primary group-hover/acc:text-primary-foreground"
+                          >
+                            {t('accountPool.switch', { defaultValue: 'Switch' })}
+                          </span>
                         )}
                       </span>
-                      <span className={cn('shrink-0 tabular-nums', accTone.text)}>
-                        {primaryLeft !== null && primaryPrefix ? `${primaryPrefix} ${primaryLeft}%` : t('accountPool.unchecked')}
-                        {resetShort ? ` · ${resetShort}` : ''}
+                      <span data-naru="usage-overview-account-windows" className="flex items-center gap-1.5 text-[10px] font-medium tabular-nums">
+                        {summaries.length > 0 ? (
+                          summaries.map((entry, idx) => (
+                            <span key={entry.key} className="inline-flex items-center gap-1">
+                              {idx > 0 && <span className="text-muted-foreground/50" aria-hidden>·</span>}
+                              <span className="text-muted-foreground">{entry.short}</span>
+                              <span className={entry.tone.text}>{entry.left}%</span>
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-muted-foreground">{t('accountPool.unchecked')}</span>
+                        )}
                       </span>
-                    </button>
+                      {resetSummaries.length > 0 && (
+                        <span className="block space-y-0.5 text-[10px] font-normal leading-tight text-muted-foreground">
+                          {resetSummaries.map((entry) => (
+                            <span key={entry.key} className="block">
+                              {entry.short} · {entry.resetText}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                    </>
+                  );
+
+                  if (canSwitchRow) {
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        disabled={isSwitching}
+                        aria-label={t('accountPool.switchAria', {
+                          alias: acc.alias,
+                          defaultValue: 'Switch to {{alias}}',
+                        })}
+                        onClick={() => {
+                          onSelectAccount?.(item.provider, acc.id);
+                          setAccountsExpanded(false);
+                        }}
+                        className="group/acc flex w-full flex-col gap-0.5 rounded-md border border-transparent bg-muted/35 px-2 py-1.5 text-left text-[11px] text-muted-foreground transition-colors hover:border-primary/30 hover:text-foreground disabled:cursor-wait disabled:opacity-50"
+                      >
+                        {rowContent}
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={acc.id}
+                      className={cn(
+                        'flex flex-col gap-0.5 rounded-md border px-2 py-1.5 text-left text-[11px]',
+                        acc.active
+                          ? 'border-primary/35 bg-primary/10 text-foreground'
+                          : 'border-transparent bg-muted/35 text-muted-foreground opacity-75',
+                      )}
+                    >
+                      {rowContent}
+                    </div>
                   );
                 })}
               </div>
@@ -225,8 +374,9 @@ function ProviderQuotaCard({
             {visibleBars.map((row) => {
               const { left } = leftOf(row.window, now);
               const tone = toneFor(left);
+              const resetText = formatResetText(row.window, now, t, locale);
               return (
-                <div key={row.key}>
+                <div key={row.key} data-naru="usage-overview-bar" data-window={row.key}>
                   <div className="flex items-baseline justify-between gap-2 text-[11px]">
                     <span className="truncate text-muted-foreground">{row.short}</span>
                     <span className={cn('font-semibold tabular-nums', tone.text)}>
@@ -246,6 +396,14 @@ function ProviderQuotaCard({
                       style={{ width: `${left}%` }}
                     />
                   </div>
+                  {resetText && (
+                    <p
+                      data-naru="usage-overview-reset"
+                      className="mt-1 text-[10.5px] leading-snug text-muted-foreground"
+                    >
+                      {resetText}
+                    </p>
+                  )}
                 </div>
               );
             })}
@@ -282,12 +440,23 @@ function ProviderQuotaCard({
                 {extraModelRows.map((row) => {
                   const { left } = leftOf(row.window, now);
                   const tone = toneFor(left);
+                  const resetText = formatResetText(row.window, now, t, locale);
                   return (
-                    <div key={row.key} className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="truncate text-muted-foreground">{row.short}</span>
-                      <span className={cn('shrink-0 font-medium tabular-nums', tone.text)}>
-                        {left}%
-                      </span>
+                    <div key={row.key} className="space-y-0.5 text-[11px]" data-naru="usage-overview-model-row">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-muted-foreground">{row.short}</span>
+                        <span className={cn('shrink-0 font-medium tabular-nums', tone.text)}>
+                          {left}%
+                        </span>
+                      </div>
+                      {resetText && (
+                        <p
+                          data-naru="usage-overview-model-reset"
+                          className="text-[10.5px] leading-snug text-muted-foreground"
+                        >
+                          {resetText}
+                        </p>
+                      )}
                     </div>
                   );
                 })}
@@ -297,25 +466,6 @@ function ProviderQuotaCard({
         )}
       </div>
 
-      <div className="mt-2.5 flex items-center justify-between gap-2 pt-0.5 text-[11px] text-muted-foreground">
-        <span className="truncate">{resetLine || '\u00A0'}</span>
-        {onSelect && (
-          isSelected ? (
-            <span className="inline-flex shrink-0 items-center gap-1 font-medium text-primary">
-              <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
-              {t('planUsage.selected', { defaultValue: 'Selected' })}
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onSelect(item.provider)}
-              className="shrink-0 text-muted-foreground/75 transition-colors hover:text-foreground group-hover:text-foreground"
-            >
-              {t('planUsage.clickToSwitch', { defaultValue: 'Click to switch' })}
-            </button>
-          )
-        )}
-      </div>
     </div>
   );
 }
@@ -329,8 +479,9 @@ function PlanUsageOverviewStrip({
   activeProvider,
   fetchedAt = null,
   refreshingProvider = null,
+  switchingProvider = null,
+  accountFeedback = null,
   onRefresh,
-  onSelectProvider,
   onSelectAccount,
 }: PlanUsageOverviewStripProps) {
   const { t, i18n } = useTranslation('chat');
@@ -419,10 +570,11 @@ function PlanUsageOverviewStrip({
             item={item}
             isSelected={activeProvider === item.provider}
             isRefreshing={refreshingProvider === 'all' || refreshingProvider === item.provider}
+            isSwitching={switchingProvider === item.provider}
+            feedback={accountFeedback?.provider === item.provider ? accountFeedback : null}
             now={now}
             locale={locale}
             onRefresh={onRefresh}
-            onSelect={onSelectProvider}
             onSelectAccount={onSelectAccount}
           />
         ))}

@@ -437,13 +437,12 @@ async function queryCodex(
         approvalPolicy,
         sandbox: sandboxMode,
         ...(kitOptions ? { developerInstructions: kitOptions.config.developer_instructions } : {}),
-        ...((kitOptions || compactAt) ? {
-          config: {
-            ...(kitOptions ? { mcp_servers: kitOptions.config.mcp_servers } : {}),
-            // naru (2026-12-07): where the user set this model to compact, from the context meter's panel.
-            ...(compactAt ? { model_auto_compact_token_limit: compactAt } : {}),
-          },
-        } : {}),
+        config: {
+          ...(kitOptions ? { mcp_servers: kitOptions.config.mcp_servers } : {}),
+          // naru (2026-12-07): where the user set this model to compact, from the context meter's panel.
+          ...(compactAt ? { model_auto_compact_token_limit: compactAt } : {}),
+          ...CODEX_NATIVE_MEMORY_OFF,
+        },
       },
       action,
       onApproval: (request) => askCodexApproval(request, ws, appSessionId()),
@@ -827,6 +826,17 @@ async function answerCodexInfoCommand(
  * itself; naru's own approval card asks where a tool needs it.
  */
 const CODEX_CONFIG_PATH = path.join(os.homedir(), '.codex', 'config.toml');
+
+/**
+ * naru (docs/specs/memory.md §4.2): naru conversations use naru's project memory, shared with
+ * Claude and Gemini; Codex's own memories (read and written) stay off here. Dotted keys, so
+ * only these settings change and the rest of the user's [features] / [memories] stay.
+ */
+export const CODEX_NATIVE_MEMORY_OFF = {
+  'features.memories': false,
+  'memories.use_memories': false,
+  'memories.generate_memories': false,
+} as const;
 
 export async function codexOptionsForKit(kit: NaruKitBag | null, configPath: string = CODEX_CONFIG_PATH) {
   if (!kit) return undefined;

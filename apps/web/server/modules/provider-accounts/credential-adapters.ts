@@ -128,6 +128,26 @@ function writeTextAtomic(filePath: string, content: string): void {
  * OS keychain helper for macOS (`security`) and Windows (Credential Manager
  * via PowerShell). Linux uses file-based credential files so it returns null.
  */
+function isHexEncodedKeyringSecret(value: string): boolean {
+  if (!/^[0-9a-fA-F]+$/.test(value) || value.length < 4 || value.length % 2 !== 0) {
+    return false;
+  }
+  try {
+    const decoded = Buffer.from(value, 'hex').toString('utf8').trim();
+    return decoded.startsWith('{') || decoded.startsWith('go-keyring-base64:');
+  } catch {
+    return false;
+  }
+}
+
+function removeFileIfExists(filePath: string): void {
+  try {
+    fs.rmSync(filePath, { force: true });
+  } catch {
+    // Best-effort cleanup of stale sibling credential files.
+  }
+}
+
 export function createOsKeychainAdapter(platform: NodeJS.Platform = process.platform): KeychainAdapter {
   if (platform === 'darwin') {
     return {
@@ -150,7 +170,13 @@ export function createOsKeychainAdapter(platform: NodeJS.Platform = process.plat
         try {
           const args = ['add-generic-password', '-U', '-s', service];
           args.push('-a', account || os.userInfo().username || 'default');
-          args.push('-w', value);
+          // macOS `security find-generic-password -w` prints hex for values containing
+          // newlines or non-ASCII bytes; restore those raw bytes with `-X` instead of `-w`.
+          if (isHexEncodedKeyringSecret(value)) {
+            args.push('-X', value);
+          } else {
+            args.push('-w', value);
+          }
           execFileSync('/usr/bin/security', args, {
             timeout: 4_000,
             stdio: ['ignore', 'ignore', 'ignore'],
@@ -277,14 +303,31 @@ export function createGeminiCredentialAdapter(deps: CredentialAdapterDeps = {}):
         throw new Error('Invalid credential snapshot for gemini');
       }
 
+      let wroteAnyToken = false;
       if (snapshot.keychainSecret) {
-        keychain.write('gemini', 'antigravity', snapshot.keychainSecret);
+        const written = keychain.write('gemini', 'antigravity', snapshot.keychainSecret);
+        if (written) {
+          wroteAnyToken = true;
+        } else if (platform === 'darwin') {
+          throw new Error('Failed to write Gemini credentials to macOS Keychain.');
+        }
+      } else {
+        keychain.remove?.('gemini', 'antigravity');
       }
       if (snapshot.oauthCredsRaw) {
         writeTextAtomic(oauthPath(), snapshot.oauthCredsRaw);
+        wroteAnyToken = true;
+      } else {
+        removeFileIfExists(oauthPath());
       }
       if (snapshot.antigravityTokenRaw) {
         writeTextAtomic(agyTokenPath(), snapshot.antigravityTokenRaw);
+        wroteAnyToken = true;
+      } else {
+        removeFileIfExists(agyTokenPath());
+      }
+      if (!wroteAnyToken) {
+        throw new Error('Could not apply Gemini credentials on this computer.');
       }
       if (snapshot.email) {
         const existingRaw = readTextIfExists(googleAccountsPath());
@@ -393,13 +436,26 @@ export function createClaudeCredentialAdapter(deps: CredentialAdapterDeps = {}):
       }
 
       const secretPayload = snapshot.keychainSecret ?? snapshot.credentialsFileRaw;
+      let wroteAnyToken = false;
       if (secretPayload) {
-        keychain.write('Claude Code-credentials', undefined, secretPayload);
+        const written = keychain.write('Claude Code-credentials', undefined, secretPayload);
+        if (written) {
+          wroteAnyToken = true;
+        } else if (platform === 'darwin' && !snapshot.credentialsFileRaw) {
+          throw new Error('Failed to write Claude credentials to macOS Keychain.');
+        }
       }
       if (snapshot.credentialsFileRaw) {
         writeTextAtomic(credentialsFilePath(), snapshot.credentialsFileRaw);
+        wroteAnyToken = true;
       } else if (snapshot.keychainSecret && platform !== 'darwin') {
         writeTextAtomic(credentialsFilePath(), snapshot.keychainSecret);
+        wroteAnyToken = true;
+      } else {
+        removeFileIfExists(credentialsFilePath());
+      }
+      if (!wroteAnyToken) {
+        throw new Error('Could not apply Claude credentials on this computer.');
       }
 
       if (snapshot.oauthAccountRaw) {

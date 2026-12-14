@@ -126,6 +126,7 @@ export type ProviderRuntimeGateway = {
     command: string,
     options: AnyRecord,
   ): Promise<{ uuid: string } | null>;
+  hasWarmHold?(sessionId: string): boolean;
 };
 
 type ChatWebSocketDependencies = {
@@ -407,9 +408,27 @@ async function deliverIdleSteer(
   provider: LLMProvider,
   data: AnyRecord,
   dependencies: ChatWebSocketDependencies,
+  allowSteerRetry = true,
 ): Promise<void> {
   const continued = await continueHeldRun(ws, sessionId, session, data, dependencies);
   if (!continued) {
+    // Another run can start while `continueHeldRun` awaits (e.g. a queued turn
+    // or another tab). Fold into that running turn instead of calling
+    // `dispatchRun` and surfacing `RUN_IN_PROGRESS`.
+    if (chatRunRegistry.isProcessing(sessionId)) {
+      if (allowSteerRetry) {
+        await handleChatSteer(ws, userId, data, dependencies, false);
+        return;
+      }
+      sendProtocolError(
+        ws,
+        'STEER_UNSUPPORTED',
+        `Provider "${provider}" cannot deliver a message into a running turn.`,
+        sessionId,
+        'chat.steer',
+      );
+      return;
+    }
     dispatchSteerFallback(ws, userId, sessionId, session, provider, data, dependencies);
     return;
   }
@@ -457,10 +476,11 @@ async function continueHeldRun(
   dependencies: ChatWebSocketDependencies,
 ): Promise<NonNullable<ReturnType<typeof chatRunRegistry.startRun>> | null> {
   const provider = session.provider as LLMProvider;
+  const held = dependencies.runtime.hasBackgroundWork(sessionId) || dependencies.runtime.hasWarmHold?.(sessionId) === true;
   if (
     !dependencies.runtime.continueHeld
     || chatRunRegistry.isProcessing(sessionId)
-    || !dependencies.runtime.hasBackgroundWork(sessionId)
+    || !held
     || !chatRunRegistry.getRun(sessionId)
   ) {
     return null;
@@ -476,10 +496,12 @@ async function continueHeldRun(
       typeof data.content === 'string' ? data.content : '',
       {
         ...clientOptions,
+        sessionId,
         attachments,
         images,
         files,
         cwd: clientOptions.cwd ?? session.project_path ?? undefined,
+        projectPath: session.project_path ?? clientOptions.projectPath,
       },
     );
   } catch (error) {
@@ -492,9 +514,11 @@ async function continueHeldRun(
   }
 
   const run = chatRunRegistry.reopenRun(sessionId);
+  const content = typeof data.content === 'string' ? data.content.slice(0, 20_000) : '';
+  const startedAt = new Date().toISOString();
   // naru (M14): the turn this message runs as starts with it (see dispatchRun).
-  if (run && typeof data.content === 'string' && data.content.trim()) {
-    run.prompt = { content: data.content.slice(0, 20_000), timestamp: new Date().toISOString() };
+  if (run && content.trim()) {
+    run.prompt = { content, timestamp: startedAt };
   }
   if (!run) {
     // Cannot happen while the process is held (the registry keeps the run for
@@ -503,6 +527,14 @@ async function continueHeldRun(
     return chatRunRegistry.getRun(sessionId) ?? null;
   }
   if (ws) run.writer.updateWebSocket(ws);
+  // Announce the new turn to any other open tabs/devices watching this session
+  // (same multi-tab sync contract as dispatchRun).
+  const payload = JSON.stringify({ kind: 'session_run_started', sessionId, content, timestamp: startedAt });
+  connectedClients.forEach((client) => {
+    if (client !== ws && client.readyState === WS_OPEN_STATE) {
+      client.send(payload);
+    }
+  });
   return run;
 }
 
@@ -520,10 +552,10 @@ function dispatchSteerFallback(
   const { images, files } = resolveVerifiedAttachments(clientOptions);
 
   // Not awaited: `runtime.run` only resolves once the whole turn ends, and
-  // the sender's `chat_steered` ack (below) must not wait that long. The
-  // registry's `startRun` call inside `dispatchRun` runs synchronously
-  // before its first `await`, so the run is already registered by the time
-  // execution reaches the `sendJson` call beneath it.
+  // the sender's `chat_steered` ack must not wait that long. Emit both the
+  // run-stream echo and the ack from `beforeRun`, which runs synchronously
+  // right after `startRun` admits the turn — so a rejected `startRun`
+  // (`RUN_IN_PROGRESS`) never gets a spurious `chat_steered` ack behind it.
   void dispatchRun(ws, userId, sessionId, session, data, dependencies, {}, (run) => {
     run.writer.send(createNormalizedMessage({
       kind: 'text',
@@ -536,22 +568,22 @@ function dispatchSteerFallback(
       provider,
       steered: false,
     }));
+    sendJson(ws, {
+      kind: 'chat_steered',
+      sessionId,
+      uuid: null,
+      fallback: true,
+      timestamp: new Date().toISOString(),
+    });
   }, 'chat.steer');
-
-  sendJson(ws, {
-    kind: 'chat_steered',
-    sessionId,
-    uuid: null,
-    fallback: true,
-    timestamp: new Date().toISOString(),
-  });
 }
 
 async function handleChatSteer(
   ws: WebSocket,
   userId: string | number | null,
   data: AnyRecord,
-  dependencies: ChatWebSocketDependencies
+  dependencies: ChatWebSocketDependencies,
+  allowSteerRetry = true,
 ): Promise<void> {
   const resolved = resolveSendTarget(ws, data, dependencies, 'chat.steer');
   if (!resolved) {
@@ -560,7 +592,7 @@ async function handleChatSteer(
   const { sessionId, session, provider } = resolved;
 
   if (!chatRunRegistry.isProcessing(sessionId)) {
-    await deliverIdleSteer(ws, userId, sessionId, session, provider, data, dependencies);
+    await deliverIdleSteer(ws, userId, sessionId, session, provider, data, dependencies, allowSteerRetry);
     return;
   }
 
@@ -611,7 +643,7 @@ async function handleChatSteer(
       // ran and discarded any pending-steer bookkeeping, so a late
       // `STEER_UNSUPPORTED` would land on nothing. Deliver it as a normal
       // run instead, same as the up-front idle path above.
-      await deliverIdleSteer(ws, userId, sessionId, session, provider, data, dependencies);
+      await deliverIdleSteer(ws, userId, sessionId, session, provider, data, dependencies, allowSteerRetry);
       return;
     }
     // Still processing (e.g. the process is winding down but the registry
@@ -770,10 +802,12 @@ async function dispatchRun(
   // Record what this turn runs with so reopening the session later restores the
   // same model and reasoning effort, and so the resume path has a
   // session-scoped model answer to use.
-  if (typeof clientOptions.model === 'string' && clientOptions.model.trim()) {
+  // naru (2026-12-10): not a schedule's model for this run only — the conversation keeps its own.
+  const runModelOnly = clientOptions.naruRunModelOnly === true;
+  if (!runModelOnly && typeof clientOptions.model === 'string' && clientOptions.model.trim()) {
     providerModelsService.setSessionModel(provider, sessionId, clientOptions.model);
   }
-  if (typeof clientOptions.effort === 'string' && clientOptions.effort.trim()) {
+  if (!runModelOnly && typeof clientOptions.effort === 'string' && clientOptions.effort.trim()) {
     providerModelsService.setSessionEffort(provider, sessionId, clientOptions.effort);
   }
   // naru (2026-12-07): the compaction point picked in the context meter's panel, kept on this
@@ -809,7 +843,10 @@ async function dispatchRun(
     cwd: clientOptions.cwd ?? session.project_path ?? undefined,
     projectPath: session.project_path ?? clientOptions.projectPath,
     // naru (docs/specs/naru-turn.md §3.6): a conversation run — the turn skeleton stands on it.
-    naruPurpose: 'chat',
+    // naru (cross-model-subagents): a run_agent child is not — no notification, secretary
+    // report, card, resume record or naru tools; its parent hears of it instead.
+    naruPurpose: session.subagent_parent_session_id ? 'subagent' : 'chat',
+    ...(session.subagent_parent_session_id ? { naruSubagent: true } : {}),
   };
 
   let failure: string | null = null;

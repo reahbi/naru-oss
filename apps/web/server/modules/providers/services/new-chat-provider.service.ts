@@ -40,17 +40,31 @@ export async function resolveNewChatProvider(
     return 'claude';
   }
   const provider = chosen as LLMProvider;
+  if (await isProviderReady(provider, deps)) {
+    return provider;
+  }
+  console.warn(`[naru] New conversations are set to ${provider}, but it is not ready here; starting on Claude.`);
+  return 'claude';
+}
+
+/**
+ * naru (2026-12-10): whether this computer can run work on an AI now — installed and signed in, answering
+ * within a few seconds. A new conversation opened by naru itself and a schedule's 1st/2nd model ask this
+ * before they open a conversation there.
+ */
+export async function isProviderReady(
+  provider: LLMProvider,
+  dependencies: Partial<Pick<Dependencies, 'authStatus'>> = {},
+): Promise<boolean> {
+  const authStatus = dependencies.authStatus ?? defaults.authStatus;
   try {
     const status = await Promise.race([
-      deps.authStatus(provider),
+      authStatus(provider),
       new Promise<null>((resolve) => { setTimeout(() => resolve(null), STATUS_TIMEOUT_MS).unref?.(); }),
     ]);
-    if (status?.installed && status.authenticated) {
-      return provider;
-    }
-    console.warn(`[naru] New conversations are set to ${provider}, but it is not ready here; starting on Claude.`);
+    return Boolean(status?.installed && status.authenticated);
   } catch (error) {
-    console.warn(`[naru] Could not check ${provider} for a new conversation; starting on Claude:`, (error as Error)?.message || error);
+    console.warn(`[naru] Could not check ${provider}:`, (error as Error)?.message || error);
+    return false;
   }
-  return 'claude';
 }

@@ -136,12 +136,14 @@ export async function remoteJson<T>(computer: RemoteComputer, path: string, fetc
 }
 
 /** An authorised request from this hub to another computer (any method and body), retried once with a fresh token. */
-export async function remoteRequest(computer: RemoteComputer, path: string, init: { method?: string; headers?: Record<string, string>; body?: RequestInit["body"]; timeoutMs?: number } = {}, fetchImpl: FetchLike = fetch): Promise<Response> {
+export async function remoteRequest(computer: RemoteComputer, path: string, init: { method?: string; headers?: Record<string, string>; body?: RequestInit["body"]; timeoutMs?: number; signal?: AbortSignal } = {}, fetchImpl: FetchLike = fetch): Promise<Response> {
+  const timeoutSignal = AbortSignal.timeout(init.timeoutMs ?? 10_000);
+  const combinedSignal = init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal;
   const send = async (fresh: boolean) => fetchImpl(`${computer.origin}${path}`, {
     method: init.method ?? 'GET',
     headers: { ...(init.headers ?? {}), Authorization: `Bearer ${await remoteToken(computer, { fresh, fetchImpl })}` },
     body: init.body,
-    signal: AbortSignal.timeout(init.timeoutMs ?? 10_000),
+    signal: combinedSignal,
   });
   let response = await send(false);
   if (response.status === 401) {

@@ -81,7 +81,9 @@ test('a /loop wakeup becomes a naru schedule and Claude is told to end the turn'
     assert.equal(rows[0].scheduledFor, '2026-11-05T08:20:00.000Z');
     assert.equal(rows[0].createdBy, 'claude');
     assert.equal(rows[0].options.naruLoop, true);
-    assert.equal(rows[0].options.model, 'haiku');
+    // naru (2026-12-10): no model copied from the turn — the loop runs on the conversation's model then.
+    assert.equal(rows[0].options.model, undefined);
+    assert.equal(rows[0].options.permissionMode, 'default');
     // Claude sees it in its own list like any other schedule it set.
     assert.equal(listFromTool(context(userId), now).scheduled.length, 1);
   });

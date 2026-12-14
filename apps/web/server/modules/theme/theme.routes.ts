@@ -91,7 +91,7 @@ export function createThemeRouter(options: { dir?: () => string; fetchMissing?: 
       const pack = await readOrFetch(String(request.params.id));
       const full = artPath(dir(), pack, slot as ArtSlot);
       response.type(full.endsWith('.png') ? 'image/png' : 'image/webp');
-      response.setHeader('Cache-Control', 'private, max-age=300');
+      response.setHeader('Cache-Control', 'private, max-age=3600');
       response.setHeader('X-Content-Type-Options', 'nosniff');
       response.sendFile(full);
     } catch (error) {
@@ -108,7 +108,7 @@ export function createThemeRouter(options: { dir?: () => string; fetchMissing?: 
         return;
       }
       response.type('image/png');
-      response.setHeader('Cache-Control', 'private, max-age=300');
+      response.setHeader('Cache-Control', 'private, max-age=3600');
       response.setHeader('X-Content-Type-Options', 'nosniff');
       response.setHeader('X-Naru-Icon-Version', icon.version);
       response.sendFile(path.join(icon.folder, 'png-256.png'));

@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 
 import { acpToolOutputText, startAcpRun } from '@/modules/providers/list/gemini/gemini-acp.run.js';
 import { buildAcpElicitationResponse, parseAcpElicitation } from '@/modules/providers/list/gemini/gemini-acp-elicitation.js';
-import { createAcpMessageMapper } from '@/modules/providers/list/gemini/gemini-runtime.provider.js';
+import { createAcpMessageMapper, geminiRuntime } from '@/modules/providers/list/gemini/gemini-runtime.provider.js';
 
 type Line = { id?: number | string; method?: string; params?: any; result?: any; error?: any };
 
@@ -365,4 +368,70 @@ test('ACP message mapper attaches remembered AskUserQuestion answers onto live t
   ];
   const resultRow = rows.find((row: any) => row.kind === 'tool_result') as any;
   assert.deepEqual(resultRow?.toolUseResult, { answers: { 'Pick a color?': 'Red' } });
+});
+
+test('geminiRuntime.steer waits for ACP startup handshake and folds an early steer instead of rejecting it', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-agy-early-steer-'));
+  const script = path.join(dir, 'agy');
+  const log = path.join(dir, 'prompts.jsonl');
+  fs.writeFileSync(script, `#!/usr/bin/env node
+const fs = require('fs');
+if (process.argv[2] !== 'acp') process.exit(1);
+const say = (line) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...line }) + '\\n');
+let buffer = '';
+let firstPromptId = null;
+process.stdin.on('data', (data) => {
+  buffer += data;
+  let at;
+  while ((at = buffer.indexOf('\\n')) >= 0) {
+    const message = JSON.parse(buffer.slice(0, at));
+    buffer = buffer.slice(at + 1);
+    if (message.method === 'initialize') {
+      // Delay handshake slightly so steer arrives while entry.run is still null.
+      setTimeout(() => say({ id: message.id, result: { protocolVersion: 1 } }), 120);
+    } else if (message.method === 'session/new') {
+      say({ id: message.id, result: { sessionId: 'conv-early' } });
+    } else if (message.method === 'session/prompt') {
+      fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(message.params.prompt[0].text) + '\\n');
+      if (firstPromptId === null) {
+        firstPromptId = message.id;
+      } else {
+        say({ id: firstPromptId, result: { stopReason: 'end_turn' } });
+        setTimeout(() => say({ id: message.id, result: { stopReason: 'end_turn' } }), 20);
+      }
+    } else if (message.id !== undefined) {
+      say({ id: message.id, result: {} });
+    }
+  }
+});
+`);
+  fs.chmodSync(script, 0o755);
+
+  const previous = process.env.AGY_PATH;
+  process.env.AGY_PATH = script;
+  const sent: any[] = [];
+  try {
+    const runPromise = geminiRuntime.run(
+      'first task',
+      { sessionId: 'app-early-steer', projectPath: dir, cwd: dir, model: 'gemini-4-neon' },
+      { send: (m: any) => sent.push(m) },
+      {
+        resolveProviderSessionId: () => null,
+        resolveResumeModel: async () => 'gemini-4-neon',
+      } as any,
+    );
+    // Fire steer right after the run registers, while ACP initialize is still pending.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const steered = await geminiRuntime.steer('app-early-steer', 'early steer note', {});
+    assert.ok(steered?.uuid, 'early steer resolves with a uuid once ACP startup finishes');
+    await runPromise;
+
+    const prompts = fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    assert.deepEqual(prompts, ['first task', 'early steer note']);
+    assert.equal(sent.some((m) => m.kind === 'error'), false);
+  } finally {
+    if (previous === undefined) delete process.env.AGY_PATH;
+    else process.env.AGY_PATH = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

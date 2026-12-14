@@ -64,6 +64,8 @@ const LOGGABLE_PROVIDERS = new Set(['claude', 'gemini', 'codex']);
 function loggableSession(sessionId: string): { projectPath: string; provider: string } | null {
   const session = sessionsDb.getSessionById(sessionId);
   if (!session || !LOGGABLE_PROVIDERS.has(session.provider) || !session.project_path) return null;
+  // naru (cross-model-subagents): a run_agent child is part of its parent's work, not a flow of its own.
+  if (session.subagent_parent_session_id) return null;
   const project = projectsDb.getProjectPath(session.project_path);
   if (!project || Number(project.isRegistered) !== 1 || Number(project.isArchived) === 1) return null;
   return { projectPath: session.project_path, provider: session.provider };
@@ -248,7 +250,7 @@ export async function backfillWorkLog(days = WORK_LOG_BACKFILL_DAYS): Promise<{ 
   const rows = getConnection().prepare(`
     SELECT s.session_id, s.jsonl_path FROM sessions s
     JOIN projects p ON p.project_path = s.project_path
-    WHERE s.provider IN ('claude', 'gemini', 'codex') AND s.jsonl_path IS NOT NULL
+    WHERE s.provider IN ('claude', 'gemini', 'codex') AND s.jsonl_path IS NOT NULL AND s.subagent_parent_session_id IS NULL
       AND p.isRegistered = 1 AND COALESCE(p.isArchived, 0) = 0
   `).all() as Array<{ session_id: string; jsonl_path: string }>;
   let files = 0;
