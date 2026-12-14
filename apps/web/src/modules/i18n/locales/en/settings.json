@@ -92,7 +92,7 @@
     },
     "dictationWords": {
       "title": "Words & cleanup",
-      "description": "Cleans up composer dictation automatically with zero AI cost. Does not affect phone or voice secretary.",
+      "description": "Cleans up composer dictation automatically with zero AI cost. Applies only to desktop composer dictation.",
       "removeFillers": "Remove hesitation fillers",
       "removeFillersDesc": "Drops leading \"um\", \"uh\" when followed by speech, keeping normal words intact.",
       "projectHint": "Use project name as hint",
