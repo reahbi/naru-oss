@@ -98,7 +98,7 @@ export default function WorkspaceStateView({ mode, isMobile, onMenuClick, onShow
           {settingsButton}
         </div>
       ) : (
-        <div className="absolute right-3 top-2 flex items-center gap-1">{settingsButton}<QuickSettingsToggleButton /></div>
+        <div className="absolute right-3 top-2 z-10 flex items-center gap-1">{settingsButton}<QuickSettingsToggleButton /></div>
       )}
 
       {isLoading ? (
