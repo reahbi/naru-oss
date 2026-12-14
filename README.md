@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://reahbi.github.io/naru-oss/logo-256.png" alt="naru logo" width="76" />
+  <img src="assets/logo-256.png" alt="naru logo" width="76" />
 
   <h1>naru</h1>
 
