@@ -71,8 +71,6 @@ const listProps = (projects: Project[], filtered: Project[] = projects): Sidebar
   initialSessionsLoaded: new Set(),
   currentTime: new Date('2026-10-28T10:00:00.000Z'),
   deletingProjects: new Set(),
-  tasksEnabled: false,
-  mcpServerStatus: null,
   getProjectSessions: getAllSessions,
   onLoadMoreSessions: noop,
   loadingMoreProjects: new Set(),

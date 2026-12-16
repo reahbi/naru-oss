@@ -1,14 +1,16 @@
 /**
- * naru 기기 목록 · 허브 쪽 폐기 · 새 기기 코드(docs/specs/secretary.md §폰 알아보기 · 화면 보기 · 기기 — 3. 기기, `sec-devices`).
+ * naru device list, revocation on the hub and new-device codes (docs/specs/secretary.md §폰 알아보기 · 화면 보기 · 기기 — 3. 기기 ("3. devices"), `sec-devices`).
  *
- * - 기기 토큰 = 지금 JWT + `dev` 칸. 폐기된 기기 · 목록에 없는 기기의 토큰은 받지 않는다(`gate`). `dev` 없는 옛 토큰은 그대로 먹는다
- *   (`NARU_REQUIRE_DEVICE=1`일 때만 막는다 — 폰 · 웹 · 데스크톱이 기기를 실은 뒤).
- * - 폰은 지금처럼 Tailscale 신원으로 붙고, 몸에 `device`를 실으면 목록에 오른다(주인의 신원이라 승인이 따로 없다).
- * - 새 기기 코드: 8자 · 10분 · 한 번에 하나 · 다섯 번 틀리면 1시간 잠김 → 허브에서 승인 → 그 기기가 한 번 토큰을 받는다.
- * - 폐기: 그 기기 토큰 무효 · 열린 소켓 닫기 · 폰 상황 · 앱 목록 · 손발 지우기 · 같은 기기 id와 그 기기의 마지막 tailnet 주소로 오는
- *   Tailscale 로그인 거절(다시 쓰려면 새 기기 코드로 승인).
+ * - A device token = the existing JWT + a `dev` claim. The token of a revoked device, or of one not in the list, is refused (`gate`).
+ *   An old token without `dev` still works (refused only when `NARU_REQUIRE_DEVICE=1`, once the phone, web and desktop all send a device).
+ * - The phone attaches by its Tailscale identity as before, and is listed once it sends `device` in the body (it is the owner's identity, so there is
+ *   no separate approval).
+ * - New-device code: 8 characters, 10 minutes, one at a time, locked for an hour after five wrong tries → approved on the hub → that device receives
+ *   a token once.
+ * - Revoking: that device's token is void, its open sockets are closed, its phone status, app list and hands are deleted, and a Tailscale
+ *   sign-in from the same device id or from that device's last tailnet address is refused (to use it again, approve it with a new-device code).
  *
- * 자리(주 · 보조 · 시험)는 이름표뿐이다 — 권한은 같다(사용자 말 24).
+ * The seat (main, secondary, test) is only a label; the permissions are the same.
  */
 
 import crypto from 'node:crypto';
@@ -19,7 +21,6 @@ import { tr } from '@/shared/i18n/index.js';
 
 export const ROLES = ['main', 'sub', 'test'] as const;
 export type DeviceRole = (typeof ROLES)[number];
-export const ROLE_LABEL: Record<DeviceRole, string> = { main: '주 폰', sub: '보조 폰', test: '시험 폰' };
 export function roleLabel(role: DeviceRole, lang: unknown = resolveOwnerLanguage()): string {
   return tr(lang, `device.role.${role}`);
 }
@@ -57,7 +58,7 @@ export class DeviceError extends Error {
 const sha = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
 const text = (v: unknown, n: number): string | null => (typeof v === 'string' && v.trim() ? v.replace(/\s+/g, ' ').trim().slice(0, n) : null);
 
-/** 몸의 `device` 칸 → 기기(틀리면 null). */
+/** The body's `device` field → a device (null when malformed). */
 export function parseDeviceInfo(v: unknown, lang: unknown = resolveOwnerLanguage()): DeviceInfo | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;
@@ -72,20 +73,23 @@ export function parseDeviceInfo(v: unknown, lang: unknown = resolveOwnerLanguage
   };
 }
 
-/** 사람이 넣은 코드 → 견줄 꼴(대문자 · 빈칸 · 줄 없이, 헷갈리는 0 · O · 1 · I · L을 바로잡지 않는다 — 알파벳에 없다). */
+/**
+ * A code as a person typed it → the form to compare (upper case, no spaces or dashes; the look-alikes 0, O, 1, I and L are not corrected, they are
+ * not in the alphabet).
+ */
 export const normalizeCode = (code: unknown): string => String(code ?? '').toUpperCase().replace(/[\s-]+/g, '');
 const formatCode = (c: string) => `${c.slice(0, 4)}-${c.slice(4)}`;
 
 export type DevicesDeps = {
   store: DeviceStore;
   now?: () => number;
-  /** 허브 https 주소(QR에 싣는다) */
+  /** The hub's https address (goes into the QR code) */
   hubOrigin?: () => string | null;
-  /** 승인된 기기가 받을 토큰(그 기기 id를 `dev` 칸에) */
+  /** The token an approved device receives (its device id in the `dev` claim) */
   issueToken?: (deviceId: string) => string;
-  /** 지금 열린 소켓 수 · 닫기(devices.sockets.ts) */
+  /** Count of the sockets open now, and closing them (devices.sockets.ts) */
   sockets?: { count(deviceId: string): number; close(deviceId: string, reason: string): number };
-  /** 목록에 덧붙일 것(비서 이름 · 앱 수 · 손발) */
+  /** What is added to the list (secretary name, app count, hands) */
   extras?: (row: DeviceRow) => Record<string, unknown>;
   log?: (line: string) => void;
 };
@@ -98,7 +102,7 @@ export function createDevices(deps: DevicesDeps) {
   const now = deps.now ?? Date.now;
   const log = deps.log ?? (() => {});
   const iso = (t: number) => new Date(t).toISOString();
-  /** 토큰 확인용 캐시: id → 폐기됐나. 목록을 고칠 때마다 비운다. */
+  /** Cache for token checks: id → revoked or not. Emptied whenever the list changes. */
   let gateCache: Map<string, boolean> | null = null;
   const touched = new Map<string, number>();
   const revokedListeners = new Set<(row: DeviceRow) => void>();
@@ -109,7 +113,7 @@ export function createDevices(deps: DevicesDeps) {
       try {
         for (const r of deps.store.listDevices()) gateCache.set(r.id, !!r.revoked_at);
       } catch (error) {
-        log(`[devices] 목록을 못 읽었다: ${error instanceof Error ? error.message : error}`);
+        log(`[devices] could not read the device list: ${error instanceof Error ? error.message : error}`);
       }
     }
     return gateCache;
@@ -134,7 +138,7 @@ export function createDevices(deps: DevicesDeps) {
   };
   const setBlocked = (addrs: string[]) => deps.store.kvSet(BLOCKED_KEY, JSON.stringify([...new Set(addrs)].slice(-50)));
 
-  /** 기기를 목록에 올리거나 고친다(이름은 처음에만 — 사람이 바꾼 이름을 덮지 않는다). */
+  /** Adds a device to the list or updates it (the name only the first time, so a name a person changed is not overwritten). */
   function upsert(info: DeviceInfo, via: 'tailscale' | 'pair', extra: Partial<DeviceRow> = {}): DeviceRow {
     const t = iso(now());
     const prev = deps.store.getDevice(info.id);
@@ -151,7 +155,7 @@ export function createDevices(deps: DevicesDeps) {
     id: r.id,
     name: r.name,
     role: r.role,
-    roleLabel: r.role && (ROLES as readonly string[]).includes(r.role) ? ROLE_LABEL[r.role as DeviceRole] : null,
+    roleLabel: r.role && (ROLES as readonly string[]).includes(r.role) ? roleLabel(r.role as DeviceRole) : null,
     platform: r.platform,
     appVersion: r.app_version,
     via: r.via,
@@ -172,7 +176,7 @@ export function createDevices(deps: DevicesDeps) {
 
   return {
     /**
-     * 토큰의 `dev` 칸 확인. 없는 칸(옛 토큰)은 `requireDevice`가 아니면 받는다. 목록에 없거나 폐기된 기기는 안 받는다.
+     * Checks a token's `dev` claim. A missing claim (an old token) is accepted unless `requireDevice`. A device not in the list or revoked is refused.
      */
     gate(dev: unknown, { requireDevice = false } = {}): { ok: true; deviceId: string | null } | { ok: false; code: 'AUTH_DEVICE_REVOKED' | 'AUTH_DEVICE_REQUIRED' } {
       if (dev === undefined || dev === null || dev === '') return requireDevice ? { ok: false, code: 'AUTH_DEVICE_REQUIRED' } : { ok: true, deviceId: null };
@@ -181,17 +185,18 @@ export function createDevices(deps: DevicesDeps) {
       if (revoked === undefined || revoked) return { ok: false, code: 'AUTH_DEVICE_REVOKED' };
       return { ok: true, deviceId: id };
     },
-    /** 마지막 접속(1분에 한 번만 적는다). */
+    /** Last seen (written at most once a minute). */
     touch(deviceId: string, addr?: string | null): void {
       const t = now();
       if ((touched.get(deviceId) ?? 0) + TOUCH_EVERY_MS > t) return;
       touched.set(deviceId, t);
       try {
         deps.store.updateDevice(deviceId, { last_seen_at: iso(t), ...(addr ? { last_addr: addr } : {}) });
-      } catch { /* 기록만 */ }
+      } catch { /* a record only */ }
     },
     /**
-     * Tailscale 신원 로그인에 실린 기기(주인의 신원이라 승인 없이 목록에 오른다). 폐기된 기기 · 폐기된 기기가 쓰던 tailnet 주소는 거절.
+     * A device sent with a Tailscale identity sign-in (it is the owner's identity, so it is listed without approval). A revoked device, or the
+     * tailnet address a revoked device used, is refused.
      */
     tailscaleLogin(raw: unknown, addr: string | null): { ok: true; device: DeviceRow } | { ok: false; code: 'DEVICE_REVOKED' | 'DEVICE_INVALID' } {
       const info = parseDeviceInfo(raw);
@@ -202,7 +207,7 @@ export function createDevices(deps: DevicesDeps) {
       const device = upsert(info, 'tailscale', addr ? { last_addr: addr } : {});
       return { ok: true, device };
     },
-    /** 소리 줄기가 알려 준 비서 기기 이름(폰 상황 · 앱 목록 · 손발의 열쇠). */
+    /** The secretary device name the audio stream reported (the key for phone status, app list and hands). */
     noteSecretaryName(deviceId: string, name: string): void {
       const r = deps.store.getDevice(deviceId);
       if (r && r.secretary_name !== name) deps.store.updateDevice(deviceId, { secretary_name: name.slice(0, 64) });
@@ -230,7 +235,10 @@ export function createDevices(deps: DevicesDeps) {
       deps.store.updateDevice(id, patch);
       return view(deps.store.getDevice(id)!);
     },
-    /** 허브 쪽 폐기: 토큰 무효 · 소켓 닫기 · 그 기기의 비서 몫 지우기 · 같은 기기 · 주소의 Tailscale 로그인 거절. */
+    /**
+     * Revoking on the hub: the token is void, sockets are closed, that device's share of the secretary data is deleted, and Tailscale sign-ins from
+     * the same device or address are refused.
+     */
     revoke(id: string) {
       const r = deps.store.getDevice(id);
       if (!r) throw new DeviceError(tr(resolveOwnerLanguage(), 'device.error.notFound'), 404, 'DEVICE_NOT_FOUND');
@@ -242,9 +250,9 @@ export function createDevices(deps: DevicesDeps) {
       const closed = deps.sockets?.close(id, 'device revoked') ?? 0;
       const row = deps.store.getDevice(id)!;
       for (const fn of revokedListeners) {
-        try { fn(row); } catch (error) { log(`[devices] 폐기 뒤 정리 실패: ${error instanceof Error ? error.message : error}`); }
+        try { fn(row); } catch (error) { log(`[devices] clean-up after revoking failed: ${error instanceof Error ? error.message : error}`); }
       }
-      log(`[devices] 폐기 ${id} (${r.name}) · 소켓 ${closed}개 닫음`);
+      log(`[devices] revoked ${id} (${r.name}), closed ${closed} socket(s)`);
       return { ...view(row), closedSockets: closed };
     },
     onRevoked(fn: (row: DeviceRow) => void): () => void {
@@ -252,8 +260,8 @@ export function createDevices(deps: DevicesDeps) {
       return () => revokedListeners.delete(fn);
     },
 
-    // ── 새 기기 코드 ──
-    /** 새 코드(10분, 한 번에 하나 — 앞 코드는 무효). 잠겨 있으면 거절. */
+    // ── New-device codes ──
+    /** A new code (10 minutes, one at a time: the previous code is void). Refused while locked. */
     createPairing() {
       const t = now();
       const lock = readLock();
@@ -275,7 +283,7 @@ export function createDevices(deps: DevicesDeps) {
         lock: lock.lockedUntil > now() ? { lockedUntil: iso(lock.lockedUntil) } : { fails: lock.fails, left: MAX_FAILS - lock.fails },
       };
     },
-    /** 새 기기가 코드를 넣었다(토큰 없이 부르는 입구). 다섯 번 틀리면 1시간 잠기고 지금 코드도 무효. */
+    /** A new device entered the code (the entry point called without a token). Five wrong tries lock it for an hour and void the current code. */
     claim(body: Record<string, unknown>) {
       const t = now();
       const lock = readLock();
@@ -291,7 +299,7 @@ export function createDevices(deps: DevicesDeps) {
           const until = t + LOCK_MS;
           writeLock({ fails: 0, lockedUntil: until });
           for (const p of deps.store.listPairings(['open', 'claimed'])) deps.store.updatePairing(p.id, { state: 'expired', decided_at: iso(t) });
-          log(`[devices] 새 기기 코드 ${MAX_FAILS}번 틀림 — ${iso(until)}까지 잠금`);
+          log(`[devices] new-device code wrong ${MAX_FAILS} times; locked until ${iso(until)}`);
           throw new DeviceError(tr(resolveOwnerLanguage(), 'device.error.pairLocked'), 423, 'PAIR_LOCKED', { lockedUntil: iso(until) });
         }
         writeLock({ fails, lockedUntil: 0 });
@@ -302,7 +310,7 @@ export function createDevices(deps: DevicesDeps) {
       deps.store.updatePairing(hit.id, { state: 'claimed', secret_hash: sha(secret), device_id: info.id, device_name: info.name, platform: info.platform, app_version: info.appVersion, claimed_at: iso(t), expires_at: iso(t + CODE_TTL_MS) });
       return { pairing: hit.id, secret, state: 'claimed' as const, expiresAt: iso(t + CODE_TTL_MS) };
     },
-    /** 허브에서 승인 — 그 기기를 목록에 올린다(폐기됐던 기기면 되살린다). */
+    /** Approved on the hub: the device is added to the list (a device that had been revoked is restored). */
     approve(id: string, body: Record<string, unknown> = {}) {
       expireOld();
       const p = deps.store.getPairing(id);
@@ -322,7 +330,7 @@ export function createDevices(deps: DevicesDeps) {
       deps.store.updatePairing(id, { state: 'denied', decided_at: iso(now()) });
       return { id, state: 'denied' };
     },
-    /** 새 기기가 승인을 기다린다(토큰 없이). 승인되면 **한 번만** 토큰을 준다. */
+    /** A new device waits for approval (without a token). Once approved, the token is given **only once**. */
     pairStatus(body: Record<string, unknown>) {
       expireOld();
       const id = typeof body.pairing === 'string' ? body.pairing : '';

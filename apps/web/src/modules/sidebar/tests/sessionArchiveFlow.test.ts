@@ -67,7 +67,6 @@ const renderController = () => renderHook(() => useSidebarController({
   onProjectSelect: vi.fn(),
   onSessionSelect: vi.fn(),
   onSessionDelete,
-  setCurrentProject: vi.fn(),
   setSidebarVisible: vi.fn(),
   sidebarVisible: true,
 }));

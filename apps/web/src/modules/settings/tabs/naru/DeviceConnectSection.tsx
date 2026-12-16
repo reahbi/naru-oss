@@ -37,7 +37,7 @@ type View =
 
 export const TAILSCALE_DOWNLOAD_URL = 'https://tailscale.com/download';
 /** Problems that keep the button from going ahead, in the order the server checks them. */
-const BLOCKING = ['platform-mode', 'no-account', 'not-loopback', 'serve-root-taken', 'ts-host-mismatch'];
+const BLOCKING = ['no-account', 'not-loopback', 'serve-root-taken', 'ts-host-mismatch'];
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

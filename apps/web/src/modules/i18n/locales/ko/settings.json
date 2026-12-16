@@ -314,10 +314,10 @@
       "seals": "도장 (좁게)",
       "names": "이름 (넓게)"
     },
-    "developer": {
-      "section": "개발자 기능",
-      "label": "개발자 기능 보기",
-      "description": "셸 · 파일 · 소스 관리 탭과 입력창 아래 명령어 목록을 보여 줘요. 처음 설치하면 꺼져 있어요."
+    "terminalGitTabs": {
+      "section": "상단 탭",
+      "label": "터미널 · Git 탭 보기",
+      "description": "끄면 위쪽의 셸 탭과 소스 관리 탭을 숨겨요. 나머지 탭은 늘 보여요."
     }
   },
   "mcpForm": {
@@ -1040,6 +1040,50 @@
       "id": "컴퓨터 ID",
       "baseVersion": "기반 버전"
     },
+    "screenShare": {
+      "title": "컴퓨터 화면 공유",
+      "description": "켜 둔 컴퓨터는 다른 기기의 나루에서 화면 전체를 열어 보고 만질 수 있어요. 컴퓨터마다 한 번만 켜면 됩니다. 여는 곳은 나루 위쪽의 [원격] 단추입니다.",
+      "thisComputer": "이 컴퓨터",
+      "checking": "확인하는 중…",
+      "unreachable": "지금 대답하지 않아요. 켜져 있는지 확인해 주세요.",
+      "outdated": "이 컴퓨터의 나루를 업데이트하면 쓸 수 있어요.",
+      "unsupported": "이 컴퓨터는 아직 지원하지 않아요. (Apple Silicon Mac, Windows 10·11 64비트만)",
+      "ready": "켜져 있어요. 다른 기기에서 이 화면을 열 수 있어요.",
+      "off": "꺼져 있어요.",
+      "offOutdated": "꺼져 있어요. 이 컴퓨터의 나루를 업데이트하면 여기서 켤 수 있어요.",
+      "on": "켜짐",
+      "turnOn": "켜기",
+      "retry": "다시 시도",
+      "step": {
+        "download": "화면 공유 프로그램을 내려받는 중…",
+        "verify": "받은 파일이 진짜인지 확인하는 중…",
+        "install": "설치하는 중…",
+        "installWindows": "설치하는 중… 그 PC 화면에 \"허용하시겠어요?\" 창이 뜨면 [예]를 눌러 주세요. 안 보이면 작업 표시줄에서 깜박이는 방패 그림을 누르세요.",
+        "start": "켜는 중…"
+      },
+      "needs": "거의 됐어요. 남은 것: {{needs}}.",
+      "need": {
+        "screen-recording": "화면 기록 허용",
+        "accessibility": "손쉬운 사용 허용",
+        "network": "Tailscale 주소",
+        "display": "모니터"
+      },
+      "needHintMac": "그 Mac에서 TailRemote 창의 [Grant]를 눌러 켜 주세요. 한 번만 하면 됩니다.",
+      "needHintNetwork": "그 컴퓨터의 Tailscale이 켜져 있어야 해요. \"다른 기기 연결\"을 먼저 끝내 주세요.",
+      "needHintDisplay": "모니터가 없는 컴퓨터예요. 그 컴퓨터의 대화에서 AI에게 \"가상 모니터 만들어 줘\"라고 해 주세요.",
+      "error": {
+        "platform": "이 컴퓨터는 아직 지원하지 않아요. (Apple Silicon Mac, Windows 10·11 64비트만)",
+        "download": "내려받지 못했어요. 그 컴퓨터의 인터넷 연결을 확인해 주세요.",
+        "checksum": "받은 파일이 온전하지 않아 설치하지 않았어요. 잠시 뒤 다시 시도해 주세요.",
+        "signature": "받은 파일의 만든 곳 서명이 확인되지 않아 설치하지 않았어요.",
+        "install": "설치하지 못했어요.",
+        "installWindows": "설치가 끝나지 않았어요. 그 PC 화면의 \"허용하시겠어요?\" 창에서 [예]를 눌러야 해요. 다시 시도한 뒤 3분 안에 눌러 주세요.",
+        "start": "설치는 됐는데 켜지지 않았어요. 그 컴퓨터에서 TailRemote를 한 번 열어 주세요."
+      },
+      "caution": "같은 Tailscale에 들어와 있는 기기는 비밀번호 없이 그 화면을 엽니다. 남이 보면 안 되는 화면이 뜨는 컴퓨터는 켜지 마세요. 끄려면 그 컴퓨터에서 TailRemote를 종료하면 됩니다.",
+      "openPermissions": "권한 창 열기",
+      "needHintMacPane": "설정 창이 그 Mac 화면에 차례로 열려요. 열릴 때마다 목록에서 TailRemote를 켜 주세요(없으면 +로 추가). 마지막에 \"종료 및 다시 열기\"를 물으면 그대로 누르면 끝납니다. 창이 안 보이면 [권한 창 열기]."
+    },
     "connections": {
       "title": "연결된 컴퓨터",
       "description": "이 컴퓨터(허브)의 목록이 모든 컴퓨터의 목록이에요. 여기 있는 컴퓨터의 프로젝트와 대화가 허브 화면과 모든 앱의 컴퓨터 단추에 함께 나와요.",
@@ -1081,7 +1125,6 @@
       "openButton": "이 컴퓨터를 내 기기에 열기",
       "opening": "여는 중…",
       "problems": {
-        "platform-mode": "이 설치는 로그인이 꺼진 모드라 다른 기기에 열 수 없어요.",
         "no-account": "먼저 이 컴퓨터에서 나루 로그인 계정을 만들어 주세요.",
         "not-loopback": "이 컴퓨터의 나루가 집 네트워크 전체에 열려 있어요. 설정 파일의 HOST를 127.0.0.1로 바꾼 뒤 다시 해 주세요.",
         "serve-root-taken": "이 컴퓨터의 Tailscale이 이미 다른 프로그램({{target}})을 내 기기에 열어 두었어요. 그 설정을 덮지 않으려고 멈췄어요.",
@@ -1093,7 +1136,6 @@
         "install-tailscale": "이 컴퓨터에 Tailscale이 없어요.",
         "login-tailscale": "Tailscale에 먼저 로그인해 주세요.",
         "funnel-on": "Tailscale Funnel이 켜져 있어 멈췄어요. Funnel을 꺼 주세요.",
-        "platform-mode": "이 설치는 로그인이 꺼진 모드라 다른 기기에 열 수 없어요.",
         "no-account": "먼저 이 컴퓨터에서 나루 로그인 계정을 만들어 주세요.",
         "not-loopback": "이 컴퓨터의 나루가 집 네트워크 전체에 열려 있어 멈췄어요.",
         "serve-root-taken": "이 컴퓨터의 Tailscale이 이미 다른 프로그램을 열어 두어서 멈췄어요.",
@@ -1145,7 +1187,10 @@
       "newChatProviderTitle": "새 대화 기본 AI",
       "newChatProviderDescription": "새 대화가 이 AI로 시작합니다. 다른 AI의 대화를 열어 봐도 바뀌지 않고, 새 대화 화면에서 고르면 그 대화에만 적용됩니다.",
       "defaultModelTitle": "새 대화 시작값",
-      "defaultModelDescription": "새 대화가 시작할 AI와 모델입니다. 이 컴퓨터의 naru에 저장되어 데스크톱 앱과 브라우저가 같은 값을 씁니다. 대화 안에서 바꾼 모델은 그 대화에만 적용됩니다.",
+      "defaultModelDescription": "새 대화가 시작할 AI와 그 AI의 모델·생각 깊이입니다. 아래에서 다른 AI 탭을 눌러도 바뀌지 않습니다. 이 컴퓨터의 naru에 저장되어 데스크톱 앱과 브라우저가 같은 값을 씁니다.",
+      "providerModelTitle": "새 대화 모델",
+      "providerModelDescription": "새 대화 화면에서 이 AI를 골라 시작할 때 쓰는 모델입니다. 대화 안에서 바꾼 모델은 그 대화에만 적용됩니다.",
+      "defaultModelLabel": "{{provider}} 모델",
       "defaultModelNone": "고를 모델이 없습니다",
       "defaultModelFor": "{{provider}} 기본 모델",
       "defaultEffortLabel": "{{provider}} 생각 깊이",
@@ -1174,9 +1219,8 @@
       "quickAskTitle": "빠른 입력 (Alt+Space)",
       "quickAskDescription": "데스크톱 앱에서 어느 앱을 쓰다가든 Alt+Space(Mac은 Option+Space)를 누르면 검색창이 열리고, 쓴 글을 여기서 고른 프로젝트의 새 세션으로 바로 보냅니다. 다른 프로젝트가 열려 있으면 그 프로젝트로 보내는 줄이 바로 아래에 나옵니다.",
       "quickAskProject": "보낼 프로젝트",
-      "quickAskProjectHint": "데스크톱 앱은 늘 허브(Mac) 화면에서 열리므로, 허브 화면에서 고른 값이 쓰입니다.",
-      "quickAskDefault": "search (기본)",
-      "quickAskDefaultMissing": "기본: search 프로젝트 (없으면 열린 프로젝트)",
+      "quickAskProjectHint": "데스크톱 앱은 늘 허브 화면에서 열리므로, 허브 화면에서 고른 값이 쓰입니다.",
+      "quickAskDefault": "지금 열린 프로젝트 (기본)",
       "idleArchiveTitle": "조용한 세션 숨기기",
       "idleArchiveDescription": "이 기간 동안 새 메시지가 없는 세션은 알아서 보관합니다. 프로젝트 목록에는 지금 하고 있는 작업만 남습니다.",
       "idleArchiveLabel": "보관 기준",
@@ -1489,8 +1533,8 @@
       "classic": "CloudCLI 원래 모습"
     },
     "shippedNote": {
-      "kitty-coding": "파스텔 색감과 코딩 냥이",
-      "deep-sea": "어두운 밤바다와 맑은 파랑"
+      "kitty-coding": "크림 털과 치즈 냥이",
+      "deep-sea": "먹빛 밤바다와 고깃배 등불"
     },
     "lookRow": {
       "label": "테마",
@@ -1507,6 +1551,11 @@
       "off": "끔",
       "faint": "아주 연하게",
       "soft": "연하게"
+    },
+    "tokenRunner": {
+      "label": "토큰 속도 러너",
+      "description": "AI가 답하는 동안 입력창 위에 실시간 토큰 소모 속도를 보여 줍니다.",
+      "descriptionWithTheme": "토큰 소모 속도에 맞춰 테마 캐릭터가 뛰어갑니다. 대화창의 캐릭터를 눌러 바로 스타일을 바꿀 수도 있어요."
     },
     "new": "새 테마 만들기",
     "fonts": "글씨체",
@@ -1623,6 +1672,10 @@
         "title": "캐릭터",
         "hint": "나루 글자 옆 · 아이콘"
       },
+      "runner": {
+        "title": "토큰 러너",
+        "hint": "답변 중 입력창 위에서 달리는 캐릭터 (추가하면 모두 전환 가능)"
+      },
       "icon": {
         "title": "앱 아이콘",
         "hint": "Mac 독 · Windows 작업 표시줄 · 바탕화면"
@@ -1671,6 +1724,7 @@
       "myPhoto": "내 사진 넣기",
       "myImage": "내 그림 넣기",
       "noPicture": "그림 없이",
+      "noRunner": "숫자 배지만",
       "editWords": "직접 고치기",
       "ownColoursName": "내가 고친 색",
       "ownWordsName": "내가 고친 말투",
@@ -1726,7 +1780,10 @@
       "emptyNoAi": "만드는 AI를 고르면 여기서 대화할 수 있어요.",
       "working": "AI가 보드를 채우는 중…",
       "placeholder": "이 테마에 대해 말하기",
-      "send": "보내기"
+      "send": "보내기",
+      "toolSteps_other": "보드 작업 {{count}}건",
+      "toolShow": "펼치기",
+      "toolHide": "접기"
     },
     "tryBar": {
       "tryingAndWorking": " 입어 보는 중 · AI가 만드는 중",

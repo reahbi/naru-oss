@@ -5,14 +5,6 @@ export function createTripStore(): unknown {
   return null;
 }
 
-export function defaultTripsDir(): string {
-  return '';
-}
-
-export function deviceDir(_baseDir: string, _deviceId: string): string {
-  return '';
-}
-
 export function createDriveLogRouter(_store?: unknown): express.Router {
   const router = express.Router();
   router.use((_req, res) => {

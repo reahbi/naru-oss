@@ -624,7 +624,9 @@ async function paneContext(ownerId: string | null | undefined): Promise<PaneConn
   if (cached) {
     const connection = await cached.catch(() => null);
     if (connection && connection.link === link && connection.browser.isConnected()) return connection;
-    paneConnections.delete(ownerId);
+    if (paneConnections.get(ownerId) === cached) paneConnections.delete(ownerId);
+    // The person moved to another computer's app: work goes on there, the old pane is let go.
+    void connection?.browser.close().catch(() => undefined);
   }
   const pending = (async () => {
     const playwright = getPlaywright();
@@ -825,10 +827,6 @@ export const browserUseService = {
     const removed = results.filter((result) => result.removed).map((result) => result.provider);
     if (removed.length) console.log('[Browser] Removed the old user-scope naru-browser MCP entry', { providers: removed });
     return { name: LEGACY_MCP_SERVER_NAME, removed };
-  },
-
-  getMcpToken() {
-    return getOrCreateMcpToken();
   },
 
   async installRuntime() {

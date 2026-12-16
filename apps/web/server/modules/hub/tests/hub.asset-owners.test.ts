@@ -45,7 +45,7 @@ test('the probes run together, so one dead computer does not hold up the rest', 
   assert.equal(owner?.id, 'win');
   // All three were asked before any of them answered — that is the point.
   assert.deepEqual(started.sort(), ['mac', 'rm', 'win']);
-  resolveSlow?.();
+  (resolveSlow as (() => void) | null)?.();
 });
 
 test('nobody having it resolves to null rather than throwing', async () => {

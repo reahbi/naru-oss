@@ -354,7 +354,7 @@ export function createSessionWorkspaceService(overrides: Partial<SessionWorkspac
    */
   async function compute(session: SessionRow, previous: SessionWorkspace | null, signature: string): Promise<SessionWorkspace> {
     const empty: SessionWorkspace = { cwd: null, branch: null, worktree: null };
-    // provider-parity 단계 4: only Claude stamps rows with its cwd and leaves tool calls
+    // provider-parity step 4: only Claude stamps rows with its cwd and leaves tool calls
     // in its own shape; a Codex or Gemini conversation is read from its project folder
     // (its branch, or the worktree that folder is), without the branched-off guess.
     const isClaude = session.provider === 'claude';

@@ -8,6 +8,9 @@
 import WebSocket from 'ws';
 
 const RETRY_MS = [1000, 2000, 5000, 10000, 30000];
+/** A link that lasted this long worked: the next drop is tried again at once. A shorter one backs off
+ *  (a server from before 2026-12-16 closes it whenever another app has the same conversation). */
+const STEADY_MS = 20_000;
 /** After Claude's input, the pane counts as "Claude is working" this long. */
 const AGENT_ACTIVE_MS = 3000;
 const AGENT_METHODS = /^(Input\.|Page\.navigate$|Page\.reload$|Page\.navigateToHistoryEntry$)/;
@@ -51,8 +54,9 @@ export class PaneCdpLink {
     const url = `${where.url}?sessionId=${encodeURIComponent(this.pane.sessionId)}${where.token ? `&token=${encodeURIComponent(where.token)}` : ''}`;
     const ws = new WebSocket(url, { perMessageDeflate: false });
     this.ws = ws;
+    let openedAt = 0;
     ws.on('open', () => {
-      this.retry = 0;
+      openedAt = Date.now();
       this.sendState();
     });
     ws.on('message', (data) => {
@@ -68,6 +72,7 @@ export class PaneCdpLink {
     ws.on('close', () => {
       if (this.ws === ws) this.ws = null;
       this.reset();
+      if (openedAt && Date.now() - openedAt >= STEADY_MS) this.retry = 0;
       this.again();
     });
     ws.on('error', () => undefined);
@@ -99,7 +104,7 @@ export class PaneCdpLink {
   /** The tab the person is on, so Claude's next action goes there too. */
   sendState() {
     const tab = this.deps.panes.activeTab(this.pane);
-    this.send({ type: 'state', activeTargetId: tab ? this.attached.get(tab.id)?.targetId ?? tab.targetId ?? null : null, computer: this.deps.computerName() });
+    this.send({ type: 'state', activeTargetId: tab ? this.attached.get(tab.id)?.targetId ?? tab.targetId ?? null : null, computer: this.deps.computerName(), openedAgoMs: Math.max(0, Date.now() - (this.pane.openedAt || Date.now())) });
   }
 
   /** A click or key from the person (not one of Claude's dispatched events). */

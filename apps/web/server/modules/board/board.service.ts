@@ -196,7 +196,7 @@ const DISPLAY_PATH_PATTERN = /(?:~|\/(?:Users|home|tmp|private|var|opt|Volumes))
 /** A card's one-line name: purpose with paths cut to folder names (bridge compactTitle). */
 export function compactTitle(text: string | null | undefined, maxLength = TITLE_MAX): string {
   const clean = String(text ?? '')
-    .replace(DISPLAY_PATH_PATTERN, (match) => match.split('/').filter(Boolean).pop() ?? '')
+    .replace(DISPLAY_PATH_PATTERN, (match) => match.split(/[\\/]/).filter(Boolean).pop() ?? '')
     .replace(/\s+/g, ' ')
     .trim();
   if (clean.length <= maxLength) return clean;

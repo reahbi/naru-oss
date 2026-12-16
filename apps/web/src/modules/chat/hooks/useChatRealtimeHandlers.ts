@@ -8,6 +8,12 @@ import type { SessionStore } from '@/modules/chat/hooks/useSessionStore';
 import { normalizedToChatMessages } from '@/modules/chat/hooks/useChatMessages';
 import { collectRunningBackgroundTasks, listRunningBackgroundLaunches, readBackgroundTaskId, readBackgroundTaskStatus } from '@/modules/chat/utils/backgroundTasks';
 import { SESSION_RUN_STARTED_EVENT } from '@/shared/chatDrafts';
+import {
+  estimateTokensFromText,
+  recordTokenActivity,
+  recordTokenBudget,
+  resetTurnVelocity,
+} from '@/modules/chat/utils/tokenVelocityBus';
 
 const isActionablePermissionRequest = (request: { toolName?: unknown } | null | undefined): boolean => {
   return request?.toolName !== 'ExitPlanMode' && request?.toolName !== 'exit_plan_mode';
@@ -489,6 +495,7 @@ export function useChatRealtimeHandlers({
       if (msg.kind === 'stream_delta') {
         const text = (msg.content as string) || '';
         if (!text || !sid) return;
+        recordTokenActivity(sid, estimateTokensFromText(text));
         const msgProvider = ((typeof msg.provider === 'string' && msg.provider) || provider) as LLMProvider;
         const msgId = typeof msg.id === 'string' && msg.id ? msg.id : undefined;
         let buf = streamBuffersRef.current.get(sid);
@@ -550,12 +557,18 @@ export function useChatRealtimeHandlers({
         && msg.kind !== 'permission_cancelled';
 
       if (sid && shouldPersist) {
+        if (msg.kind === 'thinking' && typeof msg.content === 'string' && msg.content) {
+          recordTokenActivity(sid, estimateTokensFromText(msg.content));
+        } else if (msg.kind === 'tool_use' || msg.kind === 'tool_result') {
+          recordTokenActivity(sid, 12);
+        }
         sessionStore.appendRealtime(sid, msg as unknown as NormalizedMessage);
       }
 
       // --- UI side effects for specific kinds ---
       switch (msg.kind) {
         case 'complete': {
+          resetTurnVelocity(sid);
           // The turn any outstanding `chat.steer` for this session was
           // pushed at is over now, one way or another — drop it so a late
           // ack/rejection can never re-queue stale text against whatever
@@ -706,10 +719,15 @@ export function useChatRealtimeHandlers({
 
         case 'status': {
           if (msg.text === 'token_budget' && msg.tokenBudget) {
+            const budgetObj = msg.tokenBudget as Record<string, unknown>;
+            const usedVal = Number(budgetObj.used);
+            if (Number.isFinite(usedVal) && usedVal > 0) {
+              recordTokenBudget(sid, usedVal);
+            }
             // The counter shows the viewed session's context; budgets from
             // other concurrently running sessions must not overwrite it.
             if (sid === activeViewSessionId) {
-              setTokenBudget(msg.tokenBudget as Record<string, unknown>);
+              setTokenBudget(budgetObj);
             }
           } else if (msg.text === 'prompt_suggestion' && typeof msg.promptSuggestion === 'string' && sid) {
             onPromptSuggestion?.(sid, msg.promptSuggestion);

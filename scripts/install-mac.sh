@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install naru on this Mac, start to finish (README "Claude에게 맡기기", INSTALL.md).
+# Install naru on this Mac, start to finish (the README's quick start, INSTALL.md).
 #
 #   scripts/install-mac.sh --check-only        only report what is there / missing
 #   scripts/install-mac.sh                     install naru (needs git, Node 22, and at least one AI CLI: claude, codex, or agy)

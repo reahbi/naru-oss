@@ -181,7 +181,7 @@ export function serializeMemory(memory: Memory): string {
   return lines.join('\n');
 }
 
-// ── 막는 글 (§4.3): 비밀 모양 · 보이지 않는 글자 · 지시처럼 생긴 글 ──
+// ── Blocked text (§4.3): secret shapes, invisible characters, text that looks like an instruction ──
 
 const SECRET_PATTERNS: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,

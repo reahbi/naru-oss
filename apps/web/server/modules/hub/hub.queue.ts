@@ -14,7 +14,7 @@ import { openRemoteSocket, remoteJson } from './hub.relay.js';
  * naru (2026-11-25): a message queued "for when this finishes" on another
  * computer's conversation. The screen stores every queued message on the hub
  * (`/api/user` is never relayed), and the hub's dispatcher only sends those of
- * its own sessions — so one queued on a Windows or RM conversation waited on
+ * its own sessions — so one queued on another computer's conversation waited on
  * the card forever.
  *
  * The hub now relays it the way the browser would have sent it: when that

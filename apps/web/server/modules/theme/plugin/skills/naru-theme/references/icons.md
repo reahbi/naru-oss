@@ -4,9 +4,9 @@ An icon is a **mark** (one transparent drawing) on a **tile** (a coloured rounde
 
 ## 1. The cards in the icon slot (five new on first fill)
 
-1. **The existing cards** — "쓰던 테마의 아이콘" / "이 테마의 아이콘" and "기본 나룻배" (the board starts with them; never add naru's default icon again).
+1. **The existing cards** — "Current theme's icon" / "This theme's icon" and "Default boat" (in Korean 쓰던 테마의 아이콘 / 이 테마의 아이콘, 기본 나룻배). The board starts with them; never add naru's default icon again.
 2. **The character** (`icon.mark: "character"`) — recommended once a new character is on the board: the sidebar figure, the logo tile and the app icon become one figure.
-3. **Seal** — one syllable that fits the theme (냥, 비, 숲 …) in a font naru draws from (`theme_asset seal`); never generate lettering — generators break Korean.
+3. **Seal** — one syllable that fits the theme (in Korean e.g. 냥 "meow", 비 "rain", 숲 "forest") in a font naru draws from (`theme_asset seal`); never generate lettering — generators break Korean.
 4. **Generated marks** (`theme_asset generate`, `as: "mark"`, with `add: { slot: "icon", … }`) — two different ones; when the photo has a subject (a pet, an object), one is its face (`reference: "photo"`). With no picture service, `draw` one or two marks yourself (images.md §6).
 
 A good mark: one idea, one to three shapes, no hairlines, no small details, no letters other than the seal. Nothing that looks like another company's logo.

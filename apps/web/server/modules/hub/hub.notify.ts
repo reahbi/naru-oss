@@ -10,14 +10,14 @@ import { openRemoteSocket, remoteJson } from './hub.relay.js';
 import { remoteToken } from './hub.tokens.js';
 
 /**
- * naru (M7, multi-machine §8 "웹 푸시"): the phone subscribes to the Mac only, so
+ * naru (M7, multi-machine §8 "웹 푸시" ("web push")): the phone subscribes to the Mac only, so
  * the hub listens to every other computer's notifications as a desktop device of
  * its own and sends them on with the Mac's web push. A tap opens /session/<id>,
  * which the hub relays.
  *
  * naru (2026-11-25): the phone app (naru-android) does not use web push — it
  * holds the hub's `/desktop-notifications` socket, and only the hub's. Sending
- * on through web push alone meant a conversation on Windows or RM finishing (or
+ * on through web push alone meant a conversation on another computer finishing (or
  * asking for approval) never reached the phone. The desktop channel is used too,
  * limited to android devices: desktop apps connect to each computer directly,
  * so they would otherwise get every such notification twice.

@@ -4,7 +4,6 @@ import {
   getStoredAuthToken,
   storeAuthToken,
 } from '@/shared/authToken';
-import { IS_PLATFORM } from '@/shared/utils';
 import { readUserPreference, writeUserPreference } from '@/shared/userSettings';
 
 /**
@@ -117,7 +116,7 @@ function postWithProgress(
     xhr.open('POST', url);
 
     const token = getStoredAuthToken();
-    if (!IS_PLATFORM && token) {
+    if (token) {
       xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     }
 

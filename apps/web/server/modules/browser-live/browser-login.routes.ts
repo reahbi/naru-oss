@@ -9,9 +9,9 @@ import { finishHandoff, getHandoff, listHandoffs, reopenHandoff } from './browse
  *
  *   GET  /api/browser-login/sessions/:sessionId/handoffs          newest first
  *   GET  /api/browser-login/sessions/:sessionId/handoffs/:id
- *   POST /api/browser-login/sessions/:sessionId/handoffs/:id/done     다 했어요
- *   POST /api/browser-login/sessions/:sessionId/handoffs/:id/fail     안 할래요
- *   POST /api/browser-login/sessions/:sessionId/handoffs/:id/reopen   시간이 지나 닫혔어요 · 다시 열기
+ *   POST /api/browser-login/sessions/:sessionId/handoffs/:id/done     다 했어요 (done)
+ *   POST /api/browser-login/sessions/:sessionId/handoffs/:id/fail     안 할래요 (not doing it)
+ *   POST /api/browser-login/sessions/:sessionId/handoffs/:id/reopen   시간이 지나 닫혔어요 · 다시 열기 (timed out · reopen)
  */
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 

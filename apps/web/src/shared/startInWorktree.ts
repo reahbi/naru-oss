@@ -73,6 +73,6 @@ const WORKTREE_PROVIDERS = new Set(['claude', 'codex', 'gemini']);
 
 export function canStartInWorktree(project: Project | null | undefined, provider: string): boolean {
   // The merge procedure rides in naru's shared instructions (naru-kit), which
-  // Claude, Codex and Gemini all receive (provider-parity 단계 3).
+  // Claude, Codex and Gemini all receive (provider-parity step 3).
   return WORKTREE_PROVIDERS.has(provider) && Boolean(project?.isGitRoot) && !project?.worktreeOf;
 }

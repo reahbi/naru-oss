@@ -8,6 +8,7 @@ import { useUiStyle } from '@/shared/context/UiStyleContext';
 import { endThemeTry, startThemeTry, themeTryId } from '@/shared/uiStyle';
 import { authenticatedFetch } from '@/shared/api';
 import { cn } from '@/shared/utils';
+import { MarkdownContent } from '@/modules/chat/tools/ContentRenderers/MarkdownContent';
 import { SlotHandTools } from '@/modules/theme-board/SlotHandTools';
 import { SLOT_ORDER, assetUrl, boardAiWorking, boardApi, fileToBase64, loadMakerChoices, splitMaker } from '@/modules/theme-board/themeBoardApi';
 import type { BoardChat, DeckPreview as DeckPreviewData, DraftOption, DraftSummary, DraftView, MakerChoice, PreviewDeviceId, PreviewState, SlotName } from '@/modules/theme-board/themeBoardApi';
@@ -35,7 +36,18 @@ function useObjectUrl(draftId: string, file: string | undefined) {
   useEffect(() => {
     let alive = true;
     let made: string | null = null;
-    if (file) void assetUrl(draftId, file).then((next) => { made = next; if (alive) setUrl(next); });
+    if (file) {
+      void assetUrl(draftId, file).then((next) => {
+        if (!alive) {
+          if (next) URL.revokeObjectURL(next);
+          return;
+        }
+        made = next;
+        setUrl(next);
+      });
+    } else {
+      setUrl(null);
+    }
     return () => { alive = false; if (made) URL.revokeObjectURL(made); };
   }, [draftId, file]);
   return url;
@@ -53,6 +65,132 @@ function MonoThumb({ draftId, file, colour, className }: { draftId: string; file
   if (!url) return <div className={cn('animate-pulse bg-muted', className)} />;
   const mask = `url("${url}") center / contain no-repeat`;
   return <span className={cn('block', className)} style={{ background: colour, WebkitMask: mask, mask }} />;
+}
+
+/** Live animated sprite preview right inside a ThemeBoard runner option card. */
+function RunnerOptionPreview({
+  draftId,
+  file,
+  frames,
+  frameWidth,
+  frameHeight,
+  inkMask,
+  background,
+  foreground,
+  primary,
+}: {
+  draftId: string;
+  file?: string;
+  frames: number;
+  frameWidth: number;
+  frameHeight: number;
+  inkMask?: boolean;
+  background?: string;
+  foreground?: string;
+  primary?: string;
+}) {
+  const url = useObjectUrl(draftId, file);
+  const spriteRef = useRef<HTMLDivElement | null>(null);
+  const roadRef = useRef<HTMLDivElement | null>(null);
+  const fastRef = useRef(false);
+  const [fast, setFast] = useState(false);
+
+  const displayH = 48;
+  const displayW = Math.round(displayH * (frameWidth / Math.max(1, frameHeight)));
+
+  useEffect(() => {
+    fastRef.current = fast;
+  }, [fast]);
+
+  useEffect(() => {
+    if (!url || frames <= 1) return undefined;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return undefined;
+    }
+    let rafId = 0;
+    let last = performance.now();
+    let phase = 0;
+    let roadOffset = 0;
+    let lastDrawn = -1;
+    const step = (now: number) => {
+      const dt = Math.min(0.08, Math.max(0, (now - last) / 1000));
+      last = now;
+      if (!document.hidden) {
+        const fps = fastRef.current ? 15 : 8.5;
+        phase = (phase + dt * fps) % frames;
+        const idx = Math.floor(phase);
+        const spriteEl = spriteRef.current;
+        if (spriteEl && idx !== lastDrawn) {
+          lastDrawn = idx;
+          const pos = `${-idx * displayW}px 0px`;
+          if (inkMask) {
+            spriteEl.style.maskPosition = pos;
+            spriteEl.style.webkitMaskPosition = pos;
+          } else {
+            spriteEl.style.backgroundPosition = pos;
+          }
+        }
+        const roadEl = roadRef.current;
+        if (roadEl) {
+          roadOffset = (roadOffset + dt * (fastRef.current ? 160 : 72)) % 16;
+          roadEl.style.backgroundPosition = `${-roadOffset.toFixed(1)}px 0px`;
+        }
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [url, frames, displayW, inkMask]);
+
+  if (!url) return <div className="h-16 w-full animate-pulse rounded-md border border-border bg-muted" />;
+
+  return (
+    <div
+      data-naru="board-runner-preview"
+      onMouseEnter={() => setFast(true)}
+      onMouseLeave={() => setFast(false)}
+      className="relative flex h-16 w-full flex-col items-center justify-end overflow-hidden rounded-md border border-border pb-1.5"
+      style={{ background }}
+    >
+      <div
+        ref={spriteRef}
+        aria-hidden
+        data-ink-mask={inkMask ? 'true' : 'false'}
+        className="shrink-0 bg-no-repeat"
+        style={inkMask ? {
+          width: `${displayW}px`,
+          height: `${displayH}px`,
+          backgroundColor: foreground ?? '#222222',
+          WebkitMaskImage: `url("${url}")`,
+          maskImage: `url("${url}")`,
+          WebkitMaskSize: `${frames * displayW}px ${displayH}px`,
+          maskSize: `${frames * displayW}px ${displayH}px`,
+          WebkitMaskPosition: '0px 0px',
+          maskPosition: '0px 0px',
+          WebkitMaskRepeat: 'no-repeat',
+          maskRepeat: 'no-repeat',
+        } : {
+          width: `${displayW}px`,
+          height: `${displayH}px`,
+          backgroundImage: `url("${url}")`,
+          backgroundSize: `${frames * displayW}px ${displayH}px`,
+          backgroundPosition: '0px 0px',
+        }}
+      />
+      <div
+        ref={roadRef}
+        aria-hidden
+        className="h-[2px] w-24 rounded-full opacity-70"
+        style={{
+          color: primary ?? foreground ?? '#666666',
+          backgroundImage: 'repeating-linear-gradient(90deg, currentColor 0 8px, transparent 8px 16px)',
+          backgroundSize: '16px 2px',
+          WebkitMaskImage: 'linear-gradient(90deg, transparent, black 16%, black 84%, transparent)',
+          maskImage: 'linear-gradient(90deg, transparent, black 16%, black 84%, transparent)',
+        }}
+      />
+    </div>
+  );
 }
 
 /** What one option looks like on its card. */
@@ -107,6 +245,32 @@ function OptionFace({ view, slot, option }: { view: DraftView; slot: SlotName; o
     if (value.kind === 'asset') return <AssetThumb draftId={draft.id} file={assets[String(value.assetId)]?.small ?? assets[String(value.assetId)]?.file} className="h-16 w-full rounded-md border border-border" tint={pickedConcept?.background} />;
     const mark = 'url("/brand-mark.png") center / contain no-repeat';
     return <div className="flex h-16 items-center justify-center rounded-md border border-border" style={{ background: pickedConcept?.background }}><span className="block h-[44px] w-[56px]" style={{ background: pickedConcept?.foreground, WebkitMask: mark, mask: mark }} data-naru="default-character" /></div>;
+  }
+  if (slot === 'runner') {
+    if (value.kind === 'asset') {
+      const note = assets[String(value.assetId)];
+      return (
+        <RunnerOptionPreview
+          draftId={draft.id}
+          file={note?.file}
+          frames={Number(value.frames) || 6}
+          frameWidth={Number(value.frameWidth) || 180}
+          frameHeight={Number(value.frameHeight) || 132}
+          inkMask={value.inkMask === true}
+          background={pickedConcept?.background}
+          foreground={pickedConcept?.foreground}
+          primary={pickedConcept?.primary}
+        />
+      );
+    }
+    return (
+      <div className="flex h-16 items-center justify-center rounded-md border border-dashed border-border" style={{ background: pickedConcept?.background }}>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-card/90 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground shadow-sm">
+          <span className="h-1.5 w-1.5 rounded-full" style={{ background: pickedConcept?.primary }} aria-hidden />
+          96 tok/s
+        </span>
+      </div>
+    );
   }
   if (slot === 'icon') {
     const tile = value.tile === 'primary' ? pickedConcept?.primary : typeof value.tile === 'string' && value.tile.startsWith('#') ? value.tile : pickedConcept?.background;
@@ -226,7 +390,7 @@ function SlotRow({ view, slot, busy, aiReady, onPick, onPin, onMore, onAsk, onVa
 }
 
 /**
- * The order a slot shows its options in (2026-12-02, the user: "AI가 만든 게 먼저 보이도록"):
+ * The order a slot shows its options in (2026-12-02; requirement: what the AI made shows first):
  * the AI's options first, in the order the AI made them (its first is its lead); then the user's
  * own (an uploaded photo), then what the board started with. Only the view: the draft keeps its order.
  */
@@ -554,7 +718,25 @@ function DeckPreview({ draftId, round, night }: { draftId: string; round: number
   );
 }
 
-function SideChat({ draftId, aiReady, onClose, onSent }: { draftId: string; aiReady: boolean; onClose: () => void; onSent: () => void }) {
+type ChatMessage = BoardChat['messages'][number];
+type ChatGroup = { kind: 'tools'; key: string; names: string[] } | { kind: 'message'; key: string; message: ChatMessage };
+
+/** Folds each run of tool calls into one line, so the chat reads as talk, not a log. */
+function groupChatMessages(messages: ChatMessage[]): ChatGroup[] {
+  const out: ChatGroup[] = [];
+  messages.forEach((m, i) => {
+    const last = out[out.length - 1];
+    if (m.kind === 'tool_use') {
+      if (last?.kind === 'tools') last.names.push(m.text);
+      else out.push({ kind: 'tools', key: `t${i}`, names: [m.text] });
+    } else {
+      out.push({ kind: 'message', key: `m${i}`, message: m });
+    }
+  });
+  return out;
+}
+
+export function SideChat({ draftId, aiReady, onClose, onSent }: { draftId: string; aiReady: boolean; onClose: () => void; onSent: () => void }) {
   const { t } = useTranslation('settings');
   const [chat, setChat] = useState<BoardChat | null>(null);
   const [text, setText] = useState('');
@@ -578,9 +760,22 @@ function SideChat({ draftId, aiReady, onClose, onSent }: { draftId: string; aiRe
       </header>
       <div className="flex-1 space-y-2 overflow-y-auto px-3 py-3 text-sm">
         {!chat?.messages.length && !chat?.sessionId && <p className="text-xs text-muted-foreground">{aiReady ? t('themeBoard.chat.emptyReady') : t('themeBoard.chat.emptyNoAi')}</p>}
-        {chat?.messages.map((m, i) => m.kind === 'tool_use'
-          ? <div key={i} className="text-[11px] text-muted-foreground">· {m.text}</div>
-          : <div key={i} className={cn('whitespace-pre-wrap rounded-lg px-2.5 py-1.5', m.role === 'user' ? 'ml-6 bg-primary/10 text-foreground' : 'mr-4 bg-muted text-foreground')}>{m.text}</div>)}
+        {groupChatMessages(chat?.messages ?? []).map((g) => g.kind === 'tools'
+          ? (
+            <details key={g.key} className="group rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground" data-naru="board-chat-tools">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+                <span>{t('themeBoard.chat.toolSteps', { count: g.names.length })}</span>
+                <span className="group-open:hidden">{t('themeBoard.chat.toolShow')}</span>
+                <span className="hidden group-open:inline">{t('themeBoard.chat.toolHide')}</span>
+              </summary>
+              <ul className="mt-1.5 space-y-0.5 font-mono text-[11px]">
+                {g.names.map((name, j) => <li key={j}>{name}</li>)}
+              </ul>
+            </details>
+          )
+          : g.message.role === 'user'
+            ? <div key={g.key} className="ml-6 whitespace-pre-wrap rounded-lg bg-primary/10 px-2.5 py-1.5 text-foreground">{g.message.text}</div>
+            : <div key={g.key} className="mr-4 rounded-lg bg-muted px-2.5 py-1.5 text-foreground"><MarkdownContent content={g.message.text} className="prose prose-sm max-w-none text-foreground dark:prose-invert" /></div>)}
         {waiting && <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t('themeBoard.chat.working')}</div>}
         <div ref={end} />
       </div>

@@ -93,7 +93,8 @@
     "attentionRequiredIndicator": "Session needs attention",
     "backgroundWorkIndicator": "Background work running",
     "projectDisplay": "Sidebar display",
-    "reorderProject": "Drag to reorder, or use the arrow keys"
+    "reorderProject": "Drag to reorder, or use the arrow keys",
+    "processingSessionIndicator": "Processing session"
   },
   "navigation": {
     "chat": "Chat",
@@ -186,7 +187,9 @@
     "matches_other": "{{count}} matches",
     "projectsScanned_one": "{{count}} project scanned",
     "projectsScanned_other": "{{count}} projects scanned",
-    "archiveOnlyTooltip": "Archive"
+    "archiveOnlyTooltip": "Archive",
+    "runningPlaceholder": "Search running sessions...",
+    "runningTooltip": "Running sessions"
   },
   "recent": {
     "title": "Recent conversations",
@@ -381,5 +384,11 @@
     "scheduled": "Scheduled · {{when}}",
     "tomorrow": "Tomorrow {{time}}",
     "weekdays": "Weekdays {{time}}"
+  },
+  "running": {
+    "title": "Running now",
+    "emptyTitle": "No sessions running",
+    "noMatchingSessions": "No running sessions match this search.",
+    "emptyDescription": "Active work will appear here while a provider is processing."
   }
 }

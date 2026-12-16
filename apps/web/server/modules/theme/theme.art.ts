@@ -53,6 +53,29 @@ export function artPath(dir: string, pack: ThemePack, slot: ArtSlot): string {
   return full;
 }
 
+/** Absolute path of a runner asset file declared by the pack, after safety checks. */
+export function runnerAssetPath(dir: string, pack: ThemePack, file: string): string {
+  const allowed = new Set<string>();
+  for (const variant of pack.runner?.variants ?? []) {
+    allowed.add(variant.run.file);
+    if (variant.turbo) allowed.add(variant.turbo.file);
+    if (variant.idle) allowed.add(variant.idle.file);
+  }
+  if (!allowed.has(file)) throw new Error(`runner asset "${file}" is not declared in pack`);
+  const folder = packFolder(pack.id, dir);
+  const full = path.resolve(folder, file);
+  if (!full.startsWith(folder + path.sep)) throw new Error(`runner: outside the pack folder`);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(full);
+  } catch {
+    throw new Error(`runner: ${file} is missing`);
+  }
+  if (!stat.isFile()) throw new Error(`runner: ${file} is not a file`);
+  if (stat.size > ART_MAX_BYTES) throw new Error(`runner: ${file} is larger than 3 MB`);
+  return full;
+}
+
 const channelToLinear = (v: number) => {
   const c = v / 255;
   return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;

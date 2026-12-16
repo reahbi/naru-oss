@@ -19,7 +19,11 @@ export type MailboxDeps = {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   /** Opens a new conversation in the project (this computer or another) and sends the first message. */
-  startSession(input: { projectPath: string; title: string; content: string; userId: number; permissionMode?: string }): Promise<{ sessionId: string }>;
+  /**
+   * `usualMode`: run in the permission mode the user last picked for whichever AI
+   * opens it (Settings › "새 대화 기본 AI" decides that AI), instead of `permissionMode`.
+   */
+  startSession(input: { projectPath: string; title: string; content: string; userId: number; permissionMode?: string; usualMode?: boolean }): Promise<{ sessionId: string }>;
   /** Where that conversation is: finished or not, and its one-line summary. Null while unknown. */
   sessionProgress(input: { sessionId: string; projectPath: string; startedAt: string | null }): Promise<MailboxProgress | null>;
   /**
@@ -410,14 +414,15 @@ export function createMailboxService(deps: MailboxDeps) {
       changed();
     },
 
-    async startSetupChat(projectPath: string, userId: number, permissionMode?: string) {
+    async startSetupChat(projectPath: string, userId: number) {
       if (!mailboxDb.getConfig()) throw new AppError('The mailbox is not connected yet.', { code: 'MAILBOX_NOT_CONFIGURED', statusCode: 409 });
       const lang = resolveUserLanguage(userId);
       if (deps.isRemoteProject?.(projectPath)) throw new AppError(tr(lang, 'mailbox.remoteProject'), { code: 'REMOTE_PROJECT', statusCode: 409 });
       const title = tr(lang, 'mailbox.setupTitle');
       const content = tr(lang, 'mailbox.setupPrompt');
-      // The user's usual mode (2026-11-18: "평소 모드로 열고"): no outside text goes into this conversation.
-      return deps.startSession({ projectPath, title, content, userId, permissionMode }).then(({ sessionId }) => ({ sessionId, title }));
+      // The default AI in the user's usual mode for it (2026-11-18: it opens in the usual mode;
+      // 2026-12-14: not only Claude): no outside text goes into this conversation.
+      return deps.startSession({ projectPath, title, content, userId, usualMode: true }).then(({ sessionId }) => ({ sessionId, title }));
     },
 
     done(itemId: string) {

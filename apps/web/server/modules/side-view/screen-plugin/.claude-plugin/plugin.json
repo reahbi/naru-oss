@@ -1,0 +1,6 @@
+{
+  "name": "naru-screen",
+  "version": "1.0.0",
+  "description": "naru side view: show a computer's whole screen from the header's [Remote] button by setting up TailRemote on it, and explain the steps for Mac and Windows.",
+  "author": { "name": "naru" }
+}

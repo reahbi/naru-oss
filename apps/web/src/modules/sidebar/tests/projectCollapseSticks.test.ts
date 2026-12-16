@@ -51,7 +51,6 @@ const renderController = (keepProjectsExpanded: boolean) => renderHook(
     onRefresh: vi.fn(),
     onProjectSelect: vi.fn(),
     onSessionSelect: vi.fn(),
-    setCurrentProject: vi.fn(),
     setSidebarVisible: vi.fn(),
     sidebarVisible: true,
     keepProjectsExpanded,

@@ -5,9 +5,7 @@ import { FileTree } from '@/modules/file-tree';
 import { StandaloneShell } from '@/modules/standalone-shell';
 import { GitPanel } from '@/modules/git-panel';
 import { PluginTabContent } from '@/modules/plugins';
-import { BrowserUsePanel } from '@/modules/browser-use';
 import { usePaletteOpsRegister } from '@/modules/command-palette';
-import { TaskMasterPanel, useTaskMasterProjectSync, useTasksSettings } from '@/modules/task-master';
 import type { AppTab, DirectoryRevealRequest, Project, ProjectSession, SessionEstablishedContext, SessionNavigationOptions, SettingsMainTab } from '@/shared/types';
 import { useUiPreferences } from '@/shared/context/UiPreferencesContext';
 import { useFileOpenResolver } from '@/modules/project-workspace/hooks/useFileOpenResolver';
@@ -68,14 +66,10 @@ function WorkspaceMain({
   const preferences = useUiPreferences();
   const { showRawParameters, showThinking, sendByCtrlEnter } = preferences;
 
-  const { tasksEnabled, isTaskMasterInstalled } = useTasksSettings();
-
-  useTaskMasterProjectSync(selectedProject);
   // The folder an in-chat `path/` reference asked to reveal. Held as an object
   // so that re-clicking the same folder is a new request the tree acts on.
   const [revealDirectory, setRevealDirectory] = useState<DirectoryRevealRequest | null>(null);
 
-  const shouldShowTasksTab = Boolean(tasksEnabled && isTaskMasterInstalled);
   // naru (M4): keep session states live for the sidebar marks and the first screen
   // (the kanban tab itself was removed on 2026-11-02, specs/flow.md §8.7).
   useBoardSync();
@@ -98,8 +92,6 @@ function WorkspaceMain({
   useDesktopPaneLink(sideSessionId, selectedProject?.computerId ?? null);
   const sideEntry = useSideEntry(sideSessionId);
   useSideViewShortcut(sideSessionId, !isMobile && activeTab === 'chat');
-  // naru (M17): the side view shows naru Chrome now; CloudCLI's browser tab stays hidden even with Settings > Browser on.
-  const shouldShowBrowserTab = false;
 
   const {
     editingFile,
@@ -122,25 +114,6 @@ function WorkspaceMain({
   // Resolves bare/partial file references (e.g. links inside chat messages) to
   // real project files before opening them in the in-app editor.
   const resolvedFileOpen = useFileOpenResolver(selectedProject, handleFileOpen);
-
-  useEffect(() => {
-    if (!shouldShowTasksTab && activeTab === 'tasks') {
-      setActiveTab('chat');
-    }
-  }, [shouldShowTasksTab, activeTab, setActiveTab]);
-
-  useEffect(() => {
-    if (!shouldShowBrowserTab && activeTab === 'browser') {
-      setActiveTab('chat');
-    }
-  }, [shouldShowBrowserTab, activeTab, setActiveTab]);
-
-  // Stable so React.memo(ChatInterface) can bail out: an inline arrow here made
-  // every WorkspaceMain render re-render the whole chat tree, including during
-  // an editor-divider drag.
-  const showAllTasks = useCallback(() => {
-    setActiveTab('tasks');
-  }, [setActiveTab]);
 
   const openFile = useCallback((filePath: string) => {
     if (handleFileOpen(filePath)) {
@@ -178,8 +151,6 @@ function WorkspaceMain({
         setActiveTab={setActiveTab}
         selectedProject={selectedProject}
         selectedSession={selectedSession}
-        shouldShowTasksTab={shouldShowTasksTab}
-        shouldShowBrowserTab={shouldShowBrowserTab}
         isMobile={isMobile}
         onMenuClick={onMenuClick}
         onRenameSession={onRenameSession}
@@ -205,7 +176,6 @@ function WorkspaceMain({
                 sendByCtrlEnter={sendByCtrlEnter}
                 externalMessageUpdate={externalMessageUpdate}
                 newSessionTrigger={newSessionTrigger}
-                onShowAllTasks={tasksEnabled ? showAllTasks : null}
               />
             </WorkspaceErrorBoundary>
           </div>
@@ -264,14 +234,6 @@ function WorkspaceMain({
             </div>
           )}
 
-          {shouldShowTasksTab && <TaskMasterPanel isVisible={activeTab === 'tasks'} />}
-
-          {shouldShowBrowserTab && activeTab === 'browser' && (
-            <div className="h-full overflow-hidden">
-              <BrowserUsePanel isVisible={activeTab === 'browser'} onShowSettings={onShowSettings} />
-            </div>
-          )}
-
           {activeTab.startsWith('plugin:') && (
             <div className="h-full overflow-hidden">
               <PluginTabContent
@@ -285,6 +247,7 @@ function WorkspaceMain({
 
         {sideAvailable && sideEntry.open && sideSessionId && (
           <SideViewPanel
+            key={sideSessionId}
             sessionId={sideSessionId}
             entry={sideEntry}
             computerId={selectedProject.computerId ?? null}

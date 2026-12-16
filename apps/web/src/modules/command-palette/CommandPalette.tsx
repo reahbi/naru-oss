@@ -89,7 +89,7 @@ function projectActivity(project: Project): number {
   return latest;
 }
 
-/** naru: where a quick-ask goes — the project set in Settings (default "search"), else the open project, else the one used last on this computer. */
+/** naru: where a quick-ask goes — the project set in Settings, else the open project, else the one used last on this computer. */
 function quickAskProject(selected: Project | null, projects: Project[], storedProjectId: string | null): Project | null {
   const configured = resolveQuickAskProject(projects, storedProjectId);
   if (configured) return configured;
@@ -118,7 +118,6 @@ const NAV_TABS: Array<{ id: AppTab; labelKey: string; keywords: string }> = [
   { id: 'files', labelKey: 'commandPalette.navFiles', keywords: 'files file tree explorer' },
   { id: 'shell', labelKey: 'commandPalette.navShell', keywords: 'shell terminal console' },
   { id: 'git', labelKey: 'commandPalette.navGit', keywords: 'git diff branches' },
-  { id: 'tasks', labelKey: 'commandPalette.navTasks', keywords: 'tasks taskmaster' },
 ];
 
 /** Rendered by the project-workspace module to search projects, sessions, files, branches and commits and run their actions. */

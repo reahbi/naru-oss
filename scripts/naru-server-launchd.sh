@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keep the naru server running on this Mac with a LaunchAgent (MILESTONES M1, multi-machine §11-4).
+# Keep the naru server running on this Mac with a LaunchAgent.
 #
 #   scripts/naru-server-launchd.sh install     write the run script + plist and start it
 #   scripts/naru-server-launchd.sh uninstall   stop it and remove both
@@ -9,7 +9,7 @@
 # launchd starts /bin/bash, which runs node as a child (no exec), so macOS
 # privacy (TCC) grants stay with /bin/bash.
 # The server reads apps/web/.env itself; nothing secret goes into the plist.
-# Label com.claude.naru is naru's (docs/PORT_BASE.md). macOS only.
+# Label com.claude.naru is naru's LaunchAgent identifier. macOS only.
 set -euo pipefail
 
 LABEL=com.claude.naru
@@ -43,6 +43,8 @@ for cli in codex agy; do
   fi
 done
 DOMAIN="gui/$(id -u)"
+PORT="${SERVER_PORT:-$(grep -E '^SERVER_PORT=' "$WEB/.env" 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '[:space:]' || true)}"
+PORT="${PORT:-3001}"
 
 write_run_script() {
   mkdir -p "$SUPPORT" "$LOGS"
@@ -87,8 +89,8 @@ EOF
 
 wait_for_server() {
   for _ in $(seq 1 60); do
-    if curl -sf http://127.0.0.1:3001/api/auth/status >/dev/null; then
-      echo "naru server answering on 127.0.0.1:3001"
+    if curl -sf "http://127.0.0.1:${PORT}/api/auth/status" >/dev/null; then
+      echo "naru server answering on 127.0.0.1:${PORT}"
       return 0
     fi
     sleep 1
@@ -116,7 +118,7 @@ case "${1:-}" in
     ;;
   status)
     launchctl print "$DOMAIN/$LABEL" 2>/dev/null | grep -E '^\s*(state|pid|last exit code) =' || echo "$LABEL not loaded"
-    lsof -nP -iTCP:3001 -sTCP:LISTEN 2>/dev/null | tail -n +2
+    lsof -nP -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | tail -n +2
     ;;
   print)
     echo "node:   $NODE22/node ($("$NODE22/node" -v 2>/dev/null || echo missing))"

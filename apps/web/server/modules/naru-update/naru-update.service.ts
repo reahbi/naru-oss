@@ -141,14 +141,16 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
 
   /**
    * naru (2026-11-04): the ref that stands for "the latest". A computer that cannot reach GitHub
-   * never moves its own origin/main — before the update script also wrote it, RM showed
+   * never moves its own origin/main — before the update script also wrote it, such a computer showed
    * "Latest: <Oct 27> · 117 commits ahead of origin" right after the hub had brought it up to
    * date. The tip of the last bundle the hub sent is the newer truth whenever it is ahead.
    */
   async function targetRef(): Promise<string> {
     if (!(await gitRepo.commitInfo(RECEIVED_REF))) return TARGET_REF;
     if (!(await gitRepo.commitInfo(TARGET_REF))) return RECEIVED_REF;
-    return (await gitRepo.count(`${RECEIVED_REF}..${TARGET_REF}`)) === 0 && (await gitRepo.count(`${TARGET_REF}..${RECEIVED_REF}`)) > 0 ? RECEIVED_REF : TARGET_REF;
+    const behindReceived = await gitRepo.count(`${RECEIVED_REF}..${TARGET_REF}`);
+    const aheadOfTarget = await gitRepo.count(`${TARGET_REF}..${RECEIVED_REF}`);
+    return behindReceived === 0 && (aheadOfTarget ?? 0) > 0 ? RECEIVED_REF : TARGET_REF;
   }
 
   /** How far a commit is from the latest (see targetRef), when this clone has it. */

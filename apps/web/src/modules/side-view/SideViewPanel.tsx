@@ -8,8 +8,10 @@ import { cn } from '@/shared/utils';
 import { BrowserLiveViewer, controlLabel, LiveStage, useBrowserLive } from '@/modules/browser-live';
 import DesktopBrowserPane from '@/modules/side-view/DesktopBrowserPane';
 import PhoneScreenPane from '@/modules/side-view/PhoneScreenPane';
-import { browserPaneBridge } from '@/modules/side-view/desktopBrowser';
+import { browserPaneBridge, notePane, panePages } from '@/modules/side-view/desktopBrowser';
+import { SHOW_SIDE_BROWSER_EVENT } from '@/modules/side-view/remoteScreen';
 import { SHORTCUT_LABEL } from '@/modules/side-view/useSideView';
+import { chooseSource, handSource, LINGER_MS, sourceOnAsideWork, sourceOnOpen, sourceOnPaneWork, steadyTab } from '@/modules/side-view/steadyView';
 import {
   fetchBrowserReadiness,
   followAgain,
@@ -22,6 +24,7 @@ import {
   setOpen,
   setWidth,
   shownTab,
+  tabWorkedAt,
   type BrowserReadiness,
   type SideEntry,
   type SideTab,
@@ -62,6 +65,69 @@ const hostOf = (url: string) => {
 const browserLabel = (browser: string, t: (key: string) => string) => (browser === 'chrome' ? t('naruSideView.browser') : 'Aside');
 const sourceLabel = (browser: string, desktop: boolean, t: (key: string) => string) =>
   (desktop && browser === 'chrome' ? t('naruSideView.claudeBrowser') : browserLabel(browser, t));
+
+/**
+ * (§16) The tab to show, without jumping: work that alternates between tabs does not flip the
+ * view, a new tab is followed after a moment, a tab picked by hand at once.
+ */
+function useSteadyTab(sessionId: string, entry: SideEntry): string | null {
+  const wanted = shownTab(entry);
+  const [shown, setShown] = useState(wanted);
+  const switchedAt = useRef(0);
+  const seen = useRef(new Set<string>());
+  const picked = !entry.follow && entry.tab === wanted;
+  const shownOpen = entry.tabs.some((tab) => tab.id === shown && !tab.closed);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const decide = () => {
+      const now = Date.now();
+      const next = steadyTab({
+        shown,
+        wanted,
+        follow: !picked,
+        shownOpen,
+        seenBefore: Boolean(wanted && seen.current.has(wanted)),
+        switchedAt: switchedAt.current,
+        shownWorkedAt: shown ? tabWorkedAt(sessionId, shown) : 0,
+        now,
+      });
+      if (next.againIn !== null) {
+        timer = setTimeout(decide, next.againIn + 20);
+        return;
+      }
+      if (wanted) seen.current.add(wanted);
+      if (next.tab === shown) return;
+      switchedAt.current = now;
+      setShown(next.tab);
+    };
+    decide();
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [sessionId, shown, wanted, picked, shownOpen, entry]);
+  // The first tab, or the tab on screen gone from the list: no render with the old one.
+  return shown && entry.tabs.some((tab) => tab.id === shown) ? shown : wanted;
+}
+
+/** (§16) True while a tab that closed on screen keeps its last picture, waiting for the next one. */
+function useLinger(live: boolean, closed: boolean): boolean {
+  const [lingering, setLingering] = useState(false);
+  const wasLive = useRef(false);
+  useEffect(() => {
+    if (live) {
+      wasLive.current = true;
+      setLingering(true);
+      return undefined;
+    }
+    if (!closed || !wasLive.current) return undefined;
+    const timer = setTimeout(() => {
+      wasLive.current = false;
+      setLingering(false);
+    }, LINGER_MS);
+    return () => clearTimeout(timer);
+  }, [live, closed]);
+  return closed && lingering;
+}
 
 export default function SideViewPanel({ sessionId, entry, computerId, computerName }: Props) {
   const { t } = useTranslation('chat');
@@ -112,25 +178,64 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
     target.addEventListener('pointercancel', up);
   };
 
-  const target = shownTab(entry);
+  const target = useSteadyTab(sessionId, entry);
   const targetRow = entry.tabs.find((tab) => tab.id === target) ?? null;
   // §15: in the desktop app the side view is a real browser; Claude's and the Aside agent's
   // tabs (live frames) take over when they start working, and the switcher goes back.
   const bridge = useMemo(() => browserPaneBridge(), []);
   // naru Chrome tabs in the desktop app are leftovers (Claude now works in the real pane): only Aside work takes over.
   const streamedWork = Boolean(targetRow && !targetRow.closed && targetRow.owner !== 'user' && (!bridge || targetRow.browser !== 'chrome'));
-  const [real, setReal] = useState(() => Boolean(bridge) && !streamedWork);
-  const [phoneMode, setPhoneMode] = useState(false);
+  // Pages open in the app's browser for this conversation: Aside work leaves them in front (§16).
+  const pages = useRef(panePages(sessionId));
+  const [real, setReal] = useState(() => sourceOnOpen({ desktop: Boolean(bridge), hand: handSource(sessionId), pages: pages.current, streamedWork }) === 'real');
+  const pickSource = (source: 'real' | 'stream') => {
+    chooseSource(sessionId, source);
+    setDevice(null);
+    setReal(source === 'real');
+  };
+  // The source that is not a browser: the phone (T6). A computer's whole screen is not a source
+  // here: the header's [원격] button opens it as a tab of this browser (specs/computer-screen.md §10).
+  const [device, setDevice] = useState<'phone' | null>(null);
+  const phoneMode = device === 'phone';
+  useEffect(() => {
+    const show = (event: Event) => {
+      if ((event as CustomEvent<{ sessionId?: string }>).detail?.sessionId !== sessionId) return;
+      chooseSource(sessionId, 'real');
+      setDevice(null);
+      setReal(true);
+    };
+    window.addEventListener(SHOW_SIDE_BROWSER_EVENT, show);
+    return () => window.removeEventListener(SHOW_SIDE_BROWSER_EVENT, show);
+  }, [sessionId]);
   const seenTarget = useRef(target);
-  // Claude started working in the real pane: show it, whatever the switcher showed.
-  useEffect(() => bridge?.onState((state) => {
-    if (state.sessionId === sessionId && state.agent) setReal(true);
-  }), [bridge, sessionId]);
+  // Claude started working in the real pane: show it, unless the person chose to watch the Aside work.
+  const streamedWorkRef = useRef(streamedWork);
+  useEffect(() => {
+    streamedWorkRef.current = streamedWork;
+  });
+  useEffect(() => {
+    let agent = false;
+    return bridge?.onState((state) => {
+      if (state.sessionId !== sessionId) return;
+      pages.current = notePane(state);
+      if (state.agent && !agent && sourceOnPaneWork({ hand: handSource(sessionId), streamedWork: streamedWorkRef.current }) === 'real') setReal(true);
+      agent = Boolean(state.agent);
+    });
+  }, [bridge, sessionId]);
   useEffect(() => {
     if (seenTarget.current === target) return;
     seenTarget.current = target;
-    if (bridge && entry.follow && streamedWork) setReal(false);
-  }, [bridge, target, entry.follow, streamedWork]);
+    if (!bridge || !entry.follow || !streamedWork) return;
+    setReal((now) => sourceOnAsideWork({ current: now ? 'real' : 'stream', hand: handSource(sessionId), pages: pages.current }) === 'real');
+  }, [bridge, target, entry.follow, streamedWork, sessionId]);
+  const targetClosed = Boolean(targetRow?.closed);
+  const lingering = useLinger(Boolean(targetRow) && !targetClosed && !real, targetClosed);
+  // The Aside work shown is over and the person has a page of their own open: back to it.
+  const wasLingering = useRef(false);
+  useEffect(() => {
+    if (wasLingering.current && !lingering && targetClosed && bridge && pages.current > 0) setReal(true);
+    wasLingering.current = lingering;
+  }, [bridge, lingering, targetClosed]);
   // A new connection for a new tab browser or a [다시 연결]; tab changes inside one browser go by switchTab.
   const [nonce, setNonce] = useState(0);
   const browsers = useMemo(() => [...new Set(entry.tabs.filter((tab) => !tab.closed).map((tab) => tab.browser))], [entry.tabs]);
@@ -140,7 +245,7 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
     <PanelTools
       wide={wide}
       onWide={() => setWide((value) => !value)}
-      onNew={bridge ? () => setReal(true) : () => setStarting(true)}
+      onNew={bridge ? () => pickSource('real') : () => setStarting(true)}
       onClose={close}
     />
   );
@@ -149,8 +254,8 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
       {bridge ? (
         <button
           type="button"
-          className={cn('rounded px-2 py-0.5', !phoneMode && real ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
-          onClick={() => { setPhoneMode(false); setReal(true); }}
+          className={cn('rounded px-2 py-0.5', !device && real ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+          onClick={() => pickSource('real')}
           data-naru="side-view-source-real"
         >
           {t('naruSideView.browser')}
@@ -158,8 +263,8 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
       ) : browsers.length === 0 ? (
         <button
           type="button"
-          className={cn('rounded px-2 py-0.5', !phoneMode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
-          onClick={() => setPhoneMode(false)}
+          className={cn('rounded px-2 py-0.5', !device ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+          onClick={() => setDevice(null)}
           data-naru="side-view-source-browser"
         >
           {t('naruSideView.browser')}
@@ -169,21 +274,25 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
         <button
           key={browser}
           type="button"
-          className={cn('rounded px-2 py-0.5', !phoneMode && !real && targetRow?.browser === browser ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+          className={cn('rounded px-2 py-0.5', !device && !real && targetRow?.browser === browser ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
           onClick={() => {
             const newest = entry.tabs.find((tab) => tab.browser === browser && !tab.closed);
             if (newest) pickTab(sessionId, newest.id);
-            setPhoneMode(false);
-            setReal(false);
+            pickSource('stream');
           }}
+          data-naru={`side-view-source-${browser === 'chrome' ? 'claude' : 'aside'}`}
         >
           {sourceLabel(browser, Boolean(bridge), t)}
+          {/* Work going on there while the person looks at their own page. */}
+          {bridge && real && streamedWork && targetRow?.browser === browser ? (
+            <span className="ml-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500 align-middle" data-naru="side-view-source-busy" aria-hidden />
+          ) : null}
         </button>
       ))}
       <button
         type="button"
         className={cn('rounded px-2 py-0.5', phoneMode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
-        onClick={() => setPhoneMode((v) => !v)}
+        onClick={() => setDevice((value) => (value === 'phone' ? null : 'phone'))}
         data-naru="side-view-source-phone"
       >
         {t('naruSideView.phone.tab', { defaultValue: 'Phone' })}
@@ -226,7 +335,7 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
         }}
       />
     );
-  } else if (targetRow?.closed) {
+  } else if (targetClosed && !lingering) {
     body = <ClosedScene sessionId={sessionId} entry={entry} tools={tools} switcher={switcher} onNew={() => setStarting(true)} />;
   } else {
     body = (
@@ -496,15 +605,25 @@ function SideLive({ sessionId, entry, target, targetRow, computerId, computerNam
   const own = targetRow?.owner === 'user';
   // The tab this connection opened with; later tabs of the same browser are reached by switchTab.
   const [hint] = useState(target);
-  const { state, send } = useBrowserLive({ open: true, computerId, sessionId, tabHint: hint, browser, side: true, quality: 45 });
+  const { state, send } = useBrowserLive({ open: true, computerId, sessionId, tabHint: hint, currentTab: () => target, browser, side: true, quality: 45 });
   const label = controlLabel(state.control, state.you);
   const mine = label.mine;
 
-  // Follow: move the open connection to the tab Claude or the agent worked on.
+  // Follow: move the open connection to the tab Claude or the agent worked on. The computer checks
+  // the tab against its own list: ours is from when the connection opened and may lack a new tab (§16).
+  const asked = useRef<string | null>(null);
+  const targetOpen = Boolean(targetRow && !targetRow.closed);
   useEffect(() => {
-    if (state.phase !== 'ready' || !state.tab || state.tab.id === target) return;
-    if (state.tabs.some((tab) => tab.id === target)) send({ type: 'switchTab', id: target });
-  }, [state.phase, state.tab, state.tabs, target, send]);
+    if (state.phase !== 'ready' || !state.tab) {
+      asked.current = null;
+      return;
+    }
+    if (state.tab.id === target) asked.current = null;
+    else if (targetOpen && asked.current !== target) {
+      asked.current = target;
+      send({ type: 'switchTab', id: target });
+    }
+  }, [state.phase, state.tab, target, targetOpen, send]);
 
   // A naru Chrome tab the person opened here is theirs to click at once (Claude does not wait for it).
   useEffect(() => {
@@ -514,12 +633,12 @@ function SideLive({ sessionId, entry, target, targetRow, computerId, computerNam
   }, [own, state.phase, state.tab?.id, state.control?.holder, target, send]);
 
   // The tab this connection showed closed, and another open one exists: reconnect to it.
-  const tabGone = state.error?.code === 'tab_gone' || Boolean(targetRow?.closed);
+  const tabGone = Boolean(targetRow?.closed) || (state.error?.code === 'tab_gone' && state.tab?.id === target);
   // The computer said the tab is gone (Claude's Aside tab closed with its connection): read the
   // session's tabs again, which marks it closed, so the panel says so instead of a still frame.
   useEffect(() => {
     if (state.error?.code === 'tab_gone') void loadEntry(sessionId);
-  }, [state.error?.code, sessionId]);
+  }, [state.error, sessionId]);
   const openTabs = useMemo(() => entry.tabs.filter((tab) => !tab.closed), [entry.tabs]);
   const reconnectedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -581,7 +700,7 @@ function SideLive({ sessionId, entry, target, targetRow, computerId, computerNam
   }, []);
   const [big, setBig] = useState(false);
 
-  const status = statusOf(state, targetRow?.owner ?? null, tabGone && state.phase === 'closed');
+  const status = statusOf(state, targetRow?.owner ?? null, tabGone);
   const machine = state.machine || computerName || '';
   const title = state.tab?.title || (shownUrl ? hostOf(shownUrl) : '');
   const sessionTabs = state.tabs;

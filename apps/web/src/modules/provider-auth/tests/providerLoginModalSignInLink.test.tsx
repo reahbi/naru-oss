@@ -4,7 +4,10 @@ import { describe, expect, test, vi } from 'vitest';
 let reportAuthUrl: ((url: string) => void) | null = null;
 const opened: string[] = [];
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+  initReactI18next: { type: '3rdParty', init: () => {} },
+}));
 vi.mock('@/modules/standalone-shell', () => ({
   StandaloneShell: ({ onAuthUrl }: { onAuthUrl?: (url: string) => void }) => {
     reportAuthUrl = onAuthUrl ?? null;

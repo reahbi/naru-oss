@@ -51,12 +51,12 @@ async function* readLines(filePath: string, start: number): AsyncGenerator<Trans
   }
 }
 
-/** Providers whose transcripts naru can read into turns (specs/gemini-agy.md C-1, provider-parity 단계 2). */
+/** Providers whose transcripts naru can read into turns (specs/gemini-agy.md C-1, provider-parity step 2). */
 const LOGGABLE_PROVIDERS = new Set(['claude', 'gemini', 'codex']);
 
 /**
  * Whether the session may have a work log: a Claude, Gemini or Codex session in a
- * registered, active project (§5.1 "빼는 것"). An archived session is logged
+ * registered, active project (§5.1, what is left out). An archived session is logged
  * too: the idle sweep archives a session after 2 quiet days (356 of 398
  * sessions of one week on 2026-11-02), and that hides it from the list, not
  * from what was done.

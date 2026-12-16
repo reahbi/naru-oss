@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Join other computers to this Mac hub (M7, specs/multi-machine.md §8).
+// Join other computers to this naru hub.
 //   <password> | node scripts/naru-hub.mjs add <other>.<tailnet>.ts.net
 //   <password> | node scripts/naru-hub.mjs add-update <other>.<tailnet>.ts.net   only Settings > Update (not merged into the lists)
 //   <password> | node scripts/naru-hub.mjs list
@@ -10,9 +10,11 @@
 import fs from 'node:fs';
 
 // The login name: NARU_USER, else NARU_USER= in apps/web/.env, else 'admin'.
-const envUser = (() => { try { return /^NARU_USER=(.+)$/m.exec(fs.readFileSync(new URL('../apps/web/.env', import.meta.url), 'utf8'))?.[1].trim(); } catch { return undefined; } })();
+const envText = (() => { try { return fs.readFileSync(new URL('../apps/web/.env', import.meta.url), 'utf8'); } catch { return ''; } })();
+const envUser = /^NARU_USER=(.+)$/m.exec(envText)?.[1].trim();
+const envPort = /^SERVER_PORT=(\d+)/m.exec(envText)?.[1].trim();
 const [command, arg] = process.argv.slice(2);
-const base = `http://127.0.0.1:${process.env.SERVER_PORT || 3001}`;
+const base = `http://127.0.0.1:${process.env.SERVER_PORT || envPort || 3001}`;
 const password = await new Promise((resolve) => { let d = ''; process.stdin.on('data', (c) => { d += c; }).on('end', () => resolve(d.trim())); });
 const { token } = await (await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: process.env.NARU_USER || envUser || 'admin', password }) })).json();
 if (!token) { console.error('login failed'); process.exit(1); }

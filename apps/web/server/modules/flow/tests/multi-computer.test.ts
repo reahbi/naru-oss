@@ -103,7 +103,7 @@ test('one computer: the whole day is this computer\'s day, with no extra call', 
     const settings = () => ({ enabled: true, quietMinutes: 5, route: 'subscription' as const });
     await createSummarizer({ model: fake, settings }).summarize(SID);
     const today = dayRange(undefined)!;
-    const digests = createDayDigests({ model: fake, settings, today: () => today, localName: () => 'Mac' });
+    const digests = createDayDigests({ language: () => 'ko', model: fake, settings, today: () => today, localName: () => 'Mac' });
     await digests.rebuild({ kind: 'overall' }, today);
     const view = digests.get<{ sentence: string; computers: Array<{ name: string }> }>({ kind: 'overall' }, today, { autoBuild: false });
     assert.equal(view.digest?.sentence, 'Mac은 로그인 수정.');
@@ -120,6 +120,7 @@ test('several computers: the hub writes one sentence over their own days', async
     await createSummarizer({ model: fake, settings }).summarize(SID);
     const today = dayRange(undefined)!;
     const digests = createDayDigests({
+      language: () => 'ko',
       model: fake, settings, today: () => today, localName: () => 'Mac',
       remoteDays: async () => [
         { computerId: 'rm-1', name: 'RM', digest: { sentence: 'RM은 매크로.', projects: [{ projectPath: 'C:\\macro', line: '매크로 구현', waiting: ['검토'] }] }, madeAt: new Date().toISOString() },

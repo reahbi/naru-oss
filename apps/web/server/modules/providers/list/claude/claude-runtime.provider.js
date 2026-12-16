@@ -73,12 +73,13 @@ import {
 } from '@/modules/rate-limit-resume/index.js';
 
 import {
-  buildKiroClaudeEnv,
-  isKiroClaudeModel,
-  kiroClaudeContextWindow,
-  readKiroClaudeGatewayConfig,
-  toUpstreamKiroClaudeModel,
-} from './kiro-claude-gateway.js';
+  buildClaudeGatewayEnv,
+  isGatewayModel,
+  gatewayContextWindow,
+  readClaudeGatewayConfig,
+  GATEWAY_NOT_CONFIGURED,
+  toUpstreamGatewayModel,
+} from './claude-gateway.js';
 
 const activeSessions = new Map();
 // Outstanding background tasks per live session, keyed like activeSessions. An
@@ -293,6 +294,10 @@ function matchesToolPermission(entry, toolName, input) {
  * CLAUDE_CODE_ARTIFACT is set, so a session continued from this UI would lose them.
  * Default it on; a host value (e.g. CLAUDE_CODE_ARTIFACT=0) still wins.
  */
+/**
+ * @param {NodeJS.ProcessEnv} [hostEnv]
+ * @returns {Record<string, string | undefined>}
+ */
 export function buildClaudeSdkEnv(hostEnv = process.env) {
   return {
     CLAUDE_CODE_ARTIFACT: '1',
@@ -373,20 +378,18 @@ export function mapCliOptionsToSDK(options = {}) {
   sdkOptions.disallowedTools = [...new Set([...(settings.disallowedTools || []), ...NARU_DISALLOWED_TOOLS])];
 
   const selectedModel = options.model || CLAUDE_PREDEFINED_MODELS.DEFAULT;
-  // naru: a `kiro-claude/` model is Claude reached through the Kiro gateway.
+  // naru: a gateway model is Claude reached through this computer's gateway.
   // The two credential env vars are set for this run only — never on the
   // server process — so ordinary Claude sessions keep the Claude subscription.
-  if (isKiroClaudeModel(selectedModel)) {
-    const gateway = readKiroClaudeGatewayConfig();
+  if (isGatewayModel(selectedModel)) {
+    const gateway = readClaudeGatewayConfig();
     if (!gateway) {
       // Falling back to the Claude subscription would silently bill the wrong
       // account for a model the user picked precisely to avoid that.
-      throw new Error(
-        'The Kiro gateway is not configured. Set KIRO_CLAUDE_BASE_URL and KIRO_CLAUDE_AUTH_TOKEN, or pick a Claude model.',
-      );
+      throw new Error(GATEWAY_NOT_CONFIGURED);
     }
-    sdkOptions.env = buildKiroClaudeEnv(sdkOptions.env, gateway, selectedModel);
-    sdkOptions.model = toUpstreamKiroClaudeModel(selectedModel);
+    sdkOptions.env = buildClaudeGatewayEnv(sdkOptions.env, gateway, selectedModel);
+    sdkOptions.model = toUpstreamGatewayModel(selectedModel);
   } else if (selectedModel !== 'default') {
     // 'default' means "let Claude Code decide", so the project's
     // .claude/settings.json model is used instead of being overridden.
@@ -773,7 +776,7 @@ function resolveAutoCompactAt(contextWindow, autoCompactThreshold) {
 /**
  * naru: asks the running CLI where it will compact this session. The window it
  * measures against honours settings (`autoCompactWindow`), `/autocompact` and
- * the run's env (a Kiro run's CLAUDE_CODE_AUTO_COMPACT_WINDOW), none of which
+ * the run's env (a gateway run's CLAUDE_CODE_AUTO_COMPACT_WINDOW), none of which
  * the server can see. `summary` answers locally, with no token-count calls.
  * @param {Object} queryInstance - SDK query whose process is still alive
  * @returns {Promise<number|null>} The threshold, the window when auto-compact is off, or null
@@ -1398,7 +1401,7 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
   // A gateway session has no SDK-reported window; use the one it really lives
   // under instead of the CONTEXT_WINDOW fallback.
   let reportedContextWindow = getReportedClaudeContextWindow(providerSessionId)
-    ?? kiroClaudeContextWindow(options.model)
+    ?? gatewayContextWindow(options.model)
     ?? claudeContextWindowFromModel(options.model)
     ?? null;
   let mainThreadModel = null;
@@ -1577,7 +1580,7 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
     // naru: the in-process `naru` MCP server — send_file on every turn (M5).
     // naru: voice turns (M5) also get `speak` and the narration instructions.
     // naru (M11): schedule_message / list_scheduled / cancel_scheduled, bound to this session.
-    // naru-kit (provider-parity 단계 3): the tools and their instructions come from
+    // naru-kit (provider-parity step 3): the tools and their instructions come from
     // buildNaruKit — the same list, conditions and order this block assembled, now
     // shared with Codex and Gemini through the naru-mcp bridge.
     const voiceExtra = voiceTurn.extra();
@@ -1606,7 +1609,7 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
         cwd: options.cwd || options.projectPath,
         autoCompactAt: options.autoCompactAt,
         toolsSettings: options.toolsSettings,
-        gateway: readKiroClaudeGatewayConfig(),
+        gateway: readClaudeGatewayConfig(),
         mcpStamp: await readClaudeMcpStamp(),
       }, claudeWarmHold.getEpoch());
     }
@@ -1655,6 +1658,10 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
     // naru (M17 §15.13): the test-server skill, while a browser can show the server.
     if (naruKit.previewPluginDir) {
       sdkOptions.plugins = [...(sdkOptions.plugins ?? []), { type: 'local', path: naruKit.previewPluginDir }];
+    }
+    // naru (specs/computer-screen.md): the computer-screen skill for the side view's [컴퓨터] source.
+    if (naruKit.screenPluginDir) {
+      sdkOptions.plugins = [...(sdkOptions.plugins ?? []), { type: 'local', path: naruKit.screenPluginDir }];
     }
     // naru (D4 deck-universal): optional Stream Deck / Mirabox setup skill.
     if (naruKit.deckPluginDir) {
@@ -2440,7 +2447,7 @@ async function continueHeldClaudeSDKSession(sessionId, command, options = {}) {
       cwd: options.cwd || options.projectPath,
       autoCompactAt: options.autoCompactAt,
       toolsSettings: options.toolsSettings,
-      gateway: readKiroClaudeGatewayConfig(),
+      gateway: readClaudeGatewayConfig(),
       mcpStamp: await readClaudeMcpStamp(),
     }, claudeWarmHold.getEpoch());
   }

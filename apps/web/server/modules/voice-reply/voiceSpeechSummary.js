@@ -1,11 +1,24 @@
 // @ts-nocheck
 import { koreanizeSpeechTerms } from "./voiceSpeechLexicon.js";
 
+/**
+ * The words spoken in place of a link, a shell command and a long path. They follow the language
+ * of the answer: a Korean word put into an English answer made the whole script count as Korean,
+ * and it then opened with "요약하면,".
+ */
+const STAND_IN_WORDS = {
+  ko: { link: "링크", command: "검증 명령", file: "관련 파일" },
+  en: { link: "the link", command: "the check command", file: "a related file" },
+};
+// Set at the start of each (synchronous) summary, from the whole answer.
+let standIn = STAND_IN_WORDS.ko;
+
 export function createSpeechSummaryForTts(text, options = {}) {
   const source = typeof text === "string" ? text : "";
   if (!source.trim()) {
     return "";
   }
+  standIn = /[가-힣]/.test(source) ? STAND_IN_WORDS.ko : STAND_IN_WORDS.en;
 
   const maxInputChars = normalizeMaxInputChars(options.maxInputChars);
   if (maxInputChars <= 0) {
@@ -368,7 +381,7 @@ function cleanSpeakableMarkdown(text) {
       .replace(/\b(?:bun|curl|git|node|npm|npx|python|python3)\b[^\n]{0,180}?\bpassed\b/gi, "focused verification passed")
       .replace(/\b(?:bun|curl|git|node|npm|npx|python|python3)\b[^\n]{0,180}?\bfailed\b/gi, "focused verification failed")
       .replace(/(?:[A-Za-z0-9_.-]+\/){1,}[A-Za-z0-9_.-]+/g, (value) => summarizePathForSpeech(value))
-      .replace(/https?:\/\/\S+/g, "링크")
+      .replace(/https?:\/\/\S+/g, standIn.link)
       .replace(/\s+([,.;:!?。！？])/g, "$1")
   );
 }
@@ -386,7 +399,7 @@ function summarizeInlineCode(value) {
     return "";
   }
   if (/^(?:bun|curl|git|node|npm|npx|python|python3)\b/.test(text)) {
-    return "검증 명령";
+    return standIn.command;
   }
   if (text.includes("/")) {
     return summarizePathForSpeech(text);
@@ -398,9 +411,9 @@ function summarizePathForSpeech(value) {
   const text = String(value || "").trim();
   const basename = text.split("/").filter(Boolean).pop() || "";
   if (!basename) {
-    return "관련 파일";
+    return standIn.file;
   }
-  return basename.length <= 48 ? basename : "관련 파일";
+  return basename.length <= 48 ? basename : standIn.file;
 }
 
 function isPlainShortSpeech(text) {

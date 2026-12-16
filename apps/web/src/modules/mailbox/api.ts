@@ -1,6 +1,5 @@
 import i18n from '@/modules/i18n/config';
 import { api, authenticatedFetch } from '@/shared/api';
-import { readPermissionModeDefault } from '@/shared/composerDefaults';
 
 /** naru (M16, docs/specs/channels.md): what the hub's mailbox API returns. */
 export type MailboxItemState = 'new' | 'working' | 'done';
@@ -37,7 +36,7 @@ export type MailboxView = {
   lastError: string | null;
   channels: { id: string; name: string; projectPath: string }[];
   items: MailboxItem[];
-  /** M16 3단계: automatic-work rules and the one switch that pauses them all. */
+  /** M16 step 3: automatic-work rules and the one switch that pauses them all. */
   rules?: MailboxRule[];
   autoPaused?: boolean;
 };
@@ -57,20 +56,13 @@ export const mailboxApi = {
   view: () => call<MailboxView>('/api/mailbox'),
   poll: () => call<MailboxView>('/api/mailbox/poll', 'POST'),
   /** Opens the channel-setup conversation in the user's usual mode (the one the composer last used). */
-  channelChat: async (projectPath: string) => {
-    let permissionMode: string | null = null;
-    permissionMode = readPermissionModeDefault('claude');
-    const started = await call<{ sessionId: string; title: string }>('/api/mailbox/channel-chat', 'POST', { projectPath, ...(permissionMode ? { permissionMode } : {}) });
-    if (started && permissionMode) {
-      try { localStorage.setItem(`permissionMode-${started.sessionId}`, permissionMode); } catch { /* the composer falls back to its own default */ }
-    }
-    return started;
-  },
+  /** A new conversation in the project on the default AI (the hub picks it and its usual permission mode). */
+  channelChat: (projectPath: string) => call<{ sessionId: string; title: string }>('/api/mailbox/channel-chat', 'POST', { projectPath }),
   setRuleEnabled: async (id: string, enabled: boolean) => (await call<{ changed: boolean }>(`/api/mailbox/rules/${encodeURIComponent(id)}/enabled`, 'POST', { enabled }))?.changed === true,
   removeRule: async (id: string) => (await call<{ removed: boolean }>(`/api/mailbox/rules/${encodeURIComponent(id)}`, 'DELETE'))?.removed === true,
   setAutoPaused: (paused: boolean) => call<MailboxView>('/api/mailbox/auto', 'POST', { paused }),
   removeChannel: async (id: string) => (await call<{ removed: boolean }>(`/api/mailbox/channels/${encodeURIComponent(id)}`, 'DELETE'))?.removed === true,
-  /** A new conversation in the channel's project where Claude shows what the app sends and asks what to change. */
+  /** A new conversation in the channel's project where the default AI shows what the app sends and asks what to change. */
   editChat: async (channel: { id: string; name: string; projectPath: string }) => {
     try {
       const response = await api.scheduledMessages.createInNewChat({

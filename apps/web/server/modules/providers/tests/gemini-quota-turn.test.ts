@@ -110,7 +110,7 @@ test('a quota stop that agy ends as a normal turn moves to the next account and 
     assert.equal(resumed?.sessionId, 'conv-1');
 
     // The user sees the switch, the answer goes on in a new bubble, and the turn ends well.
-    assert.ok(sent.some((m) => m.kind === 'status' && /work_1 계정 한도 도달 → work_2 계정으로 자동 전환/.test(m.text)));
+    assert.ok(sent.some((m) => m.kind === 'status' && /work_1 계정이 한도에 닿아 work_2 계정으로 바꿔서 이어 가요|The work_1 account reached its limit\. Continuing on the work_2 account\./.test(m.text)));
     const deltas = sent.filter((m) => m.kind === 'stream_delta');
     assert.notEqual(deltas[0].id, deltas.at(-1).id);
     assert.ok(!sent.some((m) => m.kind === 'error'));

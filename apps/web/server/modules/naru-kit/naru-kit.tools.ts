@@ -11,6 +11,7 @@ import {
   DECK_READ_TOOL_NAMES,
   DECK_WRITE_TOOL_NAMES,
 } from '@/modules/deck/deck.tool.js';
+import { SCREEN_INSTRUCTIONS_CLAUDE, SCREEN_INSTRUCTIONS_OTHER, SCREEN_PLUGIN_DIR } from '@/modules/side-view/computer-screen.skill.js';
 import { PREVIEW_INSTRUCTIONS_CLAUDE, PREVIEW_INSTRUCTIONS_OTHER, PREVIEW_PLUGIN_DIR } from '@/modules/side-view/side-view.skill.js';
 import { createPageCommentTools, PAGE_COMMENT_TOOL_NAMES } from '@/modules/side-view/page-comments.tools.js';
 import { isPhoneScreenEnabled } from '@/modules/side-view/android-device.service.js';
@@ -79,7 +80,7 @@ export type NaruKit = {
   /** Full `mcp__naru__…` names that ALWAYS show a user confirmation card, even in bypassPermissions. */
   alwaysAskNames: string[];
   instructions: string[];
-  /** The mailbox's 통로 skill as a Claude plugin folder; null off the hub. */
+  /** The mailbox's channel skill as a Claude plugin folder; null off the hub. */
   mailboxPluginDir: string | null;
   /** Whether schedule tools were built (Claude's /loop hook needs it). */
   hasScheduleTools: boolean;
@@ -87,12 +88,14 @@ export type NaruKit = {
   themePluginDir: string | null;
   /** While a browser can show it: the test-server skill as a Claude plugin folder (Claude only); null otherwise. */
   previewPluginDir: string | null;
+  /** The computer-screen skill (the header's [Remote] button) as a Claude plugin folder (Claude only); null in a theme draft. */
+  screenPluginDir: string | null;
   /** The optional Stream Deck / Mirabox setup skill as a Claude plugin folder (Claude only). */
   deckPluginDir: string | null;
 };
 
 /**
- * provider-parity 단계 4: Claude learns Aside from its installed aside-browser
+ * provider-parity step 4: Claude learns Aside from its installed aside-browser
  * skill; an AI that may not have it is told where the tools are and how to learn them.
  */
 const ASIDE_INSTRUCTIONS = [
@@ -116,7 +119,7 @@ export function languageInstruction(lang: LocaleCode): string {
 }
 
 /**
- * naru-kit (docs/specs/provider-parity.md §3.2, 단계 3): naru's tools and their
+ * naru-kit (docs/specs/provider-parity.md §3.2, step 3): naru's tools and their
  * instructions for one run, from one place. This is the list Claude's runtime
  * assembled inline — same factories, same conditions, same order — so Claude
  * receives exactly what it did, and Codex · Gemini receive the same tools
@@ -124,7 +127,7 @@ export function languageInstruction(lang: LocaleCode): string {
  *
  * Differences for an AI that is not Claude: notes and hand-offs are tools
  * (Claude uses its own SendMessage), the schedule text leaves out Claude's own
- * tool names, and the mailbox's 통로 skill is named by its file (Claude loads
+ * tool names, and the mailbox's channel skill is named by its file (Claude loads
  * it as a plugin).
  */
 export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
@@ -144,6 +147,7 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
       hasScheduleTools: false,
       themePluginDir: null,
       previewPluginDir: null,
+      screenPluginDir: null,
       deckPluginDir: null,
     };
   }
@@ -222,6 +226,8 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
     ...(phoneTools.length ? [PHONE_INSTRUCTIONS] : []),
     // A test server is worth starting only where a browser shows it (M17 §15.13).
     ...(chromeEnabled && !themeDraft ? [isClaude ? PREVIEW_INSTRUCTIONS_CLAUDE : PREVIEW_INSTRUCTIONS_OTHER] : []),
+    // specs/computer-screen.md: the header's [Remote] button and its setup, on every computer.
+    ...(!themeDraft ? [isClaude ? SCREEN_INSTRUCTIONS_CLAUDE : SCREEN_INSTRUCTIONS_OTHER] : []),
     ...(scheduleTools.length ? [isClaude ? SCHEDULE_INSTRUCTIONS : SCHEDULE_INSTRUCTIONS_COMMON] : []),
     // native-commands.md: agy has its own schedule tool, but its jobs end with the run.
     ...(scheduleTools.length && context.provider === 'gemini' ? ['Your own schedule tool stops when this run ends; for anything later or repeating, use naru\'s schedule_message.'] : []),
@@ -247,6 +253,7 @@ export async function buildNaruKit(context: NaruKitContext): Promise<NaruKit> {
     hasScheduleTools: scheduleTools.length > 0,
     themePluginDir: isClaude && themeDraft ? THEME_PLUGIN_DIR : null,
     previewPluginDir: isClaude && chromeEnabled && !themeDraft ? PREVIEW_PLUGIN_DIR : null,
+    screenPluginDir: isClaude && !themeDraft ? SCREEN_PLUGIN_DIR : null,
     deckPluginDir: isClaude && deckTools.length ? DECK_PLUGIN_DIR : null,
   };
 }

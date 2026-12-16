@@ -10,7 +10,7 @@ import { ScheduleModelSelect, useProviderCatalogs, useScheduleModelSettings } fr
 const SELECT_CLASS = 'w-52 sm:w-64';
 
 /**
- * naru (2026-12-10, 사용자 "설정에 예약 탭에서 모델을 미리 설정도 (1차, 2차 모델)"; specs/everyday-flow.md
+ * naru (2026-12-10; requirement: the Schedules tab of Settings presets a 1st and a 2nd model; specs/everyday-flow.md
  * §5.4.1): what schedules run on when no model was named for them, and who takes over when that one cannot.
  * Two selects and a few plain lines; nothing else to decide here.
  */

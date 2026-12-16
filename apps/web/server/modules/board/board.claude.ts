@@ -23,14 +23,23 @@ type CardTurnInput = {
 
 export type CardTurn = ReturnType<typeof startCardTurn>;
 
-// TaskCreate/TaskUpdate lists per session, kept across turns while the server runs.
+// TaskCreate/TaskUpdate lists per session, kept across turns while the server runs (bounded to prevent unbounded growth).
+const MAX_TASK_CHECKLISTS = 500;
 const taskChecklists = new Map<string, ReturnType<typeof createTaskChecklist>>();
 const taskChecklistFor = (sessionId: string) => {
   let tracker = taskChecklists.get(sessionId);
-  if (!tracker) {
-    tracker = createTaskChecklist();
+  if (tracker) {
+    // Refresh insertion order for LRU eviction.
+    taskChecklists.delete(sessionId);
     taskChecklists.set(sessionId, tracker);
+    return tracker;
   }
+  if (taskChecklists.size >= MAX_TASK_CHECKLISTS) {
+    const oldest = taskChecklists.keys().next().value;
+    if (oldest !== undefined) taskChecklists.delete(oldest);
+  }
+  tracker = createTaskChecklist();
+  taskChecklists.set(sessionId, tracker);
   return tracker;
 };
 
@@ -134,11 +143,11 @@ export function startCardTurn({ sessionId, cwd, command, runOptions, reportTurns
         limitHit: limit.limitHit,
         resetsAt: limit.resetsAtMs ? new Date(limit.resetsAtMs).toISOString() : null,
       }));
-      // 음성 비서(sec-actions): 끝난 턴을 알린다(한도 멈춤은 혼자 이어지므로 빼고)
+      // Voice secretary (sec-actions): report the finished turn (not a limit stop, which resumes on its own)
       // naru-turn T5: the turn skeleton reports Claude's turns too (reportTurns false).
       if (!limit.limitHit && reportTurns) safely('turn listeners', () => notifyTurnSettled({ sessionId: cardSessionId as string, outcome, fullText: turnText, startedAt: turnStartedAt, endedAt: Date.now(), ...(extra.pending ? { pending: true } : {}) }));
       turnText = '';
-      // 같은 프로세스의 다음 턴(백그라운드 작업 알림)은 지금부터
+      // The next turn of the same process (a background-work notice) starts now
       turnStartedAt = Date.now();
     },
 

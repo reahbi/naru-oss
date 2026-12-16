@@ -56,7 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_mailbox_items_state ON mailbox_items(state);
 
 export type MailboxItemState = 'new' | 'working' | 'done';
 
-/** M16 3단계 (channels.md §4): "[kind]가 오면 → [instruction]". Made off; the user turns it on. */
+/** M16 step 3 (channels.md §4): "[kind]가 오면 → [instruction]" ("when [kind] arrives → [instruction]"). Made off; the user turns it on. */
 export type MailboxRuleRow = { id: string; channel_id: string; kind: string; instruction: string; enabled: number; created_at: string };
 
 export type MailboxConfigRow = {

@@ -11,7 +11,7 @@
  *    in i18n (`words: 'sumuk'`); a pack writes its own in ko and en.
  * The pictures are files the app ships in public/, not pack folders.
  */
-import type { BuiltinLook, LandscapeAnchor, Scenes } from './themeSlots.js';
+import type { BuiltinLook, LandscapeAnchor, Scenes, ThemeRunner } from './themeSlots.js';
 import { BUILTIN_SCENES } from './themeSlots.js';
 
 export type BuiltinTheme = {
@@ -27,6 +27,8 @@ export type BuiltinTheme = {
   words: 'sumuk' | 'plain';
   /** Day tokens from index.css, for the theme tab's small picture of the look. */
   preview: { background: string; foreground: string; muted: string; primary: string; onPrimary: string; card: string; border: string; river: string };
+  /** Built-in animated token-speed runner sprites served from public/. */
+  runner?: ThemeRunner;
 };
 
 export const BUILTIN_THEMES: Record<BuiltinLook, BuiltinTheme> = {
@@ -40,6 +42,30 @@ export const BUILTIN_THEMES: Record<BuiltinLook, BuiltinTheme> = {
     character: { url: '/brand-mark.png', mode: 'mask' },
     words: 'sumuk',
     preview: { background: '#f4f0e7', foreground: '#1f1d1a', muted: '#676056', primary: '#292724', onPrimary: '#f4f0e7', card: '#faf7f0', border: '#d8d0c0', river: '#7ca8ba' },
+    runner: {
+      defaultVariant: 'scholar-boat',
+      variants: [
+        {
+          id: 'scholar-boat',
+          label: { ko: '선비 나룻배', en: 'Scholar Boat' },
+          inkMask: true,
+          idle: { file: '/runners/sumuk/scholar-idle.webp', frameWidth: 180, frameHeight: 132 },
+          run: { file: '/runners/sumuk/scholar-glide.webp', frames: 6, frameWidth: 180, frameHeight: 132 },
+          turbo: { file: '/runners/sumuk/scholar-turbo.webp', frames: 6, frameWidth: 180, frameHeight: 132 },
+        },
+        {
+          id: 'ink-horse',
+          label: { ko: '먹물 천리마', en: 'Ink-Wash Horse' },
+          inkMask: true,
+          run: { file: '/runners/sumuk/horse-gallop.webp', frames: 6, frameWidth: 180, frameHeight: 132 },
+        },
+        {
+          id: 'ink-crane',
+          label: { ko: '단정학', en: 'Red-Crowned Crane' },
+          run: { file: '/runners/sumuk/crane-flight.webp', frames: 6, frameWidth: 180, frameHeight: 132 },
+        },
+      ],
+    },
   },
   warm: {
     id: 'warm',

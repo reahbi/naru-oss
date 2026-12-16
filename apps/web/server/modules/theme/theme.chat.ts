@@ -19,7 +19,7 @@ import { draftsDir, readDraft, saveDraft } from './theme.drafts.js';
 import type { Draft, Slot } from './theme.drafts.js';
 import { themesDir } from './theme.packs.js';
 
-export const SLOT_WORDS: Record<Slot, string> = { concept: '컨셉', landscape: '첫 화면 그림', chat: '대화 배경', character: '캐릭터', icon: '앱 아이콘', words: '말투' };
+export const SLOT_WORDS: Record<Slot, string> = { concept: '컨셉', landscape: '첫 화면 그림', chat: '대화 배경', character: '캐릭터', runner: '토큰 러너', icon: '앱 아이콘', words: '말투' };
 
 /** Is this working folder a theme draft's? (The runtime asks, to set the chat up.) */
 export function themeDraftForCwd(cwd: string | null | undefined, dir = themesDir()): string | null {

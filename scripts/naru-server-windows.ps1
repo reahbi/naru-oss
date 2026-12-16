@@ -1,4 +1,4 @@
-﻿# Keep the naru server running on this Windows PC (MILESTONES M3, docs/specs/multi-machine.md §7).
+﻿# Keep the naru server running on this Windows PC.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\naru-server-windows.ps1 install    write the loop script + .env, register and start the task
 #   powershell -ExecutionPolicy Bypass -File scripts\naru-server-windows.ps1 uninstall  stop and remove the task
@@ -24,12 +24,18 @@ $NodeDir = if ($env:NARU_NODE_DIR) { $env:NARU_NODE_DIR }
   elseif (Test-Path 'C:\nvm4w\nodejs\node.exe') { 'C:\nvm4w\nodejs' }
   elseif ($found = Get-Command node.exe -ErrorAction SilentlyContinue) { Split-Path -Parent $found.Source }
   else { 'C:\Program Files\nodejs' }
+$ServerPort = if ($env:SERVER_PORT) { $env:SERVER_PORT } else { '3001' }
+$envPath = Join-Path $Web '.env'
+if (-not $env:SERVER_PORT -and (Test-Path $envPath)) {
+  $m = Select-String -Path $envPath -Pattern '^\s*SERVER_PORT\s*=\s*(\d+)' | Select-Object -First 1
+  if ($m) { $ServerPort = $m.Matches[0].Groups[1].Value }
+}
 
 function Wait-Server {
   for ($i = 0; $i -lt 60; $i++) {
     try {
-      Invoke-RestMethod -Uri 'http://127.0.0.1:3001/api/auth/status' -TimeoutSec 2 | Out-Null
-      Write-Output 'naru server answering on 127.0.0.1:3001'
+      Invoke-RestMethod -Uri "http://127.0.0.1:$ServerPort/api/auth/status" -TimeoutSec 2 | Out-Null
+      Write-Output "naru server answering on 127.0.0.1:$ServerPort"
       return
     } catch { Start-Sleep -Seconds 1 }
   }
@@ -114,7 +120,7 @@ switch ($Command) {
   'status' {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     if ($task) { Write-Output "task $TaskName : $($task.State)" } else { Write-Output "task $TaskName not registered" }
-    Get-NetTCPConnection -LocalPort 3001 -State Listen -ErrorAction SilentlyContinue |
+    Get-NetTCPConnection -LocalPort ([int]$ServerPort) -State Listen -ErrorAction SilentlyContinue |
       ForEach-Object { Write-Output "listening $($_.LocalAddress):$($_.LocalPort) pid $($_.OwningProcess)" }
   }
   default { Get-Content $PSCommandPath -TotalCount 9 | Select-Object -Skip 1 }

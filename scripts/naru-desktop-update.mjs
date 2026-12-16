@@ -152,7 +152,7 @@ export async function stageFromCommit({ rev = 'HEAD', workDir }) {
   const sourceDir = path.join(workDir, 'source');
   fs.rmSync(sourceDir, { recursive: true, force: true });
   const names = git(['ls-tree', '-r', '-z', '--name-only', commit, '--', ...DESKTOP_PATHS]).split('\0').filter(Boolean);
-  // One `git cat-file --batch` for all the files: a git per file took ~0.5 s each on d3 (antivirus) and died at the 10th (2026-11-28).
+  // One `git cat-file --batch` for all the files: a git per file took ~0.5 s each on a Windows desktop (antivirus) and died at the 10th (2026-11-28).
   const out = git(['cat-file', '--batch'], { encoding: 'buffer', input: Buffer.from(`${names.map((name) => `${commit}:${name}`).join('\n')}\n`) });
   let at = 0;
   for (const name of names) {
@@ -194,7 +194,7 @@ async function stopApp(app, log) {
 
 function openApp(app, log) {
   const child = isWindows
-    // explorer.exe makes Explorer the parent, so no console window stays attached (MACHINES: d3).
+    // explorer.exe makes Explorer the parent, so no console window stays attached (seen on a Windows desktop).
     ? spawn('explorer.exe', [app.exe], { detached: true, stdio: 'ignore', windowsHide: true })
     : spawn('open', [app.appPath], { detached: true, stdio: 'ignore' });
   child.on('error', (error) => log(`desktop: could not open the app again: ${error.message}`));
@@ -311,7 +311,7 @@ export async function updateDesktopApp({ dataDir = process.env.NARU_UPDATE_DATA_
     }
     return { ...base, state: 'updated', relaunched: wasRunning && relaunch };
   } catch (error) {
-    // stderr of a git call that read bytes is a Buffer, often empty: say what failed in any case (2026-11-28 d3: "failed: ").
+    // stderr of a git call that read bytes is a Buffer, often empty: say what failed in any case (2026-11-28, on a Windows desktop: "failed: ").
     const stderr = String(error?.stderr ?? '').trim().split(/\r?\n/).slice(-3).join(' | ');
     const message = [error?.code, error?.message ?? String(error), stderr].filter(Boolean).join(' | ').replace(/\s+/g, ' ').slice(0, 600) || 'unknown error';
     log(`desktop: failed at ${step}: ${message}`);

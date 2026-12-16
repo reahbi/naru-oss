@@ -15,8 +15,8 @@ Each slot gets the new options in SKILL.md §2 (four to six, more from the photo
 
 ## 2. Find — `theme_asset find`
 
-- Public domain and CC0 only: The Met Open Access, Art Institute of Chicago, Wikimedia Commons (per-file PD/CC0), 공유마당 (만료 저작물 · CC0). The tool searches and downloads; you give the words.
-- Search words in English and Korean from the concept plus the slot's need ("misty mountains ink painting wide", "산수화", "rain night street woodblock").
+- Public domain and CC0 only: The Met Open Access, Art Institute of Chicago, Wikimedia Commons (per-file PD/CC0), Gongu Madang (공유마당, Korea's shared-works site: expired copyrights and CC0). The tool searches and downloads; you give the words.
+- Search words in English and Korean from the concept plus the slot's need ("misty mountains ink painting wide", "산수화" (landscape painting), "rain night street woodblock").
 - No people's faces as the subject, no logos, no visible text.
 
 ## 3. Generate — `theme_asset generate`
@@ -24,7 +24,7 @@ Each slot gets the new options in SKILL.md §2 (four to six, more from the photo
 Only when `theme_asset status` names a service. On **Antigravity** each picture is about one megapixel and takes about 40 s: make one figure per call (no `sheet`), send them all at once with `add` — the server runs two at a time and the board fills as they finish. On **Vertex** a `sheet` gives four figures at 2K. The server knows each slot's needs: from `as` (and `mode`) it adds the layout (a first-screen scene in the lower right third with the upper left empty), the background its cutter expects (flat green, or black ink on white for `mask`), the "compact figure, thick outlines" rules for small pictures, the sheet layout, and "no text, no logo, no watermark …". It asks for the largest size and keeps the prompt in the credits.
 
 **You write only what to draw and in what style** — the subject, the medium, the palette, the line — in **one to three plain sentences** grounded in the subject's real world:
-- English. Option names and everything the user reads stay Korean. Describe Korean things instead of naming them ("gat, a wide-brimmed black horsehair hat").
+- English. Option names and everything the user reads stay in the user's language. Describe Korean things instead of naming them ("gat, a wide-brimmed black horsehair hat").
 - **Never name a living artist, studio or franchise;** describe the style.
 - Don't write layout, background, "no text" or sheet words — never "grid", "cell", "panel" or "2×2" (they make the service draw frames).
 - `aspect`: 16:9 for the first screen, 1:1 for everything else.
@@ -42,7 +42,7 @@ Examples (what you write):
 
 ## 4. The character
 
-- Offer: the current 선비 redrawn in the theme's style (keeps naru's face) plus new figures from the mood — all four in one sheet (`sheet: true`), described by position as above. The server splits the sheet and enlarges each figure, so a tapped one is usable at once.
+- Offer: the current seonbi (선비, naru's scholar figure) redrawn in the theme's style (keeps naru's face) plus new figures from the mood — all four in one sheet (`sheet: true`), described by position as above. The server splits the sheet and enlarges each figure, so a tapped one is usable at once.
 - From the user's own photo (themselves when they say so, their pet, their drawing): `reference: "photo"` when the board's photo switch is on (`theme_board_read` says; never ask in the chat). Never another real person's face; never anything resembling an existing character, mascot or logo.
 - Redraw one large (that figure as the `reference`) only when the user asks for a cleaner version. Poses: one sheet "the same character in three poses side by side: waiting, working, done; identical proportions, outfit and line weight" with the chosen figure as the reference. If the path cannot take a reference image, make no poses. The small version and the icon are always made by naru from the chosen file, never generated again.
 

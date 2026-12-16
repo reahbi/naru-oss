@@ -156,7 +156,7 @@ export async function dispatchQueuedMessages(
 }
 
 /**
- * naru (2026-11-04, 사용자): "자동 예약하면 항상 권한 우회로 들어가야 해". Nobody is at the screen
+ * naru (2026-11-04; requirement: an automatic schedule always runs with permissions bypassed). Nobody is at the screen
  * when a scheduled turn runs, so a turn that stops to ask for approval just sits there — the
  * restart script's wake-up message arrived in the default mode and asked for every tool. Every
  * scheduled turn (the user's, Claude's, naru's own resumes) runs in bypassPermissions, whatever
@@ -240,9 +240,13 @@ async function sendClaimedMessage(
   }
   // naru: a resume naru scheduled itself (plan limit, turn recovery) never cuts
   // into a run — the session is already going again, so it is skipped.
+  // naru (2026-12-16): quietly. Nothing the user sent was lost (a queued or
+  // steered message usually got there first), so it is cancelled rather than
+  // left as a red "Not sent" banner above the composer.
   if (!manual && isServerCreatedSchedule(options) && isSessionBusy(row.session_id, runtime)) {
     const reason = 'Skipped: the session was already running again.';
-    scheduledMessagesDb.markFailed(row.id, reason);
+    scheduledMessagesDb.markSuperseded(row.id, reason);
+    console.log('[ScheduledMessages] naru resume not needed; the session is running again', { scheduleId: row.id, sessionId: row.session_id, kind: options.naruAuto });
     return { started: false, sessionId: row.session_id, error: reason };
   }
 

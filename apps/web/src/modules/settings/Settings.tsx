@@ -13,7 +13,6 @@ import VoiceSettingsTab from '@/modules/settings/tabs/VoiceSettingsTab';
 import GitSettingsTab from '@/modules/settings/tabs/git-settings/GitSettingsTab';
 import BrowserUseSettingsTab from '@/modules/settings/tabs/browser-use-settings/BrowserUseSettingsTab';
 import NotificationsSettingsTab from '@/modules/settings/tabs/NotificationsSettingsTab';
-import TasksSettingsTab from '@/modules/settings/tabs/tasks-settings/TasksSettingsTab';
 import { PluginSettingsTab } from '@/modules/plugins';
 import AboutTab from '@/modules/settings/tabs/AboutTab';
 import ComputerSettingsTab from '@/modules/settings/tabs/naru/ComputerSettingsTab';
@@ -331,7 +330,6 @@ function Settings({ isOpen, onClose, projects = [], initialTab = '' }: SettingsP
               {activeTab === 'plugins' && (
                 <>
                   <div data-settings-section="browser"><BrowserUseSettingsTab /></div>
-                  <div data-settings-section="tasks"><TasksSettingsTab /></div>
                   <PluginSettingsTab />
                 </>
               )}

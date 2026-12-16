@@ -106,7 +106,7 @@ export function createWebSocketServer(
     attachWebSocketHeartbeat(ws);
 
     const incomingRequest = request as AuthenticatedWebSocketRequest;
-    // naru sec-devices: 기기 토큰으로 붙은 소켓은 기기마다 든다 — 허브 쪽 폐기가 닫는다
+    // naru sec-devices: sockets attached with a device token are held per device; revoking on the hub closes them
     deviceSockets.track((incomingRequest.user as { deviceId?: string } | undefined)?.deviceId ?? null, ws);
     const url = incomingRequest.url ?? '/';
     const pathname = new URL(url, 'http://localhost').pathname;
@@ -159,7 +159,8 @@ export function createWebSocketServer(
       return;
     }
 
-    // naru 음성 비서(docs/specs/secretary.md §소리 줄기): 말하는 동안 소리를 올리고 문장 · 소희 소리 조각을 받는다.
+    // naru voice secretary (docs/specs/secretary.md §소리 줄기, "audio stream"): while the person speaks, audio is sent up, and sentences and chunks of
+    // the secretary's voice come back.
     if (pathname === '/secretary') {
       handleSecretaryConnection(ws, secretaryStreamDeps, incomingRequest);
       return;

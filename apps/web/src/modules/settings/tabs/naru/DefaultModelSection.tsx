@@ -28,15 +28,23 @@ const PROVIDERS: { id: LLMProvider; name: string }[] = [
 ];
 
 /**
- * naru: the model each provider's new sessions start on. Settings > Models &
- * agents shows the row of the agent picked there, above its account.
+ * naru: the model each provider's new sessions start on.
+ *
+ * Settings > Models & agents uses it twice (2026-12-14): `mode="newChat"` sits
+ * at the very top, above the per-AI tabs, and shows the AI new chats start on
+ * with that AI's model and effort, so switching the AI tab below never changes
+ * it. Inside each AI's tab (the default mode) only that AI's own model and
+ * effort are shown, for chats started on it from the new-chat screen.
  *
  * The choice is stored on this computer's naru rather than in the browser, so
  * the phone, the desktop app and a browser tab all open new work on the same
- * model — including the Kiro gateway models, which a project's own
+ * model — including gateway models, which a project's own
  * `.claude/settings.json` cannot name.
  */
-export default function DefaultModelSection({ providers = PROVIDERS.map(({ id }) => id) }: { providers?: LLMProvider[] } = {}) {
+export default function DefaultModelSection({
+  providers = PROVIDERS.map(({ id }) => id),
+  mode = 'providers',
+}: { providers?: LLMProvider[]; mode?: 'newChat' | 'providers' } = {}) {
   const { t } = useTranslation('settings');
   const [catalogs, setCatalogs] = useState<Partial<Record<LLMProvider, ProviderModelsDefinition>>>({});
   const [saving, setSaving] = useState<LLMProvider | null>(null);
@@ -62,6 +70,11 @@ export default function DefaultModelSection({ providers = PROVIDERS.map(({ id })
 
   useEffect(() => {
     void loadCatalogs();
+    // The top card and the AI tab below can show the same default: a pick in
+    // one reaches the other through the server.
+    const reload = () => { void loadCatalogs(); };
+    window.addEventListener(PROVIDER_DEFAULT_MODEL_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(PROVIDER_DEFAULT_MODEL_CHANGED_EVENT, reload);
   }, [loadCatalogs]);
 
   const saveDefaultModel = async (provider: LLMProvider, model: string) => {
@@ -121,30 +134,36 @@ export default function DefaultModelSection({ providers = PROVIDERS.map(({ id })
 
   const selectClassName = 'w-44 touch-manipulation rounded-lg border border-input bg-card p-2.5 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60 sm:w-56';
 
+  const shown = mode === 'newChat'
+    ? PROVIDERS.filter(({ id }) => id === newChatProvider)
+    : PROVIDERS.filter(({ id }) => providers.includes(id));
+
   return (
     <SettingsSection
       badge={<ComputerOnlyBadge group="default-model" />}
-      title={t('naru.work.defaultModelTitle')}
-      description={t('naru.work.defaultModelDescription')}
+      title={t(mode === 'newChat' ? 'naru.work.defaultModelTitle' : 'naru.work.providerModelTitle')}
+      description={t(mode === 'newChat' ? 'naru.work.defaultModelDescription' : 'naru.work.providerModelDescription')}
     >
       <SettingsCard divided>
-        <SettingsRow
-          label={t('naru.work.newChatProviderTitle')}
-          description={t('naru.work.newChatProviderDescription')}
-          className="py-3"
-        >
-          <select
-            value={newChatProvider}
-            onChange={(event) => writeNewChatProvider(event.target.value as LLMProvider)}
-            aria-label={t('naru.work.newChatProviderTitle')}
-            className="w-44 touch-manipulation rounded-lg border border-input bg-card p-2.5 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary sm:w-56"
+        {mode === 'newChat' && (
+          <SettingsRow
+            label={t('naru.work.newChatProviderTitle')}
+            description={t('naru.work.newChatProviderDescription')}
+            className="py-3"
           >
-            {PROVIDERS.map(({ id, name }) => (
-              <option key={id} value={id}>{name}</option>
-            ))}
-          </select>
-        </SettingsRow>
-        {PROVIDERS.filter(({ id }) => providers.includes(id)).map(({ id, name }) => {
+            <select
+              value={newChatProvider}
+              onChange={(event) => writeNewChatProvider(event.target.value as LLMProvider)}
+              aria-label={t('naru.work.newChatProviderTitle')}
+              className={selectClassName}
+            >
+              {PROVIDERS.map(({ id, name }) => (
+                <option key={id} value={id}>{name}</option>
+              ))}
+            </select>
+          </SettingsRow>
+        )}
+        {shown.map(({ id, name }) => {
           const catalog = catalogs[id];
           const options = catalog?.OPTIONS ?? [];
           const selected = catalog?.DEFAULT ?? '';
@@ -155,11 +174,11 @@ export default function DefaultModelSection({ providers = PROVIDERS.map(({ id })
           return (
             <Fragment key={id}>
             <SettingsRow
-              label={name}
+              label={t('naru.work.defaultModelLabel', { provider: name })}
               description={options.length > 0 ? selected : t('naru.work.defaultModelNone')}
               // The chosen model id wraps rather than truncating: at phone width
-              // "kiro-claude/…" is cut exactly where it answers whether the turn is
-              // billed to Kiro or to the Claude subscription.
+              // a prefixed id is cut exactly where it answers whether the turn is
+              // billed to a gateway or to the Claude subscription.
               className="py-3 [&>div:first-child>div:last-child]:break-all"
             >
               <select
@@ -167,7 +186,7 @@ export default function DefaultModelSection({ providers = PROVIDERS.map(({ id })
                 disabled={options.length === 0 || saving === id}
                 onChange={(event) => void saveDefaultModel(id, event.target.value)}
                 aria-label={t('naru.work.defaultModelFor', { provider: name })}
-                className="w-44 touch-manipulation rounded-lg border border-input bg-card p-2.5 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60 sm:w-56"
+                className={selectClassName}
               >
                 {options.map((option) => (
                   <option key={option.value} value={option.value}>

@@ -131,7 +131,7 @@ router.post(
   }),
 );
 
-// naru (일정 화면, 2026-11-09): a schedule of its own, in a new conversation of a project.
+// naru (schedule screen, 2026-11-09): a schedule of its own, in a new conversation of a project.
 // The project folder in the body is what sends this to the computer that has the project.
 router.post(
   '/new-chat',

@@ -8,6 +8,7 @@ import multer from 'multer';
 import { projectsDb } from '@/modules/database/index.js';
 import { createFileTreeRouter } from '@/modules/file-tree/file-tree.routes.js';
 import { createFileTreeService } from '@/modules/file-tree/file-tree.service.js';
+import { getKnownFolders } from '@/modules/file-tree/known-folders.js';
 import type {
   FileTreeFileSystem,
   FileTreeLogger,
@@ -88,6 +89,7 @@ const fileTreeServices = createFileTreeService({
   resolveMimeType: (filePath) => mime.lookup(filePath) || 'application/octet-stream',
   fileSystemConcurrency: readFileSystemConcurrency(),
   logger: fileTreeLogger,
+  listKnownFolders: () => getKnownFolders(WORKSPACES_ROOT),
 });
 
 const fileUploadMiddleware = multer({

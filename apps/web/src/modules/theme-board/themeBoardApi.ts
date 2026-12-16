@@ -2,8 +2,8 @@ import { authenticatedFetch } from '@/shared/api';
 
 /** naru (theming §3, P3): the board's calls to /api/theme/drafts (the hub's drafts, passed through elsewhere). */
 
-export type SlotName = 'concept' | 'landscape' | 'chat' | 'character' | 'icon' | 'words';
-export const SLOT_ORDER: SlotName[] = ['concept', 'landscape', 'chat', 'character', 'icon', 'words'];
+export type SlotName = 'concept' | 'landscape' | 'chat' | 'character' | 'runner' | 'icon' | 'words';
+export const SLOT_ORDER: SlotName[] = ['concept', 'landscape', 'chat', 'character', 'runner', 'icon', 'words'];
 
 export type DraftOption = { id: string; name: string; line?: string; value: Record<string, unknown>; source: 'server' | 'ai' | 'user' };
 export type DraftSlot = { options: DraftOption[]; picked: string | null; pinned: boolean };

@@ -34,6 +34,12 @@ export type UserPreferences = {
   themeHistory: unknown;
   /** naru (2026-12-01): the theme's picture behind the chat — 'off' (default), 'faint', 'soft'. */
   chatBackdrop: unknown;
+  /** naru (2026-12-16): animated token-velocity runner above the composer (boolean, default true). */
+  tokenRunnerEnabled: boolean;
+  /** naru (2026-12-16): per-session/new-session override map for the token runner (`Record<scopeKey, boolean>`). */
+  tokenRunnerByScope: unknown;
+  /** naru (2026-12-16): chosen runner variant id per theme pack (`Record<packId, variantId>`). */
+  tokenRunnerVariants: unknown;
   /** naru (2026-12-01): fonts picked for body / heading / brush (Settings › 테마 › 글씨체). */
   fontChoice: unknown;
   selectedProvider: string;
@@ -116,6 +122,10 @@ const LEGACY_STORAGE_KEYS: Record<UserPreferenceKey, string> = {
   themeHistory: '',
   // Unused: naru's own setting (2026-12-01), never stored elsewhere.
   chatBackdrop: '',
+  // Unused: naru's own setting (2026-12-16), never stored elsewhere.
+  tokenRunnerEnabled: '',
+  tokenRunnerByScope: '',
+  tokenRunnerVariants: '',
   // Unused: naru's own setting (2026-12-01), never stored elsewhere.
   fontChoice: '',
   selectedProvider: 'selected-provider',

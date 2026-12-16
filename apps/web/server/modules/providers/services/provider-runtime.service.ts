@@ -4,6 +4,8 @@ import { isManagedProviderId, providerAccountsService } from '@/modules/provider
 import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { providerModelsService } from '@/modules/providers/services/provider-models.service.js';
 import { sessionsService } from '@/modules/providers/services/sessions.service.js';
+import { resolveOwnerLanguage } from '@/modules/user/user-language.js';
+import { tr } from '@/shared/i18n/index.js';
 import type { IProvider } from '@/shared/interfaces.js';
 import { createNormalizedMessage } from '@/shared/utils.js';
 import type {
@@ -182,16 +184,16 @@ export function createProviderRuntimeService(
           rotationState.ranOn = prep.accountId;
         }
         if (prep.switched && prep.toAlias && prep.reason && prep.reason !== 'requested') {
-          const reasonLabel = prep.reason === 'cooldown_wall'
-            ? '이전 계정 한도 쿨다운 중'
+          const reasonKey = prep.reason === 'cooldown_wall'
+            ? 'accounts.switched.cooldown'
             : prep.reason === 'threshold'
-              ? '이전 계정 잔여 한도 임계치 도달'
+              ? 'accounts.switched.threshold'
               : prep.reason === 'new_session_rotate'
-                ? '새 세션 로테이션'
-                : '계정 로테이션';
+                ? 'accounts.switched.newSession'
+                : 'accounts.switched.rotate';
           writer?.send(createNormalizedMessage({
             kind: 'status',
-            text: `${reasonLabel} → ${prep.toAlias} 계정으로 전환해 실행합니다.`,
+            text: tr(resolveOwnerLanguage(), reasonKey, { to: prep.toAlias }),
             sessionId: typeof options?.sessionId === 'string' ? options.sessionId : null,
             provider: providerName,
           }));

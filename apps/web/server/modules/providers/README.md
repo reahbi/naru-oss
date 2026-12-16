@@ -1,9 +1,12 @@
-﻿# Providers Module Guide
+# Providers Module Guide
 
-This file documents the current provider contract in `server/modules/providers`.
+This file documents the provider contract in `server/modules/providers`.
 Keep it current whenever provider wiring, skill discovery, or session sync
 behavior changes. The goal is that a human or AI agent can add a new provider
 without guessing which files need to move.
+
+Paths are relative to `apps/web`. For how a provider fits into a whole chat
+turn, see [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md).
 
 ## Current Provider Shape
 
@@ -41,14 +44,14 @@ provider-owned runtime through the same `providerRegistry` as every other facet.
 
 Current provider ids in this repo are:
 
-- `claude`
-- `codex`
-- `cursor`
-- `opencode`
-- `gemini`
+- `claude` (Claude Code, through the Claude Agent SDK)
+- `codex` (OpenAI Codex, through `codex app-server`)
+- `gemini` (Gemini, through the Antigravity CLI `agy acp`)
+- `opencode` (OpenCode, through `opencode run --format json`)
 
 Those ids are mirrored in backend unions and frontend provider constants. If
-adding a new provider, update every place that hardcodes this list.
+adding a new provider, update every place that hardcodes this list; searching
+the code for an existing id such as `'opencode'` finds them all.
 
 ## Current File Layout
 
@@ -57,7 +60,7 @@ Each provider lives under its own folder in `server/modules/providers/list/`:
 ```text
 server/modules/providers/list/<provider>/
   <provider>.provider.ts
-  <provider>-runtime.provider.js
+  <provider>-runtime.provider.js   (or .ts)
   <provider>-auth.provider.ts
   <provider>-models.provider.ts
   <provider>-mcp.provider.ts
@@ -66,7 +69,13 @@ server/modules/providers/list/<provider>/
   <provider>-session-synchronizer.provider.ts
 ```
 
-The existing provider folders are `claude`, `codex`, `cursor`, and `opencode`.
+The existing provider folders are `claude`, `codex`, `gemini`, and `opencode`.
+A folder may hold more than the eight files: Codex keeps its `app-server`
+client and run loop in `codex-app-server.client.ts` and `codex-app-server.run.ts`,
+and Gemini keeps its ACP run loop in `gemini-acp.run.ts`.
+
+The shared base classes are in `server/modules/providers/shared/`:
+`base/abstract.provider.ts`, `mcp/mcp.provider.ts`, and `skills/skills.provider.ts`.
 
 Each provider wrapper owns its SDK/CLI runtime alongside its auth, model, and
 session facets. Runtime adapters receive registry-backed model and session
@@ -97,24 +106,33 @@ import the service from `server/modules/providers/index.ts`.
 1. Add the provider id everywhere it is part of the contract.
 
 - Update `server/shared/types.ts` `LLMProvider`.
-- Update `src/types/app.ts` `LLMProvider` if the frontend should know about it.
-- Update `server/modules/providers/provider.routes.ts`.
+- Update `src/shared/types.ts` `LLMProvider` if the frontend should know about it.
+- Update `parseProvider` in `server/modules/providers/provider.routes.ts`.
+- Add an entry to `PROVIDER_CAPABILITIES` in
+  `server/modules/providers/services/provider-capabilities.service.ts`. The UI
+  draws the composer (permission modes, effort levels, attachments) from it.
+- Add the transcript folder to `PROVIDER_WATCH_PATHS` in
+  `server/modules/providers/services/sessions-watcher.service.ts` if the
+  provider writes session files.
 - Update `server/modules/agent/agent.routes.ts` if the provider is launchable from the agent runtime.
 - Update `server/index.ts` if the provider needs runtime boot or shutdown wiring.
 - Update the `PROVIDER_ORDER` list in `public/api-docs.html` if the provider should appear in the public API docs.
-- Update `src/components/chat/hooks/useChatProviderState.ts` and
-  `src/components/chat/view/subcomponents/ProviderSelectionEmptyState.tsx` if
-  the provider should be selectable in chat.
-- Update `src/components/provider-auth/view/ProviderLoginModal.tsx` if the
-  provider has a login/setup flow.
+- Update `src/modules/chat/hooks/useChatProviderState.ts`,
+  `src/shared/selectedProvider.ts`, and
+  `src/modules/chat/transcript/ProviderSelectionEmptyState.tsx` if the provider
+  should be selectable in chat, and `src/shared/ui/LLMProviderLogo.tsx` for its logo.
+- Update `src/modules/provider-auth/ProviderLoginModal.tsx` and
+  `src/modules/onboarding/AgentConnectionsStep.tsx` if the provider has a
+  login/setup flow.
 
 2. Create the wrapper class.
 
 - Add `server/modules/providers/list/<provider>/<provider>.provider.ts`.
 - Add `server/modules/providers/list/<provider>/<provider>-runtime.provider.js`
-  when the provider supports live SDK/CLI execution.
+  (or `.ts`) when the provider supports live SDK/CLI execution.
 - Extend `AbstractProvider`.
-- Expose readonly `auth`, `mcp`, `skills`, `sessions`, and `sessionSynchronizer`.
+- Expose readonly `runtime`, `models`, `auth`, `mcp`, `skills`, `sessions`, and
+  `sessionSynchronizer`.
 - Call `super('<provider>')`.
 
 3. Implement auth.
@@ -140,9 +158,9 @@ Current MCP formats in this repo are:
 
 | Provider | User / Project Storage | Supported Scopes | Supported Transports |
 | --- | --- | --- | --- |
-| Claude | `.mcp.json` in user / local / project locations | `user`, `local`, `project` | `stdio`, `http`, `sse` |
-| Codex | `.codex/config.toml` | `user`, `project` | `stdio`, `http` |
-| Cursor | `.cursor/mcp.json` | `user`, `project` | `stdio`, `http` |
+| Claude | `~/.claude.json` for `user` and `local`; `<workspace>/.mcp.json` for `project` | `user`, `local`, `project` | `stdio`, `http`, `sse` |
+| Codex | `~/.codex/config.toml` or `<workspace>/.codex/config.toml` | `user`, `project` | `stdio`, `http` |
+| Gemini | `~/.gemini/config/mcp_config.json` | `user` | `stdio`, `http` |
 | OpenCode | `~/.config/opencode/opencode.json` or `<workspace>/opencode.json` (`.jsonc` is read when present) | `user`, `project` | `stdio`, `http` |
 
 5. Implement skills.
@@ -161,8 +179,8 @@ Current skill discovery roots are:
 | Provider | User Roots | Project / Repo Roots | Prefix | Notes |
 | --- | --- | --- | --- | --- |
 | Claude | `~/.claude/skills` | `<workspace>/.claude/skills` | `/` | Also discovers Claude plugin skills from enabled plugin installs. Command skills live under `commands/`; markdown skills live under `skills/` and are scanned recursively. |
-| Codex | `~/.agents/skills`, `~/.codex/skills/.system`, `/etc/codex/skills` | `<workspace>/.agents/skills`, `path.dirname(workspacePath)/.agents/skills`, topmost git root `.agents/skills` | `$` | Overlapping roots are deduplicated before scanning. |
-| Cursor | `~/.cursor/skills` | `<workspace>/.cursor/skills`, `<workspace>/.agents/skills` | `/` | Uses slash-style commands. |
+| Codex | `~/.agents/skills`, `~/.codex/skills`, `~/.codex/skills/.system`, `/etc/codex/skills` | `<workspace>/.agents/skills`, `path.dirname(workspacePath)/.agents/skills`, topmost git root `.agents/skills` | `$` | Overlapping roots are deduplicated before scanning. |
+| Gemini | `~/.gemini/config/skills`, `~/.agents/skills`, `~/.gemini/antigravity-cli/builtin/skills` | `<workspace>/.agents/skills` | `/` | The `builtin` folder holds the skills the Antigravity CLI ships with. |
 | OpenCode | `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` | Cwd-to-topmost-git-root `.opencode/skills`, `.claude/skills`, and `.agents/skills` | `/` | Reuses OpenCode, Claude, and Agents skill locations. Overlapping roots are deduplicated before scanning. |
 
 Command forms currently used by the providers are:
@@ -170,7 +188,7 @@ Command forms currently used by the providers are:
 - Claude user/project skills: `/skill-name`
 - Claude plugin skills: `/plugin-name:skill-name`
 - Codex skills: `$skill-name`
-- Cursor skills: `/skill-name`
+- Gemini skills: `/skill-name`
 - OpenCode skills: `/skill-name`
 
 6. Implement sessions.
@@ -207,7 +225,7 @@ Current session sync roots are:
 | --- | --- | --- |
 | Claude | `~/.claude/projects/**/*.jsonl` | Uses `~/.claude/history.jsonl` for name lookup and the trailing `ai-title`, `last-prompt`, or `custom-title` entries for title recovery. |
 | Codex | `~/.codex/sessions/**/*.jsonl` | Uses `~/.codex/session_index.jsonl` for title lookup and the last `task_complete` message for a fallback title. |
-| Cursor | `~/.cursor/projects/**/*.jsonl` | Uses sibling `worker.log` to recover `workspacePath`, then derives the session title from the first user prompt. |
+| Gemini | `~/.gemini/antigravity-cli/conversation_summaries.db` and `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` | Reads the list of conversations from the summaries database and each conversation's messages from its transcript file. |
 | OpenCode | `~/.local/share/opencode/opencode.db` | Reads active sessions/messages/parts from OpenCode's shared SQLite database and stores `jsonl_path` as `null` so deleting one app session cannot remove the shared DB. |
 
 8. Register the provider.
@@ -228,10 +246,19 @@ If the provider can run live chat sessions, update the runtime entrypoints too:
 If the provider is visible in the UI, update:
 
 - provider model fallback files under `server/modules/providers/list/<provider>/`
-- `src/components/chat/hooks/useChatProviderState.ts`
-- `src/components/chat/view/subcomponents/ProviderSelectionEmptyState.tsx`
-- `src/components/provider-auth/view/ProviderLoginModal.tsx`
-- `src/components/mcp/constants.ts`
+- `src/modules/chat/hooks/useChatProviderState.ts`
+- `src/modules/chat/transcript/ProviderSelectionEmptyState.tsx`
+- `src/modules/provider-auth/ProviderLoginModal.tsx`
+- `src/modules/settings/tabs/agents-settings/` (the AI list in Settings)
+- `src/modules/mcp/McpServers.tsx` and `src/modules/skills/ProviderSkills.tsx`
+  if the MCP or skills screens need provider-specific text
+
+naru's own tools and per-turn features (scheduling, sending files, the side
+view, memory, resume after a usage limit) are not part of this contract. They
+reach Claude, Codex and Gemini through `server/modules/naru-kit` and
+`server/modules/naru-turn`; a new provider gets them only when its id is added
+to the provider lists in `naru-turn.service.ts` and its runtime passes the kit
+to its CLI. OpenCode currently runs without them.
 
 ## Minimal Wrapper Template
 
@@ -332,16 +359,17 @@ Requirements:
     - server/modules/providers/provider.registry.ts
     - server/modules/providers/provider.routes.ts
    - server/shared/types.ts LLMProvider
-   - src/types/app.ts LLMProvider
+   - src/shared/types.ts LLMProvider
+   - server/modules/providers/services/provider-capabilities.service.ts
 3) Mirror the nearest existing provider implementation for file naming, style,
    and error handling.
 4) Implement skills support with SkillsProvider and the current skill roots.
 5) Implement session synchronization if the provider stores transcript files.
 6) Ensure sessions use unique ids, safe path handling, and correct pagination.
 7) Keep `sessions` and `sessionSynchronizer` separate.
-8) Run:
-   - npx eslint <touched files>
-   - npx tsc --noEmit -p server/tsconfig.json
+8) Run, from apps/web:
+   - npm run lint
+   - npm run typecheck
 ```
 
 ## Validation
@@ -349,15 +377,20 @@ Requirements:
 After adding or changing a provider, run the relevant checks:
 
 ```bash
-npx eslint server/modules/providers/**/*.ts server/shared/types.ts server/shared/interfaces.ts
-npx tsc --noEmit -p server/tsconfig.json
+cd apps/web
+npm run lint         # oxlint, including the module-boundary rules
+npm run typecheck    # client and server TypeScript
 ```
 
-Useful tests in this repo:
+Useful tests in this repo (run one with
+`npx tsx --tsconfig server/tsconfig.json --test <file>`):
 
 - `server/modules/providers/tests/mcp.test.ts`
 - `server/modules/providers/tests/skills.test.ts`
+- `server/modules/providers/tests/provider.routes.test.ts`
+- `server/modules/providers/tests/provider-runtime.service.test.ts`
 - `server/modules/providers/tests/opencode-sessions.test.ts`
+- `server/modules/providers/tests/gemini-sessions-sync.test.ts`
 
 If you touch sessions or session synchronization, add or update focused tests
 alongside the implementation.
@@ -367,7 +400,7 @@ alongside the implementation.
 - Adding provider files but forgetting `provider.registry.ts` or
   `provider.routes.ts`.
 - Adding a live runtime without exposing it from the provider wrapper.
-- Updating backend provider ids but not `src/types/app.ts` or the frontend
+- Updating backend provider ids but not `src/shared/types.ts` or the frontend
   provider constants.
 - Omitting `runtime`, `skills`, or `sessionSynchronizer` from the wrapper.
 - Returning duplicate normalized message ids for split content.
@@ -377,5 +410,3 @@ alongside the implementation.
 - Forgetting that Claude plugin skills are discovered differently from normal
   user/project skill folders.
 - Assuming one provider's MCP config file format works for the others.
-
-

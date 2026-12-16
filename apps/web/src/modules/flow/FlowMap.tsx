@@ -17,7 +17,7 @@ import { StatusMark, useAgo } from '@/modules/flow/status';
 /**
  * naru (M10, docs/specs/flow.md §8.2): the map — computer → project → session.
  *
- * 2026-11-10 (흐름 강 지도, user: "중간 내용의 가독성"): a list on paper instead of
+ * 2026-11-10 (flow river map; goal: readable content in the middle): a list on paper instead of
  * boxes on a canvas. Each project is a heading with its sessions hanging from one
  * ink line; a row is the session title, then the question it waits on (치자) or
  * its latest turn, in body-size text that wraps instead of being cut. In the 수묵
@@ -35,8 +35,8 @@ export type FlowSelection =
 export type RowFocus = Extract<RowKind, 'mine' | 'decide' | 'running' | 'scheduled'> | null;
 
 /**
- * The 수묵 look's river column: rows start right of it. A narrow map (2026-11-10, user:
- * "화면 크기가 좁아져서 가독성이 떨어지지는 않을까?") gets a slimmer river so the rows
+ * The 수묵 look's river column: rows start right of it. A narrow map (2026-11-10; concern: a
+ * narrower screen must not make it harder to read) gets a slimmer river so the rows
  * keep their width.
  */
 type RiverGeometry = { column: number; center: number; wash: number; core: number; swing: number; stream: number };

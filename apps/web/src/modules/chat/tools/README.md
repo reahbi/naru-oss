@@ -1,224 +1,104 @@
-# Tool Rendering System
+# Tool views
 
-## Overview
+How a tool call and its result are drawn in the chat transcript.
 
-Config-driven architecture for rendering tool executions in chat. All tool display behavior is defined in `toolConfigs.ts` — no scattered conditionals. Two base display patterns: **OneLineDisplay** for compact tools, **CollapsibleDisplay** for tools with expandable content.
+The server normalizes each AI's tool events onto one set of tool names (Claude's:
+`Bash`, `Read`, `Edit`, `TodoWrite`, …), so the same views serve every AI. What
+each tool looks like is declared in one registry, `configs/toolConfigs.ts`, and
+`ToolRenderer.tsx` reads it.
 
-Non-error tool results route through `ToolRenderer` with `mode="result"` (single source of truth). Error results are handled inline in `MessageComponent` with a red error box.
-
----
-
-## Architecture
+## Files
 
 ```
 tools/
-├── components/
-│   ├── OneLineDisplay.tsx          # Compact one-line tool display
-│   ├── CollapsibleDisplay.tsx      # Expandable tool display (uses children pattern)
-│   ├── CollapsibleSection.tsx      # <details>/<summary> wrapper
-│   ├── ContentRenderers/
-│   │   ├── ToolDiffViewer.tsx          # File diff viewer (memoized)
-│   │   ├── MarkdownContent.tsx     # Markdown renderer
-│   │   ├── FileListContent.tsx     # Comma-separated clickable file list
-│   │   ├── TodoListContent.tsx     # Todo items with status badges
-│   │   ├── TaskListContent.tsx     # Task tracker with progress bar
-│   │   └── TextContent.tsx         # Plain text / JSON / code
+├── ToolRenderer.tsx            # the single entry point: picks the view for a tool call or result
 ├── configs/
-│   └── toolConfigs.ts              # All tool configs + ToolDisplayConfig type
-├── ToolRenderer.tsx                # Main router (React.memo wrapped)
-└── README.md
+│   ├── toolConfigs.ts          # TOOL_CONFIGS, the ToolDisplayConfig type, getToolConfig, shouldHideToolResult
+│   └── permissionPanelRegistry.ts  # tools that answer a permission request with their own panel
+├── OneLineDisplay.tsx          # one compact row (Read, Grep, WebSearch, …)
+├── CollapsibleDisplay.tsx      # a row that opens to show content (Edit, Write, TodoWrite, unknown tools)
+├── CollapsibleSection.tsx      # the <details>/<summary> wrapper under CollapsibleDisplay
+├── BashCommandDisplay.tsx      # a command row that opens to show its output
+├── BashEditDiff.tsx            # files a Bash command changed, listed under its row
+├── PlanDisplay.tsx             # a proposed plan with its approve / revise decision
+├── ToolDiffViewer.tsx          # the file diff
+├── ToolErrorDisplay.tsx        # a failed tool result, folded by default
+├── ToolStatusBadge.tsx         # pending / running / error / denied
+├── DiffStatsBadge.tsx          # "+12 -3" on an edit
+├── SubagentPanel.tsx           # a subagent's card, with its timeline read when opened
+├── SubagentTimeline.tsx
+├── WorkflowPanel.tsx           # a multi-agent run and its agents
+├── Queue.tsx                   # the checklist rows used by TodoList
+├── askAnswers.ts               # the picked answers of a live AskUserQuestion call
+├── ContentRenderers/           # what goes inside a CollapsibleDisplay
+│   ├── MarkdownContent.tsx
+│   ├── FileListContent.tsx
+│   ├── TodoListContent.tsx     # with TodoList.tsx: the one checklist view
+│   ├── TaskListContent.tsx
+│   ├── QuestionAnswerContent.tsx
+│   └── TextContent.tsx         # plain text, JSON, code
+├── InteractiveRenderers/
+│   └── AskUserQuestionPanel.tsx    # the inline panel for answering the AI's questions
+├── naru/                       # cards for naru's own tools
+│   ├── SharedFileCard.tsx      # a file the AI sent, with SharedFilePreview.tsx
+│   └── BrowserLoginCard.tsx    # a login handed to the user
+└── index.ts                    # what the rest of the chat module imports
 ```
 
----
+## How a tool call is drawn
 
-## Display Patterns
+`MessageComponent` (in `../transcript/`) renders `ToolRenderer` twice for a tool
+call: once with `mode="input"` for the call and once with `mode="result"` for its
+result. A failed result goes to `ToolErrorDisplay` instead.
 
-### OneLineDisplay
+`ToolRenderer` then:
 
-Used by: Bash, Read, Grep, Glob, TodoRead, TaskCreate, TaskUpdate, TaskGet
+1. Looks up `getToolConfig(toolName)`; a tool without an entry gets `Default`,
+   which shows a one-line summary of its input and opens to the raw parameters.
+2. Hands naru's own tools (send a file, browser login, run another AI, memory,
+   spoken answer) to their cards.
+3. Draws `Bash` as a command row with its output folded inside.
+4. Otherwise follows the config's `type`: `one-line`, `collapsible`, `plan` or
+   `hidden`. For a collapsible view, `contentType` picks the content renderer:
+   `diff`, `markdown`, `file-list`, `todo-list`, `task`, `question-answer`,
+   `text`, and for results also `success-message`.
 
-Renders as a single line with `border-l-2` accent. Supports multiple rendering modes based on `action`:
+`shouldHideToolResult` decides whether a result is shown at all: a config can
+hide it always (`result.hidden`) or only when the call succeeded
+(`result.hideOnSuccess`). An error is never hidden.
 
-- **terminal** (`style: 'terminal'`) — Dark pill around command text, green `$` prompt
-- **open-file** — Shows filename only (truncated from full path), clickable to open
-- **jump-to-results** — Shows pattern with anchor link to result section
-- **copy** — Shows value with hover copy button
-- **none** — Plain display
+Namespaced MCP tool ids (`mcp__<server>__<tool>`) are shown in a readable form by
+`formatToolDisplayName`; lookups keep the real name.
 
-```tsx
-<OneLineDisplay
-  toolName="Read"
-  icon="terminal"           // Optional icon or style keyword
-  label="Read"              // Tool label
-  value="/path/to/file.ts"  // Main display value
-  secondary="description"   // Optional secondary text (italic)
-  action="open-file"        // Action type
-  onAction={() => ...}      // Click handler
-  colorScheme={{             // Per-tool colors
-    primary: 'text-...',
-    border: 'border-...',
-    icon: 'text-...'
-  }}
-  resultId="tool-result-x"  // For jump-to-results anchor
-  toolResult={...}          // For conditional jump arrow
-  toolId="x"                // Tool use ID
-/>
-```
+## Adding a tool
 
-### CollapsibleDisplay
+1. Add an entry to `TOOL_CONFIGS` in `configs/toolConfigs.ts`:
 
-Used by: Edit, Write, ApplyPatch, Grep/Glob results, TodoWrite, TaskList/TaskGet results, ExitPlanMode, Default
+   ```typescript
+   MyTool: {
+     input: {
+       type: 'one-line',                       // or 'collapsible'
+       label: 'MyTool',
+       getValue: (input) => input.some_field,  // the text on the row
+       action: 'open-file',                    // 'copy' | 'open-file' | 'jump-to-results' | 'none'
+     },
+     result: {
+       hideOnSuccess: true,                    // show the result only when it failed
+     },
+   },
+   ```
 
-Wraps `CollapsibleSection` (`<details>`/`<summary>`) with a `border-l-2` accent colored by tool category. Accepts **children** directly (not contentProps).
+   The `ToolDisplayConfig` type at the top of that file lists every field.
+2. If the tool should have its own accent colour, add it to `getToolCategory` in
+   `ToolRenderer.tsx`.
+3. If the tool needs the user to answer inside a permission request, register a
+   panel with `registerPermissionPanel` (see `AskUserQuestionPanel`).
 
-```tsx
-<CollapsibleDisplay
-  toolName="Edit"
-  toolId="123"
-  title="filename.ts"           // Section title (can be clickable)
-  defaultOpen={false}
-  onTitleClick={() => ...}      // Makes title a clickable link (for edit tools)
-  showRawParameters={true}      // Show raw JSON toggle
-  rawContent="..."              // Raw JSON string
-  toolCategory="edit"           // Drives border color
->
-  <ToolDiffViewer {...} />          // Content as children
-</CollapsibleDisplay>
-```
+A tool's own name can stay as it is. Any other text a user reads should come from
+the translation files (`src/modules/i18n/locales/{en,ko}`), the way the
+`SendMessage` entry reads its label with `i18n.t(...)`.
 
-**Tool category colors** (via `border-l-2`):
-| Category | Tools | Color |
-|----------|-------|-------|
-| `edit` | Edit, Write, ApplyPatch | amber |
-| `bash` | Bash | green |
-| `search` | Grep, Glob | gray |
-| `todo` | TodoWrite, TodoRead | violet |
-| `task` | TaskCreate/Update/List/Get | violet |
-| `plan` | ExitPlanMode | indigo |
-| `default` | everything else | neutral gray |
+## Tests
 
----
-
-## Content Renderers
-
-Specialized components for different content types, rendered as children of `CollapsibleDisplay`:
-
-| contentType | Component | Used by |
-|---|---|---|
-| `diff` | `DiffViewer` | Edit, Write, ApplyPatch |
-| `markdown` | `MarkdownContent` | ExitPlanMode |
-| `file-list` | `FileListContent` | Grep/Glob results |
-| `todo-list` | `TodoListContent` | TodoWrite, TodoRead |
-| `task` | `TaskListContent` | TaskList, TaskGet results |
-| `text` | `TextContent` | Default fallback |
-| `success-message` | inline SVG | TodoWrite result |
-
----
-
-## Adding a New Tool
-
-**Step 1:** Add config to `configs/toolConfigs.ts`
-
-```typescript
-MyTool: {
-  input: {
-    type: 'one-line',              // or 'collapsible'
-    label: 'MyTool',
-    getValue: (input) => input.some_field,
-    action: 'open-file',
-    colorScheme: {
-      primary: 'text-purple-600 dark:text-purple-400',
-      border: 'border-purple-400 dark:border-purple-500'
-    }
-  },
-  result: {
-    hideOnSuccess: true            // Only show errors
-  }
-}
-```
-
-**Step 2:** If the tool needs a category color, add it to `getToolCategory()` in `ToolRenderer.tsx`.
-
-**That's it.** The ToolRenderer auto-routes based on config.
-
----
-
-## Configuration Reference
-
-### ToolDisplayConfig
-
-```typescript
-type ToolDisplayConfig = {
-  input: {
-    type: 'one-line' | 'collapsible' | 'hidden';
-
-    // One-line
-    icon?: string;
-    label?: string;
-    getValue?: (input) => string;
-    getSecondary?: (input) => string | undefined;
-    action?: 'copy' | 'open-file' | 'jump-to-results' | 'none';
-    style?: string;                              // 'terminal' for Bash
-    wrapText?: boolean;
-    colorScheme?: {
-      primary?: string;
-      secondary?: string;
-      background?: string;
-      border?: string;
-      icon?: string;
-    };
-
-    // Collapsible
-    title?: string | ((input) => string);
-    defaultOpen?: boolean;
-    contentType?: 'diff' | 'markdown' | 'file-list' | 'todo-list' | 'text' | 'task';
-    getContentProps?: (input, helpers?) => any;
-    actionButton?: 'none';
-  };
-
-  result?: {
-    hidden?: boolean;                            // Never show
-    hideOnSuccess?: boolean;                     // Only show errors
-    type?: 'one-line' | 'collapsible' | 'special';
-    title?: string | ((result) => string);
-    defaultOpen?: boolean;
-    contentType?: 'markdown' | 'file-list' | 'todo-list' | 'text' | 'success-message' | 'task';
-    getMessage?: (result) => string;
-    getContentProps?: (result) => any;
-  };
-};
-```
-
----
-
-## All Configured Tools
-
-| Tool | Input | Result | Notes |
-|------|-------|--------|-------|
-| Bash | terminal one-line | hide success | Dark command pill, green accent |
-| Read | one-line (open-file) | hidden | Shows filename, clicks to open |
-| Edit | collapsible (diff) | hide success | Amber border, clickable filename |
-| Write | collapsible (diff) | hide success | "New" badge on diff |
-| ApplyPatch | collapsible (diff) | hide success | "Patch" badge on diff |
-| Grep | one-line (jump) | collapsible file-list | Collapsed by default |
-| Glob | one-line (jump) | collapsible file-list | Collapsed by default |
-| TodoWrite | collapsible (todo-list) | success message | |
-| TodoRead | one-line | collapsible todo-list | |
-| TaskCreate | one-line | hide success | Shows task subject |
-| TaskUpdate | one-line | hide success | Shows `#id → status` |
-| TaskList | one-line | collapsible task | Progress bar, status icons |
-| TaskGet | one-line | collapsible task | Task details with status |
-| ExitPlanMode | collapsible (markdown) | collapsible markdown | Also registered as `exit_plan_mode` |
-| Default | collapsible (code) | collapsible text | Fallback for unknown tools |
-
----
-
-## Performance
-
-- **ToolRenderer** is wrapped with `React.memo` — skips re-render when props haven't changed
-- **parsedData** is memoized with `useMemo` — JSON parsing only runs when input changes
-- **ToolDiffViewer** memoizes `createDiff()` — expensive diff computation cached
-- **MessageComponent** caches `localStorage` reads and timestamp formatting via `useMemo`
-- Tool results route through `ToolRenderer` (no duplicate rendering paths)
-- `CollapsibleDisplay` uses children pattern (no wasteful contentProps indirection)
-- Configs are static module-level objects — zero runtime overhead for lookups
+The tests for these views are in `src/modules/chat/tests/` and `naru/tests/`, and
+run with `npm run test:client`.

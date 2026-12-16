@@ -14,6 +14,8 @@ import {
   tapPhone,
   typePhoneText,
 } from './android-device.service.js';
+import { getComputerScreenStatus } from './computer-screen.service.js';
+import { computerScreenSetupState, openScreenPermissionPane, screenPermissionPane, startComputerScreenSetup } from './computer-screen.setup.js';
 import { pageCommentsDb, type PageCommentStatus } from './page-comments.db.js';
 import { browserReadiness, lastScene, navigateBrowserTab, openBrowserTab, prepareBrowser, readSideView, readSideViewChecked, writeSideView } from './side-view.service.js';
 
@@ -182,6 +184,47 @@ export function createSideViewRouter(): express.Router {
     }
     pageCommentsDb.remove(existing.id);
     response.json({ deleted: true });
+  });
+
+  // naru (specs/computer-screen.md): whether this computer's own screen can be opened from the
+  // header's [Remote] button (TailRemote ready), or what is still missing. The page asks each
+  // computer through the hub relay (/c/<id>/api/side-view/screen/status).
+  const screenAnswer = async () => {
+    const status = await getComputerScreenStatus();
+    // permissionPane: this Mac can put the settings page for what is missing on its own screen.
+    return { ...status, setup: computerScreenSetupState(), permissionPane: Boolean(screenPermissionPane(status)) };
+  };
+  router.get('/screen/status', async (_request, response) => {
+    try {
+      response.setHeader('Cache-Control', 'no-store');
+      response.json(await screenAnswer());
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+
+  // [Open the permission page] (§10): opens the macOS settings page for the permission still missing, on
+  // this Mac's own screen. The switch itself is the person's.
+  router.post('/screen/permissions', async (_request, response) => {
+    try {
+      const opened = await openScreenPermissionPane();
+      response.setHeader('Cache-Control', 'no-store');
+      response.json({ ...(await screenAnswer()), opened });
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+
+  // "Turn on screen sharing" (§9): this computer installs and starts TailRemote itself. The answer comes
+  // at once; the pages ask /screen/status until the setup is over.
+  router.post('/screen/setup', async (_request, response) => {
+    try {
+      startComputerScreenSetup();
+      response.setHeader('Cache-Control', 'no-store');
+      response.json(await screenAnswer());
+    } catch (error) {
+      fail(response, error);
+    }
   });
 
   // naru (T6): Android phone / AVD emulator screen streaming & control routes.

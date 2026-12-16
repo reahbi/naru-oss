@@ -17,7 +17,7 @@ export default function SettingsSection({ title, description, children, classNam
     <div className={cn('space-y-3', className)}>
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+          <h3 className="text-sm font-semibold text-muted-foreground">
             {title}
           </h3>
           {badge}

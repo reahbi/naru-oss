@@ -86,8 +86,7 @@ export function useUiPreferences(): UiPreferences {
 
 /**
  * One preference, or `fallback` where no provider is mounted (parts rendered on their
- * own in tests). naru (2026-11-28): the simple look is read this way by the workspace
- * tabs and the composer.
+ * own in tests), as the workspace tabs and the composer do.
  */
 export function useUiPreferenceOr<K extends UiPreferenceKey>(key: K, fallback: UiPreferences[K]): UiPreferences[K] {
   const preferences = useContext(UiPreferencesStateContext);

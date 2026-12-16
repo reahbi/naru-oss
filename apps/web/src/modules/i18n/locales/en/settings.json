@@ -314,10 +314,10 @@
       "seals": "Seals (narrow)",
       "names": "Names (wide)"
     },
-    "developer": {
-      "section": "Developer features",
-      "label": "Show developer features",
-      "description": "Shell, Files and Source control tabs, plus the command list under the message box. Off on a new install."
+    "terminalGitTabs": {
+      "section": "Top tabs",
+      "label": "Show the terminal and Git tabs",
+      "description": "Turn off to hide the Shell and Source Control tabs at the top. The other tabs always show."
     }
   },
   "mcpForm": {
@@ -1043,6 +1043,50 @@
       "id": "Computer ID",
       "baseVersion": "Based on"
     },
+    "screenShare": {
+      "title": "Computer screen sharing",
+      "description": "A computer that has this on can be opened, whole screen, from naru on your other devices. Turn it on once per computer. You open it with the [Remote] button at the top of naru.",
+      "thisComputer": "This computer",
+      "checking": "Checking…",
+      "unreachable": "It is not answering now. Check that it is on.",
+      "outdated": "Update naru on this computer to use this.",
+      "unsupported": "This computer is not supported yet. (Apple Silicon Mac, 64-bit Windows 10 / 11 only)",
+      "ready": "It is on. Your other devices can open this screen.",
+      "off": "It is off.",
+      "offOutdated": "It is off. Update naru on this computer to turn it on from here.",
+      "on": "On",
+      "turnOn": "Turn on",
+      "retry": "Try again",
+      "step": {
+        "download": "Downloading the screen sharing program…",
+        "verify": "Checking that the file is genuine…",
+        "install": "Installing…",
+        "installWindows": "Installing… If that PC shows a \"Do you want to allow\" prompt, press [Yes]. If you do not see it, click the blinking shield on the taskbar.",
+        "start": "Starting…"
+      },
+      "needs": "Almost there. Left to do: {{needs}}.",
+      "need": {
+        "screen-recording": "allow Screen Recording",
+        "accessibility": "allow Accessibility",
+        "network": "a Tailscale address",
+        "display": "a monitor"
+      },
+      "needHintMac": "On that Mac, press [Grant] in the TailRemote window. Once is enough.",
+      "needHintNetwork": "Tailscale must be on there. Finish \"Connect other devices\" first.",
+      "needHintDisplay": "That computer has no monitor. In a conversation on it, ask the AI to \"add a virtual display\".",
+      "error": {
+        "platform": "This computer is not supported yet. (Apple Silicon Mac, 64-bit Windows 10 / 11 only)",
+        "download": "The download failed. Check that computer's internet connection.",
+        "checksum": "The downloaded file was not whole, so nothing was installed. Try again in a moment.",
+        "signature": "The file's publisher signature could not be confirmed, so nothing was installed.",
+        "install": "It could not be installed.",
+        "installWindows": "The install did not finish. Someone must press [Yes] on the \"Do you want to allow\" prompt on that PC. Try again and press it within 3 minutes.",
+        "start": "It was installed but did not start. Open TailRemote once on that computer."
+      },
+      "caution": "Any device on the same Tailscale network opens that screen with no password. Do not turn it on for a computer whose screen others must not see. To turn it off, quit TailRemote on that computer.",
+      "openPermissions": "Open the permission page",
+      "needHintMacPane": "The settings pages open on that Mac one after the other. Switch TailRemote on in each list (add it with + if it is missing), and when macOS asks to \"Quit & Reopen\", accept: that finishes it. No page in sight? Press [Open the permission page]."
+    },
     "connections": {
       "title": "Connected computers",
       "description": "This hub's list is every computer's list. These computers' projects and conversations show on the hub screen and in every app's computer button.",
@@ -1084,7 +1128,6 @@
       "openButton": "Open this computer to my devices",
       "opening": "Opening…",
       "problems": {
-        "platform-mode": "This install runs with sign-in turned off, so it cannot be opened to other devices.",
         "no-account": "Create the naru login account on this computer first.",
         "not-loopback": "naru on this computer is open to the whole local network. Set HOST to 127.0.0.1 in the settings file, then try again.",
         "serve-root-taken": "Tailscale on this computer already shares another program ({{target}}). Stopped so it is not replaced.",
@@ -1096,7 +1139,6 @@
         "install-tailscale": "Tailscale is not installed on this computer.",
         "login-tailscale": "Sign in to Tailscale first.",
         "funnel-on": "Stopped because Tailscale Funnel is on. Turn Funnel off.",
-        "platform-mode": "This install runs with sign-in turned off, so it cannot be opened to other devices.",
         "no-account": "Create the naru login account on this computer first.",
         "not-loopback": "Stopped because naru on this computer is open to the whole local network.",
         "serve-root-taken": "Stopped because Tailscale on this computer already shares another program.",
@@ -1148,7 +1190,10 @@
       "newChatProviderTitle": "AI new chats start on",
       "newChatProviderDescription": "A new chat opens with this AI. Opening a chat with another AI does not change it; one picked on the new-chat screen applies to that chat only.",
       "defaultModelTitle": "What new chats start on",
-      "defaultModelDescription": "The AI and model a new chat opens with. Stored on this computer's naru, so the desktop app and a browser tab use the same ones. A model picked inside a chat stays with that chat.",
+      "defaultModelDescription": "The AI a new chat opens with, and that AI's model and effort. Picking another AI's tab below does not change it. Stored on this computer's naru, so the desktop app and a browser tab use the same ones.",
+      "providerModelTitle": "New chat model",
+      "providerModelDescription": "The model used when this AI is picked on the new-chat screen. A model picked inside a chat stays with that chat.",
+      "defaultModelLabel": "{{provider}} model",
       "defaultModelNone": "No models to choose from",
       "defaultModelFor": "{{provider}} default model",
       "defaultEffortLabel": "{{provider}} thinking depth",
@@ -1177,9 +1222,8 @@
       "quickAskTitle": "Quick ask (Alt+Space)",
       "quickAskDescription": "In the desktop app, Alt+Space (Option+Space on a Mac) from any app opens the search box and sends what you type to a new chat in the project chosen here. When another project is open, a line to send there instead sits right below.",
       "quickAskProject": "Send to project",
-      "quickAskProjectHint": "The desktop app always opens it on the hub (Mac), so the hub's choice is the one used.",
-      "quickAskDefault": "search (default)",
-      "quickAskDefaultMissing": "Default: the search project (else the open project)",
+      "quickAskProjectHint": "The desktop app always opens it on the hub, so the hub's choice is the one used.",
+      "quickAskDefault": "The open project (default)",
       "idleArchiveTitle": "Hide quiet sessions",
       "idleArchiveDescription": "A session nothing has been written to for this long is archived on its own, so the Projects list keeps only the work you are on.",
       "idleArchiveLabel": "Archive after",
@@ -1414,22 +1458,22 @@
     },
     "prefSync": {
       "title": "Shared settings",
-      "sharedDescription": "Settings such as appearance, chat and shortcuts are one set kept on the hub (Mac) and used by every computer. A change made on any computer's screen follows you to all the others.",
+      "sharedDescription": "Settings such as appearance, chat and shortcuts are one set kept on the hub and used by every computer. A change made on any computer's screen follows you to all the others.",
       "separateLabel": "Separate settings for this app",
       "separateOffHint": "Turn on to let this app ({{name}}) start from the current settings and change them on its own. This app then uses the same separate settings whichever computer it shows.",
       "separateOnHint": "This app ({{name}}) uses its own settings. Turn off to go back to the settings every computer shares; this app's own changes are dropped.",
       "browserHint": "This browser uses the shared settings. Only the desktop app can keep separate settings.",
-      "offline": "The hub (Mac) is not answering, so these are the last settings this computer received. Changes made here go up when the hub answers again.",
+      "offline": "The hub is not answering, so these are the last settings this computer received. Changes made here go up when the hub answers again.",
       "notHere": "Settings each computer runs on, like the default model, idle archive and flow summary, follow the hub too (see 'Only on this computer' below). Things that belong to the computer itself — its name, updates, installed programs and accounts — stay per computer.",
       "failed": "Could not change it: {{message}}",
       "oldServer": "This computer's naru does not know shared settings yet. Update it to turn this on."
     },
     "computerOnly": {
       "title": "Only on this computer",
-      "description": "These settings follow the hub (Mac) on every computer. Turn one on only if this computer should keep its own value; then changes made here stay on this computer.",
+      "description": "These settings follow the hub on every computer. Turn one on only if this computer should keep its own value; then changes made here stay on this computer.",
       "hubDescription": "This computer is the hub. The default model, idle archive, limit resume, flow summary, browser use and schedule models set here are every computer's default. To make one computer differ, open that computer and turn it on in this section.",
       "onHint": "This computer keeps its own value. Turn off to follow the hub again (its own value is dropped).",
-      "offline": "The hub (Mac) is not answering, so this cannot change now. The settings keep running on the last values.",
+      "offline": "The hub is not answering, so this cannot change now. The settings keep running on the last values.",
       "toggleFor": "{{name}}: only on this computer",
       "badge": "Only on this computer",
       "badgeHint": "This computer keeps its own value for this setting. Undo it in Settings › Computer › Only on this computer.",
@@ -1492,8 +1536,8 @@
       "classic": "Stock CloudCLI"
     },
     "shippedNote": {
-      "kitty-coding": "Pastel tones and coding kitty",
-      "deep-sea": "Deep night sea and clear blue"
+      "kitty-coding": "Cream fur and a ginger kitty",
+      "deep-sea": "Ink-dark night sea and a fishing lamp"
     },
     "lookRow": {
       "label": "Theme",
@@ -1510,6 +1554,11 @@
       "off": "Off",
       "faint": "Very faint",
       "soft": "Faint"
+    },
+    "tokenRunner": {
+      "label": "Token speed runner",
+      "description": "Shows live token burn speed above the chat box while AI is working.",
+      "descriptionWithTheme": "Shows the theme character running faster as tokens burn. Click the character in chat to switch styles too."
     },
     "new": "New theme",
     "fonts": "Fonts",
@@ -1626,6 +1675,10 @@
         "title": "Character",
         "hint": "Next to the wordmark and icon"
       },
+      "runner": {
+        "title": "Token runner",
+        "hint": "Character running above chat while AI works (add more to switch between them)"
+      },
       "icon": {
         "title": "App icon",
         "hint": "Mac Dock, Windows taskbar, and desktop"
@@ -1674,6 +1727,7 @@
       "myPhoto": "Use my photo",
       "myImage": "Use my image",
       "noPicture": "No picture",
+      "noRunner": "Speed badge only",
       "editWords": "Edit wording",
       "ownColoursName": "My colours",
       "ownWordsName": "My wording",
@@ -1729,7 +1783,11 @@
       "emptyNoAi": "Pick a Maker AI to chat here.",
       "working": "AI is filling the board…",
       "placeholder": "Talk about this theme",
-      "send": "Send"
+      "send": "Send",
+      "toolSteps_one": "{{count}} board step",
+      "toolSteps_other": "{{count}} board steps",
+      "toolShow": "Show",
+      "toolHide": "Hide"
     },
     "tryBar": {
       "tryingAndWorking": " trying on · AI is building",

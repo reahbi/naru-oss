@@ -9,7 +9,9 @@
     "copied": "Message copied",
     "selectFormat": "Select copy format",
     "copyAsMarkdown": "Copy as markdown",
-    "copyAsText": "Copy as text"
+    "copyAsText": "Copy as text",
+    "markdownShort": "MD",
+    "textShort": "TXT"
   },
   "messageTypes": {
     "user": "U",
@@ -610,7 +612,13 @@
     "tokensUsedOfLimit_one": "{{count}} token used of {{limit}} ({{pct}}%)",
     "tokensUsedOfLimit_other": "{{count}} tokens used of {{limit}} ({{pct}}%)",
     "tokensUsedOfAutoCompact_one": "{{count}} token used of {{limit}} before auto-compact ({{pct}}%, model window {{window}})",
-    "tokensUsedOfAutoCompact_other": "{{count}} tokens used of {{limit}} before auto-compact ({{pct}}%, model window {{window}})"
+    "tokensUsedOfAutoCompact_other": "{{count}} tokens used of {{limit}} before auto-compact ({{pct}}%, model window {{window}})",
+    "askWaiting": "{{provider}} is waiting for your answer",
+    "askSelectAll": "Pick all that apply",
+    "askOther": "Write my own…",
+    "askBack": "Back",
+    "askNext": "Next",
+    "askSubmit": "Send"
   },
   "modelLibrary": {
     "effortLevels": "Reasoning levels",
@@ -656,6 +664,8 @@
     "currentBadge": "Active",
     "currentAi": "Current AI",
     "activeCount": "{{count}} active",
+    "todayTotalTokens": "Today {{total}}",
+    "todayTokensLabel": "Today tokens",
     "refresh": "Refresh",
     "refreshing": "Refreshing…",
     "notLoadedYet": "Not checked yet",
@@ -1185,5 +1195,32 @@
     "thinking": "Thinking…",
     "placeholder": "Ask something quick…",
     "failed": "Could not get an answer."
+  },
+  "naruRemote": {
+    "hint": "Remote — open a computer's screen",
+    "title": "Which computer's screen?",
+    "thisComputer": "This computer",
+    "state": {
+      "checking": "Checking…",
+      "ready": "Press to open it",
+      "own": "The computer you are looking at",
+      "working": "Turning on screen sharing…",
+      "needs": "One permission is left · press to open Settings",
+      "off": "It is off · press to open Settings",
+      "unsupported": "This computer does not support it",
+      "outdated": "naru on this computer needs an update",
+      "unreachable": "Not answering right now"
+    },
+    "typingTip": "To type in another language, switch it on the remote computer with that computer's own input key, and keep the device you sit at in English.",
+    "settings": "Turn screen sharing on or off in Settings › Computers",
+    "windowTitle": "{{name}} — Remote"
+  },
+  "tokenRunner": {
+    "clickToSwitch": "{{name}} · Click to switch runner style",
+    "hide": "Hide token runner",
+    "show": "Show token runner",
+    "sessionShort": "Session {{count}}",
+    "preview": "Preview",
+    "enabledNotice": "Token runner on"
   }
 }

@@ -115,13 +115,13 @@ async function main() {
   };
   // The server starts this script detached, so it has no console: on Windows every child below needs
   // windowsHide, or Windows opens a terminal window for each git, npm and powershell it runs
-  // (2026-12-10, d3 and RM: several windows flashed on every update).
+  // (2026-12-10, Windows hosts: several windows flashed on every update).
   // Windows: a clone made from an admin shell belongs to Administrators; mark it safe for this unelevated run.
   const git = (...gitArgs) => execFileSync('git', ['-c', `safe.directory=${repo.replace(/\\/g, '/')}`, ...gitArgs], { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
   const run = (label, command, commandArgs, cwd = web) => {
     log(`${label}: ${command} ${commandArgs.join(' ')}`);
     // npm is a .cmd on Windows, which only starts through a shell. cmd.exe splits the command on
-    // spaces, so quote it: Node from the MSI lives in C:\Program Files\nodejs (RM), where the
+    // spaces, so quote it: Node from the MSI lives in C:\Program Files\nodejs, where the
     // unquoted path failed with "'C:\Program' is not recognized". The args here have no spaces.
     const result = spawnSync(isWindows ? `"${command}"` : command, commandArgs, { cwd, env, encoding: 'utf8', shell: isWindows, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     const tail = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim().split(/\r?\n/).slice(-8).join(' | ');
@@ -134,7 +134,7 @@ async function main() {
   // the update built the new code, then its restart stopped nothing), so netstat
   // is asked too. Its state column is localized; a listening row is the one whose
   // remote end is 0.0.0.0:0. Nothing listening is not an error: the server may
-  // already be down (RM, 2026-11-03: a restart a moment earlier made the update's
+  // already be down (Windows, 2026-11-03: a restart a moment earlier made the update's
   // "stop the server for npm ci" fail, and the update died holding the pause file).
   // A server bound to 127.0.0.1 lists its remote end as 127.0.0.1:0, not 0.0.0.0:0
   // (DESKTOP-ABC1234, 2026-11-15: the update said "done" while the old server kept running).
@@ -173,7 +173,7 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
   };
 
   // Restarts once the running turns end, however long they take (2026-11-22: a 30 min limit left
-  // the hub and RM on the old naru after one click). 24 h is only a backstop for a stuck turn.
+  // the hub and another computer on the old naru after one click). 24 h is only a backstop for a stuck turn.
   const WAIT_MIN = Number(process.env.NARU_UPDATE_WAIT_MIN || 24 * 60);
   const WAIT_POLL_MS = Number(process.env.NARU_UPDATE_WAIT_POLL_MS || 5000);
   const waitForQuiet = async () => {

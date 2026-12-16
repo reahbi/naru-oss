@@ -12,6 +12,7 @@ const ALLOWED_HANGUL_FILES = new Set([
   'modules/auth/AuthScreenLayout.tsx',
   'modules/flow/YesterdayBriefing.tsx',
   'modules/mailbox/MailboxView.tsx',
+  'modules/memory/memoryTags.ts',
   'modules/sidebar/SidebarHeader.tsx',
   'modules/sidebar/utils/projectRail.ts',
   'shared/computerSeal.ts',

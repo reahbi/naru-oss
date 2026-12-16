@@ -1,10 +1,11 @@
 // @ts-nocheck -- JWT request augmentation is narrowed by Auth route contracts.
 import jwt from 'jsonwebtoken';
 
-import { IS_PLATFORM } from '@/shared/utils.js';
+import { sameSecret } from '@/shared/utils.js';
 
 import { userDb, appConfigDb } from '../database/index.js';
-// sec-devices: 기기 토큰(JWT `dev` 칸) — 폐기된 기기 · 목록에 없는 기기는 받지 않는다. `dev` 없는 옛 토큰은 그대로(NARU_REQUIRE_DEVICE=1일 때만 막는다)
+// sec-devices: device tokens (the JWT `dev` claim). A revoked device or one not in the list is refused. An old token without `dev` still works
+// (refused only when NARU_REQUIRE_DEVICE=1)
 import { devices, requireDevice } from '../devices/index.js';
 
 const forwardedAddr = (req) => {
@@ -23,8 +24,8 @@ const validateApiKey = (req, res, next) => {
     return next();
   }
   
-  const apiKey = req.headers['x-api-key'];
-  if (apiKey !== process.env.API_KEY) {
+  const apiKey = Array.isArray(req.headers['x-api-key']) ? req.headers['x-api-key'][0] : req.headers['x-api-key'];
+  if (!sameSecret(apiKey, process.env.API_KEY)) {
     return res.status(401).json({ error: 'Invalid API key' });
   }
   next();
@@ -32,21 +33,6 @@ const validateApiKey = (req, res, next) => {
 
 // JWT authentication middleware
 const authenticateToken = async (req, res, next) => {
-  // Platform mode:  use single database user
-  if (IS_PLATFORM) {
-    try {
-      const user = userDb.getFirstUser();
-      if (!user) {
-        return res.status(500).json({ error: 'Platform mode: No user found in database' });
-      }
-      req.user = user;
-      return next();
-    } catch (error) {
-      console.error('Platform mode error:', error);
-      return res.status(500).json({ error: 'Platform mode: Failed to fetch user' });
-    }
-  }
-
   // Normal OSS JWT validation
   const authHeader = req.headers['authorization'];
   let token = authHeader && authHeader.split(' ')[1]; // Bearer TOKEN
@@ -77,7 +63,7 @@ const authenticateToken = async (req, res, next) => {
       });
     }
 
-    // naru sec-devices: 기기 토큰이면 그 기기가 목록에 있고 폐기되지 않았는지
+    // naru sec-devices: for a device token, check that the device is in the list and not revoked
     const gate = devices.gate(decoded.dev, { requireDevice: requireDevice() });
     if (!gate.ok) {
       res.setHeader('X-Auth-Error', gate.code === 'AUTH_DEVICE_REVOKED' ? 'device-revoked' : 'device-required');
@@ -96,7 +82,7 @@ const authenticateToken = async (req, res, next) => {
       const now = Math.floor(Date.now() / 1000);
       const halfLife = (decoded.exp - decoded.iat) / 2;
       if (now > decoded.iat + halfLife) {
-        // 기기 토큰은 다시 내줘도 그 기기다
+        // A device token stays that device's when it is reissued
         const newToken = generateToken(user, { deviceId: gate.deviceId });
         res.setHeader('X-Refreshed-Token', newToken);
       }
@@ -125,7 +111,7 @@ const authenticateToken = async (req, res, next) => {
   }
 };
 
-// Generate JWT token. naru sec-devices: `deviceId`를 주면 기기 토큰(`dev` 칸) — 허브에서 그 기기를 폐기하면 안 먹는다.
+// Generate JWT token. naru sec-devices: with `deviceId` it is a device token (the `dev` claim), which stops working once the hub revokes that device.
 const generateToken = (user, { deviceId = null }: { deviceId?: string | null } = {}) => {
   return jwt.sign(
     {
@@ -140,20 +126,6 @@ const generateToken = (user, { deviceId = null }: { deviceId?: string | null } =
 
 // WebSocket authentication function
 const authenticateWebSocket = (token) => {
-  // Platform mode: bypass token validation, return first user
-  if (IS_PLATFORM) {
-    try {
-      const user = userDb.getFirstUser();
-      if (user) {
-        return { id: user.id, userId: user.id, username: user.username };
-      }
-      return null;
-    } catch (error) {
-      console.error('Platform mode WebSocket error:', error);
-      return null;
-    }
-  }
-
   // Normal OSS JWT validation
   if (!token) {
     return null;
@@ -166,7 +138,7 @@ const authenticateWebSocket = (token) => {
     if (!user) {
       return null;
     }
-    // naru sec-devices: 폐기된 기기의 소켓은 열지 않는다
+    // naru sec-devices: no socket is opened for a revoked device
     const gate = devices.gate(decoded.dev, { requireDevice: requireDevice() });
     if (!gate.ok) {
       console.warn('WebSocket refused:', gate.code);

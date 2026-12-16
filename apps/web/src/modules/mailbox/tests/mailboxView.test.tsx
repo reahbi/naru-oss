@@ -6,11 +6,9 @@ import { afterEach, test, vi } from 'vitest';
 import '@/modules/i18n';
 import { mailboxApi, type MailboxItem, type MailboxView as Data } from '@/modules/mailbox/api';
 import MailboxProjectBadge from '@/modules/mailbox/MailboxProjectBadge';
-import MailboxProjectButton from '@/modules/mailbox/MailboxProjectButton';
+import { useMailboxProjectMenuItem } from '@/modules/mailbox/useMailboxProjectMenuItem';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import MailboxView from '@/modules/mailbox/MailboxView';
-import { writePermissionModeDefault } from '@/shared/composerDefaults';
-import { writeUserPreference } from '@/shared/userSettings';
 import { mailboxFocus, setMailboxSnapshot } from '@/modules/mailbox/mailboxStore';
 
 const now = new Date().toISOString();
@@ -68,22 +66,39 @@ function Opened() {
   return <p data-testid="opened">{useParams().sessionId}</p>;
 }
 
-test('mailbox: a project without a channel gets the faint button that opens a channel conversation', async () => {
+/** A project's ⋯ menu, reduced to the mailbox entry it gets. */
+function MenuEntry({ projectPath, remote }: { projectPath: string; remote: boolean }) {
+  const entry = useMailboxProjectMenuItem(projectPath, remote);
+  return entry ? <button type="button" data-entry={projectPath} title={entry.description} onClick={entry.onSelect}>{entry.label}</button> : null;
+}
+
+test('mailbox: a project without a channel gets a ⋯ menu entry that opens a channel conversation', async () => {
   setMailboxSnapshot(data([]));
   const chat = vi.spyOn(mailboxApi, 'channelChat').mockResolvedValue({ sessionId: 'new-s', title: '우체통 통로 만들기' });
   render(
     <MemoryRouter initialEntries={['/']}>
       <Routes>
-        <Route path="/" element={<><MailboxProjectButton projectPath="/work/shop" remote={false} /><MailboxProjectButton projectPath="/work/bookshop" remote={false} /><MailboxProjectButton projectPath="/rm/macro" remote /></>} />
+        <Route path="/" element={<><MenuEntry projectPath="/work/shop" remote={false} /><MenuEntry projectPath="/work/bookshop" remote={false} /><MenuEntry projectPath="/rm/macro" remote /></>} />
         <Route path="/session/:sessionId" element={<Opened />} />
       </Routes>
     </MemoryRouter>,
   );
-  const kinds = [...document.querySelectorAll('[data-naru-mailbox-project-button]')].map((el) => el.getAttribute('data-naru-mailbox-project-button'));
-  assert.deepEqual(kinds, ['create', 'open'], 'other computers get no button; bookshop already has a channel');
-  fireEvent.click(document.querySelector('[data-naru-mailbox-project-button="create"]') as HTMLElement);
+  const entries = [...document.querySelectorAll('[data-entry]')].map((el) => el.textContent);
+  assert.equal(entries.length, 2, 'other computers get no entry');
+  assert.match(entries[0] ?? '', /^(우체통 통로 만들기|Open a mailbox channel)$/);
+  assert.match(entries[1] ?? '', /^(이 프로젝트 우체통 보기|Open this project in the mailbox)$/, 'bookshop already has a channel');
+  assert.doesNotMatch(document.querySelector('[data-entry="/work/shop"]')?.getAttribute('title') ?? '', /Claude/);
+  fireEvent.click(document.querySelector('[data-entry="/work/shop"]') as HTMLElement);
   await waitFor(() => assert.equal(screen.getByTestId('opened').textContent, 'new-s'));
   assert.equal(chat.mock.calls[0][0], '/work/shop');
+});
+
+test('mailbox: outside a router the entry still shows and starts the conversation', async () => {
+  setMailboxSnapshot(data([]));
+  const chat = vi.spyOn(mailboxApi, 'channelChat').mockResolvedValue({ sessionId: 'new-s', title: 't' });
+  render(<MenuEntry projectPath="/work/shop" remote={false} />);
+  fireEvent.click(document.querySelector('[data-entry]') as HTMLElement);
+  await waitFor(() => assert.equal(chat.mock.calls.length, 1));
 });
 
 test('mailbox: the channels panel lists each channel with what it brought, and removing asks first', async () => {
@@ -140,16 +155,12 @@ test('mailbox rules: a channel shows its rules; the user switches one on, and ca
   await waitFor(() => assert.deepEqual(pause.mock.calls[0], [true]));
 });
 
-test('mailbox: the channel-setup conversation opens in the user\'s usual mode', async () => {
-  writePermissionModeDefault('claude', 'bypassPermissions');
+test('mailbox: the channel-setup request leaves the AI and its mode to the hub', async () => {
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ data: { sessionId: 's7', title: 't' } }), { status: 200 }));
   const started = await mailboxApi.channelChat('/work/shop');
   assert.equal(started?.sessionId, 's7');
   const body = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body));
-  assert.equal(body.permissionMode, 'bypassPermissions');
-  assert.equal(localStorage.getItem('permissionMode-s7'), 'bypassPermissions');
-  writeUserPreference('permissionModeDefaults', {});
-  localStorage.removeItem('permissionMode-s7');
+  assert.deepEqual(body, { projectPath: '/work/shop' }, 'no Claude permission mode rides along');
 });
 
 test('mailbox: every item that is not running can open a new conversation with its content', () => {

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 
-import { IS_PLATFORM } from '@/shared/utils';
 import { useAuth } from '@/modules/auth/context/AuthContext';
 import { Onboarding } from '@/modules/onboarding';
 import AuthLoadingScreen from '@/modules/auth/AuthLoadingScreen';
@@ -22,14 +21,6 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
     return <AuthLoadingScreen />;
   }
 
-  if (IS_PLATFORM) {
-    if (!hasCompletedOnboarding) {
-      return <Onboarding onComplete={refreshOnboardingStatus} />;
-    }
-
-    return <>{children}</>;
-  }
-
   if (needsSetup) {
     return <SetupForm />;
   }
@@ -41,13 +32,12 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
   if (!hasCompletedOnboarding) {
     // Finishing the first setup is what queues the welcome tour, so installs set up
     // before the tour existed never see it uninvited.
-    // It also starts a new person in the simple look (no Shell/Git/Files tabs, no token
-    // meter, Claude's thinking folded away); Settings › 화면 turns developer features back on.
+    // It also folds Claude's thinking away for a new person. The Shell/Files/Git tabs stay
+    // (2026-12-16, user: on by default); Settings › 화면 can still hide them.
     return (
       <Onboarding
         onComplete={async () => {
           markWelcomeTourPending();
-          setUiPreference('simpleMode', true);
           setUiPreference('showThinking', false);
           await refreshOnboardingStatus();
         }}

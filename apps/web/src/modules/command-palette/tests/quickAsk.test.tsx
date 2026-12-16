@@ -113,17 +113,33 @@ test('Cmd/Ctrl+K stays a plain search: no send row, and a second Alt+Space close
   assert.ok(screen.queryByPlaceholderText('새 세션에 보낼 말, 또는 검색…'));
 });
 
-test('by default the quick ask goes to this computer\'s "search" project; the open project is the line below', async () => {
+test('by default the quick ask goes to the open project, and no second line is offered', async () => {
   const onStartNewChat = vi.fn();
   const open = project('a', 'naru');
-  const search = project('s', 'search', undefined, { fullPath: '/Users/me/Documents/search' });
-  const remoteSearch = project('r', 'search', undefined, { computerId: 'rm', computerName: 'RM' });
-  renderPalette({ selectedProject: open, projects: [remoteSearch, open, search], onStartNewChat });
+  renderPalette({ selectedProject: open, projects: [project('s', 'notes'), open], onStartNewChat });
 
   openQuickAsk();
   const input = await screen.findByPlaceholderText('새 세션에 보낼 말, 또는 검색…');
   fireEvent.change(input, { target: { value: '오늘 환율' } });
-  const first = await screen.findByText('search에서 새 세션으로 보내기');
+  const only = await screen.findAllByText('naru에서 새 세션으로 보내기');
+  assert.equal(only.length, 1);
+  assert.equal(screen.queryByText('notes에서 새 세션으로 보내기'), null);
+  fireEvent.keyDown(input, { key: 'Enter' });
+  assert.equal((onStartNewChat.mock.calls[0][0] as Project).projectId, 'a');
+  assert.equal(takePendingQuickAsk('a'), '오늘 환율');
+});
+
+test('a project chosen in Settings comes first; the open project is the line below', async () => {
+  writeQuickAskProjectId('s');
+  const onStartNewChat = vi.fn();
+  const open = project('a', 'naru');
+  const chosen = project('s', 'notes', undefined, { fullPath: '/Users/me/Documents/notes' });
+  renderPalette({ selectedProject: open, projects: [open, chosen], onStartNewChat });
+
+  openQuickAsk();
+  const input = await screen.findByPlaceholderText('새 세션에 보낼 말, 또는 검색…');
+  fireEvent.change(input, { target: { value: '오늘 환율' } });
+  const first = await screen.findByText('notes에서 새 세션으로 보내기');
   await screen.findByText('naru에서 새 세션으로 보내기');
   await waitFor(() => assert.equal(first.closest('[cmdk-item]')?.getAttribute('aria-selected'), 'true'));
   fireEvent.keyDown(input, { key: 'Enter' });
@@ -140,10 +156,10 @@ test('by default the quick ask goes to this computer\'s "search" project; the op
   assert.equal((onStartNewChat.mock.calls[1][0] as Project).projectId, 'a');
 });
 
-test('the project chosen in Settings wins over "search"', async () => {
+test('with no project open, the one chosen in Settings is used', async () => {
   writeQuickAskProjectId('b');
   const onStartNewChat = vi.fn();
-  renderPalette({ selectedProject: null, projects: [project('s', 'search'), project('b', 'notes')], onStartNewChat });
+  renderPalette({ selectedProject: null, projects: [project('s', 'inbox'), project('b', 'notes')], onStartNewChat });
   openQuickAsk();
   const input = await screen.findByPlaceholderText('새 세션에 보낼 말, 또는 검색…');
   fireEvent.change(input, { target: { value: 'memo' } });
@@ -154,7 +170,7 @@ test('the project chosen in Settings wins over "search"', async () => {
 
 test('a request the desktop app left before the page loaded opens the box when the palette mounts', async () => {
   (window as Window & { __naruQuickAsk?: unknown }).__naruQuickAsk = { toggle: true, at: Date.now() };
-  renderPalette({ selectedProject: null, projects: [project('s', 'search')], onStartNewChat: vi.fn() });
+  renderPalette({ selectedProject: null, projects: [project('s', 'notes')], onStartNewChat: vi.fn() });
   await screen.findByPlaceholderText('새 세션에 보낼 말, 또는 검색…');
   assert.equal((window as Window & { __naruQuickAsk?: unknown }).__naruQuickAsk, undefined);
 });
@@ -202,7 +218,7 @@ test('voice quick ask opens recording immediately, Enter sends directly, Esc can
 
   try {
     const onStartNewChat = vi.fn();
-    renderPalette({ selectedProject: project('a', 'naru'), projects: [project('a', 'naru'), project('s', 'search')], onStartNewChat });
+    renderPalette({ selectedProject: project('a', 'naru'), projects: [project('a', 'naru'), project('s', 'notes')], onStartNewChat });
 
     // Wait for /api/voice/health so the palette knows voice is ready.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
@@ -213,8 +229,8 @@ test('voice quick ask opens recording immediately, Enter sends directly, Esc can
     fireEvent.keyDown(window, { key: 'Enter', code: 'Enter' });
 
     await waitFor(() => assert.equal(onStartNewChat.mock.calls.length, 1));
-    assert.equal((onStartNewChat.mock.calls[0][0] as Project).projectId, 's');
-    assert.equal(takePendingQuickAsk('s'), '오늘 회의 요약해 줘');
+    assert.equal((onStartNewChat.mock.calls[0][0] as Project).projectId, 'a');
+    assert.equal(takePendingQuickAsk('a'), '오늘 회의 요약해 줘');
 
     // 2. Open with Alt+Space, start with Alt+M, cancel with Esc (keeps palette open).
     openQuickAsk();

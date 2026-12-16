@@ -8,7 +8,7 @@ import Database from 'better-sqlite3';
 import { sessionsDb } from '@/modules/database/index.js';
 import type { AnyRecord } from '@/shared/types.js';
 import { AppError, getOpenCodeDatabasePath } from '@/shared/utils.js';
-import { kiroClaudeContextWindow } from '@/modules/providers/list/claude/kiro-claude-gateway.js';
+import { gatewayContextWindow } from '@/modules/providers/list/claude/claude-gateway.js';
 import {
   agyAcpAutoCompactAt,
   claudeAutoCompactThreshold,
@@ -885,7 +885,7 @@ export function createProviderTokenUsageService(
         entries,
         dependencies.getClaudeContextWindow(),
         dependencies.getReportedClaudeContextWindow(providerSessionId)
-          ?? kiroClaudeContextWindow(session.model)
+          ?? gatewayContextWindow(session.model)
           ?? claudeContextWindowFromModel(session.model),
         dependencies.getReportedClaudeAutoCompactThreshold(providerSessionId, session.model),
       );

@@ -286,7 +286,7 @@ function mapPermissionModeToCodexOptions(permissionMode: string): { sandboxMode:
       return {
         sandboxMode: 'workspace-write',
         // Current Codex CLI versions reject the retired `untrusted` policy.
-        // naru (단계 B): through the app-server Codex can ask, and the user answers on a card.
+        // naru (step B): through the app-server Codex can ask, and the user answers on a card.
         approvalPolicy: 'on-request'
       };
   }
@@ -316,7 +316,7 @@ async function queryCodex(
     permissionMode: requestedPermissionMode = 'default',
     toolsSettings,
   } = options;
-  // naru (provider-parity 단계 0): the global "skip permissions" switch applies
+  // naru (provider-parity step 0): the global "skip permissions" switch applies
   // to Codex too, as it does to Claude and Gemini.
   const permissionMode = (toolsSettings as { skipPermissions?: boolean } | undefined)?.skipPermissions
     ? 'bypassPermissions'
@@ -326,7 +326,7 @@ async function queryCodex(
   // provider-native id recorded on the session row.
   const providerSessionId = context.resolveProviderSessionId(sessionId);
 
-  // naru (provider-parity 단계 0): a run that names no model (a handoff, a run
+  // naru (provider-parity step 0): a run that names no model (a handoff, a run
   // the server starts) used to leave the choice to config.toml, whose model
   // this account may not have (gpt-6.1-sol → 400). The adapter's own answer
   // keeps a usable config.toml model and otherwise picks the account default.
@@ -381,7 +381,7 @@ async function queryCodex(
 
   try {
     const userLang = resolveUserLanguage(typeof ws?.userId === 'number' ? ws.userId : null);
-    // naru (native-commands.md 단계 B): Codex's own commands, run through the app-server.
+    // naru (native-commands.md step B): Codex's own commands, run through the app-server.
     const nativeCommand = parseCodexNativeCommand(command);
     if (nativeCommand?.type === 'info') {
       const text = await answerCodexInfoCommand(nativeCommand.name, nativeCommand.arg, {
@@ -653,7 +653,7 @@ function abortCodexSession(sessionId: string) {
 }
 
 /**
- * naru (native-commands.md 단계 B): a message sent while Codex works goes into
+ * naru (native-commands.md step B): a message sent while Codex works goes into
  * the running turn (`turn/steer`), as Claude's does.
  */
 async function steerCodexSession(
@@ -718,7 +718,7 @@ type CodexNativeCommand =
   | { type: 'info'; name: 'goal' | 'status'; arg: string };
 
 /**
- * naru (native-commands.md 단계 B): Codex's own commands. In `codex exec` they
+ * naru (native-commands.md step B): Codex's own commands. In `codex exec` they
  * were plain text; naru runs them through the app-server. Anything else that
  * starts with `/` (a skill, a path) goes to Codex as written.
  */
@@ -817,7 +817,7 @@ async function answerCodexInfoCommand(
 }
 
 /**
- * naru-kit (provider-parity 단계 3): naru's instructions and tools for this run.
+ * naru-kit (provider-parity step 3): naru's instructions and tools for this run.
  * The instructions go in as `developer_instructions` (after any the user set in
  * config.toml), naru's tools as the `naru` stdio MCP server. The bridge token is
  * never on the command line: the SDK spreads `config` into `--config` arguments,
@@ -865,7 +865,7 @@ export async function codexOptionsForKit(kit: NaruKitBag | null, configPath: str
           // A call can wait on the user (an approval card, a held browser tab).
           tool_timeout_sec: 1800,
         },
-        // provider-parity 단계 4: Aside for this run, unless the user set up their own.
+        // provider-parity step 4: Aside for this run, unless the user set up their own.
         ...(kit.aside && !userHasAside
           ? { aside: { command: kit.aside.command, args: kit.aside.args, default_tools_approval_mode: 'approve', tool_timeout_sec: 1800 } }
           : {}),
@@ -913,7 +913,7 @@ export function isCodexUsageLimitStop(text: string): boolean {
 const CODEX_MODEL_UNAVAILABLE = /model_not_in_accessible_catalog|model is not supported when using Codex with/i;
 
 /**
- * naru (provider-parity 단계 0): Codex refuses a model the signed-in account
+ * naru (provider-parity step 0): Codex refuses a model the signed-in account
  * cannot use with an English 400 (`model_not_in_accessible_catalog`). A
  * conversation recorded on such a model (or picked before the list followed
  * the account) shows a Korean line naming the models that do work instead.

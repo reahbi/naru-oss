@@ -1,7 +1,9 @@
 {
   "name": "naru-deck",
+  "version": "0.1.0",
   "private": true,
   "description": "naru deck: Stream Deck & Mirabox plugin for naru.",
+  "license": "AGPL-3.0-or-later",
   "scripts": {
     "test": "node --test test/*.test.js",
     "preview": "node scripts/preview.js",

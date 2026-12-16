@@ -62,14 +62,15 @@ export const ANSWER_TAIL_MAX = 600;
 export const RISKY_ASK = /(main|메인|master|마스터)\s?(에|으로|브랜치에|브랜치로)?\s?(합치|합칠|합쳐|머지|병합)|합(칠|쳐|치면)\s?(지|까|도|드릴|될)|머지|병합|\bmerge\b|\bpush\b|푸시|(깃허브|github|원격|remote|운영|서버)[^\n]{0,20}올(릴|려)|배포|\bdeploy\b|릴리스|\brelease\b|내보낼|지울(지|까)|지워(도|\s?드릴)|삭제|\bdelete\b|\brm\s+-rf\b|되돌(릴|려)|롤백|rollback|\breset\b|\brevert\b|--force|강제로|버릴(지|까)|버려도|폐기|덮어(쓸|써)/i;
 
 /** flow-risky: does this reply end asking a hard-to-undo decision? The asking end = the last two paragraphs. */
-/** 목록 줄로 시작하는 문단(- · * · 1. · 1)). */
+/** A paragraph that starts with a list line (-, *, 1. or 1)). */
 const LIST_ITEM = /^\s*([-*+]|\d+[.)])\s/;
 
 export function riskyAsk(text: string): boolean {
   const paragraphs = text.trim().split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
   if (!paragraphs.length) return false;
-  // 빈 줄로 나뉜 선택지 목록(1. … 2. … 3. …)이면 목록 전체와 그 앞 문단(물음)까지 본다 — 위험한 선택지가 창 밖으로 빠지지 않게.
-  // 목록 앞 문단이 물음이면 묻고 끝난 것이다(endsAsking은 마지막 한두 문단만 본다).
+  // For a list of choices separated by blank lines (1. … 2. … 3. …), the whole list and the paragraph before it (the question) are looked at, so a
+  // risky choice does not fall outside the window.
+  // If the paragraph before the list is a question, the reply ended asking (endsAsking looks only at the last one or two paragraphs).
   let lead = paragraphs.length - 1;
   while (lead > 0 && LIST_ITEM.test(paragraphs[lead])) lead -= 1;
   const asking = endsAsking(text) || (lead < paragraphs.length - 1 && endsAsking(paragraphs[lead]));
@@ -204,7 +205,7 @@ const LIST_ONLY = /^(\s*([-*+]|\d+[.)])\s.*(\n|$))+$/;
 
 /**
  * Whether a reply ends by asking the user something or offering choices
- * (§6.1: "답이 사용자에게 묻거나 고르게 하며 끝남"). Only the end counts: the
+ * (§6.1: the answer ends by asking the user something or having them choose). Only the end counts: the
  * last paragraph, or the one introducing a closing list of choices; a
  * question in the middle of a report is not a hand-back. Checked against 20
  * real sessions on 2026-11-02: misses remain (an ask followed by unrelated

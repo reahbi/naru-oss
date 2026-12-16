@@ -1,5 +1,5 @@
 import { sideViewDb, type SessionTabOwner } from '@/modules/database/index.js';
-import { isHeldInSession, sharedAsideAdapter } from '@/modules/browser-live/index.js';
+import { isHeldInSession, refreshSideTabs, sharedAsideAdapter } from '@/modules/browser-live/index.js';
 import { BROWSER_TOOL_PREFIX, browserUseService, hasPaneLink } from '@/modules/browser-use/index.js';
 import { paneLinkFor } from './side-view.pane-link.js';
 
@@ -84,6 +84,7 @@ function getTracker(): SideViewTracker {
       // The side view opens when a turn's screen work first gives the session a tab (spec §5.1), on every screen showing this session.
       if (event.turnStart) openOnWork(event.sessionId);
       broadcast(event);
+      if (event.reason === 'tabs') void refreshSideTabs(event.sessionId);
     },
   });
   return tracker;
@@ -211,7 +212,7 @@ export function chromeCallWorksPage(toolName: string, input: unknown): boolean {
 }
 
 /**
- * naru-kit (provider-parity 단계 4): before a naru Chrome call — wait while a person
+ * naru-kit (provider-parity step 4): before a naru Chrome call — wait while a person
  * holds one of this conversation's tabs, then show work started. Claude's PreToolUse
  * hook and the naru-mcp bridge (Codex · Gemini) both call it, so every AI waits alike.
  */
@@ -242,7 +243,7 @@ export function afterChromeCall(sessionId: string, toolName: string, toolInput: 
 }
 
 /**
- * naru-turn (provider-parity 단계 4): the same Aside tracking for an AI with no
+ * naru-turn (provider-parity step 4): the same Aside tracking for an AI with no
  * hooks, from its live messages. A call's start is seen only once it runs, so the
  * tracker lists the tabs at once instead of waiting for a person to let go; a
  * result that arrives before the start was recorded waits for it.

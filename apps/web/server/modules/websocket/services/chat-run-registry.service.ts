@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { sessionsDb } from '@/modules/database/index.js';
+import { tokenMeterService } from '@/modules/tokens/index.js';
 import { ChatSessionWriter } from '@/modules/websocket/services/chat-session-writer.service.js';
 import { broadcastSessionUpserted } from '@/modules/websocket/services/session-upsert-broadcast.service.js';
 import type {
@@ -157,6 +158,8 @@ function decorateAndRecordEvent(run: ChatRun, message: NormalizedMessage): Norma
   if (run.events.length > MAX_BUFFERED_EVENTS_PER_RUN) {
     run.events.splice(0, run.events.length - MAX_BUFFERED_EVENTS_PER_RUN);
   }
+
+  tokenMeterService.recordRunEvent(run.appSessionId, run.provider, outbound);
 
   return outbound;
 }

@@ -8,7 +8,7 @@ type SideViewModule = typeof import('@/modules/side-view/index.js');
 type Tracker = ReturnType<SideViewModule['createSideViewMessageTracker']>;
 
 /**
- * naru-turn (provider-parity 단계 4): the side view follows the Aside tabs a Codex
+ * naru-turn (provider-parity step 4): the side view follows the Aside tabs a Codex
  * or Gemini turn opens — the tracker Claude's hooks use, fed from the live
  * messages. Without a blocking hook a call cannot wait for a person holding a
  * tab, so it is followed, not held back (naru Chrome calls go through the naru

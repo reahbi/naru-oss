@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { appConfigDb } from '@/modules/database/index.js';
+import { resolveOwnerLanguage } from '@/modules/user/user-language.js';
+import { tr } from '@/shared/i18n/index.js';
 
 import {
   DEFAULT_ROTATION_POLICY,
@@ -109,7 +111,7 @@ function normalizeAccount(raw: Partial<ManagedAccount>, provider: ManagedProvide
   return {
     id: raw.id.trim(),
     provider,
-    alias: typeof raw.alias === 'string' && raw.alias.trim() ? raw.alias.trim() : `계정 ${index + 1}`,
+    alias: typeof raw.alias === 'string' && raw.alias.trim() ? raw.alias.trim() : tr(resolveOwnerLanguage(), 'accounts.defaultName', { n: index + 1 }),
     email: typeof raw.email === 'string' && raw.email.trim() ? raw.email.trim() : null,
     planTier: typeof raw.planTier === 'string' && raw.planTier.trim() ? raw.planTier.trim() : null,
     planLabel: typeof raw.planLabel === 'string' && raw.planLabel.trim() ? raw.planLabel.trim() : null,

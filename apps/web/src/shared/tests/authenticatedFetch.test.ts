@@ -16,14 +16,12 @@ import { AUTH_SESSION_EXPIRED_EVENT, AUTH_TOKEN_REFRESHED_EVENT } from '@/shared
  * workspace has VITE_IS_PLATFORM=true, CI does not.
  */
 
-const loadFetch = async (isPlatform: boolean) => {
-  vi.stubEnv('VITE_IS_PLATFORM', isPlatform ? 'true' : 'false');
+const loadFetch = async (_isPlatform?: boolean) => {
   vi.resetModules();
   return (await import('@/shared/api')).authenticatedFetch;
 };
 
-const loadAssetFetch = async (isPlatform: boolean) => {
-  vi.stubEnv('VITE_IS_PLATFORM', isPlatform ? 'true' : 'false');
+const loadAssetFetch = async (_isPlatform?: boolean) => {
   vi.resetModules();
   return (await import('@/shared/api')).assetFetch;
 };
@@ -78,16 +76,6 @@ test('a live token is sent as a bearer credential', async () => {
   await (await loadFetch(false))('/api/projects');
 
   assert.equal(sentHeaders().Authorization, `Bearer ${token}`);
-});
-
-test('platform builds send no bearer token, because the session is a cookie', async () => {
-  const token = liveToken();
-  localStorage.setItem('auth-token', token);
-  respondWith();
-
-  await (await loadFetch(true))('/api/projects');
-
-  assert.equal('Authorization' in sentHeaders(), false);
 });
 
 test('an expired token is never put on the wire', async () => {

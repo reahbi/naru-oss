@@ -1,7 +1,7 @@
 // naru (M13, docs/specs/browser-login.md): browser login handoffs and the live tab view.
 
 // The `/browser-live` socket (websocket-server) and its shutdown (server entrypoint).
-export { closeBrowserLive, handleBrowserLiveConnection, isHeldInSession, resolveLiveTab, sharedAsideAdapter } from './browser-live.websocket.js';
+export { closeBrowserLive, handleBrowserLiveConnection, isHeldInSession, refreshSideTabs, resolveLiveTab, sharedAsideAdapter } from './browser-live.websocket.js';
 export type { BrowserLiveDependencies } from './browser-live.websocket.js';
 // /api/browser-login (server entrypoint).
 export { createBrowserLoginRouter } from './browser-login.routes.js';

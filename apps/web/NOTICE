@@ -45,21 +45,18 @@ PretendardVariable.woff2 is Pretendard v1.3.9 by Kil Hyung-jin
 Font License, Version 1.1 — the full licence is kept next to the font as
 Pretendard-OFL.txt. The file is the project's own unmodified web build.
 
-naru serves it itself and no longer loads Encode Sans or Merriweather from
-Google Fonts: neither has Korean glyphs, so Korean text fell back to each
-operating system's own font and the Mac and Windows screens did not match.
-
 public/fonts/preview/*.svg are pictures of each downloadable font's own name, drawn
 from that font's outlines by apps/web/scripts/font-previews.py so the font picker can
 show a font before it is downloaded. The fonts are the Google Fonts repository's
 (https://github.com/google/fonts, ofl/), each under the SIL Open Font License 1.1
 and © its authors; the full licence comes with each font when naru downloads it.
 
-public/fonts/ChosunGs.subset.woff2 is a subset of
-조선궁서체 (ChosunGs) by The Chosun Ilbo, distributed free of charge for personal and
-company use (https://noonnu.cc/en/font_page/798). It is not under the OFL; the font
-remains The Chosun Ilbo's and is not covered by this project's license. naru's owner
-checked the Chosun Ilbo's terms and confirmed it may be shipped with naru (2026-11-23).
+public/fonts/ChosunGs.subset.woff2 is a subset of 조선궁서체 (ChosunGs) by
+The Chosun Ilbo. The Chosun Ilbo distributes the font free of charge for
+personal and company use; its terms are listed at
+https://noonnu.cc/en/font_page/798. The font is not under the OFL, remains
+the property of The Chosun Ilbo, and is not covered by this project's
+license.
 
 ----------------------------------------------------------------------
 
@@ -103,3 +100,19 @@ Side-view browser keyboard DOM navigation (electron/naru/browser-pane-memo.js)
   Licensed under the MIT License. Shadow-DOM-aware parent/child/sibling
   keyboard traversal with 64-step descent history was adapted for naru from
   Orca's `grab-guest-dom-nav-script.ts`.
+
+----------------------------------------------------------------------
+
+Computer screen sharing (server/modules/side-view/screen-host/)
+
+- TailRemote 2.0.0 (https://github.com/LewisOrton/tailremote)
+  Licensed under the GNU Affero General Public License v3.0 (full license
+  text kept in server/modules/side-view/screen-host/LICENSE). naru ships
+  the project's official release files for macOS and Windows unmodified,
+  as signed by their publisher, together with the complete source of that
+  version (tailremote-2.0.0-source.tar.gz); see the README.md in that
+  folder for where they came from and their checksums. naru installs and
+  starts the program on the user's request and links none of its code.
+
+TailRemote is the name of its author's project. naru is not affiliated
+with, endorsed by, or sponsored by it.

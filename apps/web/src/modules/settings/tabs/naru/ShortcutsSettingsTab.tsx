@@ -217,7 +217,7 @@ export default function ShortcutsSettingsTab({ projects = [] }: { projects?: Age
 
       {/* naru: keys that cannot be changed are reference, so they stay folded. */}
       <details className="group space-y-3" data-naru="shortcuts-fixed">
-        <summary className="flex cursor-pointer list-none items-center gap-1 text-sm font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
           <ChevronRight className="h-4 w-4 transition-transform group-open:rotate-90" aria-hidden />
           {t('naru.shortcuts.groups.fixed')}
           <span className="font-normal normal-case tracking-normal">· {fixedRows(mac).length}</span>

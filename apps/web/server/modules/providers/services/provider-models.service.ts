@@ -457,6 +457,7 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
       predefined,
       catalog.listCustomProviderModels(provider).filter((record) => record.recordId !== recordId),
       isCustomModelsOnly(provider),
+      readChosenDefaultModel(provider),
     ).DEFAULT;
     const removed = catalog.deleteCustomProviderModel(provider, recordId, fallbackModelId);
     if (!removed) {

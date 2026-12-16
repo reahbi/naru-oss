@@ -19,10 +19,32 @@ export const SHIPPED_PACKS: Record<string, unknown>[] = [
       chat: { file: 'art/chat.webp' },
       boat: { file: 'art/boat.png' },
     },
+    runner: {
+      defaultVariant: 'chibi-gears',
+      variants: [
+        {
+          id: 'chibi-gears',
+          label: { ko: '치비 4단 기어', en: 'Chibi 4-Gear' },
+          idle: { file: 'art/chibi-idle.webp', frameWidth: 180, frameHeight: 132 },
+          run: { file: 'art/chibi-trot.webp', frames: 10, frameWidth: 180, frameHeight: 132 },
+          turbo: { file: 'art/chibi-turbo.webp', frames: 8, frameWidth: 180, frameHeight: 132 },
+        },
+        {
+          id: 'glasses-watercolor',
+          label: { ko: '보라 안경 수채화', en: 'Glasses Watercolor' },
+          run: { file: 'art/glasses-run.webp', frames: 12, frameWidth: 180, frameHeight: 132 },
+        },
+        {
+          id: 'real-ragdoll',
+          label: { ko: '실물 랙돌', en: 'Real Ragdoll' },
+          run: { file: 'art/real-run.webp', frames: 12, frameWidth: 180, frameHeight: 132 },
+        },
+      ],
+    },
     icon: { mark: 'character', tile: 'background' },
     words: {
       en: {
-        chatEmptyTitle: 'What shall we build today?',
+        chatEmptyTitle: 'I warmed up the window seat',
         emptyDescription: 'Pick a chat or open a project on the left to start.',
         flowJournal: 'Kitty log',
         flowOnRiver: 'Typing paws',
@@ -38,7 +60,7 @@ export const SHIPPED_PACKS: Record<string, unknown>[] = [
         ],
       },
       ko: {
-        chatEmptyTitle: '오늘 어떤 코딩을 해볼까요',
+        chatEmptyTitle: '창가 자리 데워 놨어요',
         emptyDescription: '이어 갈 일을 고르거나, 왼쪽에서 새 작업을 열어 보세요.',
         flowJournal: '냥이 일지',
         flowOnRiver: '꾹꾹이 중',
@@ -65,7 +87,7 @@ export const SHIPPED_PACKS: Record<string, unknown>[] = [
     id: 'deep-sea',
     name: { ko: '깊은 바다', en: 'Deep sea' },
     base: 'warm',
-    seed: { ground: '#0b1420', ink: '#e3ecf5', primary: '#5fb3e8', accent: '#7de0c8', first: 'dark', corners: 'round', surface: 'glass' },
+    seed: { ground: '#121719', ink: '#E4E0D5', primary: '#8AA6B1', accent: '#D3A65E', first: 'dark', corners: 'round', surface: 'glass' },
     scenes: { flowMap: 'river' },
   },
 ];

@@ -102,7 +102,8 @@ export type TopicsDigest = { topics: Array<{ name: string; line: string; session
 export type DigestView<T> = { date: string; scope: string; digest: T | null; madeAt: string | null; stale: boolean; building: boolean };
 
 /** `previewDomains` (M11 §5.8): hosts the user added for result chips, besides the built-in ones. */
-export type SummarizerSettings = { enabled: boolean; quietMinutes: number; route: 'subscription' | 'kiro'; previewDomains?: string[] };
+/** `route` is 'subscription' or the stored value of this computer's model gateway; `gateway` is present only where one is set up. */
+export type SummarizerSettings = { enabled: boolean; quietMinutes: number; route: string; previewDomains?: string[]; gateway?: { name: string; route: string } };
 
 /** naru (M11, everyday-flow §5.9): the morning briefing — made on the hub at `time` (local HH:MM). */
 export type BriefingSettings = { enabled: boolean; time: string; isHub?: boolean; nextAt?: string };
@@ -143,7 +144,7 @@ async function postJson<T>(url: string, body: unknown, method = 'POST'): Promise
   }
 }
 
-/** 2026-11-29 (흐름에서 바로 답하기): what a session waits on, shaped by the server (flow.answer.ts). */
+/** 2026-11-29 (answering from the flow): what a session waits on, shaped by the server (flow.answer.ts). */
 export type PendingOption = { label: string; description: string | null };
 export type PendingView =
   | { kind: 'pick'; requestId: string; question: string; header: string | null; options: PendingOption[]; multi: boolean }

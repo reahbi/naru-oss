@@ -69,7 +69,7 @@ export function toolKind(toolName: string | undefined, toolInput?: unknown): Too
 
 /**
  * Tool rows that never fold: a question or plan to approve is the user's turn
- * to act (§5.1 "질문·승인 카드는 접지 않는다"), and a file Claude sent is a
+ * to act (§5.1: question and approval cards are never folded), and a file Claude sent is a
  * result, not a step.
  */
 // naru (M13): a login handed to the user waits on them, like a question.
@@ -306,7 +306,7 @@ export function countTurnTools(tools: ChatMessage[]): TurnCounts {
   return counts;
 }
 
-/** Keys of the count phrases, biggest result first (§4: 커밋 → 고침/만듦 → 명령 → 찾기·읽기). */
+/** Keys of the count phrases, biggest result first (§4: 커밋 → 고침/만듦 → 명령 → 찾기·읽기; commits → edited/created → commands → searches and reads). */
 export const COUNT_ORDER = ['commits', 'pages', 'edited', 'created', 'commands', 'searches', 'reads', 'web', 'agents', 'messages'] as const;
 export type CountKey = (typeof COUNT_ORDER)[number] | 'tools';
 

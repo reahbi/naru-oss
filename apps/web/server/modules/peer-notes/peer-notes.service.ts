@@ -37,7 +37,7 @@ const NEW_CONVERSATION = /^naru:new\/(.+)$/;
 export const PEER_NOTE_INSTRUCTIONS = [
   'naru conversations: SendMessage to another naru conversation (ListAgents also lists the resting ones as naru:… names) works even when it has no Claude process.',
   'A plain message to a resting one is kept as a note it reads on its next turn; it is not woken.',
-  'When the user asks you to hand work over to another conversation, start the message with [일] — naru then starts that conversation on it right away (or after its current turn).',
+  'When the user asks you to hand work over to another conversation, start the message with [work] (or [일]) — naru then starts that conversation on it right away (or after its current turn).',
   'To start a new conversation in a registered project, send to "naru:new/<project folder name>" (also with the task as the message).',
   'After handing work over, do not wait for it; end your turn.',
 ].join(' ');
@@ -307,8 +307,8 @@ const excerpt = (text: string) => {
 
 /**
  * The text a conversation's next turn gets for the notes left while it rested.
- * The user (2026-11-25): "어떤 메시지가 왔다 말만 해 줘. 잘못된 컨텍스트가 추가로
- * 들어가면 안 돼." So Claude only announces each note in one line and answers as
+ * Requirement (2026-11-25): only say that a message came; no wrong context may be
+ * added on top of it. So Claude only announces each note in one line and answers as
  * if it were not there; the body is cut to an excerpt and framed as not the
  * user's words and not an instruction.
  */
@@ -341,7 +341,7 @@ export function restingConversationsNote(selfProviderSessionId: string | null, l
     hookSpecificOutput: {
       hookEventName: 'PostToolUse' as const,
       additionalContext: [
-        `[naru] Resting naru conversations on this computer (no Claude process now; not in the list above). SendMessage to one with its naru:… name: a plain message is kept as a note and read the next time that conversation runs (it is not woken); a message starting with [일] starts it on that work. naru:new/<project> starts a new conversation.`,
+        `[naru] Resting naru conversations on this computer (no Claude process now; not in the list above). SendMessage to one with its naru:… name: a plain message is kept as a note and read the next time that conversation runs (it is not woken); a message starting with [work] (or [일]) starts it on that work. naru:new/<project> starts a new conversation.`,
         ...resting.map((row) => `  ${conversationLabel(row.session_id)}  ·  resting  ·  last active ${clock(String(row.updated_at))}`),
       ].join('\n'),
     },

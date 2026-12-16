@@ -11,12 +11,12 @@ import { ROW_TONE, rowLine } from '@/modules/flow/rows';
 import { StatusMark, clockTime, useAgo } from '@/modules/flow/status';
 
 /**
- * naru (2026-11-03, user: "세 개 다 적절하게 할 수 있게"): the flow view's list
+ * naru (2026-11-03; requirement: all three views must work well): the flow view's list
  * modes beside the project map — by status (what needs me now), by time (the day
  * as it went) and by topic (what the work was about, across projects). Rows are
  * the same in all three; the right panel shows the picked session as on the map.
  *
- * 2026-11-10 (흐름 강 지도): rows read like the map's — no boxes, the title in
+ * 2026-11-10 (flow river map): rows read like the map's — no boxes, the title in
  * body size, the question a session waits on in 치자 — and "정할 것" is its own
  * group in the status mode.
  */

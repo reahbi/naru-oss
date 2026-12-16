@@ -28,18 +28,19 @@ import { THEME_ID, packFolder, readPack, readPackRaw, shippedPacks, themesDir, v
 import { findFont } from '../../../shared/fontCatalog.js';
 import type { ThemePack } from './theme.packs.js';
 
-export const SLOTS = ['concept', 'landscape', 'chat', 'character', 'icon', 'words'] as const;
+export const SLOTS = ['concept', 'landscape', 'chat', 'character', 'runner', 'icon', 'words'] as const;
 export type Slot = (typeof SLOTS)[number];
-export const SLOT_NAMES_KO: Record<Slot, string> = { concept: '컨셉', landscape: '첫 화면 그림', chat: '대화 배경', character: '캐릭터', icon: '앱 아이콘', words: '말투' };
+export const SLOT_NAMES_KO: Record<Slot, string> = { concept: '컨셉', landscape: '첫 화면 그림', chat: '대화 배경', character: '캐릭터', runner: '토큰 러너', icon: '앱 아이콘', words: '말투' };
 
 export type ConceptValue = { base: BuiltinLook; seed: ThemeSeed; scenes: Partial<Scenes>; fonts?: { heading?: string; brush?: string; body?: string }; colors?: 'base' };
 export type LandscapeValue = { kind: 'none' } | { kind: 'base' } | { kind: 'asset'; assetId: string; mode: 'mask' | 'photo'; anchor?: string };
 export type CharacterValue = { kind: 'current' } | { kind: 'asset'; assetId: string; mode: 'mask' | 'colour'; boatAssetId?: string };
+export type RunnerValue = { kind: 'none' } | { kind: 'asset'; assetId: string; frames: number; frameWidth: number; frameHeight: number; inkMask?: boolean };
 export type IconValue = { mark: 'current' } | { mark: 'character' | 'asset'; assetId?: string; tile: 'background' | 'primary' | string };
 export type WordsValue = { kind: 'current' } | { kind: 'own'; words: Partial<Record<WordLanguage, PackWords>> };
 /** The chat's backdrop: the first-screen picture (as before), nothing, or its own picture. */
 export type ChatValue = { kind: 'landscape' } | { kind: 'none' } | { kind: 'asset'; assetId: string };
-export type SlotValue = ConceptValue | LandscapeValue | ChatValue | CharacterValue | IconValue | WordsValue;
+export type SlotValue = ConceptValue | LandscapeValue | ChatValue | CharacterValue | RunnerValue | IconValue | WordsValue;
 
 export type DraftOption = {
   id: string;
@@ -57,12 +58,17 @@ export type AssetNote = {
   id: string;
   file: string;
   small?: string;
-  kind: 'photo' | 'landscape-photo' | 'landscape-mask' | 'chat-photo' | 'character' | 'boat' | 'mark' | 'deck-strip' | 'deck-tile';
+  kind: 'photo' | 'landscape-photo' | 'landscape-mask' | 'chat-photo' | 'character' | 'boat' | 'mark' | 'runner-sheet' | 'deck-strip' | 'deck-tile';
   width: number;
   height: number;
   source: 'user' | 'found' | 'generated' | 'seal' | 'server';
   /** One colour (a seal, an ink mark): painted at icon time in whatever reads on its tile. */
   mono?: boolean;
+  /** Runner strip metadata (runner-sheet assets). */
+  frames?: number;
+  frameWidth?: number;
+  frameHeight?: number;
+  inkMask?: boolean;
   credit?: { by?: string | null; title?: string | null; license?: string | null; url?: string | null; service?: string | null; prompt?: string | null; date: string };
   check?: unknown;
 };
@@ -158,6 +164,10 @@ export function readDraft(id: string, dir?: string): Draft {
       const option = { id: `o${hex(4)}`, name: tr(lang, 'theme.defaultChatLandscape'), line: tr(lang, 'theme.defaultChatLandscapeLine'), value: { kind: 'landscape' as const }, source: 'server' as const, createdAt: now() };
       draft.slots.chat = { options: [option, { id: `o${hex(4)}`, name: tr(lang, 'theme.defaultChatNone'), line: tr(lang, 'theme.defaultChatNoneLine'), value: { kind: 'none' }, source: 'server', createdAt: now() }], picked: option.id, pinned: false };
     }
+    if (!draft.slots.runner) {
+      const noneOpt = { id: `o${hex(4)}`, name: tr(lang, 'theme.defaultRunnerNone'), line: tr(lang, 'theme.defaultRunnerNoneLine'), value: { kind: 'none' as const }, source: 'server' as const, createdAt: now() };
+      draft.slots.runner = { options: [noneOpt], picked: noneOpt.id, pinned: false };
+    }
     renameDefaults(draft, lang);
     return draft;
   } catch {
@@ -166,7 +176,7 @@ export function readDraft(id: string, dir?: string): Draft {
 }
 
 /**
- * What the board calls the base look's own pieces (2026-12-02, the user: "지금 그대로" showed
+ * What the board calls the base look's own pieces (2026-12-02: "지금 그대로" ("as it is now") showed
  * 수묵's 선비 while a cat theme was on — it is the default, not what is on now). Boards made
  * before keep their stored names, so they are renamed on read.
  */
@@ -262,7 +272,19 @@ export function readAsset(draftId: string, assetId: string, dir?: string): Asset
 /** Stores processed picture bytes as a new asset of the draft. */
 export async function storeAsset(
   draftId: string,
-  input: { kind: AssetNote['kind']; file: Buffer; small?: Buffer; source: AssetNote['source']; credit?: AssetNote['credit']; check?: unknown; mono?: boolean },
+  input: {
+    kind: AssetNote['kind'];
+    file: Buffer;
+    small?: Buffer;
+    source: AssetNote['source'];
+    credit?: AssetNote['credit'];
+    check?: unknown;
+    mono?: boolean;
+    frames?: number;
+    frameWidth?: number;
+    frameHeight?: number;
+    inkMask?: boolean;
+  },
   dir?: string,
 ): Promise<AssetNote> {
   const id = `a${hex(5)}`;
@@ -274,6 +296,10 @@ export async function storeAsset(
     id, file: `${id}.${ext}`, kind: input.kind, width: meta.width ?? 0, height: meta.height ?? 0, source: input.source,
     ...(input.credit ? { credit: input.credit } : {}), ...(input.check !== undefined ? { check: input.check } : {}),
     ...(input.mono ? { mono: true } : {}),
+    ...(typeof input.frames === 'number' ? { frames: input.frames } : {}),
+    ...(typeof input.frameWidth === 'number' ? { frameWidth: input.frameWidth } : {}),
+    ...(typeof input.frameHeight === 'number' ? { frameHeight: input.frameHeight } : {}),
+    ...(input.inkMask ? { inkMask: true } : {}),
   };
   fs.writeFileSync(path.join(folder, note.file), input.file);
   if (input.small) {
@@ -357,6 +383,18 @@ function checkValue(draft: Draft, slot: Slot, value: unknown, dir?: string, drop
       const mode = v.mode === 'mask' ? 'mask' : 'colour';
       const boat = v.boatAssetId ? asset(v.boatAssetId, ['boat']).id : undefined;
       return { kind: 'asset', assetId: note.id, mode, ...(boat ? { boatAssetId: boat } : {}) };
+    }
+    case 'runner': {
+      if (v.kind === 'none') return { kind: 'none' };
+      const note = asset(v.assetId, ['runner-sheet']);
+      const frames = Math.round(Number(v.frames ?? note.frames ?? 6));
+      const frameWidth = Math.round(Number(v.frameWidth ?? note.frameWidth ?? 180));
+      const frameHeight = Math.round(Number(v.frameHeight ?? note.frameHeight ?? 132));
+      if (!Number.isInteger(frames) || frames < 1 || frames > 32) throw new Error('runner: frames must be 1-32');
+      if (!Number.isInteger(frameWidth) || frameWidth < 16 || frameWidth > 1024) throw new Error('runner: frameWidth must be 16-1024');
+      if (!Number.isInteger(frameHeight) || frameHeight < 16 || frameHeight > 1024) throw new Error('runner: frameHeight must be 16-1024');
+      const inkMask = v.inkMask === true || note.inkMask === true;
+      return { kind: 'asset', assetId: note.id, frames, frameWidth, frameHeight, ...(inkMask ? { inkMask: true } : {}) };
     }
     case 'icon': {
       if (v.mark === 'current') return { mark: 'current' };
@@ -461,6 +499,8 @@ export function composeDraftPack(draft: Draft, dir?: string): string {
   const landscape = (pickedOption(draft, 'landscape')?.value ?? { kind: 'base' }) as LandscapeValue;
   const chat = (pickedOption(draft, 'chat')?.value ?? { kind: 'landscape' }) as ChatValue;
   const character = (pickedOption(draft, 'character')?.value ?? { kind: 'current' }) as CharacterValue;
+  const runnerOption = pickedOption(draft, 'runner');
+  const runner = (runnerOption?.value ?? { kind: 'none' }) as RunnerValue;
   const icon = (pickedOption(draft, 'icon')?.value ?? { mark: 'current' }) as IconValue;
   const words = (pickedOption(draft, 'words')?.value ?? { kind: 'current' }) as WordsValue;
 
@@ -510,7 +550,7 @@ export function composeDraftPack(draft: Draft, dir?: string): string {
     art.chat = { none: true };
   }
   if (character.kind === 'asset') {
-    // A picked character is shown beside 나루: the brush wordmark comes with it (실측 2026-12-01: on a warm base it was hidden behind the logo tile).
+    // A picked character is shown beside 나루: the brush wordmark comes with it (measured 2026-12-01: on a warm base it was hidden behind the logo tile).
     raw.scenes = { ...(raw.scenes as object), wordmark: 'brush' };
     const note = readAsset(draft.id, character.assetId, dir);
     const file = copy(note.file, 'art/character.png');
@@ -531,6 +571,32 @@ export function composeDraftPack(draft: Draft, dir?: string): string {
     }
   }
   if (words.kind === 'own') raw.words = words.words;
+  if (runnerOption && runner.kind === 'asset') {
+    // Include ALL asset-backed runner options in the slot (up to 8, picked first) so
+    // adding more runners on the board later builds a multi-style set in the theme pack.
+    const assetOptions = draft.slots.runner.options.filter((opt) => (opt.value as RunnerValue).kind === 'asset');
+    const ordered = [runnerOption, ...assetOptions.filter((opt) => opt.id !== runnerOption.id)].slice(0, 8);
+    const variants: Record<string, unknown>[] = [];
+    for (const opt of ordered) {
+      const val = opt.value as Extract<RunnerValue, { kind: 'asset' }>;
+      try {
+        const note = readAsset(draft.id, val.assetId, dir);
+        const ext = note.file.split('.').pop() || 'webp';
+        const file = copy(note.file, `art/runner-${opt.id}.${ext}`);
+        credit(note, file);
+        const shortName = opt.name.trim().slice(0, 30) || 'Runner';
+        variants.push({
+          id: opt.id,
+          label: { ko: shortName, en: shortName },
+          run: { file, frames: val.frames, frameWidth: val.frameWidth, frameHeight: val.frameHeight },
+          ...(val.inkMask ? { inkMask: true } : {}),
+        });
+      } catch { /* missing asset: skip */ }
+    }
+    if (variants.length) {
+      raw.runner = { defaultVariant: runnerOption.id, variants };
+    }
+  }
   if (draft.deck) {
     const deckSection: Record<string, unknown> = {};
     if (draft.deck.stripAssetId) {
@@ -759,7 +825,7 @@ export async function createDraft(
       if (kept) return kept;
     }
   }
-  // A new theme starts from the one in use (2026-12-02, the user: not from 수묵's 선비): its pictures,
+  // A new theme starts from the one in use (2026-12-02: not from 수묵's 선비): its pictures,
   // words and fonts come in as "쓰던 테마의 …", picked; the defaults stay beside them. Not saved over it.
   let started: ThemePack | null = null;
   if (!input.basedOn && input.startFrom && !(BUILTIN_LOOKS as readonly string[]).includes(input.startFrom)) {
@@ -782,7 +848,7 @@ export async function createDraft(
     id, name, packId: based ? based.id : newPackId(name.en === 'New theme' ? `my-theme` : name.en, dir), basedOn: based?.id ?? null, from,
     createdAt: now(), updatedAt: now(), materials: { concept, photo: null }, model: input.model ?? null,
     provider: input.provider === 'gemini' ? 'gemini' : 'claude', userId: input.userId ?? null,
-    slots: { concept: empty(), landscape: empty(), chat: empty(), character: empty(), icon: empty(), words: empty() }, notes: [], chatSessionId: null,
+    slots: { concept: empty(), landscape: empty(), chat: empty(), character: empty(), runner: empty(), icon: empty(), words: empty() }, notes: [], chatSessionId: null,
     ...(started ? { startedFrom: { id: started.id, name: started.name } } : shippedCopy ? { startedFrom: { id: shippedCopy.id, name: shippedCopy.name } } : {}),
   };
   fs.mkdirSync(path.join(draftFolder(id, dir), 'assets'), { recursive: true });
@@ -846,8 +912,8 @@ export async function createDraft(
     }
   }
 
-  // One existing option per picture slot, "as it is now" (2026-12-01, the user: "기존 것은 단
-  // 한 개만, 나머지는 새로 만든 것으로"); the board's AI fills the rest with new pictures.
+  // One existing option per picture slot, "as it is now" (2026-12-01; requirement: only one existing
+  // picture, the rest newly made); the board's AI fills the rest with new pictures.
   // The user's own photo is new material, not an existing picture.
   if (input.photo && extras.landscapePhoto) {
     const made = await extras.landscapePhoto(input.photo);
@@ -878,6 +944,42 @@ export async function createDraft(
     draft.slots.character.options.push(option({ kind: 'current' }, def.name, def.line));
   }
   draft.slots.character.picked = draft.slots.character.options[0].id;
+
+  // Token runner: preserve any existing runner variants when editing/copying a theme pack,
+  // and always offer "speed badge only" beside them.
+  let pickedRunnerId: string | null = null;
+  if (own?.runner?.variants?.length) {
+    for (const variant of own.runner.variants) {
+      const stripBytes = ownFile(variant.run.file);
+      if (!stripBytes) continue;
+      const note = await storeAsset(id, {
+        kind: 'runner-sheet',
+        file: stripBytes,
+        source: 'server',
+        frames: variant.run.frames,
+        frameWidth: variant.run.frameWidth,
+        frameHeight: variant.run.frameHeight,
+        inkMask: variant.inkMask === true,
+      }, dir);
+      const opt = option(
+        {
+          kind: 'asset',
+          assetId: note.id,
+          frames: variant.run.frames,
+          frameWidth: variant.run.frameWidth,
+          frameHeight: variant.run.frameHeight,
+          ...(variant.inkMask ? { inkMask: true } : {}),
+        },
+        pickName(variant.label, lang),
+        tr(lang, 'theme.ownRunnerLine', { name: ownDisplayName }),
+      );
+      draft.slots.runner.options.push(opt);
+      if (variant.id === own.runner.defaultVariant || !pickedRunnerId) pickedRunnerId = opt.id;
+    }
+  }
+  const noneRunner = option({ kind: 'none' }, tr(lang, 'theme.defaultRunnerNone'), tr(lang, 'theme.defaultRunnerNoneLine'));
+  draft.slots.runner.options.push(noneRunner);
+  draft.slots.runner.picked = pickedRunnerId ?? noneRunner.id;
   if (own && Object.keys(own.words).length) draft.slots.words.options.push(option({ kind: 'own', words: own.words }, tr(lang, 'theme.ownWords', { prefix: ownWord }), tr(lang, 'theme.ownWordsLine', { name: ownDisplayName })));
   if (withDefault(draft.slots.words)) {
     const def = defaultOptionFor('words', lang);
@@ -985,7 +1087,7 @@ const saturate = (hex: string, factor: number) => { const [h, s, l] = toHsl(hex)
 
 /**
  * Six other colourings of one concept, so the board always offers more than a
- * handful of colours (the user, 2026-12-01: "기본적으로 색상을 여러 개"): the accent
+ * handful of colours (2026-12-01; requirement: several colours by default): the accent
  * turned to its neighbours and its opposite, a calmer and a deeper version, and the
  * other side (day ↔ night) first. Same layout, same fonts; the server fixes contrast
  * as for any seed, so every variant is readable.

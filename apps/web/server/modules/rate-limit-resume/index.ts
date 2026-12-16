@@ -2,7 +2,6 @@
 // scheduled-message dispatcher (skip naru's own schedules on a busy session). naru, MILESTONES M2.
 export {
   RECOVERY_MARKER,
-  RESUME_CONTENT,
   resumeContentFor,
   MAX_CONSECUTIVE_RESUMES,
   buildResumeOptions,

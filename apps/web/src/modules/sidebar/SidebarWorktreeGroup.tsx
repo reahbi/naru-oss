@@ -67,7 +67,7 @@ type SidebarWorktreeGroupProps = {
  * and so turns it into one of the app's.
  *
  * An app worktree's heading also deletes it, behind a confirmation that says
- * what would be lost (2026-11-19, user: "앱워크트리를 삭제하기도 쉬워야").
+ * what would be lost (2026-11-19; requirement: an app worktree must be easy to delete too).
  */
 export default function SidebarWorktreeGroup({
   project,

@@ -159,7 +159,7 @@ export type CodexAccountModel = {
 };
 
 /**
- * naru (provider-parity 단계 0, 2026-11-30): the models this account may use.
+ * naru (provider-parity step 0, 2026-11-30): the models this account may use.
  *
  * The Codex CLI keeps the list its account may pick from in
  * `~/.codex/models_cache.json` and refreshes it on every run. The fixed

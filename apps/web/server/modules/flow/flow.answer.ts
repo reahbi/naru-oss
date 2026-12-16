@@ -1,5 +1,5 @@
 /**
- * naru (2026-11-29, 흐름에서 바로 답하기): what a session waits on, shaped for the flow's
+ * naru (2026-11-29, answering from the flow): what a session waits on, shaped for the flow's
  * [답하기], and the decision an answer turns into. The flow answers in place instead of
  * sending the person to the chat: a pick question by its options, a tool by allow / deny,
  * a plan by "go ahead". Everything else (several questions at once) stays in the chat.

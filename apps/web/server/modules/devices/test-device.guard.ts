@@ -1,11 +1,14 @@
 /**
- * 시험 폰의 HTTP 관문(phone-isolation, test-device.ts). `/api` 맨 앞(허브가 다른 컴퓨터로 넘기기 전)에 하나 둔다 — 세션 · 프로젝트를 바꾸는
- * 길마다 고치지 않고 여기 표 하나로 본다. 표에 없는 길과 시험 폰이 아닌 기기(옛 토큰 · 웹 포함)는 그대로 지나간다.
+ * The HTTP gate for a sandbox phone (phone-isolation, test-device.ts). One is placed at the very front of `/api` (before the hub passes a request
+ * on to another computer), so the routes that change sessions and projects are checked in one table here rather than each being changed.
+ * A route not in the table, and a device that is not a sandbox phone (old tokens and the web included), pass straight through.
  *
- * - `session`: 시험 폰은 시험 세션만 바꾼다. 실사용 세션이면 403 `{ error, code: TEST_DEVICE_REAL_SESSION }`.
- * - `quiet`: 실사용 세션이면 바꾸지 않고 200으로 답한다(읽음 표시 — 시험 폰이 열어 봤다고 S24의 끝남 표시가 지워지면 안 된다).
- * - `global`: 모두가 쓰는 설정 — 시험 폰이면 403 `{ error, code: TEST_DEVICE_GLOBAL_SETTING }`.
- * - `create`: 새 세션을 만든다 — 시험 폰이면 답의 세션을 시험 세션으로 적는다(다른 컴퓨터로 넘긴 답도 같은 몸이다).
+ * - `session`: a sandbox phone changes only test sessions. For a real session: 403 `{ error, code: TEST_DEVICE_REAL_SESSION }`.
+ * - `quiet`: for a real session nothing is changed and the answer is 200 (read marks: a sandbox phone opening a session must not clear
+ *   the "finished" mark on a phone in real use).
+ * - `global`: settings everyone shares. For a sandbox phone: 403 `{ error, code: TEST_DEVICE_GLOBAL_SETTING }`.
+ * - `create`: makes a new session. For a sandbox phone the session in the answer is recorded as a test session (an answer relayed from another
+ *   computer has the same body).
  */
 import type express from 'express';
 
@@ -17,15 +20,15 @@ import {
   isTestSession,
   noteSessionCreated,
   TEST_DEVICE_CODE,
-  TEST_DEVICE_MESSAGE,
+  testDeviceMessage,
   TEST_DEVICE_SETTINGS_CODE,
-  TEST_DEVICE_SETTINGS_MESSAGE,
+  testDeviceSettingsMessage,
 } from './test-device.js';
 
 type Req = express.Request & { deviceId?: string | null };
 type Lookups = {
   speechSession?: (speechId: string) => string | null;
-  /** 이 컴퓨터에 없는 프로젝트(다른 컴퓨터)의 폴더 — 허브가 모은 목록에서 */
+  /** The folder of a project that is not on this computer (another computer's), from the list the hub gathered */
   projectFolder?: (projectId: string) => string | null;
 };
 
@@ -41,7 +44,7 @@ const scheduleSession = (m: RegExpMatchArray) => scheduledMessagesDb.getById(dec
 const S = '([^/]+)';
 
 export const TEST_DEVICE_RULES: Rule[] = [
-  // 공급자: 세션의 모델 · 생각 수준 · 이름 · 보관 · 지우기 · 되살리기 / 모두의 기본 모델
+  // Providers: a session's model, thinking level, name, archive, delete, restore / everyone's default model
   { method: 'POST', re: new RegExp(`^/providers/[^/]+/sessions/${S}/(?:active-model|active-effort)$`), kind: 'session', target: at(1) },
   { method: 'PUT', re: /^\/providers\/[^/]+\/models\/default$/, kind: 'global' },
   { method: 'POST', re: /^\/providers\/sessions$/, kind: 'create' },
@@ -49,39 +52,39 @@ export const TEST_DEVICE_RULES: Rule[] = [
   { method: 'POST', re: new RegExp(`^/providers/sessions/${S}/restore$`), kind: 'session', target: at(1) },
   { method: 'PUT', re: new RegExp(`^/providers/sessions/${S}$`), kind: 'session', target: at(1) },
   { method: 'DELETE', re: new RegExp(`^/providers/sessions/${S}$`), kind: 'session', target: at(1) },
-  // 카드(칸반): 읽음은 조용히 넘기고, 나머지는 실사용 세션이면 거절. 카드에서 새 세션은 시험 세션
+  // Cards (kanban): a read mark passes quietly; the rest is refused for a real session. A new session from a card is a test session
   { method: 'POST', re: new RegExp(`^/board/cards/${S}/read$`), kind: 'quiet', target: at(1), quietBody: { card: null } },
   { method: 'POST', re: new RegExp(`^/board/cards/${S}/new-session$`), kind: 'create' },
   { method: 'POST', re: new RegExp(`^/board/cards/${S}(?:/(?:done|reopen|pin|answer|reply))?$`), kind: 'session', target: at(1) },
   { method: 'PATCH', re: new RegExp(`^/board/cards/${S}$`), kind: 'session', target: at(1) },
-  // 흐름: 세션 손대기 · 모두의 흐름 설정 · 아침 정리 다시 짓기(모든 폰에 briefing_ready가 간다)
+  // Flow: touching a session, everyone's flow settings, rebuilding the morning briefing (briefing_ready goes to every phone)
   { method: 'POST', re: new RegExp(`^/flow/sessions/${S}/(?:retitle|done|answer|reply)$`), kind: 'session', target: at(1) },
   { method: 'PUT', re: /^\/flow\/settings$/, kind: 'global' },
   { method: 'PUT', re: /^\/flow\/briefing\/settings$/, kind: 'global' },
   { method: 'POST', re: /^\/flow\/briefing\/rebuild$/, kind: 'global' },
-  // 프로젝트: 별표 · 보이기 · 이름 · 보관 · 되살리기 — 시험 프로젝트만
+  // Projects: star, show, name, archive, restore — test projects only
   { method: 'POST', re: new RegExp(`^/projects/${S}/(?:toggle-star|restore)$`), kind: 'project', target: at(1) },
   { method: 'PATCH', re: new RegExp(`^/projects/${S}/display$`), kind: 'project', target: at(1) },
   { method: 'PUT', re: new RegExp(`^/projects/${S}/rename$`), kind: 'project', target: at(1) },
   { method: 'DELETE', re: new RegExp(`^/projects/${S}$`), kind: 'project', target: at(1) },
-  // 예약 메시지: 실사용 세션에 걸기 · 고치기 · 멈추기 · 지우기. 일정의 새 대화는 시험 세션
+  // Scheduled messages: setting, changing, pausing or deleting one on a real session. A schedule's new conversation is a test session
   { method: 'POST', re: /^\/scheduled-messages\/new-chat$/, kind: 'create' },
   { method: 'POST', re: /^\/scheduled-messages\/?$/, kind: 'session', target: bodySession },
   { method: 'DELETE', re: new RegExp(`^/scheduled-messages/interrupted/${S}$`), kind: 'session', target: at(1) },
   { method: 'POST', re: new RegExp(`^/scheduled-messages/${S}/pause$`), kind: 'session', target: scheduleSession },
   { method: 'PATCH', re: new RegExp(`^/scheduled-messages/${S}$`), kind: 'session', target: scheduleSession },
   { method: 'DELETE', re: new RegExp(`^/scheduled-messages/${S}$`), kind: 'session', target: scheduleSession },
-  // 브라우저 로그인 넘김: 끝남 · 실패 · 다시 열기
+  // Browser-login handoff: done, failed, reopen
   { method: 'POST', re: new RegExp(`^/browser-login/sessions/${S}/handoffs/[^/]+/(?:done|fail|reopen)$`), kind: 'session', target: at(1) },
-  // 음성 답을 틀었다 — 실사용 세션의 것이면 S24의 알림을 막지 않게 넘긴다
+  // A voice reply was played: for a real session's reply it passes quietly, so the notification on a phone in real use is not suppressed
   { method: 'POST', re: new RegExp(`^/voice-reply/${S}/played$`), kind: 'quiet', target: (m, _req, look) => look.speechSession?.(decodeURIComponent(m[1])) ?? null, quietBody: { ok: true } },
-  // 알림 설정: 모두의 것. 제 알림 끝점(endpointId = 기기 id)만 켜고 끌 수 있다
+  // Notification settings: everyone's. A device may switch only its own notification endpoint (endpointId = device id) on and off
   { method: 'PUT', re: /^\/settings\/notification-preferences$/, kind: 'global' },
   { method: 'PATCH', re: new RegExp(`^/notifications/endpoints/[^/]+/${S}$`), kind: 'global', own: (m, req) => decodeURIComponent(m[1]) === req.deviceId },
   { method: 'DELETE', re: new RegExp(`^/notifications/endpoints/[^/]+/${S}$`), kind: 'global', own: (m, req) => decodeURIComponent(m[1]) === req.deviceId },
 ];
 
-/** 답 몸을 모아 둔다(만든 세션 id를 읽으려고 — `res.json`이든 다른 컴퓨터에서 흘려 넘긴 것이든). 64KB까지만. */
+/** Collects the response body (to read the id of the session it made, whether from `res.json` or streamed through from another computer). Up to 64KB only. */
 function captureBody(res: express.Response, done: (body: string) => void): void {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -106,7 +109,7 @@ function captureBody(res: express.Response, done: (body: string) => void): void 
   });
 }
 
-/** 만든 세션 id: `{ data: { sessionId } }`(공급자 · 일정) · `{ sessionId }`(카드). */
+/** The id of the session made: `{ data: { sessionId } }` (providers, schedules) or `{ sessionId }` (cards). */
 export function createdSessionId(body: string): string | null {
   try {
     const parsed = JSON.parse(body) as { sessionId?: unknown; data?: { sessionId?: unknown } };
@@ -127,14 +130,16 @@ export function findTestDeviceRule(method: string, path: string): { rule: Rule; 
 }
 
 /**
- * `stripApi`: `/c/:computerId` 앞에 걸 때 — 그 길의 경로는 `/api/...`로 시작한다(허브가 그 컴퓨터로 그대로 넘긴다). 같은 규칙표로 본다.
+ * `stripApi`: for mounting in front of `/c/:computerId`, where the path starts with `/api/...` (the hub passes it to that computer as is). The same
+ * rule table is used.
  */
 export function createTestDeviceGuard(deps: { authenticate: express.RequestHandler; stripApi?: boolean } & Lookups): express.RequestHandler {
   return (req, res, next) => {
     const path = deps.stripApi ? (req.path.startsWith('/api/') ? req.path.slice(4) : null) : req.path;
     const hit = path === null ? null : findTestDeviceRule(req.method, path);
     if (!hit) return next();
-    // 기기를 알아야 가린다 — 인증이 실패하면 그 답(401)이 그대로 나간다. 뒤의 길이 한 번 더 인증해도 같은 결과다.
+    // The device must be known before anything is blocked. If authentication fails, that answer (401) goes out as is; a later route authenticating
+    // once more gives the same result.
     deps.authenticate(req, res, () => {
       const r = req as Req;
       if (!isTestDeviceId(r.deviceId)) return next();
@@ -145,20 +150,20 @@ export function createTestDeviceGuard(deps: { authenticate: express.RequestHandl
       }
       if (rule.kind === 'global') {
         if (rule.own?.(m, r)) return next();
-        console.log(`[test-device] 시험 폰 ${r.deviceId} — 모두의 설정 ${req.method} ${req.path}을 막았다`);
-        return res.status(403).json({ error: TEST_DEVICE_SETTINGS_MESSAGE, code: TEST_DEVICE_SETTINGS_CODE });
+        console.log(`[test-device] test phone ${r.deviceId}: blocked a shared setting, ${req.method} ${req.path}`);
+        return res.status(403).json({ error: testDeviceSettingsMessage(), code: TEST_DEVICE_SETTINGS_CODE });
       }
       if (rule.kind === 'project') {
         const id = rule.target(m);
         if (id && isTestProject(projectsDb.getProjectPathById(id) ?? deps.projectFolder?.(id) ?? null)) return next();
-        console.log(`[test-device] 시험 폰 ${r.deviceId} — 실사용 프로젝트 ${id} ${req.method} ${req.path}을 막았다`);
-        return res.status(403).json({ error: TEST_DEVICE_MESSAGE, code: TEST_DEVICE_CODE });
+        console.log(`[test-device] test phone ${r.deviceId}: blocked real project ${id}, ${req.method} ${req.path}`);
+        return res.status(403).json({ error: testDeviceMessage(), code: TEST_DEVICE_CODE });
       }
       const sessionId = rule.target(m, r, deps);
       if (sessionId && isTestSession(sessionId)) return next();
       if (rule.kind === 'quiet') return res.json(rule.quietBody ?? { ok: true });
-      console.log(`[test-device] 시험 폰 ${r.deviceId} — 실사용 세션 ${sessionId ?? '(모름)'} ${req.method} ${req.path}을 막았다`);
-      return res.status(403).json({ error: TEST_DEVICE_MESSAGE, code: TEST_DEVICE_CODE });
+      console.log(`[test-device] test phone ${r.deviceId}: blocked real session ${sessionId ?? '(unknown)'}, ${req.method} ${req.path}`);
+      return res.status(403).json({ error: testDeviceMessage(), code: TEST_DEVICE_CODE });
     });
   };
 }

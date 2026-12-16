@@ -451,7 +451,11 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
           ]
         : directories;
 
-      return { path: resolvedPath, suggestions };
+      const places = dependencies.listKnownFolders
+        ? await dependencies.listKnownFolders().catch(() => [])
+        : [];
+
+      return { path: resolvedPath, suggestions, ...(places.length > 0 ? { places } : {}) };
     },
 
     async createWorkspaceFolder(folderPath) {

@@ -19,7 +19,7 @@ import {
 import type { BuiltinLook, FontChoice, LandscapeAnchor, PackWords, Scenes, WordKey, WordLanguage } from '../../../shared/themeSlots.js';
 import { COLOR_TOKENS, PALETTE_FAMILIES, PALETTE_STEPS, computeThemeColors, hslTriplet, isHex, rgbChannels } from './theme.colors.js';
 import type { Side, SideColors, ThemeColors, ThemeOverrides, ThemeSeed } from './theme.colors.js';
-import type { PackArtInfo } from '../../../shared/themeSlots.js';
+import type { PackArtInfo, RunnerStrip, RunnerVariant, ThemeRunner } from '../../../shared/themeSlots.js';
 import { SHIPPED_PACKS, isShippedPackId } from '../../../shared/shippedThemes.js';
 import { findFont, fontFamilyName } from '../../../shared/fontCatalog.js';
 import { BUILTIN_THEMES } from '../../../shared/builtinThemes.js';
@@ -40,7 +40,7 @@ const BRUSH_FONTS: Record<FontChoice, string> = {
   pretendard: '"Pretendard Variable"',
 };
 
-const LATER_SECTIONS = ['icon', 'credits', 'deck'] as const;
+const LATER_SECTIONS = ['icon', 'credits', 'deck', 'runner'] as const;
 const TOP_KEYS = new Set(['id', 'name', 'base', 'seed', 'colors', 'overrides', 'fonts', 'scenes', 'art', 'character', 'words', ...LATER_SECTIONS]);
 // Packs are strictly data-only: code/markup top-level fields are always refused.
 const FORBIDDEN_CODE_KEYS = new Set(['css', 'style', 'styles', 'js', 'javascript', 'script', 'scripts', 'html', 'code']);
@@ -82,6 +82,8 @@ export type ThemePack = {
   words: Partial<Record<WordLanguage, PackWords>>;
   /** Optional deck-specific overrides & custom generated art (deck-universal §5.2; webp/png only). */
   deck?: DeckPackSection;
+  /** Optional animated token runner sprites (token-runner). */
+  runner?: ThemeRunner;
 };
 
 export type PackSummary = {
@@ -201,6 +203,7 @@ export function validatePack(raw: unknown, folderId?: string, options: { builtin
   const character = checkCharacter(raw.character);
   const words = checkWords(raw.words);
   const deck = checkDeck(raw.deck);
+  const runner = checkRunner(raw.runner);
 
   return {
     id,
@@ -219,6 +222,7 @@ export function validatePack(raw: unknown, folderId?: string, options: { builtin
     ...(character ? { character } : {}),
     words,
     ...(deck ? { deck } : {}),
+    ...(runner ? { runner } : {}),
   };
 }
 
@@ -266,6 +270,67 @@ function checkDeck(raw: unknown): DeckPackSection | undefined {
     out.nightDark = raw.nightDark;
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+const RUNNER_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
+function checkRunnerStrip(raw: unknown, where: string): RunnerStrip {
+  if (!isRecord(raw)) throw new Error(`${where} must be an object`);
+  const file = artFileOf(raw.file, `${where}.file`);
+  const frames = Number(raw.frames);
+  const frameWidth = Number(raw.frameWidth);
+  const frameHeight = Number(raw.frameHeight);
+  if (!Number.isInteger(frames) || frames < 1 || frames > 32) throw new Error(`${where}.frames must be an integer 1-32`);
+  if (!Number.isInteger(frameWidth) || frameWidth < 16 || frameWidth > 1024) throw new Error(`${where}.frameWidth must be 16-1024`);
+  if (!Number.isInteger(frameHeight) || frameHeight < 16 || frameHeight > 1024) throw new Error(`${where}.frameHeight must be 16-1024`);
+  return { file, frames, frameWidth, frameHeight };
+}
+
+function checkRunner(raw: unknown): ThemeRunner | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!isRecord(raw)) throw new Error('runner must be an object');
+  if (!Array.isArray(raw.variants) || raw.variants.length === 0 || raw.variants.length > 8) {
+    throw new Error('runner.variants must be an array of 1-8 variants');
+  }
+  const seen = new Set<string>();
+  const variants: RunnerVariant[] = raw.variants.map((item, idx) => {
+    const where = `runner.variants[${idx}]`;
+    if (!isRecord(item)) throw new Error(`${where} must be an object`);
+    if (typeof item.id !== 'string' || !RUNNER_ID.test(item.id)) throw new Error(`${where}.id must be lower-case letters, digits and "-"`);
+    if (seen.has(item.id)) throw new Error(`duplicate runner variant id "${item.id}"`);
+    seen.add(item.id);
+    if (!isRecord(item.label) || !shortText(item.label.ko, 30) || !shortText(item.label.en, 30)) {
+      throw new Error(`${where}.label needs ko and en (1-30 characters)`);
+    }
+    const run = checkRunnerStrip(item.run, `${where}.run`);
+    const turbo = item.turbo !== undefined && item.turbo !== null ? checkRunnerStrip(item.turbo, `${where}.turbo`) : undefined;
+    let idle: RunnerVariant['idle'];
+    if (item.idle !== undefined && item.idle !== null) {
+      if (!isRecord(item.idle)) throw new Error(`${where}.idle must be an object`);
+      const file = artFileOf(item.idle.file, `${where}.idle.file`);
+      const frameWidth = Number(item.idle.frameWidth);
+      const frameHeight = Number(item.idle.frameHeight);
+      if (!Number.isInteger(frameWidth) || frameWidth < 16 || frameWidth > 1024) throw new Error(`${where}.idle.frameWidth must be 16-1024`);
+      if (!Number.isInteger(frameHeight) || frameHeight < 16 || frameHeight > 1024) throw new Error(`${where}.idle.frameHeight must be 16-1024`);
+      idle = { file, frameWidth, frameHeight };
+    }
+    return {
+      id: item.id,
+      label: { ko: (item.label.ko as string).trim(), en: (item.label.en as string).trim() },
+      run,
+      ...(turbo ? { turbo } : {}),
+      ...(idle ? { idle } : {}),
+      ...(item.pixelated === true ? { pixelated: true } : {}),
+      ...(item.inkMask === true ? { inkMask: true } : {}),
+    };
+  });
+  let defaultVariant: string | undefined;
+  if (raw.defaultVariant !== undefined) {
+    if (typeof raw.defaultVariant !== 'string' || !seen.has(raw.defaultVariant)) {
+      throw new Error('runner.defaultVariant must match one of runner.variants');
+    }
+    defaultVariant = raw.defaultVariant;
+  }
+  return { ...(defaultVariant ? { defaultVariant } : {}), variants };
 }
 
 function checkScenes(raw: unknown): Partial<Scenes> {

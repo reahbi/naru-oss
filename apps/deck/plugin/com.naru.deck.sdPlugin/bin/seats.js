@@ -3,7 +3,7 @@
 //
 // Who gets a key, settings.order (§20.1, 2026-12-07):
 //   recent (default) = latest finished first, left to right; working sessions after them.
-//   urgent = 정할 것 → 끝남·안 봄 → 멈춤·예약 → 하는 중 → 끝남·봄.
+//   urgent = 정할 것 (to decide) → 끝남·안 봄 (done, unseen) → 멈춤·예약 (stopped, scheduled) → 하는 중 (working) → 끝남·봄 (done, seen).
 // 끝남·봄 stays only for `seenHours` after it ended. Where: with keepSeats, a session keeps its key while it stays in the
 // top; a newcomer takes an empty key, or the key of the least urgent one it pushed out.
 // More than fit: the last key becomes "+N" and knob 1 pages through the rest.

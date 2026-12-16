@@ -16,7 +16,7 @@ import express from 'express';
 
 import { appConfigDb, closeConnection, devicesDb, initializeDatabase, notificationPreferencesDb, sessionsDb, testSessionsDb, userDb } from '@/modules/database/index.js';
 import type { DeviceRow } from '@/modules/database/repositories/devices.db.js';
-import { allTestDeviceNames, blocksSessionWrite, isRealPhoneDeviceId, isTestDeviceId, isTestDeviceName, isTestProject, isTestSession, noteSessionCreated, realPhoneNames, secretaryNameOfDevice, TEST_DEVICE_CODE, TEST_DEVICE_MESSAGE } from '@/modules/devices/test-device.js';
+import { allTestDeviceNames, blocksSessionWrite, isRealPhoneDeviceId, isTestDeviceId, isTestDeviceName, isTestProject, isTestSession, noteSessionCreated, realPhoneNames, secretaryNameOfDevice, TEST_DEVICE_CODE, testDeviceMessage } from '@/modules/devices/test-device.js';
 import { createTestDeviceGuard } from '@/modules/devices/test-device.guard.js';
 import { refuseTestDeviceWrite } from '@/modules/websocket/services/chat-websocket.service.js';
 import { clientDevices, connectedClients } from '@/modules/websocket/services/websocket-state.service.js';
@@ -119,7 +119,7 @@ test('/ws chat.send: 시험 폰 → 실사용 세션은 protocol_error로 거절
     const frame = a.sent[0];
     assert.equal(frame.kind, 'protocol_error');
     assert.equal(frame.code, TEST_DEVICE_CODE);
-    assert.equal(frame.error, TEST_DEVICE_MESSAGE);
+    assert.equal(frame.error, testDeviceMessage());
     assert.equal(frame.sessionId, REAL);
     assert.equal(frame.requestType, 'chat.send', '폰이 보낸 말을 실패로 표시한다');
 
@@ -202,7 +202,7 @@ test('HTTP 관문: 시험 폰은 실사용 세션을 못 바꾸고(403), 읽음�
       // 12-05: 시험 폰이 실사용 세션의 모델을 바꿨다
       let r = await srv.call('POST', `/api/providers/claude/sessions/${REAL}/active-model`, NOTE20, { model: 'opus' });
       assert.equal(r.status, 403);
-      assert.deepEqual(r.body, { error: TEST_DEVICE_MESSAGE, code: TEST_DEVICE_CODE });
+      assert.deepEqual(r.body, { error: testDeviceMessage(), code: TEST_DEVICE_CODE });
       r = await srv.call('POST', `/api/providers/claude/sessions/${SCRATCH}/active-model`, NOTE20, { model: 'opus' });
       assert.equal(r.status, 200);
       r = await srv.call('POST', `/api/providers/claude/sessions/${REAL}/active-model`, S24, { model: 'opus' });

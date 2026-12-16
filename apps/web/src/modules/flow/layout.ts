@@ -4,7 +4,7 @@ import type { FlowDaySession, FlowStatus } from '@/modules/flow/api';
  * naru (M10, docs/specs/flow.md §8.2): the map's model — computer → project →
  * session, sorted by what needs the user first.
  *
- * 2026-11-10 (흐름 강 지도, user: "중간 내용의 가독성"): the map became a list on a
+ * 2026-11-10 (flow river map; goal: readable content in the middle): the map became a list on a
  * river instead of boxes on a canvas, so this file no longer places nodes. Each
  * project keeps every session that needs the user or is moving (a question or
  * approval, a decision handed back, running, a limit wait, a schedule) open, and
@@ -34,8 +34,8 @@ export const needsUser = (session: FlowDaySession) => {
 
 /** Rows that stay open in a folded project. */
 /**
- * 2026-11-29 (방금 끝남): a quiet row whose last turn finished well a moment ago gets a
- * "끝" mark, so a boat that just came in reads as done rather than as one more quiet line.
+ * 2026-11-29 (just finished): a quiet row whose last turn finished well a moment ago gets a
+ * "끝" ("done") mark, so a boat that just came in reads as done rather than as one more quiet line.
  */
 export const FRESH_DONE_MS = 20 * 60_000;
 
@@ -145,7 +145,7 @@ export function buildFlowModel(input: {
     });
   }
 
-  // Every computer that worked that day stays on the map (2026-11-03, user: "다른 컴퓨터 작업이 사라졌어").
+  // Every computer that worked that day stays on the map (2026-11-03: another computer's work had disappeared from it).
   // §8.2: other computers sit right above this one.
   const list = [...computers.values()];
   list.sort((a, b) => Number(a.isLocal) - Number(b.isLocal) || a.name.localeCompare(b.name));

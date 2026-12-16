@@ -28,7 +28,7 @@ const digest = (extra: Partial<SessionDigestLineRow> = {}): SessionDigestLineRow
 const schedule = (extra: Partial<ScheduledMessageRow> = {}): ScheduledMessageRow => ({
   id: 'x', user_id: 1, session_id: 's', content: 'README 첫 줄 알려 줘', options: '{}',
   scheduled_for: new Date(2026, 10, 5, 8, 0).toISOString(), status: 'pending', failure_reason: null,
-  repeat_every_minutes: null, repeat_kind: null, repeat_time: null, created_by: 'user', missed_at: null, repeat_weekday: null, paused_at: null, max_runs: null, run_count: 0, created_at: '', updated_at: '', ...extra,
+  repeat_every_minutes: null, repeat_kind: null, repeat_time: null, created_by: 'user', missed_at: null, repeat_weekday: null, repeat_weekdays: null, repeat_cron: null, session_mode: 'reuse', worktree_enabled: 0, paused_at: null, max_runs: null, run_count: 0, created_at: '', updated_at: '', ...extra,
 });
 
 test('the line: 내 차례 → 하는 중 → 예약 → 정할 것 → status line → preview', () => {

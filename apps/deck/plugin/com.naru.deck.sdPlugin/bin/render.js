@@ -3,7 +3,7 @@
 // keys and strip slices as SVG.
 //
 // Sizes are device pixels (key 112, strip zone 176x112): what must be read at a glance
-// is 16 or more, 13 is only for labels/tabs/hints learnt once (d3 check, 2026-11-15).
+// is 16 or more, 13 is only for labels/tabs/hints learnt once (checked on the device, 2026-11-15).
 // The strip is four 200x100 slices. With the stock DeckBridge the device shows only x 0-176
 // of each (P0), so separate zones stay within x 12-164. With the patched DeckBridge (BGPIC,
 // apps/deck/deckbridge) all 800 px show as one picture, so the joined layout crosses slices.
@@ -27,7 +27,7 @@ const SANS = "Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif";
 const BRUSH = "'Chosun Gungseo', Gungsuh, 'GungSeo', Batang, serif";
 
 const INK = { name: 'ink', bg: '#1d1a16', card: '#24201b', fg: '#efe8da', dim: '#9a9184', wait: '#e0b354', run: '#8cbbdb', new: '#78c9a4', seen: '#9a9184', stop: '#d6a497', limit: '#bdb5bc', waitBg: '#1d1a16', newBg: '#1d1a16', stopBg: '#1d1a16', zone: '#15130f', rule: '#2e2a24', sel: '#f1e9d8', chip: '#15130f', primary: '#8cbbdb', accent: '#78c9a4' };
-// Yellowed hanji colour (user, 2026-11-15 "더 누런 느낌" — colour only, no paper texture).
+// Yellowed hanji colour (2026-11-15: a more yellowed look was asked for — colour only, no paper texture).
 const HANJI = { name: 'hanji', bg: '#ecdcb0', card: '#f3e7c4', fg: '#23201b', dim: '#5a5242', wait: '#7d5508', run: '#244e6b', new: '#226a4f', seen: '#6e675b', stop: '#7e4138', limit: '#524a51', waitBg: '#ecdcb0', newBg: '#ecdcb0', stopBg: '#ecdcb0', zone: '#eadaad', rule: '#c9b688', sel: '#23201b', chip: '#f3e7c4', primary: '#244e6b', accent: '#a8392b' };
 // Fallback palettes for older desktop apps that do not yet forward /api/deck/theme.
 const KITTY_LIGHT = { name: 'kitty-light', bg: '#F5F7FC', card: '#FCFDFE', fg: '#3A3242', dim: '#6A6174', wait: '#B86E08', run: '#5A6FE0', new: '#D65C80', seen: '#837A90', stop: '#C84760', limit: '#7E5BC2', waitBg: '#FFF8EC', newBg: '#FFF3F7', stopBg: '#FFF2F4', zone: '#EEF2FA', rule: '#D5DCF2', sel: '#6B7FE8', chip: '#FCFDFE', primary: '#6B7FE8', accent: '#EB7D9B' };

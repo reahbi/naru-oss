@@ -160,7 +160,7 @@ export function mapAgyToolCall(
     return { toolName: server && tool ? `mcp__${server}__${tool}` : name, toolInput: mcpArgs };
   }
 
-  // naru (native-commands.md 단계 C): agy's ACP server names an MCP call `mcp_<server>_<tool>`
+  // naru (native-commands.md step C): agy's ACP server names an MCP call `mcp_<server>_<tool>`
   // with the tool's own arguments.
   const acpMcp = readAcpMcpToolName(name);
   if (acpMcp) {

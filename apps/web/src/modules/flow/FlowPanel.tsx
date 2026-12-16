@@ -25,7 +25,7 @@ import { useWorktreeStatus } from '@/shared/hooks/useWorktreeStatus';
  * picked, in detail. Until a summary or digest exists, the free previews
  * stand in, so the panel never waits on a model.
  *
- * 2026-11-10 (흐름 강 지도): lines on paper instead of cards. The whole day reads
+ * 2026-11-10 (flow river map): lines on paper instead of cards. The whole day reads
  * top-down as what waits on you (with [답하기]), what is moving, then each
  * project's day in one line; every other level starts with "‹ 오늘 한눈에".
  */

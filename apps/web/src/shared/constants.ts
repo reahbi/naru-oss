@@ -67,7 +67,7 @@ export const SETTINGS_TAB_GROUPS: SettingsTabGroup[] = ['computers', 'work', 'sc
  * the right place through `resolveSettingsTarget`.
  */
 export const SETTINGS_MAIN_TABS: SettingsMainTabMeta[] = [
-  { id: 'computer', group: 'computers', labelKey: 'mainTabs.computer', keywords: 'computer computers hub connect tailnet name', icon: Monitor },
+  { id: 'computer', group: 'computers', labelKey: 'mainTabs.computer', keywords: 'computer computers hub connect tailnet name screen share remote 화면 공유 원격', icon: Monitor },
   { id: 'update', group: 'computers', labelKey: 'mainTabs.update', keywords: 'update version upgrade', icon: Download },
   { id: 'security', group: 'computers', labelKey: 'mainTabs.security', keywords: 'security lock password pin 보안 잠금 비밀번호', icon: Shield },
   { id: 'agents', group: 'work', labelKey: 'mainTabs.agents', keywords: 'agents model default claude codex cursor opencode gemini account permissions mcp skills', icon: Bot },
@@ -82,7 +82,7 @@ export const SETTINGS_MAIN_TABS: SettingsMainTabMeta[] = [
   { id: 'shortcuts', group: 'screen', labelKey: 'mainTabs.shortcuts', keywords: 'shortcuts keys keyboard quick ask', icon: Keyboard },
   { id: 'voice', group: 'screen', labelKey: 'mainTabs.voice', keywords: 'voice microphone speech', icon: Mic },
   { id: 'git', group: 'more', labelKey: 'mainTabs.git', keywords: 'git github commits api tokens keys', icon: GitBranch },
-  { id: 'plugins', group: 'more', labelKey: 'mainTabs.plugins', keywords: 'plugins extensions browser taskmaster tasks', icon: Puzzle },
+  { id: 'plugins', group: 'more', labelKey: 'mainTabs.plugins', keywords: 'plugins extensions browser', icon: Puzzle },
   { id: 'about', group: 'more', labelKey: 'mainTabs.about', keywords: 'about version info', icon: Info },
 ];
 

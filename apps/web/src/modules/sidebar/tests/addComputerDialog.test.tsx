@@ -34,10 +34,10 @@ test('ask naru talks in a project on this computer, never another computer', () 
   const remote = project('remote', { computerId: 'win-1', sessions: at('2026-12-01T10:00:00Z') });
   const old = project('old', { sessions: at('2026-11-01T10:00:00Z') });
   const recent = project('recent', { sessions: at('2026-11-30T10:00:00Z') });
-  const search = project('search');
+  const chosen = project('chosen');
 
-  // The quick-ask place ("search") first.
-  assert.equal(connectChatProject([remote, old, search, recent], null, null)?.projectId, 'search');
+  // The project chosen for quick asks first.
+  assert.equal(connectChatProject([remote, old, chosen, recent], null, 'chosen')?.projectId, 'chosen');
   // Then the open project, when it is on this computer.
   assert.equal(connectChatProject([remote, old, recent], old, null)?.projectId, 'old');
   assert.equal(connectChatProject([remote, old, recent], remote, null)?.projectId, 'recent');

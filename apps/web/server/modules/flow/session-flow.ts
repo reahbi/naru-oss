@@ -70,7 +70,19 @@ const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(),
  * clock repeat. In this computer's local time — the one the schedule fires in.
  */
 export function scheduleWhen(at: string, repeat: RepeatRule | null, now: number, lang: unknown = 'ko'): string {
-  if (repeat) return tr(lang, repeat.kind === 'weekdays' ? 'flow.repeatWeekdays' : 'flow.repeatDaily', { time: repeat.time });
+  if (repeat) {
+    if (repeat.kind === 'cron') return repeat.cron;
+    if (repeat.kind === 'weekdays') return tr(lang, 'flow.repeatWeekdays', { time: repeat.time });
+    if (repeat.kind === 'weekly') {
+      const dayLabels = lang === 'en' ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] : ['일', '월', '화', '수', '목', '금', '토'];
+      const days = (repeat.weekdays && repeat.weekdays.length > 0 ? repeat.weekdays : [repeat.weekday])
+        .map((d) => dayLabels[d] ?? '')
+        .filter(Boolean)
+        .join('·');
+      return days ? `${days} ${repeat.time}` : repeat.time;
+    }
+    return tr(lang, 'flow.repeatDaily', { time: repeat.time });
+  }
   const date = new Date(at);
   const time = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
   const days = Math.round((startOfDay(date) - startOfDay(new Date(now))) / 86_400_000);

@@ -1,13 +1,12 @@
 #!/usr/bin/env node
-// naru database backup (M6, MILESTONES "백업 확인"). Mac has no Time Machine target and
-// Windows has no File History set up, so naru copies its own database every day.
+// naru database backup. Copies naru's SQLite database every day via online backup.
 //   node scripts/naru-backup.mjs                 back up now (SQLite online backup, safe while the server runs)
 //   node scripts/naru-backup.mjs verify <file>   integrity check + row counts of a backup
 //   node scripts/naru-backup.mjs install         run it daily at 04:30 (Mac LaunchAgent / Windows Task Scheduler)
 //   node scripts/naru-backup.mjs uninstall
 // Keeps the newest 14. The database holds the login, push keys and work cards, so the
 // folder is owner-only. Restore: stop the server, copy a backup over DATABASE_PATH
-// (~/.cloudcli/auth.db), start it (docs/STATUS.md "백업").
+// (~/.cloudcli/auth.db), then start the server again.
 // It also mirrors Claude's conversation history (~/.claude/projects, the JSONL files)
 // into <backups>/claude-projects: changed files are copied, nothing is ever deleted
 // there, so a session removed or truncated by mistake can be copied back. Same disk —
@@ -121,7 +120,7 @@ function install() {
     console.log(`installed ${label} (daily 04:30)`);
   } else if (isWin) {
     // conhost --headless gives node a console nobody sees, like the server task (naru-server-windows.ps1):
-    // started straight from the task, node.exe opened a terminal window every morning (2026-12-10, d3).
+    // started straight from the task, node.exe opened a terminal window every morning (2026-12-10, on a Windows desktop).
     const command = `$a = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument '--headless "${node}" "${script}"'; $t = New-ScheduledTaskTrigger -Daily -At 4:30am; $s = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Register-ScheduledTask -TaskName 'naru-backup' -Action $a -Trigger $t -Settings $s -Force | Out-Null; 'installed naru-backup (daily 04:30)'`;
     console.log(execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', windowsHide: true }).trim());
   } else {

@@ -10,8 +10,8 @@ import { clockTime } from '@/modules/flow/status';
 import { useBriefingView } from '@/modules/flow/useFlowData';
 
 /**
- * naru (2026-12-02, user: "안드로이드 앱 없이는 아침 정리가 현재 효과가 없어… 흐름에서 전날에
- * 작업 상태를 보며 전날 브리핑을 보여 주도록"): the morning briefing on the screen, at the top
+ * naru (2026-12-02: without the Android app the morning briefing had no effect, so the flow shows the
+ * day before's briefing beside that day's work): the morning briefing on the screen, at the top
  * of "오늘 한눈에". What each computer wrote about yesterday, the projects worked on most,
  * what ended overnight and today's schedules — read from the same material the spoken
  * briefing uses (no model call). [듣기] plays the spoken one once the hub made it;

@@ -8,6 +8,7 @@ import { ProviderLoginModal, useLoginWindowRecheck, useProviderAuthStatus } from
 import AgentConnectionsStep from '@/modules/onboarding/AgentConnectionsStep';
 import GitConfigurationStep from '@/modules/onboarding/GitConfigurationStep';
 import OnboardingStepProgress, { type OnboardingStepKey } from '@/modules/onboarding/OnboardingStepProgress';
+import ScreenShareStep, { useScreenShareOffer } from '@/modules/onboarding/ScreenShareStep';
 import VoiceSetupStep from '@/modules/onboarding/VoiceSetupStep';
 import { useDictationSetup } from '@/modules/dictation-setup';
 import { useScenes } from '@/shared/context/UiStyleContext';
@@ -54,7 +55,13 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   useEffect(() => {
     if (currentStep === 0 && dictation?.supported && !dictation.configured) setOfferVoice(true);
   }, [currentStep, dictation]);
-  const steps: OnboardingStepKey[] = offerVoice ? ['agents', 'voice', 'git'] : ['agents', 'git'];
+  // naru (specs/computer-screen.md §9): offer "share this computer's screen" the same way.
+  const screenOffer = useScreenShareOffer();
+  const [offerScreen, setOfferScreen] = useState(false);
+  useEffect(() => {
+    if (currentStep === 0 && screenOffer) setOfferScreen(true);
+  }, [currentStep, screenOffer]);
+  const steps: OnboardingStepKey[] = ['agents', ...(offerVoice ? ['voice' as const] : []), ...(offerScreen ? ['screen' as const] : []), 'git'];
   const stepKey = steps[Math.min(currentStep, steps.length - 1)];
   const lastStep = steps.length - 1;
 
@@ -236,6 +243,8 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
               />
             ) : stepKey === 'voice' ? (
               <VoiceSetupStep />
+            ) : stepKey === 'screen' ? (
+              <ScreenShareStep />
             ) : (
               <GitConfigurationStep
                 gitName={gitName}

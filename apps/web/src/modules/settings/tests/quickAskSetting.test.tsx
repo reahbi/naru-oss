@@ -9,9 +9,9 @@ import { readQuickAskProjectId, writeQuickAskProjectId } from '@/shared/quickAsk
 import ShortcutsSettingsTab from '@/modules/settings/tabs/naru/ShortcutsSettingsTab';
 
 const projects = [
-  { projectId: 's', name: 'search', displayName: 'search', fullPath: '/Users/me/Documents/search' },
+  { projectId: 's', name: 'notes', displayName: 'notes', fullPath: '/Users/me/Documents/notes' },
   { projectId: 'n', name: 'naru', displayName: 'naru', fullPath: '/Users/me/naru' },
-  { projectId: 'r', name: 'macro', displayName: 'macro', fullPath: 'C:\\macro', computerId: 'rm', computerName: 'RM' },
+  { projectId: 'r', name: 'macro', displayName: 'macro', fullPath: 'C:\\macro', computerId: 'office', computerName: 'Office PC' },
 ] as unknown as AgentSettingsProject[];
 
 beforeEach(async () => {
@@ -24,11 +24,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test('Settings > Shortcuts: quick ask sends to "search" by default and the choice is saved', async () => {
+test('Settings > Shortcuts: quick ask sends to the open project by default and the choice is saved', async () => {
   render(<ShortcutsSettingsTab projects={projects} />);
   const select = await screen.findByLabelText('보낼 프로젝트') as HTMLSelectElement;
   assert.equal(select.value, '');
-  assert.deepEqual(Array.from(select.options).map((option) => option.textContent), ['search (기본)', 'naru', 'macro · RM']);
+  assert.deepEqual(Array.from(select.options).map((option) => option.textContent), ['지금 열린 프로젝트 (기본)', 'notes', 'naru', 'macro · Office PC']);
 
   fireEvent.change(select, { target: { value: 'r' } });
   assert.equal(readQuickAskProjectId(), 'r');

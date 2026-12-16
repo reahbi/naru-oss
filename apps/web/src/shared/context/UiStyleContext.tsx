@@ -25,7 +25,7 @@ import { subscribeToUserPreferences } from '@/shared/userSettings';
 import { applyFontPick, readFontPick } from '@/shared/fontChoice';
 import { BUILTIN_THEMES } from '@shared/builtinThemes';
 import { BUILTIN_SCENES } from '@shared/themeSlots';
-import type { LandscapeAnchor, PackWords, Scenes, WordKey } from '@shared/themeSlots';
+import type { LandscapeAnchor, PackWords, Scenes, ThemeRunner, WordKey } from '@shared/themeSlots';
 
 type UiStyleContextValue = {
   uiStyle: UiStyle;
@@ -222,6 +222,24 @@ export const useIsSumuk = (): boolean => useContext(UiStyleContext)?.base === 's
 
 /** The theme pack in use, or null. */
 export const useThemePack = (): PackStyle | null => useContext(UiStyleContext)?.pack ?? null;
+
+export type ActiveThemeRunner = { id: string; runner: ThemeRunner };
+
+/** Active theme's token-speed runner (from a theme pack, or from a built-in look such as 수묵). */
+export const useThemeRunner = (): ActiveThemeRunner | null => {
+  const context = useContext(UiStyleContext);
+  const packId = context?.pack?.id ?? null;
+  const packRunner = context?.pack?.runner ?? null;
+  const uiStyle = context?.uiStyle ?? null;
+  const builtinRunner = !context?.pack && uiStyle && isBuiltinUiStyle(uiStyle)
+    ? BUILTIN_THEMES[uiStyle]?.runner ?? null
+    : null;
+  return useMemo(() => {
+    if (packId && packRunner) return { id: packId, runner: packRunner };
+    if (uiStyle && builtinRunner) return { id: uiStyle, runner: builtinRunner };
+    return null;
+  }, [packId, packRunner, uiStyle, builtinRunner]);
+};
 
 /** The active theme's custom 256px app tile icon (data URL), or null to keep naru's default 수묵 icon. */
 export const useThemeIcon = (): string | null => useContext(UiStyleContext)?.pack?.iconUrl ?? null;

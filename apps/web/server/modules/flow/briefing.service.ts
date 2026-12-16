@@ -161,7 +161,7 @@ export function createMorningBriefing(dependencies: BriefingDependencies) {
       into.projects.push({ name: localProjectName(projectPath), computerName: null, line: fromComputer || fromProject || best?.status_line || best?.title || title || '', activity: entry.activity });
     }
 
-    // 내 차례 = a question or approval open now (everyday-flow §5.3), not a "confirm" at the end of a turn.
+    // 내 차례 ("my turn") = a question or approval open now (everyday-flow §5.3), not a "confirm" at the end of a turn.
     const add = (sessionId: string, kind: BriefingMine['kind']) => {
       if (into.mine.has(`local:${sessionId}`)) return;
       const title = sessionsDb.getSessionById(sessionId)?.custom_name || workLogDb.getDigest(sessionId)?.title || null;

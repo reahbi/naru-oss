@@ -22,7 +22,6 @@ export const RECOVERY_MARKER = 'turn_recovery';
 export const MAX_CONSECUTIVE_RESUMES = 2;
 /** Sent a minute after the reset so the first request lands in the new window. */
 export const RESUME_DELAY_AFTER_RESET_MS = 60_000;
-export const RESUME_CONTENT = '이어서';
 
 /** Locale-aware resume message ("Continue" / "이어서"). */
 export function resumeContentFor(lang?: unknown): string {

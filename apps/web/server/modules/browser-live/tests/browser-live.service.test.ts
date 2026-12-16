@@ -295,7 +295,7 @@ test('a person cannot take the tab while the session\'s Claude turn runs', async
     assert.deepEqual(c.json[0].control, { holder: 'agent', by: null });
     c.send({ type: 'take' });
     await c.waitFor(() => c.json.some((m) => m.type === 'error' && m.code === 'agent_busy'));
-    assert.match(String(c.json.find((m) => m.code === 'agent_busy')?.message), /Claude가 작업 중이에요/);
+    assert.match(String(c.json.find((m) => m.code === 'agent_busy')?.message), /AI가 작업 중이에요|the AI is working/);
     c.ws.close();
   } finally {
     await server.close();

@@ -79,10 +79,10 @@ test('요약기: 답 끝을 넣고 risky 칸 하나를 받는다(그림자)', ()
     ask: '정리해 줘', answer: '긴 답', preview: '긴 답', tool_count: 0, files: '[]', commits: '[]', outcome: 'done', waiting: null, asks_user: 1,
     kind: null, head: null, body: null, topic_changed: null, summarized_at: null, anchor: null, links: '[]', ...extra,
   });
-  const input = buildSummaryInput({ title: null, topic: null, turns: [row(0, { answer_tail: '앞 턴 끝' }), row(1, { answer_tail: '…그래서 main에 합칠까요?' })] });
+  const input = buildSummaryInput({ title: null, topic: null, turns: [row(0, { answer_tail: '앞 턴 끝' }), row(1, { answer_tail: '…그래서 main에 합칠까요?' })] }, 'ko');
   assert.match(input, /\[턴 1\][\s\S]*답 끝: ……그래서 main에 합칠까요\?/);
   assert.doesNotMatch(input.split('[턴 1]')[0], /답 끝/);
   const base = { turns: [], title: '정리', topicChanged: false, status: '', next: '', waiting: '', deckHead: '', deckLine: '' };
-  assert.equal(parseSummaryOutput({ ...base, risky: true }, [])!.risky, true);
-  assert.equal(parseSummaryOutput({ ...base }, [])!.risky, false);
+  assert.equal(parseSummaryOutput({ ...base, risky: true }, [], 'ko')!.risky, true);
+  assert.equal(parseSummaryOutput({ ...base }, [], 'ko')!.risky, false);
 });

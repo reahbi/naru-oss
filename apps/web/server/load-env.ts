@@ -40,7 +40,7 @@ try {
 
 // Windows: agy (Gemini) checks for its own update every 15 minutes and starts that check in a new
 // console, which shows up as a terminal window: naru runs agy every minute, so a window opened every
-// 15 minutes while the PC was on (2026-12-10, d3). The user updates agy by hand instead. agy reads
+// 15 minutes while the PC was on (2026-12-10). The user updates agy by hand instead. agy reads
 // only the exact value "true". Every child of the server inherits this; a .env value wins.
 if (process.platform === 'win32' && !process.env.AGY_CLI_DISABLE_AUTO_UPDATE) {
   process.env.AGY_CLI_DISABLE_AUTO_UPDATE = 'true';

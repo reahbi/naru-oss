@@ -18,6 +18,7 @@ vi.mock('@/shared/context/UiStyleContext', () => ({
   useScenes: () => ({ wordmark: look.sumuk ? 'brush' : 'tile' }),
   useThemeArt: () => ({ landscape: null, boat: false, character: 'mask' }),
   useThemeIcon: () => null,
+  useThemeRunner: () => null,
   useThemeWords: () => ({ voice: look.sumuk ? 'sumuk' : 'plain', word: () => undefined, verses: null }),
 }));
 vi.mock('@/modules/schedules/SchedulesButton', () => ({ default: () => null }));

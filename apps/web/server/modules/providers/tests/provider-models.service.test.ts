@@ -609,13 +609,13 @@ test('a run that names no model starts on the Settings default, never over a req
 
 test('the model new sessions start on is stored per provider and outranks the catalog default', async () => {
   const { service, settings } = createTestService();
-  await service.createCustomModel('claude', { model: 'Kiro Opus 5.5', id: 'kiro-claude/claude-opus-5-5' });
+  await service.createCustomModel('claude', { model: 'Gateway Opus 5.5', id: 'gateway/claude-opus-5-5' });
 
-  const chosen = await service.setDefaultModel('claude', 'kiro-claude/claude-opus-5-5');
+  const chosen = await service.setDefaultModel('claude', 'gateway/claude-opus-5-5');
 
-  assert.equal(chosen.DEFAULT, 'kiro-claude/claude-opus-5-5');
-  assert.equal(settings.values.get('provider_default_model:claude'), 'kiro-claude/claude-opus-5-5');
-  assert.equal((await service.getProviderModels('claude')).DEFAULT, 'kiro-claude/claude-opus-5-5');
+  assert.equal(chosen.DEFAULT, 'gateway/claude-opus-5-5');
+  assert.equal(settings.values.get('provider_default_model:claude'), 'gateway/claude-opus-5-5');
+  assert.equal((await service.getProviderModels('claude')).DEFAULT, 'gateway/claude-opus-5-5');
   // The choice is per provider: Codex keeps its own default.
   assert.equal((await service.getProviderModels('codex')).DEFAULT, 'codex-default');
 });
@@ -624,7 +624,7 @@ test('a model the catalog does not list cannot become the default', async () => 
   const { service, settings } = createTestService();
 
   await assert.rejects(
-    () => service.setDefaultModel('claude', 'kiro-claude/claude-opus-9'),
+    () => service.setDefaultModel('claude', 'gateway/claude-opus-9'),
     (error) => error instanceof AppError
       && error.code === 'INVALID_DEFAULT_MODEL'
       && error.statusCode === 400,

@@ -2,12 +2,8 @@ import express from 'express';
 
 import { claudeWarmHold } from '@/shared/claude-warm-hold.js';
 
-import type { createSystemUpdateService } from './system.service.js';
-
-/** Creates thin system routes that delegate update execution to the service. */
-export function createSystemRouter(
-  _systemUpdateService: ReturnType<typeof createSystemUpdateService>,
-): express.Router {
+/** Creates thin system routes (warm-hold telemetry and disabled upstream update stub). */
+export function createSystemRouter(): express.Router {
   const router = express.Router();
 
   // naru (perf-lightweight stage 3): live telemetry for the bounded Claude warm-hold

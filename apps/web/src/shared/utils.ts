@@ -4,16 +4,6 @@ import { twMerge } from 'tailwind-merge';
 import { DEFAULT_NOTIFICATION_SOUND_ID, findNotificationSound } from '@/shared/notificationSounds';
 import type { LLMProvider, Project, ProjectSession, QuickSettingsTab, SlashCommand } from '@/shared/types';
 
-//----------------- DEPLOYMENT MODE ------------
-
-/**
- * Indicates whether the app runs in Platform mode (hosted) or OSS mode (self-hosted).
- * Read it to hide or gate features that only exist in one of the two deployments.
- */
-export const IS_PLATFORM = import.meta.env?.VITE_IS_PLATFORM === 'true';
-
-// ---------------------------
-
 //----------------- CHAT PROVIDER CAPABILITIES ------------
 
 /**
@@ -26,7 +16,7 @@ export const IS_PLATFORM = import.meta.env?.VITE_IS_PLATFORM === 'true';
  * server will always refuse.
  */
 export function providerCanSteer(provider: LLMProvider): boolean {
-  // naru (native-commands.md 단계 B · C): Codex through its app-server (`turn/steer`),
+  // naru (native-commands.md step B · C): Codex through its app-server (`turn/steer`),
   // Gemini through agy's ACP server (a second prompt joins the work in progress).
   return provider === 'claude' || provider === 'codex' || provider === 'gemini';
 }

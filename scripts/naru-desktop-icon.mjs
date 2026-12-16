@@ -11,7 +11,7 @@
 // icon from the shell cache.
 //
 // ⚠ On a computer running Bitdefender this can cost you the app: an Electron
-// binary rewritten in place is a textbook AV heuristic, and on RM (2026-10-27)
+// binary rewritten in place is a textbook AV heuristic, and on one Windows PC (2026-10-27)
 // Bitdefender quarantined naru.exe mid-write and then blocked every attempt to
 // put any file back at that exact path, installer included. So it patches a
 // copy in TEMP first and only installs the copy once the size checks out, and

@@ -57,7 +57,6 @@ async function withTools(
     envFilePath: envFile,
     env: { HOST: '127.0.0.1' },
     hasAccount: () => true,
-    isPlatform: false,
     supervisor: async () => 'launchd',
     added: () => [],
     add: async () => { throw new Error('not expected'); },

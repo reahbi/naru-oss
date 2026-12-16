@@ -10,24 +10,37 @@ import { resolveGeminiCliPath } from '@/shared/gemini-cli-path.js';
 export type AuxProviderMode = 'auto' | 'claude' | 'gemini';
 export type EffectiveAuxProvider = 'claude' | 'gemini';
 
-const READY_TTL_MS = 30_000;
+const READY_TTL_MS = 5 * 60_000;
 let readyCache: { at: number; claude: boolean; gemini: boolean } = { at: 0, claude: true, gemini: false };
 let readyInFlight: Promise<void> | null = null;
 
-function refreshReadyProvidersInBackground(): void {
-  if (readyInFlight) return;
+function refreshReadyProviders(): Promise<void> {
+  if (readyInFlight) return readyInFlight;
   const claudeAuth = new ClaudeProviderAuth();
   const geminiAuth = new GeminiProviderAuth();
-  readyInFlight = Promise.all([
-    claudeAuth.checkStatus().then((s) => Boolean(s.authenticated)).catch(() => false),
-    geminiAuth.checkStatus().then((s) => Boolean(s.authenticated)).catch(() => false),
-  ])
-    .then(([claude, gemini]) => {
-      readyCache = { at: Date.now(), claude, gemini };
-    })
-    .finally(() => {
-      readyInFlight = null;
+  // Defer past the caller's turn so synchronous CLI probes inside getStatus() do not block the hot call stack.
+  readyInFlight = new Promise<void>((resolve) => {
+    setImmediate(() => {
+      void Promise.all([
+        claudeAuth.getStatus().then((s) => Boolean(s.authenticated)).catch(() => false),
+        geminiAuth.getStatus().then((s) => Boolean(s.authenticated)).catch(() => false),
+      ])
+        .then(([claude, gemini]) => {
+          readyCache = { at: Date.now(), claude, gemini };
+        })
+        .finally(() => {
+          readyInFlight = null;
+          resolve();
+        });
     });
+  });
+  return readyInFlight;
+}
+
+/** Ensures the initial provider readiness check has completed at least once (used by OSS builds). */
+export async function ensurePublicReadyProviders(): Promise<void> {
+  if (readyCache.at > 0 && Date.now() - readyCache.at <= READY_TTL_MS) return;
+  await refreshReadyProviders();
 }
 
 /**
@@ -37,7 +50,7 @@ function refreshReadyProvidersInBackground(): void {
  */
 export function effectivePublicAuxProvider(): EffectiveAuxProvider {
   if (Date.now() - readyCache.at > READY_TTL_MS) {
-    refreshReadyProvidersInBackground();
+    void refreshReadyProviders();
   }
   if (!readyCache.claude && readyCache.gemini) return 'gemini';
   return 'claude';

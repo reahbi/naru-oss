@@ -25,7 +25,7 @@ import type { AssetNote, Slot } from './theme.drafts.js';
 import { download, find } from './theme.find.js';
 import { generate, generationStatus, splitSheet } from './theme.generate.js';
 import type { AspectRatio } from './theme.generate.js';
-import { PHOTO_TREATMENTS, makeBoat, makeCharacter, makeChatBackdrop, makeLandscapeMask, makeLandscapePhoto, readPicture, renderModelSvg, sealMark, treatPhoto } from './theme.images.js';
+import { PHOTO_TREATMENTS, makeBoat, makeCharacter, makeChatBackdrop, makeLandscapeMask, makeLandscapePhoto, makeRunnerStrip, readPicture, renderModelSvg, sealMark, treatPhoto } from './theme.images.js';
 import type { PictureSlot, TreatColours } from './theme.images.js';
 import { notePictureFailure, runningPictures, startPictureJob } from './theme.jobs.js';
 import { LANDSCAPE_ANCHORS } from '../../../shared/themeSlots.js';
@@ -54,7 +54,7 @@ export const THEME_CHAT_INSTRUCTIONS = [
   'Work only through the theme tools. Never change a pinned slot. Keep replies short and in the user\'s language; the user reads the board, not long text.',
 ].join(' ');
 
-const SLOT_BY_WORD: Record<string, Slot> = { concept: 'concept', landscape: 'landscape', chat: 'chat', character: 'character', icon: 'icon', words: 'words' };
+const SLOT_BY_WORD: Record<string, Slot> = { concept: 'concept', landscape: 'landscape', chat: 'chat', character: 'character', runner: 'runner', icon: 'icon', words: 'words' };
 const ok = (value: unknown, images: Buffer[] = []) => ({
   content: [
     { type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 1) },
@@ -135,25 +135,48 @@ export async function processPicture(draftId: string, as: AssetNote['kind'] | 'a
       const made = await makeCharacter(png, extra.mode ?? 'colour');
       return storeAsset(draftId, { kind: 'mark', file: made.file, small: made.small, source: extra.source, credit: extra.credit, check: made.check }, dir);
     }
+    case 'runner-sheet': {
+      const made = await makeRunnerStrip(png, extra.mode ?? 'colour');
+      return storeAsset(draftId, {
+        kind: 'runner-sheet',
+        file: made.file,
+        source: extra.source,
+        credit: extra.credit,
+        check: made.check,
+        frames: made.frames,
+        frameWidth: made.frameWidth,
+        frameHeight: made.frameHeight,
+        inkMask: made.inkMask,
+      }, dir);
+    }
     default:
-      throw new Error('say what the picture is for: landscape-photo, landscape-mask, chat-photo, character, boat or mark');
+      throw new Error('say what the picture is for: landscape-photo, landscape-mask, chat-photo, character, boat, mark or runner-sheet');
   }
 }
 
 /** Which pictures each slot can take (theme_asset `add`). */
-const SLOT_TAKES: Record<'landscape' | 'chat' | 'character' | 'icon', string[]> = {
+const SLOT_TAKES: Record<'landscape' | 'chat' | 'character' | 'runner' | 'icon', string[]> = {
   landscape: ['landscape-photo', 'landscape-mask'],
   chat: ['chat-photo', 'landscape-photo'],
   character: ['character'],
+  runner: ['runner-sheet'],
   icon: ['mark', 'character'],
 };
 
 /** The option value a finished picture becomes in its slot (theme_asset `add`). */
-export function optionValueFor(slot: 'landscape' | 'chat' | 'character' | 'icon', note: AssetNote, mode?: 'colour' | 'mask', tile?: string): Record<string, unknown> {
+export function optionValueFor(slot: 'landscape' | 'chat' | 'character' | 'runner' | 'icon', note: AssetNote, mode?: 'colour' | 'mask', tile?: string): Record<string, unknown> {
   switch (slot) {
     case 'landscape': return { kind: 'asset', assetId: note.id };
     case 'chat': return { kind: 'asset', assetId: note.id };
     case 'character': return { kind: 'asset', assetId: note.id, mode: mode === 'mask' ? 'mask' : 'colour' };
+    case 'runner': return {
+      kind: 'asset',
+      assetId: note.id,
+      frames: note.frames ?? 6,
+      frameWidth: note.frameWidth ?? 180,
+      frameHeight: note.frameHeight ?? 132,
+      ...(mode === 'mask' || note.inkMask ? { inkMask: true } : {}),
+    };
     case 'icon': return { mark: 'asset', assetId: note.id, tile: tile ?? 'background' };
     default: throw new Error(`pictures do not go in ${String(slot)}`);
   }
@@ -174,7 +197,7 @@ export function createThemeTools(context: { cwd: string | null | undefined; user
   if (context.userId == null) {
     try { context = { ...context, userId: readDraft(draftId).userId ?? null }; } catch { /* no draft yet */ }
   }
-  const asKinds = z.enum(['landscape-photo', 'landscape-mask', 'chat-photo', 'character', 'boat', 'mark']);
+  const asKinds = z.enum(['landscape-photo', 'landscape-mask', 'chat-photo', 'character', 'boat', 'mark', 'runner-sheet']);
   const previewOf = async (note: AssetNote) => thumb(fs.readFileSync(assetPath(draftId, note.file)));
 
   return [
@@ -201,7 +224,7 @@ export function createThemeTools(context: { cwd: string | null | undefined; user
       'theme_board_add',
       'Add one option to a board slot (checked now; a bad value is refused with why). value: concept {base, seed:{ground,ink,primary,accent,first,corners,surface}, scenes, fonts?}; landscape {kind:"asset", assetId} | {kind:"base"} | {kind:"none"}; character {kind:"asset", assetId, mode:"colour"|"mask", boatAssetId?}; icon {mark:"asset", assetId, tile:"background"|"primary"|"#hex"} | {mark:"character", tile}; words {kind:"own", words:{ko:{...}, en:{...}}}. select:true puts it on unless the user pinned the slot.',
       {
-        slot: z.enum(['concept', 'landscape', 'chat', 'character', 'icon', 'words']),
+        slot: z.enum(['concept', 'landscape', 'chat', 'character', 'runner', 'icon', 'words']),
         name: z.string().min(1).max(40).describe('Short Korean name the board shows'),
         line: z.string().max(120).optional().describe('One Korean line the board shows under the name: what changes'),
         // Models reach for "note" (measured 2026-12-01: every line of one Claude board was lost).
@@ -248,14 +271,14 @@ export function createThemeTools(context: { cwd: string | null | undefined; user
         query: z.string().max(200).optional().describe('find: English search words'),
         found: z.record(z.string(), z.unknown()).optional().describe('from_found: one result object from find, as returned'),
         prompt: z.string().max(2000).optional().describe('generate: English — the subject and the style (medium, palette, line); not the layout, background or "no text" rules, which the server adds'),
-        aspect: z.enum(['16:9', '21:9', '1:1', '4:3', '3:4', '9:16']).optional(),
+        aspect: z.enum(['16:9', '21:9', '1:1', '4:3', '3:2', '3:4', '9:16']).optional(),
         sheet: z.boolean().optional(),
         reference: z.string().optional().describe('generate: what to redraw from — "photo" for the board photo (when the user allows it; theme_board_read says), or an asset id of a figure to keep (poses, boat)'),
         svg: z.string().max(200_000).optional().describe('draw: one complete <svg> with a viewBox (16:9 for landscape-photo/chat-photo, square otherwise); shapes, paths, gradients and filters only — no <image>, no outside links, no text'),
         anchor: z.enum(LANDSCAPE_ANCHORS).optional().describe('from_photo as landscape-photo: which part of the photo to keep when cutting to 16:9 (default bottom-right)'),
         treat: z.enum(PHOTO_TREATMENTS).optional().describe('from_photo: duotone (ink→ground colours), poster (few flat colours), paper (soft colours on grain), ink (ink lines on the ground), soft (blurred, for chat-photo)'),
         add: z.object({
-          slot: z.enum(['landscape', 'chat', 'character', 'icon']),
+          slot: z.enum(['landscape', 'chat', 'character', 'runner', 'icon']),
           name: z.string().min(1).max(40).describe('Short name in the user\'s language'),
           names: z.array(z.string().min(1).max(40)).max(4).optional().describe('sheet: one name per figure, in reading order'),
           line: z.string().max(120).optional().describe('One plain line under the name'),
@@ -356,7 +379,7 @@ export function createThemeTools(context: { cwd: string | null | undefined; user
           }
           if (args.action === 'find') {
             if (!args.query) return fail('find needs query');
-            const slot: PictureSlot = !args.as || args.as === 'landscape-photo' || args.as === 'landscape-mask' || args.as === 'chat-photo' ? 'landscape' : args.as === 'mark' ? 'icon' : args.as;
+            const slot: PictureSlot = !args.as || args.as === 'landscape-photo' || args.as === 'landscape-mask' || args.as === 'chat-photo' ? 'landscape' : args.as === 'mark' ? 'icon' : args.as === 'runner-sheet' ? 'runner' : args.as;
             return ok({ results: await find(args.query, { slot, limit: 6 }) });
           }
           if (args.action === 'seal') {
@@ -420,7 +443,7 @@ export function createThemeTools(context: { cwd: string | null | undefined; user
       }
     }),
 
-    tool('theme_board_pick', 'Pick an option on the board for the user (only when they asked you to; a pinned slot is refused).', { slot: z.enum(['concept', 'landscape', 'chat', 'character', 'icon', 'words']), option: z.string() }, async (args) => {
+    tool('theme_board_pick', 'Pick an option on the board for the user (only when they asked you to; a pinned slot is refused).', { slot: z.enum(['concept', 'landscape', 'chat', 'character', 'runner', 'icon', 'words']), option: z.string() }, async (args) => {
       try {
         pickOption(draftId, args.slot, args.option, { by: 'ai' });
         return ok({ picked: args.option });

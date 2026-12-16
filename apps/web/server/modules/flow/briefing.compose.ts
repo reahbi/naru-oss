@@ -9,7 +9,7 @@ import { composeBriefingEn } from './briefing.en.js';
  *
  * Everything here is put together from text the flow already wrote (the day
  * digests frozen at 04:00, session titles, schedule texts) — no model is
- * called (§3 원칙 2, 토큰 0). The script is for the ear: no paths, hashes,
+ * called (§3 principle 2, zero tokens). The script is for the ear: no paths, hashes,
  * links or markdown, counts and times in words, and the short version stays
  * under about a minute (~9.5 characters a second, as the voice replies
  * assume). "더 자세히" is the long version with every project.
@@ -99,7 +99,7 @@ export function spokenDate(date: string): string {
   return `${monthWord}월 ${sinoNumber(day)}일`;
 }
 
-/** Names joined for the ear without a particle that depends on how a Latin name is read: "맥북 에어하고 RM". */
+/** Names joined for the ear without a particle that depends on how a Latin name is read: "맥북 에어하고 PC". */
 function joinNames(names: string[]): string {
   return names.join('하고 ');
 }

@@ -6,7 +6,6 @@ import { test } from 'node:test';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 
-// @ts-expect-error -- a plain .mjs build script, imported for its exports.
 import { pruneOldBuilds, precompressDirectory } from '../../../scripts/precompress-assets.mjs';
 
 /** naru (startup-speed S4/S7): the build's compressed copies and the builds it keeps. */

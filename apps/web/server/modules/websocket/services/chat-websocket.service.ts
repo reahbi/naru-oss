@@ -9,7 +9,7 @@ import { providerModelsService, sessionsService } from '@/modules/providers/inde
 import { chatRunRegistry } from '@/modules/websocket/services/chat-run-registry.service.js';
 import { broadcastSessionUpsertedBatch } from '@/modules/websocket/services/session-upsert-broadcast.service.js';
 import { clientDevices, connectedClients, WS_OPEN_STATE } from '@/modules/websocket/services/websocket-state.service.js';
-import { isTestDeviceId, isTestSession, TEST_DEVICE_CODE, TEST_DEVICE_MESSAGE } from '@/modules/devices/test-device.js';
+import { isTestDeviceId, isTestSession, TEST_DEVICE_CODE, testDeviceMessage } from '@/modules/devices/test-device.js';
 import {
   getGlobalImageAssetsDir,
   isImageAttachmentDescriptor,
@@ -1186,8 +1186,8 @@ function sessionOfApproval(requestId: string, dependencies: ChatWebSocketDepende
 }
 
 /**
- * naru phone-isolation (2026-12-03 Note20's drive screen sent a test sentence into the session the user had just
- * used on S24, and it ran for 76s): a test phone (modules/devices/test-device.ts) changes only test sessions. Refuses
+ * naru phone-isolation (2026-12-03: one phone's drive screen sent a test sentence into the session the user had just
+ * used on another phone, and it ran for 76s): a test phone (modules/devices/test-device.ts) changes only test sessions. Refuses
  * with a `protocol_error` the phone already shows (`requestType` marks its pending message as failed) and returns true.
  * Runs before the hub relay, so sessions on other computers are covered too.
  */
@@ -1205,7 +1205,7 @@ export function refuseTestDeviceWrite(
   if (sessionId && isTestSession(sessionId)) return false;
   console.log(`[Chat] test phone ${deviceId}: refused ${type} on real session ${sessionId ?? '(unknown)'}`);
   const requestType = type === 'chat.send' || type === 'chat.steer' || type === 'chat.edit-send' ? type : undefined;
-  sendProtocolError(ws, TEST_DEVICE_CODE, TEST_DEVICE_MESSAGE, sessionId ?? undefined, requestType);
+  sendProtocolError(ws, TEST_DEVICE_CODE, testDeviceMessage(), sessionId ?? undefined, requestType);
   return true;
 }
 

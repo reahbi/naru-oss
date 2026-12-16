@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 
 export const CAPTURE_TIMEOUT_MS = 3_000;
 export const FOREGROUND_TIMEOUT_MS = 1_200;
+export const FOREGROUND_TIMEOUT_WIN_MS = 4_000;
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 export const MAX_IMAGE_WIDTH = 1920;
 
@@ -29,10 +30,10 @@ function execFileAsync(file, args, timeoutMs) {
   return new Promise((resolve) => {
     execFile(file, args, { timeout: timeoutMs, windowsHide: true }, (error, stdout) => {
       if (error) {
-        resolve('');
+        resolve({ ok: false, out: '' });
         return;
       }
-      resolve(String(stdout || '').trim());
+      resolve({ ok: true, out: String(stdout || '').trim() });
     });
   });
 }
@@ -43,7 +44,7 @@ function execFileAsync(file, args, timeoutMs) {
  */
 export async function getForegroundWindowInfo(platform = process.platform) {
   if (platform === 'darwin') {
-    const out = await execFileAsync(
+    const { ok, out } = await execFileAsync(
       'osascript',
       [
         '-e',
@@ -64,7 +65,7 @@ export async function getForegroundWindowInfo(platform = process.platform) {
       FOREGROUND_TIMEOUT_MS,
     );
     const [appName = '', windowTitle = ''] = out.split('\t');
-    return { appName: appName.trim(), windowTitle: windowTitle.trim() };
+    return { appName: appName.trim(), windowTitle: windowTitle.trim(), ok };
   }
 
   if (platform === 'win32') {
@@ -77,16 +78,16 @@ export async function getForegroundWindowInfo(platform = process.platform) {
       '$pname = (Get-Process -Id $pidOut -ErrorAction SilentlyContinue).ProcessName',
       'Write-Output "$pname`t$($sb.ToString())"',
     ].join('; ');
-    const out = await execFileAsync(
+    const { ok, out } = await execFileAsync(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-Command', script],
-      FOREGROUND_TIMEOUT_MS,
+      FOREGROUND_TIMEOUT_WIN_MS,
     );
     const [appName = '', windowTitle = ''] = out.split('\t');
-    return { appName: appName.trim(), windowTitle: windowTitle.trim() };
+    return { appName: appName.trim(), windowTitle: windowTitle.trim(), ok };
   }
 
-  return { appName: '', windowTitle: '' };
+  return { appName: '', windowTitle: '', ok: true };
 }
 
 /**
@@ -173,7 +174,10 @@ export async function captureForegroundWindow({
     }
   }
 
-  const fgInfo = await foregroundResolver(platform).catch(() => ({ appName: '', windowTitle: '' }));
+  const fgInfo = await foregroundResolver(platform).catch(() => ({ appName: '', windowTitle: '', ok: false }));
+  if (fgInfo.ok === false) {
+    return { ok: false, reason: 'foreground_unknown' };
+  }
   if (isSensitiveApp(fgInfo.appName, fgInfo.windowTitle)) {
     return { ok: false, reason: 'sensitive_app', appName: fgInfo.appName };
   }
@@ -184,7 +188,7 @@ export async function captureForegroundWindow({
       types: ['window', 'screen'],
       thumbnailSize: { width: MAX_IMAGE_WIDTH, height: 1080 },
       fetchWindowIcons: false,
-    }),
+    }).catch(() => null),
     new Promise((resolve) => {
       timer = setTimeout(() => resolve(null), timeoutMs);
     }),
@@ -199,6 +203,9 @@ export async function captureForegroundWindow({
   const chosen = pickBestWindowSource(sources, fgInfo);
   if (!chosen) {
     return { ok: false, reason: 'no_source' };
+  }
+  if (isSensitiveApp(chosen.name, '')) {
+    return { ok: false, reason: 'sensitive_app', appName: chosen.name || '' };
   }
 
   const encoded = encodeThumbnail(chosen.thumbnail);

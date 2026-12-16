@@ -14,7 +14,6 @@ import type { Project } from '@/shared/types';
  */
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock('@/modules/task-master', () => ({ NextTaskBanner: () => null }));
 vi.mock('@/modules/chat/modals/ModelLibraryPanel', () => ({ default: () => null }));
 vi.mock('@/modules/chat/composer/ModelGroupList', () => ({ default: () => null }));
 
@@ -39,8 +38,6 @@ const renderScreen = (project: Project = repo, provider: 'claude' | 'codex' | 'g
         providerModelCatalog={{}}
         providerModelActions={{} as never}
         providerModelsLoading={false}
-        tasksEnabled={false}
-        isTaskMasterInstalled={null}
         setInput={() => {}}
       />
     </WorkspaceCommandsContext.Provider>,

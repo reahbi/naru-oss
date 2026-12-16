@@ -1,8 +1,10 @@
 {
   "name": "naru-post",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "naru mailbox: a small Cloudflare Worker in the user's own account that holds outside news until the naru hub picks it up (docs/specs/channels.md).",
+  "description": "naru mailbox: a small Cloudflare Worker in the user's own account that holds outside news until the naru hub picks it up.",
+  "license": "AGPL-3.0-or-later",
   "scripts": {
     "dev": "wrangler dev --port 8799 --ip 127.0.0.1",
     "migrate:local": "wrangler d1 migrations apply naru-post --local",

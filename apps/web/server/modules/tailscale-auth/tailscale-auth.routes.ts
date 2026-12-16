@@ -15,8 +15,8 @@ export type TailscaleAuthDependencies = {
   /** naru (2026-12-04): true when password lock is on and Tailscale browser bypass is disabled. */
   shouldRequirePassword?: () => boolean;
   /**
-   * naru sec-devices: 몸에 `device{id, name, platform, appVersion}`가 오면 허브 기기 목록에 올리고 기기 토큰을 준다.
-   * 폐기된 기기 · 폐기된 기기가 쓰던 tailnet 주소면 403 DEVICE_REVOKED. `device`가 없으면 예전 토큰 그대로.
+   * naru sec-devices: when the body carries `device{id, name, platform, appVersion}`, the device is added to the hub's device list and gets a device token.
+   * A revoked device, or the tailnet address a revoked device used, gets 403 DEVICE_REVOKED. Without `device` the token is the old kind, as before.
    */
   devices?: {
     tailscaleLogin(raw: unknown, addr: string | null): { ok: true; device: { id: string; name: string; role: string | null } } | { ok: false; code: 'DEVICE_REVOKED' | 'DEVICE_INVALID' };
@@ -52,7 +52,7 @@ export function createTailscaleAuthRouter(dependencies: TailscaleAuthDependencie
       });
       return;
     }
-    // naru sec-devices: 기기를 실었으면 목록에 올리고 기기 토큰(dev 칸)을
+    // naru sec-devices: when a device was sent, add it to the list and issue a device token (the `dev` claim)
     const rawDevice = (request.body as { device?: unknown } | undefined)?.device;
     let device: { id: string; name: string; role: string | null } | null = null;
     let deviceError: string | null = null;
@@ -65,7 +65,7 @@ export function createTailscaleAuthRouter(dependencies: TailscaleAuthDependencie
         response.status(403).json({ success: false, error: { code: 'DEVICE_REVOKED', message: 'This device was removed on the hub. Pair it again with a new code.' } });
         return;
       }
-      // 틀린 기기 칸은 옛 토큰으로(로그인을 깨지 않는다)
+      // A malformed device field falls back to an old-style token (sign-in is not broken)
       if (r.ok) device = { id: r.device.id, name: r.device.name, role: r.device.role };
       else deviceError = r.code;
     }

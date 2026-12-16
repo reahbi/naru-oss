@@ -209,8 +209,8 @@ export function createSharedSettingsSync({ fetchImpl = fetch }: { fetchImpl?: Fe
       let { groups = {} } = await call(origin, 'GET', `?computer=${encodeURIComponent(id)}`);
       if (state.last === null) {
         // First sync: a group this computer set on purpose to something else stays its own
-        // (an exception), so nothing that works today breaks (the MacBook runs on Kiro while
-        // the hub runs on Opus). Groups it never set follow the hub.
+        // (an exception), so nothing that works today breaks (one computer may run on a model
+        // the hub does not use). Groups it never set follow the hub.
         for (const gid of keepOwnOnFirstSync(groups)) {
           const group = SHARED_GROUPS.find((entry) => entry.id === gid) as SharedGroup;
           const mine = readLocalGroup(group);

@@ -42,8 +42,8 @@ export function createBriefingRouter(briefing: MorningBriefing, now: () => numbe
   const router = express.Router();
 
   /**
-   * GET /view — the flow tab's "어제 정리" (2026-12-02, user: "안드로이드 앱 없이는 아침 정리가
-   * 효과가 없어… 흐름에서 전날 작업 상태를 보며 전날 브리핑을 보여 줘"). The same material
+   * GET /view — the flow tab's "어제 정리" ("yesterday's summary"; 2026-12-02: without the Android app the morning
+   * briefing had no effect, so the flow shows the day before's briefing beside that day's work). The same material
    * the spoken briefing is made of, as data for the screen, read now (no model call,
    * nothing saved — the 08:00 job is left as it is), plus today's audio when it was made.
    */

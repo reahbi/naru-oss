@@ -42,7 +42,7 @@ type SidebarSessionItemProps = {
   /**
    * naru: a new conversation in the worktree this one works in — offered on a
    * row that carries the `⑂ name` tag, i.e. one not drawn under that
-   * worktree's heading (2026-11-19, user: "한 개만 있는 워크트리에서도 +버튼").
+   * worktree's heading (2026-11-19; requirement: a + button also on a worktree with a single session).
    */
   onNewSessionInWorktree?: (repository: Project, place: SessionWorkTree) => void;
   /** naru: removes the worktree a single-session row works in, from its "…" menu. */

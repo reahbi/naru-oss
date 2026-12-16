@@ -2,7 +2,7 @@ import type { FlowDaySession } from '@/modules/flow/api';
 import { rowKind, type RowKind } from '@/modules/flow/layout';
 
 /**
- * naru (2026-11-10, 흐름 강 지도): what a row says and in which colour — shared by
+ * naru (2026-11-10, flow river map): what a row says and in which colour — shared by
  * the map, the lists and the panel. Plain values, kept out of the component files.
  */
 

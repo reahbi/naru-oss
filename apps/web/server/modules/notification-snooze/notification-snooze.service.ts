@@ -3,7 +3,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { appConfigDb, getConnection } from '@/modules/database/index.js';
 
 /**
- * naru (M6, MILESTONES "미루기"): "Remind me in 1 hour" on a push notification.
+ * naru (M6, MILESTONES "미루기", "snooze"): "Remind me in 1 hour" on a push notification.
  * The service worker has no login token, so each push carries a short signed
  * token naming the user and the notification tag; the worker posts it back with
  * the notification it is snoozing, and the payload is pushed again when due.

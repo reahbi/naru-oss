@@ -8,7 +8,7 @@ import { flowApi, type FlowDaySession, type PendingView } from '@/modules/flow/a
 import { rowKind } from '@/modules/flow/layout';
 
 /**
- * naru (2026-11-29, 흐름에서 바로 답하기): [답하기] opens this under the row instead of
+ * naru (2026-11-29, answering from the flow): [답하기] opens this under the row instead of
  * the chat. A pick question shows its options, a tool asks allow / deny, a plan "go
  * ahead", and a question the last turn asked in words takes a short reply that starts
  * the next turn. Several questions at once, or a computer on older code, go to the chat.

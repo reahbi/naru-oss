@@ -18,6 +18,8 @@ export type LiveOptions = {
   tabHint?: string | null;
   quality?: number;
   browser?: LiveBrowser;
+  /** The tab a dropped connection goes back to, when that is no longer `tabHint` (read at each try). */
+  currentTab?: () => string | null;
   /** Opened by the side view on one of the session's own tabs (M17): it may take the tab while Claude works. */
   side?: boolean;
 };
@@ -75,6 +77,10 @@ export function useBrowserLive(options: LiveOptions) {
   const urlRef = useRef<string | null>(null);
   const autoTakeRef = useRef(false);
   const { open, computerId, sessionId, handoffId, tabHint, quality, browser, side } = options;
+  const currentTabRef = useRef(options.currentTab);
+  useEffect(() => {
+    currentTabRef.current = options.currentTab;
+  });
 
   const send = useCallback((message: Record<string, unknown>) => {
     const ws = wsRef.current;
@@ -104,7 +110,7 @@ export function useBrowserLive(options: LiveOptions) {
         readyTimer = setTimeout(() => {
           if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) ws.close(4000, 'no ready');
         }, READY_TIMEOUT_MS);
-        ws.send(JSON.stringify({ type: 'open', tab: tabHint ?? null, handoff: handoffId ?? null, session: sessionId ?? null, quality: quality ?? 50, side: Boolean(side) }));
+        ws.send(JSON.stringify({ type: 'open', tab: currentTabRef.current?.() ?? tabHint ?? null, handoff: handoffId ?? null, session: sessionId ?? null, quality: quality ?? 50, side: Boolean(side) }));
       };
       ws.onmessage = (event) => {
         if (event.data instanceof ArrayBuffer) {
@@ -157,6 +163,9 @@ export function useBrowserLive(options: LiveOptions) {
               tab: { id: message.id, url: message.url, title: message.title },
               tabs: prev.tabs.map((tab) => (tab.id === message.id ? { ...tab, url: message.url, title: message.title } : tab)),
             }));
+            return;
+          case 'tabs':
+            setState((prev) => ({ ...prev, tabs: message.tabs }));
             return;
           case 'control':
             setState((prev) => ({ ...prev, control: { holder: message.holder, by: message.by } }));

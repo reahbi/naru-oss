@@ -391,12 +391,20 @@ function withSnoozeToken(userId, payload) {
  * The hub also sends another computer's notifications on through here; it limits
  * the desktop channel to the phone app (`desktopPlatforms`), see hub.notify.ts.
  */
+/**
+ * @param {number} userId
+ * @param {any} payload
+ * @param {{ channels?: string[] | null, desktopPlatforms?: string[] | null }} [opts]
+ */
 function resendNotificationPayload(userId, payload, { channels = null, desktopPlatforms = null } = {}) {
   const preferences = notificationPreferencesDb.getPreferences(userId);
   const fresh = withSnoozeToken(userId, { ...payload, data: { ...(payload.data || {}) } });
   sendThroughChannels({ userId, event: null, payload: fresh, preferences, channels, desktopPlatforms, errorLabel: 'resend' });
 }
 
+/**
+ * @param {{ userId: number | string | null | undefined, provider: string, sessionId?: string | null, stopReason?: string, sessionName?: string | null }} input
+ */
 function notifyRunStopped({ userId, provider, sessionId = null, stopReason = 'completed', sessionName = null }) {
   notifyUserIfEnabled({
     userId,

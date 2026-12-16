@@ -118,6 +118,15 @@ export function browserPaneBridge(scope: unknown = typeof window === 'undefined'
   return bridge && typeof bridge.attach === 'function' ? bridge : null;
 }
 
+const pagesOf = new Map<string, number>();
+/** Remembers how many pages (not blank tabs) a conversation has open in the app's browser; returns it. */
+export function notePane(state: PaneState): number {
+  const count = state.tabs.filter((tab) => tab.url && tab.url !== 'about:blank').length;
+  pagesOf.set(state.sessionId, count);
+  return count;
+}
+export const panePages = (sessionId: string): number => pagesOf.get(sessionId) ?? 0;
+
 /** The tunnel to the conversation's computer: this server's own, or another computer's through the hub. */
 export function tunnelPathFor(computerId: string | null | undefined): string {
   return computerId && computerId !== LOCAL_COMPUTER_ID ? `/c/${encodeURIComponent(computerId)}/side-view-tunnel` : '/side-view-tunnel';

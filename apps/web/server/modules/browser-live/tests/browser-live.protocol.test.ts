@@ -163,7 +163,7 @@ test('the hub relay keeps only the newest binary frame for a slow client', () =>
 });
 
 test('Aside output is read by marker lines, whatever Aside prints around them', () => {
-  const markers = readMarkers('✔︎ attached\nNARU_META:{"w":1440}\nNARU_SHOT:full:QUJD\nNARU_SHOT:c0_0_400_300:REVG\n[system] note\nNARU_OK');
+  const markers = readMarkers('✔︎ attached\nNARU_META:{"w":1440}\nNARU_DATA:full:QUJD\nNARU_DATA:c0_0_400_300:REVG\nNARU_POSTED:big-1:90\nNARU_PARTS:big-2:400\n[system] note\nNARU_OK');
   assert.equal(markers.meta, '{"w":1440}');
   assert.equal(markers.shots.get('full'), 'QUJD');
   assert.equal(markers.shots.get('c0_0_400_300'), 'REVG');

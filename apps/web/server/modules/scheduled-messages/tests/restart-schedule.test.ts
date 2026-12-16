@@ -13,7 +13,7 @@ import {
   resetInterruptedWorkForTest,
   saveOutstandingWork,
 } from '@/modules/rate-limit-resume/index.js';
-import { AUTONOMOUS_LOOP_TITLE, isNaruLoopWakeup, listFromTool, loopWakeupFromHook } from '@/modules/scheduled-messages/scheduled-messages.tool.js';
+import { autonomousLoopTitle, isNaruLoopWakeup, listFromTool, loopWakeupFromHook } from '@/modules/scheduled-messages/scheduled-messages.tool.js';
 import { readScheduleTitle } from '@/modules/scheduled-messages/schedule-time.js';
 import {
   dispatchDueScheduledMessages,
@@ -119,7 +119,7 @@ test('an autonomous /loop run is stored too: the sentinel as its content, named 
     const [row] = scheduledMessagesService.listForSession(userId, SESSION_ID);
     assert.equal(row.content, '<<autonomous-loop-dynamic>>');
     assert.equal(row.scheduledFor, '2026-11-25T10:45:00.000Z');
-    assert.equal(readScheduleTitle(row.options as Record<string, unknown>), AUTONOMOUS_LOOP_TITLE);
+    assert.equal(readScheduleTitle(row.options as Record<string, unknown>), autonomousLoopTitle());
   });
   assert.equal(isNaruLoopWakeup({ prompt: '/loop x', delaySeconds: 60 }), true);
   assert.equal(isNaruLoopWakeup({ prompt: '<<autonomous-loop-dynamic>>' }), true);

@@ -8,7 +8,7 @@ import { tr } from '@/shared/i18n/index.js';
 import type { AnyRecord } from '@/shared/index.js';
 
 /**
- * naru (docs/specs/native-commands.md 단계 B): one Codex run through
+ * naru (docs/specs/native-commands.md step B): one Codex run through
  * `codex app-server` instead of `codex exec` (the SDK).
  *
  * `exec` runs a turn and nothing else: Codex's own commands are plain text

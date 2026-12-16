@@ -98,7 +98,7 @@ function ClaudePermissions({
       <div className="space-y-4">
         <div className="flex items-center gap-3">
           <AlertTriangle className="h-4 w-4 text-orange-500" />
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t('permissions.title')}</h3>
+          <h3 className="text-sm font-semibold text-muted-foreground">{t('permissions.title')}</h3>
         </div>
         <div className="rounded-lg border border-orange-200 bg-orange-50 p-4 dark:border-orange-800 dark:bg-orange-900/20">
           <label className="flex items-center gap-3">
@@ -123,7 +123,7 @@ function ClaudePermissions({
       <div className="space-y-4">
         <div className="flex items-center gap-3">
           <Shield className="h-4 w-4 text-green-500" />
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t('permissions.allowedTools.title')}</h3>
+          <h3 className="text-sm font-semibold text-muted-foreground">{t('permissions.allowedTools.title')}</h3>
         </div>
         <p className="text-sm text-muted-foreground">{t('permissions.allowedTools.description')}</p>
 
@@ -196,7 +196,7 @@ function ClaudePermissions({
       <div className="space-y-4">
         <div className="flex items-center gap-3">
           <AlertTriangle className="h-4 w-4 text-red-500" />
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t('permissions.blockedTools.title')}</h3>
+          <h3 className="text-sm font-semibold text-muted-foreground">{t('permissions.blockedTools.title')}</h3>
         </div>
         <p className="text-sm text-muted-foreground">{t('permissions.blockedTools.description')}</p>
 
@@ -314,7 +314,7 @@ function CursorPermissions({
       <div className="space-y-4">
         <div className="flex items-center gap-3">
           <AlertTriangle className="h-4 w-4 text-orange-500" />
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t('permissions.title')}</h3>
+          <h3 className="text-sm font-semibold text-muted-foreground">{t('permissions.title')}</h3>
         </div>
         <div className="rounded-lg border border-orange-200 bg-orange-50 p-4 dark:border-orange-800 dark:bg-orange-900/20">
           <label className="flex items-center gap-3">
@@ -339,7 +339,7 @@ function CursorPermissions({
       <div className="space-y-4">
         <div className="flex items-center gap-3">
           <Shield className="h-4 w-4 text-green-500" />
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t('permissions.allowedCommands.title')}</h3>
+          <h3 className="text-sm font-semibold text-muted-foreground">{t('permissions.allowedCommands.title')}</h3>
         </div>
         <p className="text-sm text-muted-foreground">{t('permissions.allowedCommands.description')}</p>
 
@@ -412,7 +412,7 @@ function CursorPermissions({
       <div className="space-y-4">
         <div className="flex items-center gap-3">
           <AlertTriangle className="h-4 w-4 text-red-500" />
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t('permissions.blockedCommands.title')}</h3>
+          <h3 className="text-sm font-semibold text-muted-foreground">{t('permissions.blockedCommands.title')}</h3>
         </div>
         <p className="text-sm text-muted-foreground">{t('permissions.blockedCommands.description')}</p>
 
@@ -493,7 +493,7 @@ function CodexPermissions({ permissionMode, onPermissionModeChange }: Omit<Codex
       <div className="space-y-4">
         <div className="flex items-center gap-3">
           <Shield className="h-4 w-4 text-green-500" />
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t('permissions.codex.permissionMode')}</h3>
+          <h3 className="text-sm font-semibold text-muted-foreground">{t('permissions.codex.permissionMode')}</h3>
         </div>
         <p className="text-sm text-muted-foreground">{t('permissions.codex.description')}</p>
 

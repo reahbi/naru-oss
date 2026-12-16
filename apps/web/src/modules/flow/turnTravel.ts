@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * naru (M11, everyday-flow §5.7 "왕복"): the two one-shot requests between the
+ * naru (M11, everyday-flow §5.7 "왕복", "round trip"): the two one-shot requests between the
  * flow tab and the chat.
  *
  * - flow → chat: a turn row asks the chat to open its session scrolled to the

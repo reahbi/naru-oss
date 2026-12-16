@@ -16,6 +16,7 @@ import { PEER_NOTE_INSTRUCTIONS, PEER_TOOL_INSTRUCTIONS } from '@/modules/peer-n
 import { codexOptionsForKit } from '@/modules/providers/list/codex/codex-runtime.provider.js';
 import { SCHEDULE_INSTRUCTIONS, SCHEDULE_INSTRUCTIONS_COMMON } from '@/modules/scheduled-messages/scheduled-messages.tool.js';
 import { SEND_FILE_INSTRUCTIONS } from '@/modules/send-file/index.js';
+import { SCREEN_INSTRUCTIONS_CLAUDE, SCREEN_INSTRUCTIONS_OTHER, SCREEN_PLUGIN_DIR } from '@/modules/side-view/computer-screen.skill.js';
 import { PREVIEW_INSTRUCTIONS_CLAUDE, PREVIEW_INSTRUCTIONS_OTHER, PREVIEW_PLUGIN_DIR, PREVIEW_SKILL_FILE } from '@/modules/side-view/side-view.skill.js';
 import { handleSendFileMcpMessage, readBridgeTarget } from '@/modules/send-file/send-file-mcp.js';
 import { stripNaruContext, wrapNaruContext } from '@/shared/naru-context.js';
@@ -183,6 +184,20 @@ test('the test-server skill comes with a browser to show it: a plugin for Claude
   const none = await buildNaruKit({ ...base, provider: 'claude' });
   assert.equal(none.previewPluginDir, null);
   assert.ok(!none.instructions.includes(PREVIEW_INSTRUCTIONS_CLAUDE));
+});
+
+test('the computer-screen skill is on every turn: a plugin for Claude, its file for the others (specs/computer-screen.md)', async () => {
+  const base = { cwd: '/tmp/none', appSessionId: () => 'app-1', userId: 1, runOptions: {}, aside: false };
+  const claude = await buildNaruKit({ ...base, provider: 'claude' });
+  const codex = await buildNaruKit({ ...base, provider: 'codex' });
+  assert.equal(claude.screenPluginDir, SCREEN_PLUGIN_DIR);
+  assert.ok(claude.instructions.includes(SCREEN_INSTRUCTIONS_CLAUDE));
+  assert.equal(codex.screenPluginDir, null);
+  assert.ok(codex.instructions.includes(SCREEN_INSTRUCTIONS_OTHER));
+  // A sub-agent gets neither.
+  const sub = await buildNaruKit({ ...base, provider: 'claude', subagent: true });
+  assert.equal(sub.screenPluginDir, null);
+  assert.ok(!sub.instructions.includes(SCREEN_INSTRUCTIONS_CLAUDE));
 });
 
 test('a Gemini run gets naru\'s tools (and Aside) as its own conversation\'s MCP servers, the token in the environment', async () => {

@@ -9,7 +9,6 @@ import { useComputerStatus } from '@/modules/sidebar/hooks/useComputerStatus';
 import { useAltWheelFinishedSwitch } from '@/modules/sidebar/hooks/useAltWheelFinishedSwitch';
 import { useCtrlWheelProjectSwitch } from '@/modules/sidebar/hooks/useCtrlWheelProjectSwitch';
 import { useSidebarShortcuts } from '@/modules/sidebar/hooks/useSidebarShortcuts';
-import { useTaskMaster, useTasksSettings } from '@/modules/task-master';
 import { usePaletteOps } from '@/modules/command-palette';
 import { useBackgroundSessionIdSet, useBusySessionIdSet } from '@/shared/context/SessionProtectionContext';
 import type { LLMProvider, LoadingProgress, MCPServerStatus, Project, ProjectSession, SidebarProjectListProps } from '@/shared/types';
@@ -45,11 +44,6 @@ type SidebarProps = {
   isMobile: boolean;
 };
 
-type TaskMasterSidebarContext = {
-  setCurrentProject: (project: Project) => void;
-  mcpServerStatus: MCPServerStatus;
-};
-
 /** Exported through the sidebar barrel; the project-workspace module renders it as the app's project and session navigation panel. */
 function Sidebar({
   projects,
@@ -73,15 +67,10 @@ function Sidebar({
 }: SidebarProps) {
   const { t } = useTranslation(['sidebar', 'common']);
   const { isPWA } = useDeviceSettings({ trackMobile: false });
-  const { updateAvailable, restartRequired, latestVersion, currentVersion, releaseInfo, installMode } = useVersionCheck(
-    'siteboon',
-    'claudecodeui',
-  );
+  const { restartRequired } = useVersionCheck();
   const preferences = useUiPreferences();
   const setPreference = useSetUiPreference();
   const { sidebarVisible } = preferences;
-  const { setCurrentProject, mcpServerStatus } = useTaskMaster() as TaskMasterSidebarContext;
-  const { tasksEnabled } = useTasksSettings();
   const paletteOps = usePaletteOps();
   // Only membership is rendered here, so subscribing to the full activity map
   // would re-render the whole tree on every provider status frame.
@@ -109,7 +98,6 @@ function Sidebar({
     runningSessionsCount,
     deletingProjects,
     pendingDeletion,
-    showVersionModal,
     sortedProjects,
     filteredProjects,
     archivedProjects,
@@ -162,7 +150,6 @@ function Sidebar({
     setShowNewProject,
     setSearchFilter,
     setPendingDeletion,
-    setShowVersionModal,
   } = useSidebarController({
     projects,
     selectedProject,
@@ -178,7 +165,6 @@ function Sidebar({
     onSessionDelete,
     onLoadMoreSessions,
     onProjectDelete,
-    setCurrentProject,
     setSidebarVisible: (visible) => setPreference('sidebarVisible', visible),
     sidebarVisible,
     keepProjectsExpanded: preferences.keepProjectsExpanded,
@@ -265,8 +251,6 @@ function Sidebar({
     initialSessionsLoaded,
     currentTime,
     deletingProjects,
-    tasksEnabled,
-    mcpServerStatus,
     getProjectSessions,
     loadingMoreProjects,
     activeSessions,
@@ -315,21 +299,13 @@ function Sidebar({
         onConfirmDeleteProject={confirmDeleteProject}
         onConfirmDeleteSession={confirmDeleteSession}
         onConfirmDeleteSessions={confirmDeleteSessions}
-        showVersionModal={showVersionModal}
-        onCloseVersionModal={() => setShowVersionModal(false)}
-        releaseInfo={releaseInfo}
-        currentVersion={currentVersion}
-        latestVersion={latestVersion}
-        installMode={installMode}
         t={t}
       />
 
       {isSidebarCollapsed ? (
         <SidebarCollapsed
           onExpand={handleExpandSidebar}
-          updateAvailable={updateAvailable}
           restartRequired={restartRequired}
-          onShowVersionModal={() => setShowVersionModal(true)}
           t={t}
         />
       ) : (
@@ -417,11 +393,7 @@ function Sidebar({
             onCreateProject={() => setShowNewProject(true)}
             onCollapseSidebar={handleCollapseSidebar}
             onGoHome={onGoHome}
-            updateAvailable={updateAvailable}
             restartRequired={restartRequired}
-            releaseInfo={releaseInfo}
-            latestVersion={latestVersion}
-            onShowVersionModal={() => setShowVersionModal(true)}
             projectListProps={projectListProps}
             computerStatus={computerStatus}
             railStyle={preferences.sidebarRailNames ? 'names' : 'seals'}

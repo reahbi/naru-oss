@@ -289,6 +289,19 @@ test('mailbox channels: a project on another computer is refused by the service,
   });
 });
 
+test('mailbox: the channel-setup conversation opens in the usual mode of whichever AI opens it, not a Claude mode', async () => {
+  await withDatabase(async () => {
+    const worker = fakeWorker('naru-secret-key-123');
+    const { service, started } = setup(worker);
+    service.configure('https://naru-post.example.workers.dev', 'naru-secret-key-123');
+    const opened = await service.startSetupChat('/work/shop', 1);
+    assert.equal(opened.sessionId, 's-1');
+    assert.equal(started[0].projectPath, '/work/shop');
+    assert.equal(started[0].usualMode, true);
+    assert.equal(started[0].permissionMode, undefined, 'the hub picks the mode after it picks the AI');
+  });
+});
+
 test('mailbox tools: none until connected; channel key goes to a private file, never into the reply', async () => {
   await withDatabase(async () => {
     const worker = fakeWorker('naru-secret-key-123');

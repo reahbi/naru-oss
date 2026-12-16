@@ -23,20 +23,15 @@ const SWEEP_INTERVAL_MS = 60_000;
 
 export type HandoffOutcome = 'done' | 'failed';
 
-export const WHY_TEXT: Record<string, string> = {
-  no_saved_login: 'Aside에 저장된 계정이 없어요',
-  login_failed: '저장된 계정으로 로그인하지 못했어요',
-  two_factor: '2단계 인증이 필요해요',
-  captcha: '사람 확인(CAPTCHA)이 필요해요',
-  not_logged_in: 'naru Chrome에 로그인돼 있지 않아요',
-};
+/** The `why` words that have a line of their own (`browserLogin.why.<word>` in the message tables). */
+export const WHY_WORDS: ReadonlySet<string> = new Set(['no_saved_login', 'login_failed', 'two_factor', 'captcha', 'not_logged_in']);
 
 /** The card's small line for a `why` value (the LOGIN_RESULT word, or "other: <line>"). */
 export function describeWhy(why: string, browser = 'aside', lang: unknown = 'ko'): string {
   const trimmed = why.trim();
   // naru Chrome has no vault: "no saved login" there means it is not logged in.
   if (browser === 'chrome' && trimmed === 'no_saved_login') return tr(lang, 'browserLogin.why.not_logged_in');
-  if (WHY_TEXT[trimmed]) return tr(lang, `browserLogin.why.${trimmed}`);
+  if (WHY_WORDS.has(trimmed)) return tr(lang, `browserLogin.why.${trimmed}`);
   const other = /^other\s*:\s*(.+)$/is.exec(trimmed);
   if (other) return other[1].trim().slice(0, 200);
   return trimmed.slice(0, 200) || tr(lang, 'browserLogin.defaultWhy');

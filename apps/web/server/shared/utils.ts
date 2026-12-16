@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import {
   access,
@@ -30,14 +30,12 @@ import type {
   WorkspacePathValidationResult,
 } from '@/shared/types.js';
 
-//----------------- ENVIRONMENT UTILITIES ------------
-/**
- * Indicates whether the backend is running in hosted Platform mode rather than
- * self-hosted OSS mode. The server bootstrap, Agent, Auth, and Browser Use
- * modules use this shared flag to keep environment-dependent behavior aligned.
- * Environment variables must be loaded before this module is evaluated.
- */
-export const IS_PLATFORM = process.env.VITE_IS_PLATFORM === 'true';
+/** Compares two secret strings in constant time regardless of length by hashing both sides. */
+export function sameSecret(given: string | null | undefined, expected: string | null | undefined): boolean {
+  if (!given || !expected) return false;
+  const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
+  return timingSafeEqual(digest(given), digest(expected));
+}
 
 // ---------------------------
 //----------------- NORMALIZED MESSAGE HELPER INPUT TYPES ------------

@@ -17,6 +17,8 @@ import type {
   OverviewProviderId,
   ProviderPlanOverviewItem,
 } from '@/modules/chat/hooks/usePlanUsage';
+import { formatTokenCount } from '@/modules/chat/composer/TokenUsageSummary';
+import { useGlobalTokenMeter, type ProviderTokenMeter } from '@/shared/hooks/useGlobalTokenMeter';
 import type { LLMProvider } from '@/shared/types';
 import { LLMProviderLogo } from '@/shared/ui';
 import { cn } from '@/shared/utils';
@@ -66,6 +68,7 @@ function MiniRing({ pct }: { pct: number }) {
 
 function ProviderQuotaCard({
   item,
+  tokenStats,
   isSelected,
   isRefreshing,
   isSwitching,
@@ -76,6 +79,7 @@ function ProviderQuotaCard({
   onSelectAccount,
 }: {
   item: ProviderPlanOverviewItem;
+  tokenStats?: ProviderTokenMeter;
   isSelected: boolean;
   isRefreshing: boolean;
   isSwitching: boolean;
@@ -466,6 +470,24 @@ function ProviderQuotaCard({
         )}
       </div>
 
+      <div
+        data-naru="usage-overview-provider-tokens"
+        data-provider={item.provider}
+        className="mt-2.5 flex items-center justify-between gap-2 border-t border-border/45 pt-2 text-[11px] tabular-nums"
+      >
+        <span className="text-muted-foreground">
+          {t('planUsage.todayTokensLabel', { defaultValue: 'Today tokens' })}
+        </span>
+        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground/90">
+          <span>{formatTokenCount(tokenStats?.todayTokens ?? 0)}</span>
+          {(tokenStats?.tokensPerSec ?? 0) > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" aria-hidden />
+              {tokenStats!.tokensPerSec} tok/s
+            </span>
+          )}
+        </span>
+      </div>
     </div>
   );
 }
@@ -486,6 +508,7 @@ function PlanUsageOverviewStrip({
 }: PlanUsageOverviewStripProps) {
   const { t, i18n } = useTranslation('chat');
   const [now, setNow] = useState(() => Date.now());
+  const tokenMeter = useGlobalTokenMeter();
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -493,7 +516,7 @@ function PlanUsageOverviewStrip({
   }, []);
 
   const paidProviders = useMemo(
-    () => providers.filter((item) => item.activePaid),
+    () => providers.filter((item) => item.activePaid).slice(0, 3),
     [providers],
   );
 
@@ -541,6 +564,28 @@ function PlanUsageOverviewStrip({
               defaultValue: '{{count}} active',
             })}
           </span>
+          <span
+            data-naru="usage-overview-total-tokens"
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold tabular-nums',
+              tokenMeter.tokensPerSec > 0
+                ? 'border-primary/35 bg-primary/10 text-primary'
+                : 'border-border/60 bg-muted/50 text-muted-foreground',
+            )}
+          >
+            {tokenMeter.tokensPerSec > 0 && (
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" aria-hidden />
+            )}
+            <span>
+              {t('planUsage.todayTotalTokens', {
+                total: formatTokenCount(tokenMeter.todayTotalTokens),
+                defaultValue: 'Total {{total}}',
+              })}
+            </span>
+            {tokenMeter.tokensPerSec > 0 && (
+              <span className="font-medium opacity-90">· {tokenMeter.tokensPerSec} tok/s</span>
+            )}
+          </span>
         </div>
 
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground/80">
@@ -568,6 +613,7 @@ function PlanUsageOverviewStrip({
           <ProviderQuotaCard
             key={item.provider}
             item={item}
+            tokenStats={tokenMeter.byProvider[item.provider]}
             isSelected={activeProvider === item.provider}
             isRefreshing={refreshingProvider === 'all' || refreshingProvider === item.provider}
             isSwitching={switchingProvider === item.provider}

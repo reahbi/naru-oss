@@ -9,8 +9,10 @@ import { createVoiceReplyService, type VoiceReplyService } from './voice-reply.s
 
 const TTS_TIMEOUT_MS = 15 * 60 * 1000;
 /**
- * voice-final: 한 번 만들기의 시한 — 글 길이만큼(실측 2026-11-25: 1,004자 79초 · 1,107자 89초 · 1,683자 72초, 약 0.08초/자).
- * 앞에 선 다른 소리를 기다리는 몫까지 넉넉히 3분 + 0.25초/자, 15분을 넘지 않는다. 멈춘 것을 15분이 아니라 이 안에 알아채 다시 만든다.
+ * voice-final: the time limit for making one, by text length (measured 2026-11-25: 1,004 characters 79 s, 1,107 characters 89 s, 1,683 characters 72
+ * s; about 0.08 s per character).
+ * With room for waiting behind other audio in the queue: 3 minutes + 0.25 s per character, never more than 15 minutes. A stuck one is noticed within
+ * this limit, not after 15 minutes, and made again.
  */
 export function ttsTimeoutFor(script: string): number {
   return Math.min(TTS_TIMEOUT_MS, 180_000 + 250 * script.length);
@@ -61,7 +63,7 @@ export async function synthesizeWithBackend(script: string, language?: string, o
 
 /**
  * `speech_ready` · `speech_failed` to the chat sockets. phone-isolation: a test session's voice reply skips the real
- * phones' sockets (S24 must not play it); desktops, the web and sockets of unknown devices get it as before.
+ * phones' sockets (a phone in real use must not play it); desktops, the web and sockets of unknown devices get it as before.
  */
 export function broadcastSpeechEvent(event: { sessionId: string } & Record<string, unknown>): void {
   const payload = JSON.stringify({ ...event, timestamp: new Date().toISOString() });

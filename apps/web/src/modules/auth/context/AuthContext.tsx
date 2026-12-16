@@ -2,7 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useTranslation } from 'react-i18next';
 import type { ReactNode } from 'react';
 
-import { IS_PLATFORM } from '@/shared/utils';
 import { api, readApiErrorMessage } from '@/shared/api';
 import { AUTH_SESSION_EXPIRED_EVENT, AUTH_TOKEN_REFRESHED_EVENT, getAuthTokenRefreshDelay, isValidRefreshedToken, storeAuthToken } from '@/shared/authToken';
 import { hydrateChatDrafts, resetChatDrafts } from '@/shared/chatDrafts';
@@ -259,7 +258,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [checkOnboardingStatus]);
 
   const refreshSession = useCallback(async () => {
-    if (IS_PLATFORM || !token || !user) {
+    if (!token || !user) {
       return;
     }
 
@@ -450,20 +449,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, [checkOnboardingStatus, clearSession, signInWithLocalAccess, signInWithTailscaleIdentity]);
 
   useEffect(() => {
-    if (IS_PLATFORM) {
-      setUser({ username: 'platform-user' });
-      setNeedsSetup(false);
-      void checkOnboardingStatus().finally(() => {
-        setIsLoading(false);
-      });
-      return;
-    }
-
     void checkAuthStatus();
   }, [checkAuthStatus, checkOnboardingStatus]);
 
   useEffect(() => {
-    if (IS_PLATFORM || !token || !user) {
+    if (!token || !user) {
       return undefined;
     }
 
@@ -498,7 +488,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   // naru (2026-12-04): idle auto-lock watcher when the user opted into idle lock.
   useEffect(() => {
-    if (IS_PLATFORM || !user || !lockPolicy.hasPassword || lockPolicy.mode !== 'idle') {
+    if (!user || !lockPolicy.hasPassword || lockPolicy.mode !== 'idle') {
       return undefined;
     }
 

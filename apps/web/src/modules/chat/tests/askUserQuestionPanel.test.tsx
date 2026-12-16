@@ -6,7 +6,9 @@ import { AskUserQuestionPanel } from '@/modules/chat/tools/InteractiveRenderers/
 import { withLiveAnswers } from '@/modules/chat/tools/askAnswers';
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, opts?: { provider?: string }) => (opts?.provider ? `${key}:${opts.provider}` : key),
+  }),
 }));
 
 describe('AskUserQuestionPanel', () => {
@@ -29,14 +31,14 @@ describe('AskUserQuestionPanel', () => {
       />,
     );
 
-    expect(screen.getByText('Gemini needs your input')).toBeTruthy();
+    expect(screen.getByText('chat:misc.askWaiting:Gemini')).toBeTruthy();
 
     fireEvent.click(screen.getByText('Blue'));
-    fireEvent.click(screen.getByRole('button', { name: /Next/i }));
+    fireEvent.click(screen.getByRole('button', { name: /chat:misc.askNext/ }));
 
     fireEvent.click(screen.getByText('Apple'));
     fireEvent.click(screen.getByText('Banana'));
-    fireEvent.click(screen.getByRole('button', { name: /Submit/i }));
+    fireEvent.click(screen.getByRole('button', { name: /chat:misc.askSubmit/ }));
 
     expect(onDecision).toHaveBeenCalledWith('req-g1', {
       allow: true,
@@ -65,7 +67,7 @@ describe('AskUserQuestionPanel', () => {
       />,
     );
 
-    expect(screen.getByText('Claude needs your input')).toBeTruthy();
+    expect(screen.getByText('chat:misc.askWaiting:Claude')).toBeTruthy();
   });
 });
 

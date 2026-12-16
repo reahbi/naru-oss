@@ -19,7 +19,8 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 
-// 2026-12-01 (실측): 30분이면 다른 기기에서 적용한 테마의 아이콘이 한참 늦었다. 이 컴퓨터 서버에 묻는 가벼운 요청이라 3분마다.
+// 2026-12-01 (measured): at 30 minutes the icon of a theme applied on another device arrived far too late. It is a light request to this computer's
+// own server, so every 3 minutes.
 export const ICON_REFRESH_MS = 3 * 60 * 1000;
 const VERSION_RE = /^[A-Za-z0-9._-]{1,80}$/;
 const THEME_ICO_RE = /^theme-icon-[A-Za-z0-9._-]+\.ico$/i;

@@ -18,7 +18,7 @@ import { deckPluginDir } from './deck.service.js';
  *
  * Windows: the server closes the Elgato app, puts the new folder in place and starts the app
  * again (about ten seconds of blank deck). Opening the file instead made the Elgato app show an
- * "install?" window on that computer's screen and wait for a click (RM, 2026-11-16: nine
+ * "install?" window on that computer's screen and wait for a click (2026-11-16: nine
  * minutes, then it failed because a program the plugin had started still had the plugin folder
  * as its current folder). macOS: the file is opened (no deck there yet).
  *

@@ -37,7 +37,7 @@ export default function ApiKeysSection({
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Key className="h-4 w-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t('apiKeys.title')}</h3>
+          <h3 className="text-sm font-semibold text-muted-foreground">{t('apiKeys.title')}</h3>
         </div>
         <Button size="sm" onClick={() => onShowNewKeyFormChange(!showNewKeyForm)}>
           <Plus className="mr-1 h-4 w-4" />

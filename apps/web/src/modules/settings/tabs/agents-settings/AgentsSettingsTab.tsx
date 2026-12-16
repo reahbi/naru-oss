@@ -5,6 +5,7 @@ import AgentCategoryContentSection from '@/modules/settings/tabs/agents-settings
 import AgentCategoryTabsSection from '@/modules/settings/tabs/agents-settings/sections/AgentCategoryTabsSection';
 import AgentSelectorSection from '@/modules/settings/tabs/agents-settings/sections/AgentSelectorSection';
 import MemorySettingRow from '@/modules/memory/MemorySettingRow';
+import DefaultModelSection from '@/modules/settings/tabs/naru/DefaultModelSection';
 
 type ProviderAuthStatusByProvider = Record<AgentProvider, ProviderAuthStatus>;
 
@@ -84,6 +85,11 @@ export default function AgentsSettingsTab({
 
   return (
     <div className="-mx-4 -mb-4 -mt-2 flex min-w-0 flex-col md:-mx-6 md:-mb-6 md:-mt-2">
+      {/* naru (2026-12-14): the AI new chats start on, with its model and effort, first of all and
+          outside the AI tabs, so picking another AI's tab below never changes what this shows. */}
+      <div className="mx-4 mb-3 mt-2 md:mx-6" data-naru="new-chat-defaults">
+        <DefaultModelSection mode="newChat" />
+      </div>
       {/* naru (docs/specs/memory.md §4.6): one switch for every AI, above the per-AI settings. */}
       <MemorySettingRow />
       {/* naru: the picker and the category tabs stay in view while a long list (skills, permissions) scrolls under them. */}

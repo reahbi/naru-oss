@@ -6,7 +6,7 @@ import crossSpawn from 'cross-spawn';
 type AnyRecord = Record<string, any>;
 
 /**
- * naru (docs/specs/native-commands.md 단계 C, 2026-12-01): one Gemini run through
+ * naru (docs/specs/native-commands.md step C, 2026-12-01): one Gemini run through
  * agy's own Agent Client Protocol server (`agy acp`) — the way ACP clients such
  * as Zed and T3 Code drive it — instead of `agy --print`.
  *

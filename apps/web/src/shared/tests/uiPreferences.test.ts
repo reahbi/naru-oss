@@ -41,6 +41,7 @@ test('a fresh install gets the documented defaults', () => {
     showTurnNarration: false,
     sidebarRailNames: false,
     simpleMode: false,
+    showPromptHints: true,
   });
 });
 

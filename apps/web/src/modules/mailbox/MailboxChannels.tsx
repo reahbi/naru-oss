@@ -11,8 +11,8 @@ import { refreshMailbox } from '@/modules/mailbox/mailboxStore';
 /**
  * naru (M16, channels.md §3): the channels (통로) behind the mailbox — which
  * project each one feeds, how much it brought and when, and the three things a
- * non-developer does with one: look at its news, ask Claude to change it, remove it.
- * Opening a new channel stays on the sidebar's project button (Claude asks there).
+ * non-developer does with one: look at its news, ask the AI to change it, remove it.
+ * Opening a new channel stays in the sidebar project's ⋯ menu (the AI asks there).
  */
 
 const baseName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
@@ -52,7 +52,7 @@ export default function MailboxChannels({ view, onFilter, onOpenSession, time }:
   return (
     <div className="mx-auto w-full max-w-3xl border-b border-border px-5 py-3" data-naru-mailbox="channels">
       <p className="mb-2.5 text-xs text-muted-foreground">
-        {t('mailbox.channels.hint', { defaultValue: 'Channels are how your sites and apps send news here. To open a new one, hover a project in the sidebar and press its mailbox button.' })}
+        {t('mailbox.channels.hint', { defaultValue: 'Channels are how your sites and apps send news here. To open a new one, use "Open a mailbox channel" in a project’s ⋯ menu.' })}
       </p>
       {view.channels.length === 0 && (
         <p className="py-2 text-sm text-muted-foreground">{t('mailbox.channels.none', { defaultValue: 'No channels yet.' })}</p>
@@ -86,7 +86,7 @@ export default function MailboxChannels({ view, onFilter, onOpenSession, time }:
                   </Button>
                   <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" disabled={busy === channel.id} onClick={() => void askClaude(channel)} data-naru-mailbox-channel-edit>
                     <Wand2 className="h-3 w-3" />
-                    {t('mailbox.channels.edit', { defaultValue: 'Ask Claude to change it' })}
+                    {t('mailbox.channels.edit', { defaultValue: 'Ask the AI to change it' })}
                   </Button>
                   <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs text-red-700 hover:text-red-800 dark:text-red-400" disabled={busy === channel.id} onClick={() => setConfirming(channel.id)}>
                     <Trash2 className="h-3 w-3" />
@@ -98,7 +98,7 @@ export default function MailboxChannels({ view, onFilter, onOpenSession, time }:
               {confirming === channel.id && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded bg-red-500/10 px-2.5 py-2 text-xs text-foreground">
                   <span className="min-w-0 flex-1">
-                    {t('mailbox.channels.removeConfirm', { defaultValue: 'Naru stops receiving from this channel. The app keeps sending until its code is removed; ask Claude to tidy it up.' })}
+                    {t('mailbox.channels.removeConfirm', { defaultValue: 'Naru stops receiving from this channel. The app keeps sending until its code is removed; ask the AI to tidy it up.' })}
                   </span>
                   <Button size="sm" variant="destructive" className="h-7 px-2.5 text-xs" disabled={busy === channel.id} onClick={() => void remove(channel.id)}>
                     {t('mailbox.channels.removeYes', { defaultValue: 'Remove channel' })}
@@ -120,7 +120,7 @@ export default function MailboxChannels({ view, onFilter, onOpenSession, time }:
 }
 
 /**
- * M16 3단계 (channels.md §4): this channel's automatic-work rules. Claude makes them in a
+ * M16 step 3 (channels.md §4): this channel's automatic-work rules. Claude makes them in a
  * conversation and they arrive switched off; turning one on is this switch, the user's.
  */
 function RuleList({ view, channelId }: { view: MailboxView; channelId: string }) {
@@ -139,7 +139,7 @@ function RuleList({ view, channelId }: { view: MailboxView; channelId: string })
   if (!rules.length) {
     return (
       <p className="mt-2 pl-10 text-xs text-muted-foreground">
-        {t('mailbox.rules.none', { defaultValue: 'To have Claude start work by itself when news arrives, say so in a conversation (e.g. "when a correction request comes, collect the notes").' })}
+        {t('mailbox.rules.none', { defaultValue: 'To have the AI start work by itself when news arrives, say so in a conversation (e.g. "when a correction request comes, collect the notes").' })}
       </p>
     );
   }
@@ -157,7 +157,7 @@ function RuleList({ view, channelId }: { view: MailboxView; channelId: string })
             role="switch"
             aria-checked={rule.enabled}
             aria-label={t('mailbox.rules.toggle', { defaultValue: 'Start by itself' })}
-            title={rule.enabled ? t('mailbox.rules.on', { defaultValue: 'On — starts by itself' }) : t('mailbox.rules.off', { defaultValue: 'Off — turn on to let Claude start by itself' })}
+            title={rule.enabled ? t('mailbox.rules.on', { defaultValue: 'On — starts by itself' }) : t('mailbox.rules.off', { defaultValue: 'Off — turn on to let the AI start by itself' })}
             disabled={busy === rule.id}
             onClick={() => void act(rule.id, () => mailboxApi.setRuleEnabled(rule.id, !rule.enabled))}
             className={cn('relative mt-0.5 h-[18px] w-8 flex-shrink-0 rounded-full border transition-colors', rule.enabled ? 'border-blue-700 bg-blue-700 dark:border-blue-500 dark:bg-blue-500' : 'border-border bg-muted')}

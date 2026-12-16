@@ -91,7 +91,6 @@ type UseSidebarControllerArgs = {
   onLoadMoreSessions?: (projectId: string) => Promise<void> | void;
   // `projectId` is the DB-assigned identifier; callbacks use that post-migration.
   onProjectDelete?: (projectId: string) => void;
-  setCurrentProject: (project: Project) => void;
   setSidebarVisible: (visible: boolean) => void;
   sidebarVisible: boolean;
   keepProjectsExpanded?: boolean;
@@ -113,7 +112,6 @@ export function useSidebarController({
   onSessionDelete,
   onLoadMoreSessions,
   onProjectDelete,
-  setCurrentProject,
   setSidebarVisible,
   sidebarVisible,
   keepProjectsExpanded = false,
@@ -186,7 +184,6 @@ export function useSidebarController({
   // state: nothing renders from it, it only stops a second confirmation of the
   // same rows (still on screen until the first settles) from sending them again.
   const sessionIdsBeingDeletedRef = useRef<Set<string>>(new Set());
-  const [showVersionModal, setShowVersionModal] = useState(false);
   const [searchMode, setSearchMode] = useState<SidebarSearchMode>('projects');
   const [conversationResults, setConversationResults] = useState<ConversationSearchResults | null>(null);
   const [isSearching, setIsSearching] = useState(false);
@@ -1223,9 +1220,8 @@ export function useSidebarController({
   const handleProjectSelect = useCallback(
     (project: Project) => {
       onProjectSelect(project);
-      setCurrentProject(project);
     },
-    [onProjectSelect, setCurrentProject],
+    [onProjectSelect],
   );
 
   const openArchivedSession = useCallback((session: ArchivedSessionListItem) => {
@@ -1474,7 +1470,6 @@ export function useSidebarController({
     deletingProjects,
     loadingMoreProjects,
     pendingDeletion,
-    showVersionModal,
     sortedProjects,
     filteredProjects,
     runningSessionsCount,
@@ -1548,6 +1543,5 @@ export function useSidebarController({
     }, []),
     setSearchFilter,
     setPendingDeletion,
-    setShowVersionModal,
   };
 }

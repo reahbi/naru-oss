@@ -47,7 +47,7 @@ const SINGLE = 'single image, no collage, no grid';
 const SHEET = 'Four separate figures arranged two by two on the same background, each centred in its own quarter with wide empty space around it; no grid, no panels, no lines, frames, boxes, dividers or numbers anywhere.';
 
 /** What the picture is for (theme_asset `as`) and how it is painted. */
-export type Purpose = { as: 'landscape-photo' | 'landscape-mask' | 'chat-photo' | 'character' | 'boat' | 'mark' | 'deck-strip' | 'deck-idle-tiles'; mode?: 'colour' | 'mask' };
+export type Purpose = { as: 'landscape-photo' | 'landscape-mask' | 'chat-photo' | 'character' | 'boat' | 'mark' | 'runner-sheet' | 'deck-strip' | 'deck-idle-tiles'; mode?: 'colour' | 'mask' };
 
 const GREEN = 'on a flat, bright pure green (#00ff00) background — the same bright green everywhere, whatever the style or mood; no green and no shadow on the subject';
 const INK = 'black ink only on plain white paper, open line work, no colour, no grey wash in the background, no red seal stamp, no calligraphy';
@@ -72,6 +72,8 @@ export function recipeFor(purpose: Purpose | undefined): string {
       return `One small boat or vehicle seen from the side, two or three big shapes, thick even outlines, flat colours, readable when tiny, centred with empty margin, ${mask ? INK : GREEN}.`;
     case 'mark':
       return `One subject, centred with empty margin, two or three big shapes, thick even outlines, flat colours, readable when tiny, ${mask ? INK : GREEN}.`;
+    case 'runner-sheet':
+      return `Animation sprite sheet of six sequential frames showing one character running, trotting, or gliding to the right in a seamless looping cycle, arranged in a clean 3 columns by 2 rows grid (top row frames 1-3 left-to-right, bottom row frames 4-6 left-to-right). Keep identical character size, proportions, style, and ground baseline height in every frame; side profile facing right; generous empty margin around every single figure so frames never touch each other; no grid lines, no boxes, no panels, no dividers, no numbers, no ground shadow, ${mask ? INK : GREEN}.`;
     case 'deck-strip':
       return 'Ultra-wide 21:9 panoramic scene filling the frame edge to edge. Place all main subjects and story elements evenly across the middle horizontal third (vertical center 33% band) from left to right so an 8:1 center horizontal crop captures every subject cleanly; leave the upper and lower thirds as calm matching sky, mist, water or ground extension. Keep the left quarter slightly calmer for a small status badge.';
     case 'deck-idle-tiles':
@@ -90,7 +92,7 @@ const sizeOf = (env: NodeJS.ProcessEnv, request: { sheet?: boolean; purpose?: Pu
   const set = (env.NARU_THEME_IMAGE_SIZE ?? '').trim().toUpperCase();
   if (set === 'OFF') return null;
   if (['1K', '2K', '4K'].includes(set)) return set;
-  const small = !request.sheet && request.purpose && request.purpose.as !== 'landscape-photo' && request.purpose.as !== 'landscape-mask' && request.purpose.as !== 'deck-strip' && request.purpose.as !== 'deck-idle-tiles';
+  const small = !request.sheet && request.purpose && request.purpose.as !== 'landscape-photo' && request.purpose.as !== 'landscape-mask' && request.purpose.as !== 'runner-sheet' && request.purpose.as !== 'deck-strip' && request.purpose.as !== 'deck-idle-tiles';
   return small ? '1K' : '2K';
 };
 
@@ -247,7 +249,12 @@ export function buildPrompt(prompt: string, sheet = false, purpose?: Purpose): s
   const body = prompt.trim().replace(/\s+/g, ' ').replace(/[.\s]+$/, '');
   const recipe = recipeFor(purpose);
   const head = recipe ? `${body}. ${recipe.replace(/[.\s]+$/, '')}` : body;
-  return sheet ? `${head}. ${SHEET} ${NEGATIVE_CLAUSE}.` : `${head}. ${NEGATIVE_CLAUSE}, ${SINGLE}.`;
+  const isMultiFrame = sheet || purpose?.as === 'runner-sheet' || purpose?.as === 'deck-idle-tiles';
+  return sheet
+    ? `${head}. ${SHEET} ${NEGATIVE_CLAUSE}.`
+    : isMultiFrame
+      ? `${head}. ${NEGATIVE_CLAUSE}.`
+      : `${head}. ${NEGATIVE_CLAUSE}, ${SINGLE}.`;
 }
 
 export type GenerateRequest = { prompt: string; aspectRatio?: AspectRatio; references?: Buffer[]; sheet?: boolean; purpose?: Purpose };

@@ -5,7 +5,6 @@ import { ExternalLink, X } from 'lucide-react';
 
 import { looksLikeSignIn, openTerminalLink } from '@/modules/shell/utils/openTerminalLink';
 import { StandaloneShell } from '@/modules/standalone-shell';
-import { IS_PLATFORM } from '@/shared/utils';
 import type { LLMProvider } from '@/shared/types';
 
 /**
@@ -20,8 +19,8 @@ import type { LLMProvider } from '@/shared/types';
 const DEFAULT_PROJECT_FOR_EMPTY_SHELL = {
   projectId: 'default',
   displayName: 'default',
-  fullPath: IS_PLATFORM ? '/workspace' : '',
-  path: IS_PLATFORM ? '/workspace' : '',
+  fullPath: '',
+  path: '',
 };
 
 type ProviderLoginModalProps = {
@@ -60,7 +59,7 @@ const getProviderCommand = ({
   }
 
   if (provider === 'codex') {
-    return IS_PLATFORM ? 'codex login --device-auth' : 'codex login';
+    return 'codex login';
   }
 
   if (provider === 'opencode') {
@@ -74,13 +73,12 @@ const getProviderCommand = ({
   return 'claude --dangerously-skip-permissions /login';
 };
 
-const getProviderTitle = (provider: LLMProvider) => {
-  if (provider === 'claude') return 'Claude CLI Login';
-  if (provider === 'cursor') return 'Cursor CLI Login';
-  if (provider === 'codex') return 'Codex CLI Login';
-  if (provider === 'opencode') return 'OpenCode CLI Login';
-  if (provider === 'gemini') return 'Gemini (Antigravity CLI) Login';
-  return 'Claude CLI Login';
+const PROVIDER_LOGIN_NAME: Partial<Record<LLMProvider, string>> = {
+  claude: 'Claude',
+  cursor: 'Cursor',
+  codex: 'Codex',
+  opencode: 'OpenCode',
+  gemini: 'Gemini (Antigravity)',
 };
 
 /** Used by the onboarding and settings modules to run a provider's CLI login command in an embedded shell. */
@@ -113,7 +111,7 @@ export default function ProviderLoginModal({
   }
 
   const command = getProviderCommand({ provider, customCommand, isAuthenticated });
-  const title = titleOverride || getProviderTitle(provider);
+  const title = titleOverride || t('common:misc.providerLoginTitle', { provider: PROVIDER_LOGIN_NAME[provider] ?? 'Claude' });
 
   const handleComplete = (exitCode: number) => {
     onComplete?.(exitCode);

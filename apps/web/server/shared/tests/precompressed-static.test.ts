@@ -73,7 +73,8 @@ test('gzip when Brotli is not accepted or has no copy', async () => {
 });
 
 test('the plain file when no encoding is accepted, br;q=0, a Range request, or a stale copy', async () => {
-  for (const headers of [{}, { 'Accept-Encoding': 'identity' }, { 'Accept-Encoding': 'br;q=0' }, { 'Accept-Encoding': 'br', Range: 'bytes=0-9' }]) {
+  const cases: Array<Record<string, string>> = [{}, { 'Accept-Encoding': 'identity' }, { 'Accept-Encoding': 'br;q=0' }, { 'Accept-Encoding': 'br', Range: 'bytes=0-9' }];
+  for (const headers of cases) {
     const response = await get('/assets/app-abc.js', headers);
     assert.equal(response.headers['content-encoding'], undefined, JSON.stringify(headers));
   }

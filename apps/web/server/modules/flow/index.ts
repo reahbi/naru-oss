@@ -27,7 +27,7 @@ export { createSummarizer, decideTitle, isHandBack, nextTopics, readSummarizerSe
 export type { Summarizer, SummarizerSettings } from './summarizer.service.js';
 export { buildGeminiSummarySystem, createSummaryModel, extractJsonFromModelText, FLOW_SUMMARY_GEMINI_MODEL, SUMMARY_MODEL } from './summarizer.model.js';
 export type { GeminiSummaryRunner, SummaryModel, SummaryModelOptions, SummaryRoute } from './summarizer.model.js';
-export { buildSummaryInput, parseSummaryOutput } from './summarizer.prompt.js';
+export { buildSummaryInput, parseSummaryOutput, summarySystemPrompt } from './summarizer.prompt.js';
 // Day digests (step 4): project and computer days, and the 04:00 close.
 export { closeDay, createDayDigests, parseComputerDigest, parseProjectDigest, parseTopics, scopeKey } from './day-digest.service.js';
 export type { ComputerDigest, DayDigests, DigestScope, OverallDigest, ProjectDigest, RemoteComputerDay, TopicRow, TopicsDigest } from './day-digest.service.js';

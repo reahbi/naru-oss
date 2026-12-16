@@ -14,13 +14,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { app, BrowserWindow, Menu, Notification, desktopCapturer, dialog, WebContentsView, globalShortcut, ipcMain, nativeImage, net, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, Menu, Notification, desktopCapturer, dialog, WebContentsView, globalShortcut, ipcMain, nativeImage, net, screen, session, shell, systemPreferences } from 'electron';
 
 import { TokenStore, exchangeTailscaleIdentity, isTokenValid } from './auth.js';
 import { HostsStore, LOCAL_ID, normalizeHostUrl, parseSeal, planHubMirror, computerLabelFor } from './hosts.js';
 import { LOCAL_HTTP_URL, fetchJson, isServerUp, resolveLocalUrl } from './localServer.js';
 import { DeckLink } from './deck.js';
 import { BrowserPanes } from './browser-pane.js';
+import { RemoteScreens, remoteScreenWindowMaker } from './remote-screen.js';
 import { installPrefsIdentity } from './prefsIdentity.js';
 import { DesktopNotifications } from './notifications.js';
 import { ComputerStatusPoller } from './status.js';
@@ -69,11 +70,13 @@ let poller = null;
 let notifications = null;
 let deck = null;
 let panes = null;
+let remoteScreens = null;
 /** The open page's colours, kept in look.json so the next start opens in them (no white or wrong-theme flash). */
 let look = { dark: false, colors: null };
 // theming §5.4 (P4): the desktop icon follows this computer's theme; the page's theme id changing asks again.
 let appIcon = null;
 let lastThemeId = null;
+let sealsSyncTimer = null;
 const SEALS_SYNC_MS = 30_000;
 const views = new Map(); // hostId -> WebContentsView
 const tokenCheckedAt = new Map();
@@ -196,7 +199,9 @@ function layout() {
 }
 
 function allowedOrigins() {
-  const origins = new Set([LOCAL_HTTP_URL, 'http://127.0.0.1:3001']);
+  const localUrl = new URL(LOCAL_HTTP_URL);
+  const localPort = localUrl.port ? `:${localUrl.port}` : '';
+  const origins = new Set([LOCAL_HTTP_URL, `${localUrl.protocol}//127.0.0.1${localPort}`, `${localUrl.protocol}//localhost${localPort}`]);
   for (const host of hosts()) {
     if (host.url) origins.add(new URL(host.url).origin);
   }
@@ -301,7 +306,7 @@ function getOrCreateView(host) {
   mainWindow.contentView.addChildView(view);
   panes?.raise();
   views.set(host.id, view);
-  void view.webContents.loadURL(`${host.url}/`);
+  void view.webContents.loadURL(`${host.url}/`).catch(() => undefined);
   return view;
 }
 
@@ -313,7 +318,7 @@ function retryActive() {
   const view = views.get(activeHostId);
   const host = hostsStore.get(activeHostId);
   if (!view || !host?.url) return;
-  void view.webContents.loadURL(failedLoads.get(activeHostId) || `${host.url}/`);
+  void view.webContents.loadURL(failedLoads.get(activeHostId) || `${host.url}/`).catch(() => undefined);
 }
 
 /** Reloads the pages that failed to load on computers that now answer. */
@@ -326,7 +331,7 @@ function reloadRecoveredViews(snapshot) {
     }
     if (snapshot[hostId]?.online && !view.webContents.isLoading()) {
       failedLoads.delete(hostId); // set again if this load fails too
-      void view.webContents.loadURL(url);
+      void view.webContents.loadURL(url).catch(() => undefined);
     }
   }
 }
@@ -335,7 +340,7 @@ const OPEN_IN_PLACE_MS = 1500;
 
 /**
  * M15 (deck.md §6.5): switch an already open naru page to a session without reloading it
- * (about 1 s → 0.05 s on d3). False when the page cannot: still loading, another origin,
+ * (about 1 s → 0.05 s on a Windows desktop). False when the page cannot: still loading, another origin,
  * signed out or an older server without the hook — the caller then loads the URL.
  */
 async function openInPlace(view, host, sessionId) {
@@ -360,10 +365,10 @@ async function selectHost(hostId, { sessionId = null } = {}) {
   void syncLook();
   if (sessionId) {
     if (!existing || !(await openInPlace(view, host, sessionId))) {
-      void view.webContents.loadURL(`${host.url}/session/${encodeURIComponent(sessionId)}`);
+      void view.webContents.loadURL(`${host.url}/session/${encodeURIComponent(sessionId)}`).catch(() => undefined);
     }
   } else if (existing && view.webContents.getURL() === '') {
-    void view.webContents.loadURL(`${host.url}/`);
+    void view.webContents.loadURL(`${host.url}/`).catch(() => undefined);
   }
 }
 
@@ -552,10 +557,13 @@ function openFromDeck(hostId, sessionId) {
   bringToFront();
   void selectHost(hostId, { sessionId }).then(() => {
     const view = views.get(hostId);
-    if (!view) return;
-    const focusComposer = () => void view.webContents.executeJavaScript(
-      "setTimeout(() => document.querySelector('textarea')?.focus(), 400)", true,
-    ).catch(() => undefined);
+    if (!view || view.webContents.isDestroyed()) return;
+    const focusComposer = () => {
+      if (view.webContents.isDestroyed()) return;
+      void view.webContents.executeJavaScript(
+        "setTimeout(() => document.querySelector('textarea')?.focus(), 400)", true,
+      ).catch(() => undefined);
+    };
     view.webContents.focus();
     // Opened in place: no load follows, so do not leave a listener for some later reload.
     if (view.webContents.isLoading()) view.webContents.once('did-finish-load', focusComposer);
@@ -792,7 +800,7 @@ function buildMenu() {
         ] : []),
         ...(QUICK_VOICE_ACCELERATOR ? [
           {
-            label: quickVoiceRegistered ? 'Quick Voice Ask' : 'Quick Voice Ask (shortcut taken by another app)',
+            label: tr(currentLanguage, quickVoiceRegistered ? 'menu.quickVoiceAsk' : 'menu.quickVoiceAskTaken'),
             accelerator: QUICK_VOICE_ACCELERATOR,
             registerAccelerator: false,
             click: () => quickAsk({ voice: true }),
@@ -890,6 +898,7 @@ function registerIpc() {
     applyLook(seen);
   });
   registerBrowserPaneIpc();
+  registerRemoteScreenIpc();
   registerComputerIpc();
 }
 
@@ -919,6 +928,24 @@ function paneCaller(event) {
     } catch { /* not a URL */ }
   }
   return null;
+}
+
+/**
+ * naru (computer-screen.md §12): a computer's whole screen in a window of its own — not a tab
+ * of the side browser. It shows that computer's viewer on the tailnet and nothing else: it
+ * cannot go to another site or open windows, runs no naru code, and keeps its own profile.
+ */
+function registerRemoteScreenIpc() {
+  remoteScreens = new RemoteScreens({
+    createWindow: remoteScreenWindowMaker({ BrowserWindow, session }),
+    workArea: () => (mainWindow && !mainWindow.isDestroyed() ? screen.getDisplayMatching(mainWindow.getBounds()) : screen.getPrimaryDisplay()).workAreaSize,
+  });
+  globalThis.__naruRemoteScreens = process.env.NARU_DESKTOP_TEST === '1' ? remoteScreens : undefined;
+  ipcMain.handle('naru-remote-screen:open', (event, options) => {
+    // Only one of this app's computer pages may ask (the same check as the side browser).
+    if (!paneCaller(event)) throw new Error('not allowed');
+    return remoteScreens.open({ key: options?.key, url: options?.url, title: options?.title });
+  });
 }
 
 function registerBrowserPaneIpc() {
@@ -1033,7 +1060,8 @@ async function bootstrap() {
   // keep the menu set, so Ctrl+1..9 / Ctrl+R still work (removeMenu() would drop them).
   mainWindow.setMenuBarVisibility(false);
   mainWindow.on('resize', layout);
-  mainWindow.on('closed', () => { mainWindow = null; views.clear(); panes?.destroy(); panes = null; });
+  // The screens opened from this window go with it: the app is its main window.
+  mainWindow.on('closed', () => { mainWindow = null; views.clear(); panes?.destroy(); panes = null; remoteScreens?.closeAll(); });
   panes = new BrowserPanes({
     window: () => mainWindow,
     hostView: (hostId) => views.get(hostId),
@@ -1107,7 +1135,7 @@ async function bootstrap() {
   });
   startTsRecheck();
   void refreshHubFlags().then(refreshSeals).then(syncComputersFromHub);
-  setInterval(() => { void refreshSeals(); void syncComputersFromHub(); }, SEALS_SYNC_MS);
+  sealsSyncTimer = setInterval(() => { void refreshSeals(); void syncComputersFromHub(); }, SEALS_SYNC_MS);
 
   await selectHost(LOCAL_ID);
 }
@@ -1129,6 +1157,7 @@ if (!app.requestSingleInstanceLock()) {
     poller?.stop();
     appIcon?.stop();
     clearInterval(tsRecheck);
+    if (sealsSyncTimer) clearInterval(sealsSyncTimer);
     notifications?.closeAll();
     app.quit();
   });

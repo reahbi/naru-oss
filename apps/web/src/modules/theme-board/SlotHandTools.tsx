@@ -40,6 +40,8 @@ export function SlotHandTools({ view, slot, busy, run }: { view: DraftView; slot
     tools = upload(t('themeBoard.hand.myPhoto'));
   } else if (slot === 'character') {
     tools = upload(t('themeBoard.hand.myImage'));
+  } else if (slot === 'runner') {
+    tools = <>{upload(t('themeBoard.hand.myImage'))}<Tool icon={<Ban className="h-3.5 w-3.5" />} label={t('themeBoard.hand.noRunner')} busy={busy} onClick={() => run(() => boardApi.own(id, 'runner', t('themeBoard.hand.noRunner'), { kind: 'none' }))} hand="none" /></>;
   } else if (slot === 'icon') {
     tools = <>{upload(t('themeBoard.hand.myImage'))}<SealTool busy={busy} onSeal={(text) => run(() => boardApi.seal(id, text))} /><TileTool view={view} busy={busy} picked={picked} run={run} /></>;
   } else if (slot === 'words') {

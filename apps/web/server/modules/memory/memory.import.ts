@@ -1,4 +1,4 @@
-// naru (docs/specs/memory.md §4.1 "처음 들여오기"): bring this computer's Claude memories
+// naru (docs/specs/memory.md §4.1 "처음 들여오기", "first import"): bring this computer's Claude memories
 // (~/.claude/projects/<encoded path>/memory/*.md) into naru's own folders, once per folder.
 // The Claude originals are only read. A folder with no matching naru project is skipped
 // and tried again on a later start (the project may be added then). A memory the user

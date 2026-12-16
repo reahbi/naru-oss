@@ -35,6 +35,7 @@ export default function AgentCategoryContentSection({
     <div className="min-w-0 overflow-x-hidden p-3 md:p-4">
       {selectedCategory === 'account' && (
         // naru: the model this agent's new sessions start on, with its login (was Settings > Work).
+        // The AI new chats start on is chosen above the AI tabs (AgentsSettingsTab).
         <div className="mb-6">
           <DefaultModelSection providers={[selectedAgent]} />
         </div>

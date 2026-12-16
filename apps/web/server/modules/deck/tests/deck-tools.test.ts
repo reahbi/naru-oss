@@ -148,7 +148,8 @@ test('D4 hub relay: computerId targets the right remote PC; omitted auto-picks o
     },
   });
   const detectTool = tools.find((t) => t.name === 'deck_detect')!;
-  const detectOut = JSON.parse((await detectTool.handler({ computerId: 'c-rm' }, {})).content[0].text);
+  const detectRes = await (detectTool.handler as (a: Record<string, unknown>, b: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text?: string }> }>)({ computerId: 'c-rm' }, {});
+  const detectOut = JSON.parse(detectRes.content[0].text ?? '{}');
   assert.equal(detectOut.computerId, 'c-rm');
   assert.equal(detectOut.platform, 'win32');
   assert.ok(calls.some((c) => c.id === 'c-rm' && c.path === '/api/deck/detect'));

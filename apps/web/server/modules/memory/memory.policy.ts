@@ -30,7 +30,7 @@ export function userWordsOnly(text: string): string {
 }
 
 /**
- * Tools whose result is text from outside (§4.3, §10 치명 2): the web, a browser, the mailbox,
+ * Tools whose result is text from outside (§4.3, §10 critical item 2): the web, a browser, the mailbox,
  * any MCP server that is not naru's own. One such result marks the whole conversation.
  */
 const OUTSIDE_TOOL_RE = /(?:^|[_\W])(?:web|fetch|browser|browse|url|http|aside|chrome|mailbox|slack|gmail|notion|drive|youtube|reddit|playwright|puppeteer)(?:$|[_\W])/i;

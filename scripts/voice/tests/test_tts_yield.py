@@ -8,6 +8,7 @@ import http.client
 import importlib
 import json
 import os
+import shutil
 import sys
 import threading
 import time
@@ -22,7 +23,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 from test_stt_resident import Env  # noqa: E402
 
-FFMPEG = "/opt/homebrew/bin/ffmpeg"
+FFMPEG = os.environ.get("NARU_FFMPEG") or shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 LONG = "\n".join(f"{n}번째 문단입니다." for n in range(1, 7))  # six chunks -> groups of YIELD_GROUP
 
 

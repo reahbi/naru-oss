@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { createVoiceReplyRouter, createVoiceReplyService, setVoiceReportLength, speechAssetName, speechStartListeners, startVoiceTurn, VOICE_TURN_INSTRUCTIONS, VOICE_TURN_INSTRUCTIONS_SHORT, voiceReportLength, wantsFull, type SpeechEvent, type SpeechStart } from '@/modules/voice-reply/index.js';
+import { createVoiceReplyRouter, createVoiceReplyService, setVoiceReportLength, speechAssetName, speechStartListeners, startVoiceTurn, VOICE_TURN_INSTRUCTIONS, VOICE_TURN_INSTRUCTIONS_SHORT, voiceInstructions, voiceReportLength, wantsFull, type SpeechEvent, type SpeechStart } from '@/modules/voice-reply/index.js';
 import { tasksHoldQueuedTurn } from '@/modules/scheduled-messages/services/queued-turn-wait.js';
 
 async function harness(synthesize: (script: string) => Promise<Buffer>) {
@@ -152,6 +152,26 @@ test('짧게 지침: 분량 세 줄만 “핵심 두세 문장”으로 바뀌�
   assert.equal(removed.length, 3);
   assert.equal(added.length, 3);
   assert.equal(short.length, cur.length);
+});
+
+test('the English instructions say the same, line for line, and the short ones differ in the same three lines', () => {
+  const ko = VOICE_TURN_INSTRUCTIONS.split('\n');
+  const en = voiceInstructions('current', 'en').split('\n');
+  const enShort = voiceInstructions('short', 'en').split('\n');
+  assert.equal(en.length, ko.length, 'one English line per Korean line');
+  assert.doesNotMatch(en.join('\n') + enShort.join('\n'), /[가-힣]/);
+  assert.ok(en[0].startsWith('[voice mode] '), 'the marker the turn is recognised by');
+  assert.match(en.join('\n'), /It is a retelling, not a summary/);
+  const removed = en.filter((l) => !enShort.includes(l));
+  const added = enShort.filter((l) => !en.includes(l));
+  assert.equal(removed.length, 3);
+  assert.equal(added.length, 3);
+  assert.equal(enShort.length, en.length);
+  // The lines that change are at the same place as in Korean.
+  const changedAt = (full: string[], short: string[]) => full.map((l, i) => (l === short[i] ? -1 : i)).filter((i) => i >= 0);
+  assert.deepEqual(changedAt(en, enShort), changedAt(ko, VOICE_TURN_INSTRUCTIONS_SHORT.split('\n')));
+  // A language with no wording of its own hears the English one.
+  assert.equal(voiceInstructions('short', 'fr'), voiceInstructions('short', 'en'));
 });
 
 test('음성 턴의 분량: 설정을 따르고, “자세히 · 다 읽어 줘 · 다시 말해 줘”(폰의 “이 답 들어보기”도)면 지금 방식', async () => {
@@ -495,4 +515,15 @@ test('tasksHoldQueuedTurn: only agents and workflows delay voice/queued turns; a
   assert.equal(tasksHoldQueuedTurn([{ taskType: 'artifact_comment_monitor' }]), false);
   assert.equal(tasksHoldQueuedTurn([{ taskType: 'task' }]), false);
   assert.equal(tasksHoldQueuedTurn([]), false);
+});
+
+test('an English answer with a link or a command is spoken in English, with no Korean word put in', async () => {
+  const { createSpeechSummaryForTts } = await import('@/modules/voice-reply/voiceSpeechSummary.js');
+  const english = createSpeechSummaryForTts('The build is fixed. See https://example.com/run/42 for the log.\nI ran `npm run test` and all 12 tests pass.\nThe change is in `apps/web/server/modules/flow/summarizer.prompt.ts`.', { maxInputChars: 600 });
+  assert.doesNotMatch(english, /[가-힣]/, english);
+  assert.match(english, /the link/);
+  assert.match(english, /the check command/);
+  const korean = createSpeechSummaryForTts('빌드를 고쳤어요. 기록은 https://example.com/run/42 에 있어요.\n`npm run test`를 돌렸고 12개 모두 통과했어요.', { maxInputChars: 600 });
+  assert.match(korean, /링크/);
+  assert.match(korean, /검증 명령/);
 });

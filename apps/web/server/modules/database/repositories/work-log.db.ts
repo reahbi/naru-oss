@@ -1,7 +1,7 @@
 import { getConnection } from '@/modules/database/connection.js';
 
 /**
- * naru (2026-11-04, 사용자 "NARU SCRATCH는 유의미한 세션이 아니니 흐름에서 사라지게"):
+ * naru (2026-11-04; requirement: NARU SCRATCH sessions are not meaningful work, so they stay out of the flow):
  * `naru-scratch` (and the `naru-scratch2`… the e2e scripts make for a while) is
  * where naru's own tests run real turns on every computer. Its sessions are
  * not work, so the flow (map, day digests, morning briefing) and its summaries
@@ -39,8 +39,8 @@ export type WorkLogRow = {
   /** M11 §5.8: JSON array of the turn's deploy/preview addresses. */
   links: string;
   /**
-   * flow-risky (naru-android 계획 `docs/plans/2026-11-24-sec-ledger.md` §4): the last reply's last 600 characters when
-   * `answer` (the longest reply, clipped at 600) does not already hold it — "main에 합칠까요?" usually sits at the end.
+   * flow-risky: the last reply's last 600 characters when
+   * `answer` (the longest reply, clipped at 600) does not already hold it — "main에 합칠까요?" ("merge into main?") usually sits at the end.
    */
   answer_tail?: string | null;
   /** flow-risky: the turn ended asking the user for a hard-to-undo decision (merge · push · deploy · delete), by the text rule. */
@@ -100,7 +100,7 @@ export type TurnSummaryInput = { turn_index: number; kind: string; head: string;
 /** naru (M11, everyday-flow §5.2): the columns a list line needs of a session's newest turn. */
 export type WorkLogLineRow = Pick<WorkLogRow,
   'session_id' | 'turn_index' | 'started_at' | 'ended_at' | 'ask' | 'preview' | 'outcome' | 'waiting' | 'asks_user' | 'summarized_at'> & {
-  /** The answer's last 400 characters: before a summary, "정할 것" is the paragraph the turn ended asking. */
+  /** The answer's last 400 characters: before a summary, "정할 것" ("to decide") is the paragraph the turn ended asking. */
   answer_tail?: string | null;
 };
 

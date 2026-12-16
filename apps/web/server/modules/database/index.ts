@@ -53,7 +53,7 @@ export type { BrowserHandoffRow, BrowserHandoffStatus } from './repositories/bro
 export { sideViewDb } from './repositories/side-view.db.js';
 // secretaryDb: the voice secretary's turn log (docs/specs/secretary.md).
 export { secretaryDb, secretaryDispatchDb, secretaryItemDb, secretaryOrchDb, secretaryReportDb } from './repositories/secretary.db.js';
-// devicesDb: 허브의 기기 목록 · 새 기기 코드(sec-devices, docs/specs/secretary.md §기기).
+// devicesDb: the hub's device list and new-device codes (sec-devices, docs/specs/secretary.md §기기, "devices").
 export { devicesDb, testSessionsDb } from './repositories/devices.db.js';
 export type { DeviceRow, PairingRow } from './repositories/devices.db.js';
 export type { SecretaryDispatchRow, SecretaryItemRow, SecretaryOrchRunRow, SecretaryReportRow, SecretaryTurnRow } from './repositories/secretary.db.js';

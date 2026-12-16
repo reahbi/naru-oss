@@ -1,24 +1,28 @@
 /**
- * 시험 폰 가르기(phone-isolation, 2026-12-08 사용자: “시험 폰에서 한 일이 실사용 폰에 아무 영향도 주면 안 된다”).
+ * Keeping sandbox phones apart (phone-isolation, 2026-12-08). Requirement: nothing done on a sandbox phone may affect a phone in real use.
  *
- * - **시험 폰**: 기기 목록(`naru_devices`)의 비서 기기 이름 또는 이름이 비서 설정 `testDevices`에 있거나, 자리(role)가 `test`인 기기.
- *   기기를 모르는 요청(옛 토큰 · 웹)은 실사용으로 본다(예전 그대로).
- * - **시험 세션**: 시험 폰이 만든 세션(`naru_test_sessions` — 새 세션 · 갈래 · 일정 새 대화) 또는 시험 프로젝트의 세션.
- *   시험 프로젝트는 경로의 폴더 이름 하나가 목록(`naru_test_projects`, 기본 `naru-scratch`)에 있거나 `naru-scratch…`로 시작하는 것
- *   (흐름이 빼는 시험 프로젝트와 같은 규칙 — work-log.db.ts `isTestProjectPath`, 그 안의 워크트리도).
- * - 시험 폰은 시험 세션에만 쓴다. 2026-12-03 Note20의 운전 화면이 시험 문장을 방금 S24로 쓰던 실사용 세션에 보내 76초 돌았고,
- *   12-05에는 실사용 세션의 모델을 바꿨다.
+ * - **Sandbox phone** (test device): a device in the device list (`naru_devices`) whose secretary device name or name is in the secretary
+ *   setting `testDevices`, or whose seat (role) is `test`.
+ *   A request with no known device (old tokens, the web) counts as real use (as before).
+ * - **Test session**: a session a sandbox phone made (`naru_test_sessions`: a new session, a fork, a schedule's new conversation) or a session of a
+ *   test project.
+ *   A test project is one where a folder name in its path is in the list (`naru_test_projects`, default `naru-scratch`) or starts with `naru-scratch…`
+ *   (the same rule as the test projects the flow leaves out — work-log.db.ts `isTestProjectPath`, worktrees inside it too).
+ * - A sandbox phone writes only to test sessions. On 2026-12-03 the driving screen of one phone sent a test sentence to a real session that had
+ *   just been used from another phone, and it ran for 76 seconds; on 12-05 one changed a real session's model.
  *
- * 비서 설정은 비서 모듈을 거치지 않고 저장된 JSON에서 읽는다 — 비서 모듈은 공개본에 없다(oss-secretary-split).
+ * The secretary settings are read from the stored JSON rather than through the secretary module, which is not in the public repo (oss-secretary-split).
  */
 import { appConfigDb, devicesDb, isTestProjectPath, projectsDb, sessionsDb, testSessionsDb } from '@/modules/database/index.js';
+import { resolveOwnerLanguage } from '@/modules/user/user-language.js';
+import { tr } from '@/shared/i18n/index.js';
 
-/** 시험 폰이 실사용 세션을 바꾸려 할 때의 거절(웹소켓 `protocol_error`의 code · HTTP 403의 code). */
+/** The refusal when a sandbox phone tries to change a real session (the code of a websocket `protocol_error` and of an HTTP 403). */
 export const TEST_DEVICE_CODE = 'TEST_DEVICE_REAL_SESSION';
-export const TEST_DEVICE_MESSAGE = '시험 폰은 실사용 세션을 바꾸지 않아요 — 시험 세션에서 해 주세요';
-/** 시험 폰이 모두가 쓰는 설정(기본 모델 · 알림 · 비서 설정 …)을 바꾸려 할 때. */
+export const testDeviceMessage = (lang: unknown = resolveOwnerLanguage()): string => tr(lang, 'testDevice.realSession');
+/** When a sandbox phone tries to change settings everyone shares (default model, notifications, secretary settings …). */
 export const TEST_DEVICE_SETTINGS_CODE = 'TEST_DEVICE_GLOBAL_SETTING';
-export const TEST_DEVICE_SETTINGS_MESSAGE = '시험 폰은 실사용 설정을 바꾸지 않아요';
+export const testDeviceSettingsMessage = (lang: unknown = resolveOwnerLanguage()): string => tr(lang, 'testDevice.sharedSetting');
 
 const SECRETARY_SETTINGS_KEY = 'naru_secretary';
 const TEST_PROJECTS_KEY = 'naru_test_projects';
@@ -35,12 +39,15 @@ function readJson(key: string): unknown {
   }
 }
 
-/** 비서 설정 `testDevices`(비서 기기 이름 — 폰 모델명, 예 TEST-PHONE-01). */
+/** The secretary setting `testDevices` (secretary device names: the phone's model name, e.g. TEST-PHONE-01). */
 export function testDeviceNames(): Set<string> {
   return new Set(strings((readJson(SECRETARY_SETTINGS_KEY) as { testDevices?: unknown } | null)?.testDevices));
 }
 
-/** 시험 폰들의 비서 기기 이름: 설정 `testDevices` ∪ 기기 목록의 role=test 기기(비서 기기 이름 · 이름). 비서의 레인 · 늘 연습이 이것 하나로 가른다. */
+/**
+ * The secretary device names of the sandbox phones: the setting `testDevices` ∪ the role=test devices of the device list (secretary device name and
+ * name). The secretary's lanes and its always-practice rule both go by this one set.
+ */
 export function allTestDeviceNames(settingNames: Iterable<string> = testDeviceNames()): Set<string> {
   const out = new Set(settingNames);
   try {
@@ -49,11 +56,11 @@ export function allTestDeviceNames(settingNames: Iterable<string> = testDeviceNa
       if (d.secretary_name) out.add(d.secretary_name);
       out.add(d.name);
     }
-  } catch { /* 설정 것만 */ }
+  } catch { /* the setting's names only */ }
   return out;
 }
 
-/** 비서 기기 이름(소리 줄기 · `?device=`)이 시험 폰인가. 기기 목록의 role=test인 기기의 이름도 시험 폰이다. */
+/** Whether a secretary device name (audio stream, `?device=`) is a sandbox phone. The name of a role=test device in the device list is one too. */
 export function isTestDeviceName(name: string | null | undefined): boolean {
   if (!name) return false;
   if (testDeviceNames().has(name)) return true;
@@ -64,7 +71,7 @@ export function isTestDeviceName(name: string | null | undefined): boolean {
   }
 }
 
-/** 기기 토큰의 기기 id(`req.deviceId` · 웹소켓 `user.deviceId`)가 시험 폰인가. 모르면 false(실사용). */
+/** Whether the device id of a device token (`req.deviceId`, the websocket's `user.deviceId`) is a sandbox phone. Unknown → false (real use). */
 export function isTestDeviceId(deviceId: string | null | undefined): boolean {
   if (!deviceId) return false;
   try {
@@ -79,8 +86,9 @@ export function isTestDeviceId(deviceId: string | null | undefined): boolean {
 }
 
 /**
- * 기기 목록에 있는 실사용 폰인가(폐기 안 됨 · 시험 폰 아님). 시험 세션의 소리 · 알림 · 보고는 **이 기기들에만 안 간다** — 데스크톱 끝점
- * (`naru-desktop-*`) · 웹 · 기기를 모르는 연결은 예전처럼 받는다(naru-scratch 세션은 데스크톱에서도 쓴다).
+ * Whether it is a real phone in the device list (not revoked, not a sandbox phone). A test session's audio, notifications and reports are withheld
+ * **from these devices only**: desktop endpoints (`naru-desktop-*`), the web and connections with no known device get them as before (naru-scratch
+ * sessions are used from the desktop too).
  */
 export function isRealPhoneDeviceId(deviceId: string | null | undefined): boolean {
   if (!deviceId) return false;
@@ -92,7 +100,7 @@ export function isRealPhoneDeviceId(deviceId: string | null | undefined): boolea
   }
 }
 
-/** 실사용 폰들의 비서 기기 이름(시험 세션 보고를 이 폰들의 소리 줄기에서 뺀다). */
+/** The secretary device names of the real phones (test-session reports are left out of these phones' audio streams). */
 export function realPhoneNames(): string[] {
   try {
     const out = new Set<string>();
@@ -108,8 +116,8 @@ export function realPhoneNames(): string[] {
 }
 
 /**
- * 기기 id → 비서 기기 이름(비서가 쓰는 이름 — 없으면 기기 이름). 모르면 null. 시험 폰이면 시험 폰 목록(testDevices ∪ role=test)에 든
- * 이름을 고른다 — 그 이름으로 비서가 시험 레인을 고른다.
+ * Device id → secretary device name (the name the secretary uses; the device name when there is none). null when unknown. For a sandbox phone the
+ * name that is in the sandbox list (testDevices ∪ role=test) is chosen, because the secretary picks the test lane by that name.
  */
 export function secretaryNameOfDevice(deviceId: string | null | undefined): string | null {
   if (!deviceId) return null;
@@ -127,13 +135,16 @@ export function secretaryNameOfDevice(deviceId: string | null | undefined): stri
   }
 }
 
-/** 시험 프로젝트 이름들(설정 `naru_test_projects`가 있으면 그것, 없으면 naru-scratch). */
+/** The test project names (the setting `naru_test_projects` when present, else naru-scratch). */
 export function testProjectNames(): string[] {
   const set = readJson(TEST_PROJECTS_KEY);
   return Array.isArray(set) ? strings(set) : [...DEFAULT_TEST_PROJECTS];
 }
 
-/** 시험 프로젝트의 경로인가 — 폴더 이름 하나가 목록에 있거나(그 안의 워크트리 포함) naru-scratch…, 또는 그 프로젝트의 보이는 이름이 목록에 있다. */
+/**
+ * Whether a path is a test project's: a folder name in it is in the list (worktrees inside included) or is naru-scratch…, or the project's display
+ * name is in the list.
+ */
 export function isTestProject(projectPath: string | null | undefined, names: readonly string[] = testProjectNames()): boolean {
   if (!projectPath) return false;
   const wanted = new Set(names.map((n) => n.toLowerCase()));
@@ -147,14 +158,18 @@ export function isTestProject(projectPath: string | null | undefined, names: rea
   }
 }
 
-/** 시험 세션인가: 시험 폰이 만든 세션이거나 시험 프로젝트의 세션. 이 컴퓨터가 모르는 세션(다른 컴퓨터)은 만든 기록으로만 본다. */
+/**
+ * Whether a session is a test session: one a sandbox phone made, or one of a test project. A session this computer does not know (another computer's)
+ * is judged by the creation record alone.
+ */
 export function isTestSession(sessionId: string | null | undefined): boolean {
   if (!sessionId) return false;
   try {
     if (testSessionsDb.has(sessionId)) return true;
     const row = sessionsDb.getSessionById(sessionId);
-    // naru (cross-model-subagents): 맡긴 일(run_agent)의 숨은 하위 대화는 서버가 만든다 — 맡긴 대화를 따른다.
-    // 안 그러면 시험 폰이 시험 대화에서 맡긴 일의 허락을 눌러도 "실사용 세션"으로 거절됐다(2026-12-13 실기).
+    // naru (cross-model-subagents): the hidden child conversation of handed-off work (run_agent) is made by the server, so it follows the
+    // conversation that handed it off.
+    // Otherwise a sandbox phone approving handed-off work from a test conversation was refused as a "real session" (seen on a real device, 2026-12-13).
     const parent = row?.subagent_parent_session_id;
     if (parent && parent !== sessionId && testSessionsDb.has(parent)) return true;
     return isTestProject(row?.project_path ?? null);
@@ -163,17 +178,17 @@ export function isTestSession(sessionId: string | null | undefined): boolean {
   }
 }
 
-/** 시험 폰이 세션을 만들었다 — 시험 세션으로 적는다(시험 폰이 아니면 아무것도 안 한다). */
+/** A sandbox phone made a session: it is recorded as a test session (nothing happens for any other device). */
 export function noteSessionCreated(sessionId: string | null | undefined, deviceId: string | null | undefined): void {
   if (!sessionId || !deviceId || !isTestDeviceId(deviceId)) return;
   try {
     testSessionsDb.add(sessionId, deviceId);
   } catch (error) {
-    console.warn('[test-device] 시험 세션을 적지 못했다:', error instanceof Error ? error.message : error);
+    console.warn('[test-device] could not record the test session:', error instanceof Error ? error.message : error);
   }
 }
 
-/** 이 기기가 이 세션을 바꾸면 안 되나: 시험 폰이고 시험 세션이 아니면 true. */
+/** Whether this device must not change this session: true for a sandbox phone when it is not a test session. */
 export function blocksSessionWrite(deviceId: string | null | undefined, sessionId: string | null | undefined): boolean {
   return isTestDeviceId(deviceId) && !isTestSession(sessionId);
 }

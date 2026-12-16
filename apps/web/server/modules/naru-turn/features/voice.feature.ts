@@ -8,7 +8,7 @@ type VoiceModule = typeof import('@/modules/voice-reply/index.js');
 type VoiceTurn = ReturnType<VoiceModule['startVoiceTurn']>;
 
 /**
- * naru-turn (provider-parity 단계 4): a voice turn for Codex and Gemini — the same
+ * naru-turn (provider-parity step 4): a voice turn for Codex and Gemini — the same
  * voice-reply module Claude uses. Without `speak` it speaks a summary of the
  * answer at the turn's end; `speak` itself reaches these AIs through the kit
  * (`extraFor`), where its handler keeps the script.

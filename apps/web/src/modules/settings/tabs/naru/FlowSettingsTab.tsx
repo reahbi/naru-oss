@@ -90,6 +90,12 @@ export default function FlowSettingsTab() {
 
   const briefingTimes = briefing && !BRIEFING_TIME_OPTIONS.includes(briefing.time) ? [...BRIEFING_TIME_OPTIONS, briefing.time].sort() : BRIEFING_TIME_OPTIONS;
 
+  // The route row shows only where a model gateway is set up. A route saved for a gateway that is
+  // no longer set up still shows (under its stored value), so it can be switched back.
+  const savedRoute = summarizer?.route;
+  const gateway = summarizer?.gateway
+    ?? (savedRoute && savedRoute !== 'subscription' && savedRoute !== 'gemini' ? { name: savedRoute, route: savedRoute } : null);
+
   const saveSummarizer = async (change: Partial<SummarizerSettings>) => {
     if (!summarizer) return;
     const previous = summarizer;
@@ -165,18 +171,20 @@ export default function FlowSettingsTab() {
               {QUIET_MINUTE_OPTIONS.map((minutes) => <option key={minutes} value={minutes}>{tc('flow.settings.minutes', { count: minutes })}</option>)}
             </select>
           </SettingsRow>
-          <SettingsRow label={tc('flow.settings.route')} description={tc('flow.settings.routeHint')}>
-            <select
-              value={summarizer?.route ?? 'subscription'}
-              disabled={!summarizer?.enabled}
-              onChange={(event) => void saveSummarizer({ route: event.target.value === 'kiro' ? 'kiro' : 'subscription' })}
-              aria-label={tc('flow.settings.route')}
-              className="w-full touch-manipulation rounded-lg border border-input bg-card p-2.5 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60 sm:w-44"
-            >
-              <option value="subscription">{tc('flow.settings.subscription')}</option>
-              <option value="kiro">{tc('flow.settings.kiro')}</option>
-            </select>
-          </SettingsRow>
+          {gateway && (
+            <SettingsRow label={tc('flow.settings.route')} description={tc('flow.settings.routeHint', { gateway: gateway.name })}>
+              <select
+                value={summarizer?.route === gateway.route ? gateway.route : 'subscription'}
+                disabled={!summarizer?.enabled}
+                onChange={(event) => void saveSummarizer({ route: event.target.value === gateway.route ? gateway.route : 'subscription' })}
+                aria-label={tc('flow.settings.route')}
+                className="w-full touch-manipulation rounded-lg border border-input bg-card p-2.5 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60 sm:w-44"
+              >
+                <option value="subscription">{tc('flow.settings.subscription')}</option>
+                <option value={gateway.route}>{tc('flow.settings.gateway', { gateway: gateway.name })}</option>
+              </select>
+            </SettingsRow>
+          )}
           <div className="px-4 py-3" data-naru="preview-domains">
             <div className="text-sm font-medium text-foreground">{tc('flow.settings.previewDomains', { defaultValue: 'Preview addresses' })}</div>
             <p className="mt-0.5 text-sm text-muted-foreground">
@@ -237,8 +245,8 @@ export default function FlowSettingsTab() {
               briefing && briefing.isHub === false
                 ? tc('flow.briefing.notHub', { defaultValue: 'This computer is not the hub, so it does not make the briefing.' })
                 : secretaryEnabled
-                  ? tc('flow.briefing.enabledHint', { defaultValue: 'Made on the hub (Mac) with the voice replies\' voice.' })
-                  : tc('flow.briefing.enabledHintDesktop', { defaultValue: 'When a voice engine is configured on the hub (Mac), you can listen to Yesterday\'s summary in the Flow tab.' })
+                  ? tc('flow.briefing.enabledHint', { defaultValue: 'Made on the hub with the voice replies\' voice.' })
+                  : tc('flow.briefing.enabledHintDesktop', { defaultValue: 'When a voice engine is configured on the hub, you can listen to Yesterday\'s summary in the Flow tab.' })
             }
           >
             <SettingsToggle

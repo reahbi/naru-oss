@@ -1,4 +1,4 @@
-import { MessageSquare, Terminal, Folder, GitBranch, ClipboardCheck, Mailbox, MonitorPlay, type LucideIcon } from 'lucide-react';
+import { MessageSquare, Terminal, Folder, GitBranch, Mailbox, type LucideIcon } from 'lucide-react';
 import { Fragment } from 'react';
 import type { Dispatch, KeyboardEvent, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,8 +14,6 @@ import { useMailboxLive, useMailboxOpenCount } from '@/modules/mailbox';
 type WorkspaceTabsProps = {
   activeTab: AppTab;
   setActiveTab: Dispatch<SetStateAction<AppTab>>;
-  shouldShowTasksTab: boolean;
-  shouldShowBrowserTab: boolean;
 };
 
 type BuiltInTab = {
@@ -47,40 +45,19 @@ const BASE_TABS: BuiltInTab[] = [
   { kind: 'builtin', id: 'mailbox', labelKey: 'tabs.mailbox', icon: Mailbox },
 ];
 
-/** Hidden in the simple look (Settings › 화면 › 개발자 기능 보기 brings them back). */
-const DEVELOPER_TABS = new Set<string>(['shell', 'files', 'git']);
-
-const BROWSER_TAB: BuiltInTab = {
-  kind: 'builtin',
-  id: 'browser',
-  labelKey: 'tabs.browser',
-  icon: MonitorPlay,
-};
-
-const TASKS_TAB: BuiltInTab = {
-  kind: 'builtin',
-  id: 'tasks',
-  labelKey: 'tabs.tasks',
-  icon: ClipboardCheck,
-};
+/** The only tabs a person can hide (Settings › 화면 › 터미널 · Git 탭 보기). */
+const HIDEABLE_TABS = new Set<string>(['shell', 'git']);
 
 /** Rendered by WorkspaceHeader to show the built-in workspace tabs plus any enabled plugin tabs. */
 export default function WorkspaceTabs({
   activeTab,
   setActiveTab,
-  shouldShowTasksTab,
-  shouldShowBrowserTab,
 }: WorkspaceTabsProps) {
   const { t } = useTranslation();
   const { plugins } = usePlugins();
 
-  // naru (landing review): the simple look leaves out the developer tabs.
   const simpleMode = useUiPreferenceOr('simpleMode', false);
-  const builtInTabs: BuiltInTab[] = [
-    ...(simpleMode ? BASE_TABS.filter((tab) => !DEVELOPER_TABS.has(tab.id)) : BASE_TABS),
-    ...(shouldShowBrowserTab ? [BROWSER_TAB] : []),
-    ...(shouldShowTasksTab ? [TASKS_TAB] : []),
-  ];
+  const builtInTabs: BuiltInTab[] = simpleMode ? BASE_TABS.filter((tab) => !HIDEABLE_TABS.has(tab.id)) : BASE_TABS;
 
   const pluginTabs: PluginTab[] = plugins
     .filter((p) => p.enabled)

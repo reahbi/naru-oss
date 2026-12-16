@@ -348,7 +348,7 @@ export async function tidyProject(input: {
   const prompt = renderTidyMaterial(material, today);
   const answer = await input.model(prompt, { system: TIDY_SYSTEM, schema: TIDY_SCHEMA });
   const checked = checkTidyOps(answer.output, material);
-  // v2 (artifacts/memory-v2/PLAN-FINAL.md 1단계): on its own the tidy only takes notes out of the
+  // v2 (memory v2 plan, step 1): on its own the tidy only takes notes out of the
   // index (`cool`). Forgetting, merging, trimming and closing are written to the journal as
   // proposals; the user has them done in a conversation ("기억 정리해 줘").
   const automatic = input.dryRun ? [] : checked.accepted.filter((op) => AUTO_TIDY_OPS.has(op.op));

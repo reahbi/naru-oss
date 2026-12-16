@@ -7,7 +7,7 @@ import { createSpeechSummaryForTts } from './voiceSpeechSummary.js';
 import { pickLocale, type LocaleMap } from '../../../shared/locales.js';
 
 /**
- * naru (M5, FEATURE_MAP "음성 답"): a turn that came in by voice is answered out
+ * naru (M5, FEATURE_MAP "음성 답" ("voice reply")): a turn that came in by voice is answered out
  * loud. Claude writes a script for the ear and hands it over with the in-process
  * `speak` tool (never in the reply text, so nothing to filter from the chat); if it
  * does not, a heuristic summary of the answer is spoken instead. The mp3
@@ -39,13 +39,14 @@ export const VOICE_TURN_INSTRUCTIONS = [
 ].join('\n');
 
 /**
- * 낭독 원고의 분량(voice-reply-short, 계획 naru-android `docs/plans/2026-11-22-secretary-plan.md` §8 · 사용자 말 31):
- * `current` = 지금 방식(답변에 비례 — 위 지침 그대로, 글자까지), `short` = 핵심 두세 문장. 설정은 비서 설정의 보고 층
- * (`presets.report` · 손잡이 `report` · 상황 “밤”)이고, 폰 · 웹 · 비서 어디서 보낸 음성 턴이든 같이 걸린다.
+ * The length of the narration script (voice-reply-short):
+ * `current` = the way it is now (in proportion to the answer: the instructions above as they are, to the letter), `short` = two or three key sentences.
+ * The setting is the report layer of the secretary settings (`presets.report`, the handle `report`, the situation “밤” ("night")), and it applies to
+ * a voice turn wherever it was sent from: the phone, the web or the secretary.
  */
 export type VoiceLength = 'current' | 'short';
 
-/** 지금 방식 지침에서 분량 세 줄만 바꾼다 — 나머지(전달 방식 · 기호 · 숫자 읽기)는 같은 글이다. */
+/** Only the three length lines of the current instructions are replaced; the rest (delivery, symbols, how numbers are read) is the same text. */
 const LENGTH_LINES = [
   '- 요약이 아니라 재서술입니다. 화면 답변을 귀로만 듣고 이해할 수 있게 다시 씁니다.',
   '- 분량은 답변에 비례합니다. 한 줄 확인이면 두세 문장, 조사나 분석 답변이면 그만큼 깁니다.',
@@ -56,41 +57,42 @@ const SHORT_LINES = [
   '- 화면 답변의 나머지(과정 · 근거 · 목록 · 곁가지 숫자)는 원고에 넣지 않습니다. 사용자는 "자세히"라고 해서 다 듣습니다.',
   '- 사용자가 이번 요청에서 "자세히", "다 읽어 줘"라고 했으면 이번 원고만은 답변에 비례한 분량으로 다시 씁니다.',
 ];
-export const VOICE_TURN_INSTRUCTIONS_SHORT = (() => {
-  const lines = VOICE_TURN_INSTRUCTIONS.split('\n');
-  const at = lines.indexOf(LENGTH_LINES[0]);
-  if (at < 0 || lines[at + 1] !== LENGTH_LINES[1] || lines[at + 2] !== LENGTH_LINES[2]) throw new Error('voice-reply: 분량 줄을 못 찾았다');
-  lines.splice(at, 3, ...SHORT_LINES);
+/** The short wording of one language: its full wording with the three length lines swapped, so the two never drift apart. */
+function shortInstructions(full: string, lengthLines: readonly string[], shortLines: readonly string[]): string {
+  const lines = full.split('\n');
+  const at = lines.indexOf(lengthLines[0]);
+  if (at < 0 || lines[at + 1] !== lengthLines[1] || lines[at + 2] !== lengthLines[2]) throw new Error('voice-reply: the length lines were not found in the voice instructions');
+  lines.splice(at, 3, ...shortLines);
   return lines.join('\n');
-})();
+}
+
+export const VOICE_TURN_INSTRUCTIONS_SHORT = shortInstructions(VOICE_TURN_INSTRUCTIONS, LENGTH_LINES, SHORT_LINES);
+
+/** The English wording says what the Korean one says, line for line. */
+const LENGTH_LINES_EN = [
+  '- It is a retelling, not a summary. Rewrite the on-screen answer so that it can be understood by ear alone.',
+  '- Its length follows the answer: two or three sentences for a one-line confirmation, and as long as it takes for research or analysis.',
+  '- There is no character limit. Do not strain to cut it short and do not let it drag; write as much as the content needs.',
+];
+const SHORT_LINES_EN = [
+  '- Keep it short: the script is two or three key sentences (never more than three). Say only what you did, how it came out, and whether anything is left.',
+  '- Leave the rest of the on-screen answer (the steps, the reasoning, lists, side numbers) out of the script. The user says "in detail" to hear all of it.',
+  '- If the user said "in detail" or "read it all" in this request, write this one script at a length that follows the answer.',
+];
 
 export const VOICE_TURN_INSTRUCTIONS_EN = [
-  '[voice mode] This request arrived by voice, and your answer will be read aloud like an audiobook.',
-  'First write your full on-screen reply as usual — the user reads the text first and hears the audio after. Then call the speak tool once at the end with the narration script. Never paste the narration script into your text reply.',
-  'After calling speak, write just one short closing line such as "I\'ve also summarized this in voice." and end the turn. Do not repeat your answer below it.',
-  'Narration script rules',
-  '- Rewrite for the ear, do not over-summarize. Make it easy to understand by listening alone.',
-  '- Match the length to the answer: two or three sentences for a quick check, longer for research or analysis.',
-  '- There is no strict character cap. Keep it natural and thorough without padding.',
-  '- Never use markdown symbols, code blocks, file paths, or URLs. Refer to files and technical terms in plain spoken words.',
-  '- Express structure aloud with natural signposts such as "First, the bottom line", "There are three issues — first", and "To wrap up".',
-  '- Spell out numbers and units the way they are spoken: "8 megabytes", "1.5 times", "42 percent".',
-  '- Only call speak for voice turns. If a later message in the same chat is typed, reply in text only.',
+  '[voice mode] This request came in by voice, and your answer is read aloud like an audiobook.',
+  'First write the on-screen answer in full, as usual — the user reads the text first and hears the audio after. Then, at the very end, call the speak tool once and hand it the narration script. Do not write the script in the answer itself.',
+  'After calling speak, write a single line such as "I\'ve also summarized this in voice." and end the turn. If you sum the answer up again, that text is added as a separate block at the very end of the conversation.',
+  'How to write the script',
+  ...LENGTH_LINES_EN,
+  '- No Markdown symbols, code blocks, file paths or URLs. Write a file name the way it is said aloud.',
+  '- Put the structure into words, with connecting phrases such as "First, the conclusion", "There are three problems; first" and "To sum up".',
+  '- Write numbers and units the way they are read: "8 megabytes", "1.5 times", "42 percent".',
+  '- Call speak only for this request, which came in by voice. In the same conversation, a request sent from the keyboard gets a text answer only, even if you answered by voice before.',
 ].join('\n');
 
-export const VOICE_TURN_INSTRUCTIONS_SHORT_EN = [
-  '[voice mode] This request arrived by voice, and your answer will be read aloud like an audiobook.',
-  'First write your full on-screen reply as usual — the user reads the text first and hears the audio after. Then call the speak tool once at the end with the narration script. Never paste the narration script into your text reply.',
-  'After calling speak, write just one short closing line such as "I\'ve also summarized this in voice." and end the turn. Do not repeat your answer below it.',
-  'Narration script rules',
-  '- Keep it brief: two or three key sentences at most (never more than three). Cover only what was done, the outcome, and anything still remaining.',
-  '- Leave out step-by-step details, long lists, and secondary numbers — the user can say "read more" or "in detail" to hear everything.',
-  '- If the user explicitly asked for full details ("in detail", "read it all") in this message, write a full proportional narration instead.',
-  '- Never use markdown symbols, code blocks, file paths, or URLs. Refer to files and technical terms in plain spoken words.',
-  '- Express structure aloud with natural signposts such as "First, the bottom line" and "To wrap up".',
-  '- Spell out numbers and units the way they are spoken: "8 megabytes", "1.5 times", "42 percent".',
-  '- Only call speak for voice turns. If a later message in the same chat is typed, reply in text only.',
-].join('\n');
+export const VOICE_TURN_INSTRUCTIONS_SHORT_EN = shortInstructions(VOICE_TURN_INSTRUCTIONS_EN, LENGTH_LINES_EN, SHORT_LINES_EN);
 
 const VOICE_INSTRUCTIONS_BY_LOCALE: LocaleMap<{ current: string; short: string }> = {
   en: { current: VOICE_TURN_INSTRUCTIONS_EN, short: VOICE_TURN_INSTRUCTIONS_SHORT_EN },
@@ -115,7 +117,7 @@ export function wantsFull(prompt: unknown): boolean {
   return Object.values(FULL_ASK_BY_LOCALE).some((re) => Boolean(re?.test(sample)));
 }
 
-/** 설정이 고른 분량(index.ts가 비서 설정에 잇는다). 못 읽으면 지금 방식. */
+/** The length the setting chose (index.ts wires it to the secretary settings). When it cannot be read: the current way. */
 let lengthSource: (() => VoiceLength) | null = null;
 export function setVoiceReportLength(source: (() => VoiceLength) | null): void {
   lengthSource = source;
@@ -133,7 +135,7 @@ export const speechAssetName = (speechId: string) => `naru-speech-${speechId}.mp
 export type SpeechLookupStatus = 'waiting' | 'pending' | 'ready' | 'failed' | 'cancelled' | 'missing';
 
 export type SpeechEvent =
-  // reported: 비서가 이 소리와 같은 원고를 보고로 이미 냈다 — 폰은 다시 틀지 않는다(듣고 싶으면 “다시 읽어”)
+  // reported: the secretary already gave the same script as this audio in its report, so the phone does not play it again (“다시 읽어” ("read it again") plays it)
   | { kind: 'speech_ready'; sessionId: string; speechId: string; asset: string; source: 'claude' | 'summary'; reported?: true }
   | { kind: 'speech_failed'; sessionId: string; speechId: string; error: string; reason?: 'cancelled' };
 
@@ -144,16 +146,16 @@ export type VoiceReplyDependencies = {
   notifyReady: (input: { userId: number | string | null; sessionId: string; speechId: string }) => void;
   ackWaitMs?: number;
   maxScriptChars?: number;
-  /** voice-final: 실패하면 같은 번호로 몇 번 더 만드나(기본 2 — 모두 세 번). */
+  /** voice-final: how many more times a failed one is made under the same id (default 2: three tries in all). */
   retries?: number;
-  /** 다시 만들기 전 쉬는 시간(기본 3초 — 음성 서버가 막 다시 뜬 때를 넘긴다). */
+  /** The pause before making it again (default 3 seconds, long enough for a voice server that has just restarted). */
   retryDelayMs?: number;
   log?: (line: string) => void;
 };
 
 /**
- * naru 음성 비서(sec-actions · voice-reply-short): 음성 답을 만들기 시작했다 — 원고와 번호까지. 비서가 보낸 일이면 비서는 이 원고를
- * 그대로 보고로 쓰고(보고 요약 모델 없음), 같은 소리를 두 번 읽지 않게 번호로 맞춘다.
+ * naru voice secretary (sec-actions, voice-reply-short): a voice reply started being made; its script and id are passed along. For work the
+ * secretary sent, the secretary uses this script as its report as is (no report-summary model), matched by id so the same audio is not read twice.
  */
 export type SpeechStart = { speechId: string; script: string; source: 'claude' | 'summary' };
 export const speechStartListeners = new Set<(sessionId: string, speech: SpeechStart) => void>();
@@ -166,7 +168,7 @@ export function createVoiceReplyService(deps: VoiceReplyDependencies) {
   const retries = Math.max(0, deps.retries ?? 2);
   const retryDelayMs = deps.retryDelayMs ?? 3000;
   const log = deps.log ?? (() => {});
-  /** voice-final: 번호마다 다 만들었나 · 끝내 못 만들었나(비서 보고가 기다린다). 오래된 것부터 버린다. */
+  /** voice-final: per id, whether it was made or could not be made in the end (the secretary's report waits on it). The oldest are dropped first. */
   const outcomes = new Map<string, Promise<'ready' | 'failed'>>();
   /** naru (2026-12-03): live status of each speechId so cards never spin forever on dropped/expired replies. */
   const statuses = new Map<string, Exclude<SpeechLookupStatus, 'missing'>>();
@@ -175,7 +177,10 @@ export function createVoiceReplyService(deps: VoiceReplyDependencies) {
     statuses.set(speechId, status);
     if (statuses.size > 500) statuses.delete(statuses.keys().next().value as string);
   };
-  /** phone-isolation: 소리 번호 → 세션(시험 폰이 실사용 세션의 소리를 “틀었다”고 해도 S24의 알림을 막지 않게). */
+  /**
+   * phone-isolation: speech id → session (so that a sandbox phone saying it “played” a real session's audio does not suppress the notification on a
+   * phone in real use).
+   */
   const sessions = new Map<string, string>();
 
   /** Starts making the audio and returns at once (TTS takes seconds to minutes). */
@@ -189,10 +194,10 @@ export function createVoiceReplyService(deps: VoiceReplyDependencies) {
     for (const fn of speechStartListeners) {
       try {
         fn(input.sessionId, { speechId, script, source: input.source ?? 'claude' });
-      } catch { /* 듣는 쪽 오류는 낭독을 막지 않는다 */ }
+      } catch { /* a listener's error does not stop the narration */ }
     }
     const done = (async (): Promise<'ready' | 'failed'> => {
-      // voice-final: 한 번 실패로 끝내지 않는다 — 같은 번호로 다시 만든다(폰은 번호로 거르니 두 번 들리지 않는다).
+      // voice-final: one failure is not the end; it is made again under the same id (the phone filters by id, so it is not heard twice).
       let lastError: unknown = null;
       for (let attempt = 0; attempt <= retries; attempt += 1) {
         if (attempt > 0) {
@@ -256,20 +261,20 @@ export function createVoiceReplyService(deps: VoiceReplyDependencies) {
       played.add(speechId);
       if (played.size > 500) played.delete(played.values().next().value as string);
     },
-    /** 그 소리의 세션(모르면 null). */
+    /** The session of that audio (null when unknown). */
     sessionOf(speechId: string): string | null {
       return sessions.get(speechId) ?? null;
     },
-    /** 탭이 이미 틀었나(비서는 들은 소리를 소리 내 보고하지 않는다). */
+    /** Whether a tab already played it (the secretary does not report aloud audio that was already heard). */
     wasPlayed(speechId: string): boolean {
       return played.has(speechId);
     },
-    /** 비서가 이 소리의 원고를 보고로 냈다 — `speech_ready`에 `reported`를 싣고, “안 틀었음” 푸시를 보내지 않는다. */
+    /** The secretary gave this audio's script as its report: `speech_ready` carries `reported`, and the "not played" push is not sent. */
     markReported(speechId: string) {
       reported.add(speechId);
       if (reported.size > 500) reported.delete(reported.values().next().value as string);
     },
-    /** voice-final: 그 번호의 소리가 다 됐나(`ready`) · 끝내 못 만들었나(`failed`). 모르는 번호면 null(비서는 기다리지 않는다). */
+    /** voice-final: whether the audio of that id is done (`ready`) or could not be made (`failed`). null for an unknown id (the secretary does not wait). */
     whenDone(speechId: string): Promise<'ready' | 'failed'> | null {
       return outcomes.get(speechId) ?? null;
     },

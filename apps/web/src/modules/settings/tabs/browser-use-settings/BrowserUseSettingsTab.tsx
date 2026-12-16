@@ -81,7 +81,6 @@ export default function BrowserUseSettingsTab() {
       const response = await api.browserUse.saveSettings(nextSettings);
       const data = await readApiJson<{ data: { settings: BrowserUseSettings } }>(response);
       setSettings(data.data.settings);
-      window.dispatchEvent(new Event('browserUseSettingsChanged'));
       setIsStatusLoading(true);
       await loadStatus();
     } catch (err) {

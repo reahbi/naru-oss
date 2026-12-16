@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { ArrowDownIcon, MessageCircleQuestion } from 'lucide-react';
 
-import { useTasksSettings } from '@/modules/task-master';
 import { QUICK_ASK_PERMISSION_MODE, takePendingQuickAsk, usePaletteOpsRegister } from '@/modules/command-palette';
 import {
   registerActiveChatSnapshotReceiver,
@@ -77,8 +76,6 @@ type ChatInterfaceProps = {
   sendByCtrlEnter?: boolean;
   externalMessageUpdate?: number;
   newSessionTrigger?: number;
-  onTaskClick?: (...args: unknown[]) => void;
-  onShowAllTasks?: (() => void) | null;
 };
 
 /**
@@ -104,9 +101,7 @@ function ChatInterface({
   sendByCtrlEnter,
   externalMessageUpdate,
   newSessionTrigger,
-  onShowAllTasks,
 }: ChatInterfaceProps) {
-  const { tasksEnabled, isTaskMasterInstalled } = useTasksSettings();
   const { subscribe } = useWebSocket();
   const { t, i18n } = useTranslation('chat');
   const processingSessions = useProcessingSessions();
@@ -916,9 +911,6 @@ function ChatInterface({
               providerModelCatalog={providerModelCatalog}
               providerModelActions={providerModelActions}
               providerModelsLoading={providerModelsLoading}
-              tasksEnabled={tasksEnabled}
-              isTaskMasterInstalled={isTaskMasterInstalled}
-              onShowAllTasks={onShowAllTasks}
               setInput={setInput}
               isLoadingMoreMessages={isLoadingMoreMessages}
               hasMoreMessages={hasMoreMessages}

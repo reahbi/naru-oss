@@ -35,10 +35,9 @@ test('every shortcut is listed with its key, in Korean, plus the fixed ones', ()
   assert.ok(within(rowOf('nextFinished')).getByText('다음 완료 세션 열기'));
   assert.ok(within(rowOf('nextTab')).getByText(/브라우저에서는 브라우저가 이 키를/));
   assert.ok(within(rowOf('focusComposer')).getByText(/터미널이 이 키를/));
-  assert.equal(document.querySelectorAll('[data-naru-shortcut-fixed]').length, 6);
-  const quickVoice = document.querySelector('[data-naru-shortcut-fixed="quickVoiceAsk"]') as HTMLElement;
-  assert.ok(within(quickVoice).getByText('어느 앱에서든 말로 빠른 입력'));
-  assert.ok(within(quickVoice).getByText('Alt+Shift+Space'));
+  assert.equal(document.querySelectorAll('[data-naru-shortcut-fixed]').length, 4);
+  const quickAskSection = document.querySelector('[data-settings-section="quick-ask"]') as HTMLElement;
+  assert.ok(quickAskSection);
   const finishedWheel = document.querySelector('[data-naru-shortcut-fixed="finishedWheel"]') as HTMLElement;
   assert.ok(within(finishedWheel).getByText('최근에 끝난 세션 순으로'));
   assert.ok(within(finishedWheel).getByText('Alt + 마우스 휠'));

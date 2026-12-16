@@ -2,13 +2,13 @@ import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
 import type { LLMProvider } from '@/shared/types.js';
 
 /**
- * naru (docs/specs/native-commands.md 단계 A): each AI's own `/` commands, as
+ * naru (docs/specs/native-commands.md step A): each AI's own `/` commands, as
  * the `/` menu lists them for a conversation with that AI. Picking one puts it
  * in the composer and it is sent as the message, so the AI handles it itself.
  *
  * Only commands that work the way naru runs the AI are listed: Claude through
  * its SDK (which names them itself), Gemini through agy's ACP server (which
- * names them itself, 단계 C), Codex through its app-server (단계 B, run by naru's Codex runtime).
+ * names them itself, step C), Codex through its app-server (step B, run by naru's Codex runtime).
  */
 export type NativeCommand = { name: string; description: string; argumentHint?: string };
 
@@ -18,7 +18,7 @@ const CLAUDE_SCREEN_ONLY = new Set([
 ]);
 
 /**
- * Gemini's commands, as agy names them (단계 C, 2026-12-01). agy's ACP server
+ * Gemini's commands, as agy names them (step C, 2026-12-01). agy's ACP server
  * lists the commands the model runs (`available_commands_update`: `/goal`
  * `/compact` `/schedule` `/plan` `/browser` … and skills); naru keeps the latest
  * list it saw. Until a Gemini run has, these are the ones measured on agy 1.5.20.
@@ -72,7 +72,7 @@ export function geminiNativeCommands(): NativeCommand[] {
 }
 
 /**
- * Codex commands naru runs through the app-server (단계 B, 2026-12-01). In
+ * Codex commands naru runs through the app-server (step B, 2026-12-01). In
  * `codex exec` they were plain text.
  */
 export const CODEX_NATIVE_COMMANDS: NativeCommand[] = [

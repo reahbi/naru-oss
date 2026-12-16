@@ -2,9 +2,12 @@ import os from 'node:os';
 
 import { query } from '@anthropic-ai/claude-agent-sdk';
 
+import { GATEWAY_ROUTE } from '@/modules/providers/list/claude/claude-gateway.js';
+import { resolveOwnerLanguage } from '@/modules/user/user-language.js';
 import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
 
-import { SUMMARY_SCHEMA, SUMMARY_SYSTEM_PROMPT } from './summarizer.prompt.js';
+import { summaryLanguage } from './summary-language.js';
+import { SUMMARY_SCHEMA, summarySystemPrompt } from './summarizer.prompt.js';
 
 /**
  * naru (M10, docs/specs/flow.md §6.3): one summary call, outside any
@@ -27,7 +30,7 @@ export const SUMMARY_MODEL = 'claude-haiku-5-5';
 export const FLOW_SUMMARY_GEMINI_MODEL = 'gemini-4-neon-low';
 const TIMEOUT_MS = 120_000;
 
-export type SummaryRoute = 'subscription' | 'kiro' | 'gemini';
+export type SummaryRoute = 'subscription' | typeof GATEWAY_ROUTE | 'gemini';
 
 export type SummaryUsage = {
   ms: number;
@@ -56,23 +59,23 @@ export type GeminiSummaryRunner = (input: {
 }>;
 
 export type SummaryModelOptions = {
-  kiroEnv?: () => NodeJS.ProcessEnv | null;
+  /** The run env for the gateway route, or null when this computer has no gateway. */
+  gatewayEnv?: () => NodeJS.ProcessEnv | null;
   /** Effective auxiliary provider ('claude' | 'gemini'). Defaults to 'claude'. */
   provider?: () => 'claude' | 'gemini';
   /** Raw auxProvider mode ('auto' | 'claude' | 'gemini'). Defaults to 'auto'. */
   auxMode?: () => 'auto' | 'claude' | 'gemini';
   /** Gemini runner (shared background resident brain or test stub). */
   geminiRun?: GeminiSummaryRunner;
+  /** The language the default prompt and the format reminders are written in. Defaults to the owner's. */
+  language?: () => unknown;
 };
 
 /** Builds a strict JSON-only system prompt with the target JSON Schema for Gemini. */
-export function buildGeminiSummarySystem(system: string, schema: Record<string, unknown>): string {
+export function buildGeminiSummarySystem(system: string, schema: Record<string, unknown>, lang: unknown): string {
   return `${system}
 
-[출력 형식 — 반드시 준수]
-- 반드시 아래 JSON Schema에 맞는 JSON 객체 하나만 출력한다.
-- 코드펜스(\`\`\`), 설명 문장, 마크다운, 앞뒤 텍스트를 절대 붙이지 않는다.
-- 도구를 호출하지 않는다. 주어진 입력만으로 답한다.
+${summaryLanguage(lang).jsonOnly}
 
 JSON Schema:
 ${JSON.stringify(schema)}`;
@@ -145,17 +148,18 @@ async function runGeminiSummary(
   prompt: string,
   job: ModelJob | undefined,
   startedAt: number,
+  lang: unknown,
 ): Promise<SummaryModelResult> {
   const model = process.env.FLOW_SUMMARY_GEMINI_MODEL?.trim() || FLOW_SUMMARY_GEMINI_MODEL;
-  const baseSystem = job?.system ?? SUMMARY_SYSTEM_PROMPT;
+  const baseSystem = job?.system ?? summarySystemPrompt(lang);
   const schema = job?.schema ?? (SUMMARY_SCHEMA as unknown as Record<string, unknown>);
-  const system = buildGeminiSummarySystem(baseSystem, schema);
+  const system = buildGeminiSummarySystem(baseSystem, schema, lang);
 
   let lastRes = await runner({ system, prompt, model, timeoutMs: TIMEOUT_MS });
   let parsed = extractJsonFromModelText(lastRes.text);
   if (!parsed) {
     // One defensive retry with stricter formatting reminder when JSON parsing fails.
-    const retryPrompt = `${prompt}\n\n[주의] 반드시 설명이나 코드펜스 없이 JSON Schema에 맞는 순수 JSON 객체({ ... }) 하나만 출력해라.`;
+    const retryPrompt = `${prompt}\n\n${summaryLanguage(lang).jsonRetry}`;
     lastRes = await runner({ system, prompt: retryPrompt, model, timeoutMs: TIMEOUT_MS });
     parsed = extractJsonFromModelText(lastRes.text);
   }
@@ -176,31 +180,32 @@ async function runGeminiSummary(
 }
 
 /**
- * Builds the model call. Accepts either a legacy `kiroEnv` function or a
+ * Builds the model call. Accepts either a legacy gateway-env function or a
  * `SummaryModelOptions` object enabling Gemini fallback/selection.
  */
 export function createSummaryModel(
-  kiroEnvOrOptions: (() => NodeJS.ProcessEnv | null) | SummaryModelOptions = () => null,
+  gatewayEnvOrOptions: (() => NodeJS.ProcessEnv | null) | SummaryModelOptions = () => null,
 ): SummaryModel {
-  const opts: SummaryModelOptions = typeof kiroEnvOrOptions === 'function'
-    ? { kiroEnv: kiroEnvOrOptions }
-    : kiroEnvOrOptions;
-  const kiroEnv = opts.kiroEnv ?? (() => null);
+  const opts: SummaryModelOptions = typeof gatewayEnvOrOptions === 'function'
+    ? { gatewayEnv: gatewayEnvOrOptions }
+    : gatewayEnvOrOptions;
+  const gatewayEnv = opts.gatewayEnv ?? (() => null);
+  const language = opts.language ?? (() => resolveOwnerLanguage());
 
   return async (prompt, route, job) => {
     const startedAt = Date.now();
     const effectiveProvider = opts.provider?.() ?? 'claude';
     const auxMode = opts.auxMode?.() ?? 'auto';
-    const keepKiroInAuto = route === 'kiro' && auxMode === 'auto' && kiroEnv() !== null;
-    const useGemini = route === 'gemini' || (effectiveProvider === 'gemini' && !keepKiroInAuto);
+    const keepGatewayInAuto = route === GATEWAY_ROUTE && auxMode === 'auto' && gatewayEnv() !== null;
+    const useGemini = route === 'gemini' || (effectiveProvider === 'gemini' && !keepGatewayInAuto);
 
     if (useGemini) {
       if (!opts.geminiRun) throw new Error('Gemini summary runner is not configured');
-      return runGeminiSummary(opts.geminiRun, prompt, job, startedAt);
+      return runGeminiSummary(opts.geminiRun, prompt, job, startedAt, language());
     }
 
-    const env = route === 'kiro' ? kiroEnv() : { ...process.env };
-    if (!env) throw new Error('the Kiro gateway is not configured');
+    const env = route === GATEWAY_ROUTE ? gatewayEnv() : { ...process.env };
+    if (!env) throw new Error('the gateway is not configured');
     const executable = resolveClaudeCodeExecutablePath(process.env.CLAUDE_CLI_PATH);
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
@@ -217,7 +222,7 @@ export function createSummaryModel(
           model: SUMMARY_MODEL,
           effort: 'low',
           thinking: { type: 'disabled' },
-          systemPrompt: job?.system ?? SUMMARY_SYSTEM_PROMPT,
+          systemPrompt: job?.system ?? summarySystemPrompt(language()),
           outputFormat: { type: 'json_schema', schema: job?.schema ?? (SUMMARY_SCHEMA as unknown as Record<string, unknown>) },
           abortController: abort,
           ...(executable ? { pathToClaudeCodeExecutable: executable } : {}),

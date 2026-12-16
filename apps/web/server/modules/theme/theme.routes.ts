@@ -6,7 +6,7 @@ import { acceptedEncodings } from '@/shared/precompressed-static.js';
 import { ART_SLOTS, resolveScenes } from '../../../shared/themeSlots.js';
 import type { ArtSlot } from '../../../shared/themeSlots.js';
 import { appIconFor, packIconSpec } from './theme.appicon.js';
-import { artPath, packArtInfo } from './theme.art.js';
+import { artPath, packArtInfo, runnerAssetPath } from './theme.art.js';
 import { computeThemeColors } from './theme.colors.js';
 import { listPacks, packCss, packTerminal, readPack, themesDir } from './theme.packs.js';
 import type { ThemePack } from './theme.packs.js';
@@ -41,6 +41,7 @@ export async function packStyleAnswer(dir: string, pack: ThemePack) {
     words: pack.words,
     fonts: pack.fonts,
     art,
+    runner: pack.runner ?? null,
     icon: packIconSpec(pack.id, dir) !== null,
     checks: colors.checks,
     problems,
@@ -90,6 +91,20 @@ export function createThemeRouter(options: { dir?: () => string; fetchMissing?: 
     try {
       const pack = await readOrFetch(String(request.params.id));
       const full = artPath(dir(), pack, slot as ArtSlot);
+      response.type(full.endsWith('.png') ? 'image/png' : 'image/webp');
+      response.setHeader('Cache-Control', 'private, max-age=3600');
+      response.setHeader('X-Content-Type-Options', 'nosniff');
+      response.sendFile(full);
+    } catch (error) {
+      response.status(404).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  router.get('/packs/:id/runner-asset', async (request, response) => {
+    const file = String(request.query.path ?? '');
+    try {
+      const pack = await readOrFetch(String(request.params.id));
+      const full = runnerAssetPath(dir(), pack, file);
       response.type(full.endsWith('.png') ? 'image/png' : 'image/webp');
       response.setHeader('Cache-Control', 'private, max-age=3600');
       response.setHeader('X-Content-Type-Options', 'nosniff');

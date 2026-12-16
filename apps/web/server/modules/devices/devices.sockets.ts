@@ -1,6 +1,6 @@
 /**
- * 기기마다 열린 웹소켓(sec-devices). 허브 쪽 폐기가 그 기기의 소켓(`/ws` · `/secretary` · `/desktop-notifications` …)을 닫는다.
- * 기기 토큰(`dev` 칸)으로 붙은 소켓만 든다 — 옛 토큰 소켓은 기기를 모른다.
+ * The websockets open per device (sec-devices). Revoking on the hub closes that device's sockets (`/ws`, `/secretary`, `/desktop-notifications` …).
+ * Only sockets attached with a device token (the `dev` claim) are held; a socket on an old token knows no device.
  */
 
 type Closable = { close(code?: number, reason?: string): void; once(event: 'close', fn: () => void): unknown };
@@ -26,7 +26,7 @@ export function createDeviceSockets() {
       if (!set) return 0;
       const n = set.size;
       for (const ws of [...set]) {
-        try { ws.close(DEVICE_REVOKED_CLOSE, reason); } catch { /* 이미 닫힘 */ }
+        try { ws.close(DEVICE_REVOKED_CLOSE, reason); } catch { /* already closed */ }
       }
       byDevice.delete(deviceId);
       return n;

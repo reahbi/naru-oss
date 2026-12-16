@@ -11,6 +11,7 @@ import SettingsToggle from '@/modules/settings/SettingsToggle';
 
 import DeviceConnectSection from './DeviceConnectSection';
 import HubAddComputer, { PLATFORM_LABELS } from '@/modules/settings/tabs/naru/HubAddComputer';
+import ScreenShareSection from '@/modules/settings/tabs/naru/ScreenShareSection';
 
 type RemoteComputer = { id: string; name: string; origin: string };
 /** one-list: 'work' shows its projects here and on every computer button; 'access' only connects and gets updates. */
@@ -164,6 +165,9 @@ export default function ConnectionsSettingsTab() {
       <SettingsSection title={t('naru.connections.addTitle')} description={t('naru.connect.addDescription')}>
         <HubAddComputer onAdded={() => void load()} />
       </SettingsSection>
+
+      {/* Only working computers are relayed, so only they can be asked and set up from here. */}
+      <ScreenShareSection computers={(computers ?? []).filter((computer) => computer.role === 'work')} />
     </div>
   );
 }

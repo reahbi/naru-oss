@@ -166,9 +166,26 @@ test('inflight piece: recorded at the first turn with the carried options, clear
     start: (input: { sessionId: string; userId: number; options: unknown }) => { ops.push(`start:${input.sessionId}:${input.userId}:${JSON.stringify(input.options)}`); },
     finish: (sessionId: string) => { ops.push(`finish:${sessionId}`); },
   };
-  const runner = createNaruTurnRunner({ features: [createInflightFeature(['codex'], store)], isRegistered: () => false });
+  const runner = createNaruTurnRunner({ features: [createInflightFeature(['codex'], store, () => 0)], isRegistered: () => false });
   await runner.run({ provider: 'codex', command: 'x', options: chat, writer: makeWriter(), context: baseContext, invoke: async () => {} });
   assert.deepEqual(ops, ['start:app-1:7:{"permissionMode":"bypassPermissions","model":"m"}', 'finish:app-1']);
+});
+
+// naru (2026-12-16): a queued or steered message that went first after a restart
+// cancels the turn-recovery "이어서"; the recovery run itself does not.
+test('inflight piece: a new run cancels the session\'s waiting turn-recovery resume, the recovery run does not', async () => {
+  const cancelled: string[] = [];
+  const store = { start: () => {}, finish: () => {} };
+  const runWith = async (options: Record<string, unknown>) => {
+    const runner = createNaruTurnRunner({ features: [createInflightFeature(['codex'], store, (sessionId) => { cancelled.push(sessionId); return 1; })], isRegistered: () => false });
+    await runner.run({ provider: 'codex', command: 'x', options, writer: makeWriter(), context: baseContext, invoke: async () => {} });
+  };
+  await runWith(chat);
+  assert.deepEqual(cancelled, ['app-1']);
+  await runWith({ ...chat, naruAuto: 'turn_recovery', naruAutoAttempt: 1 });
+  assert.deepEqual(cancelled, ['app-1'], 'the recovery run keeps going');
+  await runWith({ ...chat, naruAuto: 'rate_limit_resume', naruAutoAttempt: 1 });
+  assert.deepEqual(cancelled, ['app-1', 'app-1']);
 });
 
 test('limit piece: asks the runtime usage for the reset when the stop names none, schedules 이어서, notices when it cannot', async () => {
@@ -216,7 +233,7 @@ test('after freeze (server stopping) a killed run records no end: the in-flight 
   const ops: string[] = [];
   const store = { start: () => { ops.push('start'); }, finish: () => { ops.push('finish'); } };
   const { calls, feature } = recorder();
-  const runner = createNaruTurnRunner({ features: [createInflightFeature(['codex'], store as never), feature], isRegistered: () => true });
+  const runner = createNaruTurnRunner({ features: [createInflightFeature(['codex'], store as never, () => 0), feature], isRegistered: () => true });
   await assert.rejects(runner.run({
     provider: 'codex', command: 'x', options: chat, writer: makeWriter(), context: baseContext,
     invoke: async () => { runner.freeze(); throw new Error('killed'); },

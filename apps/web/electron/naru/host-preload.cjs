@@ -52,4 +52,8 @@ contextBridge.exposeInMainWorld('naruDesktop', {
     onState: on('naru-browser:state'),
     onCommand: on('naru-browser:command'),
   },
+  // computer-screen.md §12: a computer's whole screen in a window of its own (one per computer).
+  remoteScreen: {
+    open: (options) => ipcRenderer.invoke('naru-remote-screen:open', options),
+  },
 });

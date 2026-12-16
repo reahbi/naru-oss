@@ -99,6 +99,37 @@ export type PackArtInfo = {
   chat?: { width: number; height: number } | { none: true };
 };
 
+/**
+ * naru (token-runner): animated sprite-strip definition carried by a theme pack.
+ * Each strip is a horizontal row of `frames` equally sized frames (`frameWidth` × `frameHeight`).
+ */
+export type RunnerStrip = {
+  file: string;
+  frames: number;
+  frameWidth: number;
+  frameHeight: number;
+};
+
+export type RunnerVariant = {
+  id: string;
+  label: { ko: string; en: string };
+  /** Primary looping run strip (walk → trot). */
+  run: RunnerStrip;
+  /** Optional high-speed sprint strip (e.g. zoomies >= 66 tok/s). */
+  turbo?: RunnerStrip;
+  /** Optional static resting image (0 tok/s idle state). */
+  idle?: { file: string; frameWidth: number; frameHeight: number };
+  /** Crisp nearest-neighbor rendering for pixel-art runners. */
+  pixelated?: boolean;
+  /** Render monochrome ink-wash sprite via CSS mask + theme foreground ink (adapts to light & dark automatically). */
+  inkMask?: boolean;
+};
+
+export type ThemeRunner = {
+  defaultVariant?: string;
+  variants: RunnerVariant[];
+};
+
 /** Brush and heading fonts a pack may pick: only the ones naru carries. */
 export const FONT_CHOICES = ['gungseo', 'pretendard'] as const;
 export type FontChoice = (typeof FONT_CHOICES)[number];

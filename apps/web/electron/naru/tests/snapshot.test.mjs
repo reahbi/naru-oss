@@ -81,6 +81,35 @@ test('captureForegroundWindow blocks sensitive foreground apps and encodes norma
   assert.ok(ok.dataUrl.startsWith('data:image/png;base64,'));
 });
 
+test('captureForegroundWindow fails closed when foreground lookup fails or chosen window is sensitive', async () => {
+  let called = false;
+  const failed = await captureForegroundWindow({
+    platform: 'win32',
+    foregroundResolver: async () => ({ appName: '', windowTitle: '', ok: false }),
+    desktopCapturer: {
+      getSources: async () => {
+        called = true;
+        return [];
+      },
+    },
+  });
+  assert.equal(failed.ok, false);
+  assert.equal(failed.reason, 'foreground_unknown');
+  assert.equal(called, false);
+
+  const sensitiveSource = await captureForegroundWindow({
+    platform: 'win32',
+    foregroundResolver: async () => ({ appName: '', windowTitle: '', ok: true }),
+    desktopCapturer: {
+      getSources: async () => [
+        { id: 'window:7:0', name: '1Password — Vault', thumbnail: fakeThumb() },
+      ],
+    },
+  });
+  assert.equal(sensitiveSource.ok, false);
+  assert.equal(sensitiveSource.reason, 'sensitive_app');
+});
+
 test('encodeThumbnail switches to JPEG for large PNGs', () => {
   const big = encodeThumbnail(fakeThumb(2_000_000, 1800));
   assert.equal(big?.mimeType, 'image/jpeg');

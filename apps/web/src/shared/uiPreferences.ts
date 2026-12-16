@@ -28,10 +28,9 @@ export type UiPreferences = {
    */
   sidebarRailNames: boolean;
   /**
-   * naru (2026-11-28, landing review): hide the developer surfaces (Shell, Files and
-   * Git tabs, the commands list) for someone who is not a developer. The context meter
-   * stays (2026-12-06): how full a conversation is matters to everyone. Off unless the
-   * first setup turned it on, so installs set up before it keep everything.
+   * naru: hide the Shell and Git tabs. Off by default. Until 2026-12-16 this also hid the
+   * Files tab and the commands list, and the first setup turned it on; the stored key keeps
+   * its old name so saved choices carry over.
    */
   simpleMode: boolean;
   /** naru (T7-1): quiet next-step hint in an empty composer (`→` or click to fill). */

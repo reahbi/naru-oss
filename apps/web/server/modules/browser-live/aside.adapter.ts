@@ -1,3 +1,6 @@
+import crypto from 'node:crypto';
+
+import { AsideDropbox, IN_PARTS, PART_CHARS, partCode, payloadHelper, POSTED, PRINTED } from './aside-payload.js';
 import { AsideError, AsideMcpClient, LIVE_CALL_TIMEOUT_MS } from './aside-mcp.client.js';
 import { toPlaywrightChord, type ClientInput, type ClipRect, type Viewport } from './browser-live.protocol.js';
 
@@ -95,7 +98,6 @@ export const CURSOR_AT = `([x, y]) => {
 }`;
 
 const META_PREFIX = 'NARU_META:';
-const SHOT_PREFIX = 'NARU_SHOT:';
 const ERROR_PREFIX = 'NARU_ERR:';
 const OK_LINE = 'NARU_OK';
 
@@ -116,22 +118,27 @@ ${body}
 }
 
 /** Splits REPL output into marker lines; Aside may add its own lines around ours. */
-export function readMarkers(text: string): { meta: string | null; shots: Map<string, string>; error: string | null; ok: boolean } {
+export function readMarkers(text: string): { meta: string | null; shots: Map<string, string>; posted: Map<string, number>; parts: Map<string, number>; error: string | null; ok: boolean } {
   const shots = new Map<string, string>();
+  const posted = new Map<string, number>();
+  const parts = new Map<string, number>();
   let meta: string | null = null;
   let error: string | null = null;
   let ok = false;
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (line.startsWith(META_PREFIX)) meta = line.slice(META_PREFIX.length);
-    else if (line.startsWith(SHOT_PREFIX)) {
-      const rest = line.slice(SHOT_PREFIX.length);
+    else if (line.startsWith(PRINTED)) {
+      const rest = line.slice(PRINTED.length);
       const colon = rest.indexOf(':');
       if (colon > 0) shots.set(rest.slice(0, colon), rest.slice(colon + 1));
+    } else if (line.startsWith(POSTED) || line.startsWith(IN_PARTS)) {
+      const [key, size] = line.slice(line.indexOf(':') + 1).split(':');
+      (line.startsWith(POSTED) ? posted : parts).set(key, Number(size));
     } else if (line.startsWith(ERROR_PREFIX)) error = line.slice(ERROR_PREFIX.length);
     else if (line === OK_LINE) ok = true;
   }
-  return { meta, shots, error, ok };
+  return { meta, shots, posted, parts, error, ok };
 }
 
 function readMeta(raw: string | null): TabMeta | null {
@@ -160,7 +167,43 @@ export class AsideAdapter implements BrowserAdapter {
   readonly supportsClip = false;
   readonly browser = 'aside' as const;
 
+  private readonly box = new AsideDropbox();
+  /** Posting failed once on this connection: pieces from then on, without waiting for it each time. */
+  private postFails = false;
+
   constructor(private readonly client: AsideMcpClient = new AsideMcpClient(), private readonly platform: NodeJS.Platform = process.platform) {}
+
+  /**
+   * Runs REPL code that hands payloads over with `naruSend(key, buffer)`; the payloads come back whole
+   * or the call fails (a cut picture must never be shown as the page).
+   */
+  private async replWithPayloads(build: (helper: string, id: string) => string, title: string): Promise<{ markers: ReturnType<typeof readMarkers>; isError: boolean; payloads: Map<string, Buffer> }> {
+    const id = crypto.randomUUID().slice(0, 8);
+    const box = this.postFails ? null : await this.box.url();
+    const result = await this.client.repl(build(payloadHelper(box), id), title, LIVE_CALL_TIMEOUT_MS);
+    const markers = readMarkers(result.text);
+    const payloads = new Map<string, Buffer>();
+    for (const [key, base64] of markers.shots) payloads.set(key, Buffer.from(base64, 'base64'));
+    for (const [key, size] of markers.posted) {
+      const data = this.box.take(key);
+      if (!data || data.length !== size) throw new AsideError('aside_failed', 'The picture from Aside did not arrive whole');
+      payloads.set(key, data);
+    }
+    for (const [key, total] of markers.parts) {
+      if (box && !this.postFails) {
+        this.postFails = true;
+        console.warn('[browser-live] Aside could not post a picture here; taking them in pieces');
+      }
+      let text = '';
+      for (let from = 0; from < total; from += PART_CHARS) {
+        const part = await this.client.repl(partCode(key, from, total), title, LIVE_CALL_TIMEOUT_MS);
+        text += readMarkers(part.text).shots.get(key) ?? '';
+      }
+      if (text.length !== total) throw new AsideError('aside_failed', 'The picture from Aside did not arrive whole');
+      payloads.set(key, Buffer.from(text, 'base64'));
+    }
+    return { markers, isError: result.isError, payloads };
+  }
 
   async openTab(url: string): Promise<BrowserTab> {
     const result = await this.client.repl(`await (async () => {
@@ -192,14 +235,16 @@ export class AsideAdapter implements BrowserAdapter {
   }
 
   async listTabs(): Promise<BrowserTab[]> {
-    const result = await this.client.repl(`await (async () => {
+    // Many tabs with long addresses pass Aside's output limit too.
+    const { payloads } = await this.replWithPayloads((helper, id) => `await (async () => {
+  ${helper}
   const list = await listBrowserTabs();
-  console.log('NARU_TABS:' + JSON.stringify(list.map((tab) => ({ id: tab.targetId, title: tab.title || '', url: tab.url || '', active: Boolean(tab.active) }))));
-})()`, 'naru: list tabs', LIVE_CALL_TIMEOUT_MS);
-    const line = result.text.split('\n').map((part) => part.trim()).find((part) => part.startsWith('NARU_TABS:'));
-    if (!line) throw new AsideError('aside_off', 'Aside did not list its tabs');
+  await naruSend('tabs-${id}', Buffer.from(JSON.stringify(list.map((tab) => ({ id: tab.targetId, title: tab.title || '', url: tab.url || '', active: Boolean(tab.active) })))));
+})()`, 'naru: list tabs');
+    const listed = [...payloads.values()][0];
+    if (!listed) throw new AsideError('aside_off', 'Aside did not list its tabs');
     try {
-      const tabs = JSON.parse(line.slice('NARU_TABS:'.length)) as BrowserTab[];
+      const tabs = JSON.parse(listed.toString('utf8')) as BrowserTab[];
       return tabs.filter((tab) => typeof tab.id === 'string' && tab.id);
     } catch {
       throw new AsideError('aside_failed', 'Aside tab list unreadable');
@@ -211,21 +256,22 @@ export class AsideAdapter implements BrowserAdapter {
       key: shot.key,
       clip: shot.clip ? { x: shot.clip.x, y: shot.clip.y, width: shot.clip.w, height: shot.clip.h } : null,
     }));
-    const body = `
+    const body = (helper: string, id: string) => `
+    ${helper}
     if (${withMeta ? 'true' : 'false'}) {
       const m = await p.evaluate(() => ({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio, title: document.title, url: location.href })).catch(() => null);
       console.log(${JSON.stringify(META_PREFIX)} + JSON.stringify(m || { url: p.url(), title: '' }));
     }
     for (const s of ${JSON.stringify(plan)}) {
       const b = await p.screenshot(s.clip ? { type: 'jpeg', quality: ${Math.round(quality)}, clip: s.clip } : { type: 'jpeg', quality: ${Math.round(quality)} });
-      console.log(${JSON.stringify(SHOT_PREFIX)} + s.key + ':' + b.toString('base64'));
+      await naruSend(s.key + '-${id}', b);
     }`;
-    const result = await this.client.repl(withTab(tabId, body), 'naru: live view', LIVE_CALL_TIMEOUT_MS);
-    const markers = readMarkers(result.text);
+    const { markers, isError, payloads } = await this.replWithPayloads((helper, id) => withTab(tabId, body(helper, id)), 'naru: live view');
     if (markers.error) throw failure(markers.error);
-    if (result.isError && markers.shots.size === 0) throw failure(null);
+    if (isError && payloads.size === 0) throw failure(null);
+    // `<shot key>-<call id>` → the shot key.
     const images = new Map<string, Buffer>();
-    for (const [key, base64] of markers.shots) images.set(key, Buffer.from(base64, 'base64'));
+    for (const [key, data] of payloads) images.set(key.slice(0, key.lastIndexOf('-')), data);
     return { meta: readMeta(markers.meta), images };
   }
 
@@ -259,6 +305,7 @@ export class AsideAdapter implements BrowserAdapter {
   }
 
   close(): void {
+    this.box.close();
     this.client.stop();
   }
 }

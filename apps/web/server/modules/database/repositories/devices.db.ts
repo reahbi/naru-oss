@@ -1,16 +1,17 @@
 import { getConnection } from '@/modules/database/connection.js';
 
 /**
- * naru 기기 목록(docs/specs/secretary.md §폰 알아보기 · 화면 보기 · 기기 — 3. 기기, `sec-devices`).
+ * naru device list (docs/specs/secretary.md §폰 알아보기 · 화면 보기 · 기기 — 3. 기기 ("3. devices"), `sec-devices`).
  *
- * `naru_devices`: 허브에 붙은 기기 하나에 한 줄(폰 · 웹 · 데스크톱). 자리(`role` 주 · 보조 · 시험)는 이름표뿐 — 권한은 같다.
- * `revoked_at`이 차면 그 기기 토큰(JWT `dev` 칸)은 받지 않는다(허브 쪽 폐기).
- * `naru_device_pairings`: 새 기기 코드 하나에 한 줄. 코드 · 확인 비밀은 해시만 남긴다.
+ * `naru_devices`: one row per device attached to the hub (phone, web, desktop). The seat (`role`: main, secondary, test) is only a label;
+ * the permissions are the same.
+ * Once `revoked_at` is set, that device's token (the JWT `dev` claim) is refused (revoked on the hub).
+ * `naru_device_pairings`: one row per new-device code. Only hashes of the code and of the confirmation secret are kept.
  *
- * `naru_test_sessions`(phone-isolation, 2026-12-08): 시험 폰이 만든 세션(새 세션 · 갈래 · 일정 새 대화) 하나에 한 줄. 시험 폰은 이 세션과
- * 시험 프로젝트(naru-scratch)의 세션에만 쓴다(test-device.ts).
+ * `naru_test_sessions` (phone-isolation, 2026-12-08): one row per session a sandbox phone made (a new session, a fork, a schedule's new
+ * conversation). A sandbox phone writes only to these sessions and to those of a test project (naru-scratch) (test-device.ts).
  *
- * Additive: 새 표 셋(migrations.ts).
+ * Additive: three new tables (migrations.ts).
  */
 export const NARU_DEVICES_TABLES_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS naru_devices (
@@ -118,7 +119,7 @@ export const devicesDb = {
   },
 };
 
-/** 시험 폰이 만든 세션(phone-isolation). 지우지 않는다 — 세션 id는 다시 쓰이지 않는다. */
+/** Sessions a sandbox phone made (phone-isolation). Never deleted: a session id is not used again. */
 export const testSessionsDb = {
   add(sessionId: string, deviceId: string, at = new Date().toISOString()): void {
     getConnection().prepare('INSERT OR IGNORE INTO naru_test_sessions (session_id, device_id, created_at) VALUES (?, ?, ?)').run(sessionId, deviceId, at);

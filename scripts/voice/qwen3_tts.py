@@ -6,11 +6,11 @@ Pipeline: split the script into paragraph chunks -> batch_generate all chunks
 at once (much faster than one-by-one on Apple Silicon) -> regenerate chunks
 whose length looks truncated or rambling -> cap pauses (Qwen3 pauses at many
 word gaps) -> optional atempo -> mp3.
-Benchmarks: docs/spikes/2026-10-21-qwen3-tts.md
 """
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -74,7 +74,7 @@ def default_instruct_for(language):
     lang_code = normalize_lang_code(language)
     profile = LOCALE_TTS_PROFILES.get(lang_code)
     return profile["instruct"] if profile else DEFAULT_INSTRUCT_EN
-FFMPEG = "/opt/homebrew/bin/ffmpeg"
+FFMPEG = os.environ.get("NARU_FFMPEG") or shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 MAX_CHUNK_CHARS = 200
 MAX_BATCH = 16
 # With between= (the server's /audio/speech), chunks are generated this many at a

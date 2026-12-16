@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Restart this computer's naru server (M6 "drain 재시작").
+// Restart this computer's naru server (M6 "drain restart").
 //   <password> | node scripts/naru-restart.mjs --drain [--timeout 30]
 //       waits until no turn is running and nothing waits for approval, then restarts
 //   node scripts/naru-restart.mjs            restart now (interrupted turns are resumed by turn recovery)
@@ -25,7 +25,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // the update built the new code, then its restart stopped nothing), so netstat
 // is asked too. Its state column is localized; a listening row is the one whose
 // remote end is 0.0.0.0:0. Nothing listening is not an error: the server may
-// already be down (RM, 2026-11-03: a restart a moment earlier made the update's
+// already be down (2026-11-03, on a Windows PC: a restart a moment earlier made the update's
 // "stop the server for npm ci" fail, and the update died holding the pause file).
 const stopWindowsListener = (listenPort) => execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `
 $ids = @(Get-NetTCPConnection -LocalPort ${listenPort} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $_.OwningProcess })

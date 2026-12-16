@@ -67,9 +67,8 @@ const roundedSvg = svgOf(await png(128));
 const maskableSvg = svgOf(await maskablePng(128));
 
 await fs.writeFile(path.join(publicDir, 'favicon.svg'), roundedSvg);
-await fs.writeFile(path.join(publicDir, 'logo.svg'), roundedSvg);
 await fs.writeFile(path.join(publicDir, 'favicon.png'), await png(32));
-for (const size of [32, 64, 128, 256, 512]) {
+for (const size of [128, 256]) {
   await fs.writeFile(path.join(publicDir, `logo-${size}.png`), await png(size));
 }
 

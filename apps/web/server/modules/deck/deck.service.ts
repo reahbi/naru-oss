@@ -17,7 +17,10 @@ import type { BoardSnapshot } from '@/modules/flow/index.js';
  * line come from the summarizer (session_digest.deck_head / deck_line).
  */
 
-/** §6.1: wait = 정할 것, run = 하는 중, new = 끝남·안 봄, seen = 끝남·봄 (잔잔한 물), stop = 멈춤, limit = 예약. */
+/**
+ * §6.1: wait = 정할 것 (to decide), run = 하는 중 (working), new = 끝남·안 봄 (done, unseen), seen = 끝남·봄 (done, seen; 잔잔한 물, "calm water"), stop = 멈춤
+ * (stopped), limit = 예약 (scheduled).
+ */
 export type DeckState = 'wait' | 'run' | 'new' | 'seen' | 'stop' | 'limit';
 
 export type DeckTurn = {
@@ -63,9 +66,9 @@ export const DECK_WINDOW_MS = 24 * 60 * 60 * 1000;
 const ASK_CHARS = 120;
 
 /**
- * naru (2026-11-21, 사용자 "노브에 남은 작업이 너무 많이 쌓인다"): a program on the
- * computer calling `claude -p` (RM's macro app: 77 one-turn calls in a day, each
- * ending with a question → 68 "정할 것" keys) writes a transcript like any session,
+ * naru (2026-11-21, "too much left-over work piles up on the dial"): a program on the
+ * computer calling `claude -p` (one automation app made 77 one-turn calls in a day, each
+ * ending with a question → 68 "정할 것" ("to decide") keys) writes a transcript like any session,
  * but nobody is waiting on it. Claude marks those lines `"entrypoint":"sdk-cli"`;
  * naru's own turns are `sdk-ts` and the terminal is `cli`. The deck goes by the
  * transcript's latest line, so a scripted session resumed in naru comes back.
@@ -143,7 +146,7 @@ export function deckStateOf(last: WorkLogRow | null, board: BoardSnapshot, now =
 /**
  * `busy`: sessions this computer still has working — a turn running, or background agents and
  * shells that outlived their turn (the sidebar's running list). Without it a session whose turn
- * ended while its agents kept going showed "끝" on the deck (RM, 2026-11-16).
+ * ended while its agents kept going showed "끝" ("done") on the deck (2026-11-16).
  */
 export function buildDeckSessions(input: { boardSnapshot: (sessionId: string) => BoardSnapshot; now?: number; windowMs?: number; busy?: ReadonlySet<string> }): DeckSession[] {
   const now = input.now ?? Date.now();

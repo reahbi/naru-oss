@@ -2,7 +2,7 @@ import { userDb } from '@/modules/database/index.js';
 import { createNotificationEvent, notifyUserIfEnabled } from '@/modules/notifications/index.js';
 
 /**
- * naru (M6, MILESTONES "알림 종류"): the two notifications naru adds on top of
+ * naru (M6, MILESTONES "알림 종류", "notification kinds"): the two notifications naru adds on top of
  * CloudCLI's (action required, stop, error). Each has its own on/off switch in
  * Settings > Notifications (`events.review`, `events.resumeFailed`).
  */

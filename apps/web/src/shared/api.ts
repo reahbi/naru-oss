@@ -5,7 +5,6 @@ import {
 } from '@/shared/authToken';
 import { LOCAL_COMPUTER_ID } from '@/shared/naruComputer';
 import type { LLMProvider, ScheduleModelChoice, ScheduleModelSettings, ScheduleRepeatRule } from '@/shared/types';
-import { IS_PLATFORM } from '@/shared/utils';
 import { readVoiceConfig, voiceConfigHeaders } from '@/shared/voiceConfig';
 
 // Headers are a plain record rather than the full `HeadersInit` union so the
@@ -28,7 +27,7 @@ export const authenticatedFetch = (
     defaultHeaders['Content-Type'] = 'application/json';
   }
 
-  if (!IS_PLATFORM && token) {
+  if (token) {
     defaultHeaders['Authorization'] = `Bearer ${token}`;
   }
 
@@ -82,7 +81,7 @@ export const assetFetch = (url: string, options: ApiRequestOptions = {}): Promis
     ...options,
     cache: 'default',
     headers: {
-      ...(!IS_PLATFORM && token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
   });
@@ -282,8 +281,6 @@ export const api = {
       `/api/projects/${encodeURIComponent(projectId)}/sessions${query({ limit, offset })}`,
       options,
     ),
-  projectTaskmaster: (projectId: string) =>
-    get(`/api/projects/${encodeURIComponent(projectId)}/taskmaster`),
   renameProject: (projectId: string, displayName: string) =>
     put(`/api/projects/${projectId}/rename`, { displayName }),
   restoreProject: (projectId: string) =>
@@ -394,7 +391,7 @@ export const api = {
     // naru (2026-12-10): `modelChoice` is a model picked for the schedule; left out, Settings › Schedules decides.
     create: (body: { sessionId: string; content: string; scheduledFor?: string; options?: unknown; repeatEveryMinutes?: number; repeat?: ScheduleRepeatRule; modelChoice?: ScheduleModelChoice | null }) =>
       post('/api/scheduled-messages', body),
-    // naru (일정 화면): a schedule in a new conversation of a project (the hub routes it by `projectPath`).
+    // naru (schedule screen): a schedule in a new conversation of a project (the hub routes it by `projectPath`).
     createInNewChat: (body: ScheduleTimingBody & { projectPath: string; title?: string; modelChoice?: ScheduleModelChoice | null }) =>
       post('/api/scheduled-messages/new-chat', body),
     // `modelChoice`: undefined keeps the schedule's model, null goes back to the conversation's.
@@ -687,23 +684,6 @@ export const api = {
       assetFetch(`/api/assets/images/${encodeURIComponent(filename)}`, options),
   },
 
-  // TaskMaster endpoints — all addressed by DB projectId post-migration.
-  taskmaster: {
-    // Update a task
-    updateTask: (projectId: string, taskId: string | number, updates: unknown) =>
-      put(`/api/taskmaster/update-task/${projectId}/${taskId}`, updates),
-
-    tasks: (projectId: string) => get(`/api/taskmaster/tasks/${encodeURIComponent(projectId)}`),
-    mcpStatus: () => get('/api/taskmaster/mcp-status'),
-    installationStatus: () => get('/api/taskmaster/installation-status'),
-
-    prdFiles: (projectId: string) => get(`/api/taskmaster/prd/${encodeURIComponent(projectId)}`),
-    prdFile: (projectId: string, fileName: string) =>
-      get(`/api/taskmaster/prd/${encodeURIComponent(projectId)}/${encodeURIComponent(fileName)}`),
-    savePrd: (projectId: string, { fileName, content }: { fileName: string; content: string }) =>
-      post(`/api/taskmaster/prd/${encodeURIComponent(projectId)}`, { fileName, content }),
-  },
-
   // User endpoints
   user: {
     gitConfig: () => get('/api/user/git-config'),
@@ -830,10 +810,6 @@ export const api = {
     frame: (serial: string) => get(`/api/side-view/phone/${encodeURIComponent(serial)}/frame`),
     input: (serial: string, payload: Record<string, unknown>) =>
       post(`/api/side-view/phone/${encodeURIComponent(serial)}/input`, payload),
-  },
-
-  system: {
-    update: () => post('/api/system/update'),
   },
 };
 

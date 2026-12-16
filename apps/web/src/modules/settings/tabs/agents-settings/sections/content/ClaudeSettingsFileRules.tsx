@@ -33,7 +33,7 @@ function SettingsFileCard({ source }: { source: ClaudeSettingsPermissionSource }
 
       {RULE_GROUPS.filter(({ key }) => source[key].length > 0).map(({ key, chipClassName }) => (
         <div key={key} className="space-y-1" data-testid={`claude-settings-file-${source.scope}-${key}`}>
-          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             {t(`permissions.settingsFiles.groups.${key}`)}
           </div>
           <ul className="flex flex-wrap gap-1.5">
@@ -65,7 +65,7 @@ export default function ClaudeSettingsFileRules() {
     <div className="space-y-4" data-testid="claude-settings-file-rules">
       <div className="flex items-center gap-3">
         <FileText className="h-4 w-4 text-blue-500" />
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{t('permissions.settingsFiles.title')}</h3>
+        <h3 className="text-sm font-semibold text-muted-foreground">{t('permissions.settingsFiles.title')}</h3>
       </div>
       <p className="text-sm text-muted-foreground">{t('permissions.settingsFiles.description')}</p>
 

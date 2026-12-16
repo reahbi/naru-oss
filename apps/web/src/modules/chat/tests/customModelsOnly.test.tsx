@@ -90,9 +90,6 @@ vi.mock('@/shared/api', () => ({
   },
 }));
 
-// The picker's task banner pulls in the terminal stack; these tests never show it.
-vi.mock('@/modules/task-master', () => ({ NextTaskBanner: () => null }));
-
 // A boolean, so a failing assertion never has node:assert inspect a DOM node
 // (which runs the test worker out of memory).
 const isShown = (text: string | RegExp) => screen.queryByText(text) !== null;
@@ -336,8 +333,6 @@ test('the model picker says which providers list only your models', () => {
         providerModelCatalog={providerModelCatalog}
         providerModelActions={createActions(async () => {})}
         providerModelsLoading={false}
-        tasksEnabled={false}
-        isTaskMasterInstalled={null}
         setInput={() => {}}
       />,
     );

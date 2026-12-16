@@ -11,15 +11,13 @@ import WorkspaceTabs from '@/modules/project-workspace/WorkspaceTabs';
 import WorkspaceTitle from '@/modules/project-workspace/WorkspaceTitle';
 import SchedulesButton from '@/modules/schedules/SchedulesButton';
 import MemoryButton from '@/modules/memory/MemoryPanel';
-import { SideViewButton } from '@/modules/side-view';
+import { RemoteScreenButton, SideViewButton } from '@/modules/side-view';
 
 type WorkspaceHeaderProps = {
   activeTab: AppTab;
   setActiveTab: Dispatch<SetStateAction<AppTab>>;
   selectedProject: Project;
   selectedSession: ProjectSession | null;
-  shouldShowTasksTab: boolean;
-  shouldShowBrowserTab: boolean;
   isMobile: boolean;
   onMenuClick: () => void;
   /** Persists a new title for a session; resolves false when the backend refuses it. */
@@ -50,8 +48,6 @@ export default function WorkspaceHeader({
   setActiveTab,
   selectedProject,
   selectedSession,
-  shouldShowTasksTab,
-  shouldShowBrowserTab,
   isMobile,
   onMenuClick,
   onRenameSession,
@@ -127,7 +123,6 @@ export default function WorkspaceHeader({
             activeTab={activeTab}
             selectedProject={selectedProject}
             selectedSession={selectedSession}
-            shouldShowTasksTab={shouldShowTasksTab}
             onRenameSession={onRenameSession}
           />
           {/* naru (M11 W6): "예약 n" for the open session. */}
@@ -156,8 +151,6 @@ export default function WorkspaceHeader({
               <WorkspaceTabs
                 activeTab={activeTab}
                 setActiveTab={setActiveTab}
-                shouldShowTasksTab={shouldShowTasksTab}
-                shouldShowBrowserTab={shouldShowBrowserTab}
               />
             </div>
             {canScrollRight && (
@@ -189,6 +182,8 @@ export default function WorkspaceHeader({
         <SettingsButton onClick={onShowSettings} label={t('navigation.settings')} className="hidden sm:flex" />
         {/* naru (M17, side-view.md §5.1): the side view (the session's own browser tabs, live), beside quick settings — both open on the right. */}
         {activeTab === 'chat' && !isMobile && <SideViewButton sessionId={selectedSession?.id ? String(selectedSession.id) : null} className="hidden sm:flex" />}
+        {/* naru (computer-screen.md §10): [원격] — a computer's whole screen. Not a web page, so it has its own button beside the globe. */}
+        {activeTab === 'chat' && !isMobile && <RemoteScreenButton sessionId={selectedSession?.id ? String(selectedSession.id) : null} className="hidden sm:flex" />}
         <QuickSettingsToggleButton className="hidden sm:flex" />
       </div>
     </header>

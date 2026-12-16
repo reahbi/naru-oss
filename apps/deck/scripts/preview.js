@@ -16,11 +16,11 @@ const latest = (extra = {}) => ({ index: 3, startedAt: iso(48), endedAt: iso(2),
 const row = (id, state, m, extra = {}) => ({ sessionId: id, computerId: extra.computerId || 'mac', computerName: extra.computerName || 'Alex-MacStudio', seal: extra.seal || '맥', projectName: 'naru', state, since: iso(m), turnCount: 4, waiting: state === 'wait' ? 'question' : null, latest: latest(), ...extra });
 const rows = [
   row('a', 'new', 2, { title: '덱 오픈소스 조사', deckHead: '덱 오픈소스 14개 조사', deckLine: 'N4 Pro 직접 지원은 없고 DeckBridge 방식이 가장 가깝다.', next: '설계 문서 쓰기', latest: latest({ files: 3, commits: 1 }) }),
-  row('b', 'wait', 6, { title: '흐름 화면 손보기', deckHead: '흐름 화면 색 고르기', waitingFor: '세 시안 중 하나를 골라 주세요', waitingDetail: 'A 한지 / B 먹 / C 일반', seal: '창', computerId: 'd3', computerName: 'd3' }),
+  row('b', 'wait', 6, { title: '흐름 화면 손보기', deckHead: '흐름 화면 색 고르기', waitingFor: '세 시안 중 하나를 골라 주세요', waitingDetail: 'A 한지 / B 먹 / C 일반', seal: '창', computerId: 'win', computerName: 'Home-PC' }),
   row('c', 'run', 12, { title: '요약기 시험', statusLine: '요약기 테스트 돌리는 중', latest: latest({ endedAt: null, outcome: null }) }),
   row('d', 'stop', 25, { title: '빌드 고치기', deckHead: '빌드 오류 두 건', deckLine: 'typecheck 원본 오류 2건이 남아 멈췄습니다.', latest: latest({ outcome: 'error' }) }),
   row('e', 'seen', 70, { title: '안드로이드 알림', deckHead: '알림 소리 바꿈', deckLine: '먹 알림음으로 바꾸고 폰에서 확인했다.' }),
-  row('f', 'limit', 40, { title: '긴 리팩터링', deckHead: '한도에 걸림', deckLine: '5시간 한도에 닿아 19:00에 이어서 합니다.', seal: '창', computerId: 'd3', computerName: 'd3' }),
+  row('f', 'limit', 40, { title: '긴 리팩터링', deckHead: '한도에 걸림', deckLine: '5시간 한도에 닿아 19:00에 이어서 합니다.', seal: '창', computerId: 'win', computerName: 'Home-PC' }),
 ];
 
 function moment(kind) {

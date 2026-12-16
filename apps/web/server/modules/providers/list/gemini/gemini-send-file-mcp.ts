@@ -9,7 +9,7 @@ import { readObjectRecord } from '@/shared/utils.js';
 /**
  * naru (2026-11-22, specs/gemini-agy.md D-2): gives a Gemini session the same
  * "here is your file" card Claude has — naru's stdio MCP server (`naru`), which
- * a Gemini run receives as one of its conversation's MCP servers (단계 C; it
+ * a Gemini run receives as one of its conversation's MCP servers (step C; it
  * used to be an entry naru kept in agy's own config).
  */
 export const AGY_MCP_SERVER_NAME = 'naru';
@@ -61,7 +61,7 @@ export function agyManagedEntriesFile(home: string = os.homedir()): string {
 }
 
 /**
- * naru (native-commands.md 단계 C, 2026-12-01): Gemini runs through agy's ACP
+ * naru (native-commands.md step C, 2026-12-01): Gemini runs through agy's ACP
  * server now, and naru hands each conversation its MCP servers itself (the way
  * Zed and T3 Code do) — agy's own config is the user's again. This removes what
  * naru put there: the `naru` entry pointing at naru's send-file server, and an

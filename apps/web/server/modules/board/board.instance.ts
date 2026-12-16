@@ -14,10 +14,10 @@ import { createDbCardStore } from './board.store.js';
 /** naru (M10): other modules hear about card changes here (the flow summarizer reacts to approval waits). */
 export const boardChangeListeners = new Set<(card: Card, change: { from: string; cause: string } | null) => void>();
 /**
- * naru 음성 비서(sec-actions): 턴이 끝났다 — 그 턴의 글 전부와 함께. 비서가 보낸 · 지켜보는 작업이면 한두 문장으로 보고한다.
- * 한도로 멈춘 턴(혼자 이어진다)은 안 부른다.
+ * naru voice secretary (sec-actions): a turn ended, passed with the whole text of that turn. For work the secretary sent or watches it
+ * reports in a sentence or two. Not called for a turn stopped by a limit (it resumes on its own).
  */
-/** pending(voice-final): 이 턴은 끝났지만 뒤에서 도는 일이 남았다 — 작업은 아직 안 끝났다(비서는 진짜 끝에 보고한다). */
+/** pending (voice-final): this turn ended but work is still running behind it, so the job is not finished (the secretary reports at the real end). */
 export type TurnSettled = { sessionId: string; outcome: 'done' | 'failed' | 'aborted'; fullText: string; startedAt: number; endedAt: number; pending?: boolean };
 export const turnSettledListeners = new Set<(turn: TurnSettled) => void>();
 export function notifyTurnSettled(turn: TurnSettled): void {

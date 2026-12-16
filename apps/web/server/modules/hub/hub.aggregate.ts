@@ -159,8 +159,8 @@ const isOneSessionSchedules = (request: express.Request) => request.path === '/s
  * before it goes out without it. A computer that is off or still joining the
  * tailnet does not refuse — the request hangs until its 10 s (15 s on the
  * hub's first sign-in) limit — and the whole sidebar used to wait for it.
- * Answers on a quiet tailnet take 0.01–0.5 s (2026-11-15: d3 direct 0.06 s,
- * RM over DERP 0.43 s with a fresh sign-in 0.8 s).
+ * Answers on a quiet tailnet take 0.01–0.5 s (2026-11-15: a direct link 0.06 s,
+ * a relayed (DERP) one 0.43 s, with a fresh sign-in 0.8 s).
  */
 export const AGGREGATE_DEADLINE_MS = 1_500;
 /**

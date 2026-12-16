@@ -54,7 +54,7 @@ test('listLocalBranchDetails parses real git for-each-ref output and merged/work
 test('parseGitBranchList strips both current (* ) and linked-worktree (+ ) markers and ignores detached HEAD', () => {
   const output = [
     '+ i18n-en-ko',
-    '  kiro-acp-provider',
+    '  keys-acp-provider',
     '* main',
     '  (HEAD detached at eb2bc57)',
     '  remotes/origin/HEAD -> origin/main',
@@ -65,9 +65,9 @@ test('parseGitBranchList strips both current (* ) and linked-worktree (+ ) marke
 
   const parsed = parseGitBranchList(output);
 
-  assert.deepEqual(parsed.localBranches, ['i18n-en-ko', 'kiro-acp-provider', 'main']);
+  assert.deepEqual(parsed.localBranches, ['i18n-en-ko', 'keys-acp-provider', 'main']);
   assert.deepEqual(parsed.remoteBranches, ['release/v2']);
-  assert.deepEqual(parsed.branches, ['i18n-en-ko', 'kiro-acp-provider', 'main', 'release/v2']);
+  assert.deepEqual(parsed.branches, ['i18n-en-ko', 'keys-acp-provider', 'main', 'release/v2']);
   assert.deepEqual(parsed.remoteRefs, ['origin/i18n-en-ko', 'origin/main', 'origin/release/v2']);
 });
 

@@ -359,6 +359,34 @@ export const scheduledMessagesDb = {
     })();
   },
 
+  /**
+   * naru (2026-12-16): a resume naru made itself that the session no longer
+   * needs — it is running again — is dropped quietly: cancelled, so no "Not
+   * sent" banner, with the reason kept for anyone reading the row.
+   */
+  markSuperseded(id: string, reason: string): void {
+    getConnection()
+      .prepare(
+        `UPDATE scheduled_messages SET status = 'cancelled', failure_reason = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+      )
+      .run(reason.slice(0, 500), id);
+  },
+
+  /**
+   * naru (2026-12-16): cancels this session's pending resumes naru made with
+   * `marker` (options `naruAuto`), e.g. the turn-recovery "이어서" once a new
+   * turn has already continued the session. Returns how many were cancelled.
+   */
+  cancelPendingAuto(sessionId: string, marker: string): number {
+    return getConnection()
+      .prepare(
+        `UPDATE scheduled_messages SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP
+         WHERE session_id = ? AND status = 'pending'
+           AND (CASE WHEN json_valid(options) THEN json_extract(options, '$.naruAuto') END) = ?`
+      )
+      .run(sessionId, marker).changes;
+  },
+
   /** A repeating message keeps its schedule; only the reason is recorded. */
   markFailed(id: string, reason: string): void {
     getConnection()
@@ -411,7 +439,7 @@ export const scheduledMessagesDb = {
       .run(until.toISOString(), id);
   },
 
-  /** naru (일정 화면): rewrites a pending row's request and timing; false when it is no longer pending. */
+  /** naru (schedule screen): rewrites a pending row's request and timing; false when it is no longer pending. */
   updatePending(userId: number, id: string, input: {
     content: string;
     options: unknown;
@@ -452,7 +480,7 @@ export const scheduledMessagesDb = {
     return result.changes > 0;
   },
 
-  /** naru (일정 화면): stops a pending repeat from being claimed, or sets it going again from `resumeAt`. */
+  /** naru (schedule screen): stops a pending repeat from being claimed, or sets it going again from `resumeAt`. */
   setPaused(userId: number, id: string, pausedAt: Date | null, resumeAt: Date | null): boolean {
     const result = getConnection()
       .prepare(

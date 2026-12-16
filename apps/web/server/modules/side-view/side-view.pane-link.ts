@@ -18,13 +18,16 @@ export const USER_WAIT_MAX_MS = 15 * 60 * 1000;
 type LinkMessage =
   | { type: 'cdp'; data: unknown }
   | { type: 'input'; at?: number }
-  | { type: 'state'; activeTargetId?: string | null; computer?: string | null };
+  /** `openedAgoMs`: how long ago the person opened this conversation there (newer apps). */
+  | { type: 'state'; activeTargetId?: string | null; computer?: string | null; openedAgoMs?: number };
 
 export type PaneLink = {
   sessionId: string;
   /** The computer the pane is on (its name, for Claude's instructions). */
   computer: string | null;
   connectedAt: number;
+  /** When the person last opened this conversation in that app (older apps do not say: the first connection). */
+  openedAt: number;
   lastUserInputAt: number;
   activeTargetId: string | null;
   /** ws:// URL for Playwright, made on first use. */
@@ -33,13 +36,29 @@ export type PaneLink = {
   readonly closed: boolean;
 };
 
-const links = new Map<string, PaneLink>();
+/**
+ * Every app that has the conversation's pane, per conversation. The hub's app and the one on
+ * another computer often hold the same conversation; until 2026-12-16 a new link closed the
+ * older one, whose app connected again a second later and closed the new one, without end
+ * (190,000 connections in three weeks). Now they all stay, and the one the person used last is Claude's.
+ */
+const links = new Map<string, PaneLink[]>();
+/** More apps than this on one conversation: the least recently used link is let go. */
+const MAX_LINKS_PER_SESSION = 6;
+/** A link whose computer went to sleep answers no ping and is dropped. */
+const PING_MS = 30_000;
 const listeners = new Set<(sessionId: string, link: PaneLink | null) => void>();
 
+const usedAt = (link: PaneLink) => Math.max(link.openedAt, link.lastUserInputAt);
+
+/** The pane Claude works in: of the apps holding this conversation, the one the person used last. */
 export function paneLinkFor(sessionId: string | null | undefined): PaneLink | null {
   if (!sessionId) return null;
-  const link = links.get(sessionId);
-  return link && !link.closed ? link : null;
+  let best: PaneLink | null = null;
+  for (const link of links.get(sessionId) ?? []) {
+    if (!link.closed && (!best || usedAt(link) >= usedAt(best))) best = link;
+  }
+  return best;
 }
 
 export function onPaneLinkChange(listener: (sessionId: string, link: PaneLink | null) => void): () => void {
@@ -105,7 +124,7 @@ export function createAttachFilter(): { pass(message: unknown): boolean; reset()
   };
 }
 
-export function handlePaneLink(ws: WebSocket, url: string | undefined, log: (line: string) => void = () => {}): void {
+export function handlePaneLink(ws: WebSocket, url: string | undefined, log: (line: string) => void = () => {}, pingMs = PING_MS): void {
   const sessionId = sessionIdOf(url);
   if (!sessionId) {
     ws.close(4400, 'sessionId');
@@ -121,6 +140,7 @@ export function handlePaneLink(ws: WebSocket, url: string | undefined, log: (lin
     sessionId,
     computer: null,
     connectedAt: Date.now(),
+    openedAt: Date.now(),
     lastUserInputAt: 0,
     activeTargetId: null,
     get closed() {
@@ -161,20 +181,43 @@ export function handlePaneLink(ws: WebSocket, url: string | undefined, log: (lin
     close() {
       if (closed) return;
       closed = true;
+      clearInterval(pinger);
+      const wasUsed = paneLinkBefore();
       client?.close();
       server?.close();
       if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.close();
-      if (links.get(sessionId) === link) {
-        links.delete(sessionId);
-        emit(sessionId, null);
-      }
+      const rest = (links.get(sessionId) ?? []).filter((other) => other !== link);
+      if (rest.length > 0) links.set(sessionId, rest);
+      else links.delete(sessionId);
+      // Claude was working through this one: its browser session ends (the next call takes another app's pane).
+      if (wasUsed) emit(sessionId, null);
       log(`[side-view pane] ${sessionId} unlinked`);
     },
   };
 
-  links.get(sessionId)?.close();
-  links.set(sessionId, link);
-  log(`[side-view pane] ${sessionId} linked`);
+  /** Whether Claude uses (or would use) this link: it has a Playwright connection, or it is the one in use. */
+  function paneLinkBefore(): boolean {
+    if (client) return true;
+    return (links.get(sessionId!) ?? []).every((other) => other === link || other.closed || usedAt(other) < usedAt(link));
+  }
+
+  let answered = true;
+  const pinger = setInterval(() => {
+    if (!answered) {
+      ws.terminate();
+      link.close();
+      return;
+    }
+    answered = false;
+    if (ws.readyState === WebSocket.OPEN) ws.ping();
+  }, pingMs);
+  pinger.unref?.();
+  ws.on('pong', () => { answered = true; });
+
+  const held = [...(links.get(sessionId) ?? []), link];
+  links.set(sessionId, held);
+  if (held.length > MAX_LINKS_PER_SESSION) [...held].sort((a, b) => usedAt(a) - usedAt(b))[0].close();
+  log(`[side-view pane] ${sessionId} linked (${links.get(sessionId)?.length ?? 0})`);
   emit(sessionId, link);
 
   ws.on('message', (data: RawData) => {
@@ -195,6 +238,7 @@ export function handlePaneLink(ws: WebSocket, url: string | undefined, log: (lin
     } else if (message.type === 'state') {
       if (message.activeTargetId !== undefined) link.activeTargetId = message.activeTargetId;
       if (message.computer !== undefined) link.computer = message.computer;
+      if (typeof message.openedAgoMs === 'number' && message.openedAgoMs >= 0) link.openedAt = Date.now() - message.openedAgoMs;
     }
   });
   ws.on('close', () => link.close());

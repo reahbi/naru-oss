@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import type { PlanUsage, PlanUsageWindow } from '@/modules/plan-usage/plan-usage.service.js';
 import type { LimitWindow } from '@/modules/rate-limit-resume/index.js';
 import { WEEKLY_RESET_AFTER_MS } from '@/modules/rate-limit-resume/rate-limit-resume.service.js';
+import { resolveOwnerLanguage } from '@/modules/user/user-language.js';
+import { tr } from '@/shared/i18n/index.js';
 
 import {
   DEFAULT_ROTATION_POLICY,
@@ -67,7 +69,7 @@ function defaultAliasFromEmail(email: string | null, index: number): string {
     const local = email.split('@')[0]?.trim();
     if (local) return local.slice(0, 24);
   }
-  return `계정 ${index + 1}`;
+  return tr(resolveOwnerLanguage(), 'accounts.defaultName', { n: index + 1 });
 }
 
 function windowRemainingPct(window: PlanUsageWindow | null | undefined, nowMs: number): number | null {

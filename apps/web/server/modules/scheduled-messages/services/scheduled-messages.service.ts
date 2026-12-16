@@ -1,6 +1,6 @@
 import { isRepeatingRow, nextRepeatSlot, projectsDb, rowRepeatRule, scheduledMessagesDb, sessionsDb } from '@/modules/database/index.js';
 import type { ScheduledMessageCreator, ScheduledMessageRow } from '@/modules/database/index.js';
-import { isServerCreatedSchedule } from '@/modules/rate-limit-resume/index.js';
+import { isServerCreatedSchedule, RECOVERY_MARKER } from '@/modules/rate-limit-resume/index.js';
 import {
   MAX_REPEAT_MINUTES,
   MAX_SCHEDULE_AHEAD_MS,
@@ -32,9 +32,9 @@ export type ScheduledMessage = {
   serverCreated: boolean;
   /** naru (M11): the slot that was not sent because the computer was off (repeats keep going). */
   missedAt: string | null;
-  /** naru (일정 화면): set while a repeat is paused. */
+  /** naru (schedule screen): set while a repeat is paused. */
   pausedAt: string | null;
-  /** naru (일정 화면): how many times a repeat may go; null = no limit. */
+  /** naru (schedule screen): how many times a repeat may go; null = no limit. */
   maxRuns: number | null;
   runCount: number;
   /** naru (T5): 'same' reuses the session; 'fresh' starts a new session each run and archives the prior one. */
@@ -278,7 +278,7 @@ export const scheduledMessagesService = {
     return scheduledMessagesDb.listOpenForUser(userId).map(toScheduledMessage).map(withSession);
   },
 
-  /** naru (일정 화면): changes what a pending schedule sends and when; a run count starts over. */
+  /** naru (schedule screen): changes what a pending schedule sends and when; a run count starts over. */
   update(userId: number, id: string, input: TimingInput & { options?: unknown; sessionMode?: 'same' | 'reuse' | 'fresh'; worktreeEnabled?: boolean }): ScheduledMessage {
     const timing = readTiming(input);
     const current = scheduledMessagesDb.getById(id);
@@ -309,7 +309,7 @@ export const scheduledMessagesService = {
     return scheduledMessagesDb.listRuns(scheduleId, limit);
   },
 
-  /** naru (일정 화면): a repeat stops going out until it is started again, from its next slot then. */
+  /** naru (schedule screen): a repeat stops going out until it is started again, from its next slot then. */
   setPaused(userId: number, id: string, paused: boolean, now: Date = new Date()): ScheduledMessage {
     const current = scheduledMessagesDb.getById(id);
     if (!current || current.status !== 'pending' || !isRepeatingRow(current)) throw notPending();
@@ -323,6 +323,18 @@ export const scheduledMessagesService = {
   },
 
   /** naru (M12): drops the next `/loop` run naru holds for this session, if any. */
+  /**
+   * naru (2026-12-16): a new turn continued the session (a queued or steered
+   * message after a restart, say), so the turn-recovery "이어서" waiting for it
+   * is no longer needed. Cancelled before it can find the session busy, or
+   * worse, run once more after that turn ends.
+   */
+  cancelRecoveryResumes(sessionId: string): number {
+    const cancelled = scheduledMessagesDb.cancelPendingAuto(sessionId, RECOVERY_MARKER);
+    if (cancelled > 0) announce(sessionId);
+    return cancelled;
+  },
+
   cancelLoopRuns(userId: number, sessionId: string): number {
     const cancelled = scheduledMessagesDb.cancelLoopRuns(userId, sessionId);
     if (cancelled > 0) announce(sessionId);

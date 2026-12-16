@@ -5,11 +5,33 @@
 // without a server entrypoint, crash-looping on MODULE_NOT_FOUND at every
 // start until someone rebuilds it by hand.
 import fs from 'node:fs';
+import path from 'node:path';
 
 const NEXT = 'dist-server.next';
 const LIVE = 'dist-server';
 const OLD = 'dist-server.old';
 const ENTRY = 'server/index.js';
+
+/** Runtime non-JS assets loaded relative to import.meta.url by compiled server modules. */
+const RUNTIME_ASSETS = [
+  'server/shared/i18n/en.json',
+  'server/shared/i18n/ko.json',
+  'server/modules/deck/plugin',
+  'server/modules/mailbox/plugin',
+  'server/modules/side-view/plugin',
+  'server/modules/side-view/screen-plugin',
+  'server/modules/theme/plugin',
+  'server/modules/theme/shipped',
+];
+
+function copyRuntimeAssets() {
+  for (const rel of RUNTIME_ASSETS) {
+    if (!fs.existsSync(rel)) continue;
+    const dest = path.join(NEXT, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.cpSync(rel, dest, { recursive: true });
+  }
+}
 
 const mode = process.argv[2] ?? 'promote';
 
@@ -33,6 +55,8 @@ if (!fs.existsSync(`${NEXT}/${ENTRY}`)) {
   console.error(`promote-dist-server: ${NEXT}/${ENTRY} is missing; leaving the current ${LIVE} untouched.`);
   process.exit(1);
 }
+
+copyRuntimeAssets();
 
 fs.rmSync(OLD, { recursive: true, force: true });
 if (fs.existsSync(LIVE)) {

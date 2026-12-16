@@ -7,7 +7,7 @@ import { useMailbox } from '@/modules/mailbox';
 import type { FlowDaySession } from '@/modules/flow/api';
 
 /**
- * naru (2026-11-29, 흐름이 일의 출처를 보인다): a row says when its session works in a git
+ * naru (2026-11-29, the flow shows where work came from): a row says when its session works in a git
  * worktree (and in which project, so [원본에 합치기] can be offered) and when it began from
  * the mailbox — a customer's question, or a rule that started it by itself. Both come
  * from lists the screen already holds (the projects, the hub's mailbox), so the flow API

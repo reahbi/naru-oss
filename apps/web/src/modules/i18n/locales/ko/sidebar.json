@@ -93,7 +93,8 @@
     "attentionRequiredIndicator": "세션에 주의가 필요합니다",
     "backgroundWorkIndicator": "백그라운드 작업 실행 중",
     "projectDisplay": "사이드바 표시",
-    "reorderProject": "끌어서 순서 바꾸기 (방향키로도 됩니다)"
+    "reorderProject": "끌어서 순서 바꾸기 (방향키로도 됩니다)",
+    "processingSessionIndicator": "작업 중인 대화"
   },
   "navigation": {
     "chat": "채팅",
@@ -186,7 +187,9 @@
     "matches_one": "{{count}}개 일치",
     "matches_other": "{{count}}개 일치",
     "projectsScanned_one": "프로젝트 {{count}}개 검색됨",
-    "projectsScanned_other": "프로젝트 {{count}}개 검색됨"
+    "projectsScanned_other": "프로젝트 {{count}}개 검색됨",
+    "runningPlaceholder": "실행 중인 대화 검색...",
+    "runningTooltip": "실행 중인 대화"
   },
   "recent": {
     "title": "최근 대화",
@@ -379,5 +382,11 @@
       "step3": "여기서 찾아 추가하기"
     },
     "installLine": "https://github.com/reahbi/naru-oss 를 내 홈 폴더의 naru 폴더에 받고, 그 안의 INSTALL.ko.md대로 이 컴퓨터에 나루를 설치해 줘."
+  },
+  "running": {
+    "title": "지금 실행 중",
+    "emptyTitle": "실행 중인 대화가 없어요",
+    "noMatchingSessions": "검색어와 일치하는 실행 중 대화가 없어요.",
+    "emptyDescription": "AI가 작업하는 동안 진행 중인 대화가 여기에 표시돼요."
   }
 }

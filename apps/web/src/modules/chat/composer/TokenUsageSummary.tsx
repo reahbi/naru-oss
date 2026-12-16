@@ -110,7 +110,7 @@ export function effectiveLimitOf(
  * where the session's AI compacts the conversation, so a full meter means "about to be summarised".
  * Clicking opens a panel that explains the numbers and, for Claude, Codex and Gemini, moves the
  * compaction point for the model (sent with the next turn; see src/shared/autoCompactOverrides.ts).
- * Shown whatever the "developer features" setting: how full a conversation is matters to everyone.
+ * Always shown: how full a conversation is matters to everyone.
  */
 function TokenUsageSummary({ usage, provider, model, modelLabel, onClick }: TokenUsageSummaryProps) {
   const { t } = useTranslation();

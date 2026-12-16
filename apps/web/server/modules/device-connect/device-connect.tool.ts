@@ -38,7 +38,6 @@ const WHAT_TO_DO: Record<string, string> = {
   'not-loopback': 'Ask the user once; then set HOST=127.0.0.1 in naru\'s apps/web/.env and restart naru.',
   'serve-root-taken': 'Tell the user another program already uses Tailscale sharing on this computer (in_use_by) and ask whether they still need it. Only if they say no: they stop that program or its Tailscale share, then try again. Do not change Tailscale settings yourself.',
   'ts-host-mismatch': 'Ask the user once; then delete the NARU_TS_HOST line in naru\'s apps/web/.env and try again.',
-  'platform-mode': 'This kind of install cannot be opened to other devices; tell the user.',
 };
 
 export type DeviceToolDependencies = DeviceConnectDependencies & {

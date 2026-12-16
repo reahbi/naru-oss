@@ -7,13 +7,14 @@ male/female voices (st_m1..st_m5, st_f1..st_f5).
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 
 import numpy as np
 
-FFMPEG = os.environ.get("NARU_FFMPEG", "/opt/homebrew/bin/ffmpeg")
+FFMPEG = os.environ.get("NARU_FFMPEG") or shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 STREAM_SAMPLE_RATE = 24_000
 MAX_CHUNK_CHARS = 180
 DEFAULT_STEPS = int(os.environ.get("NARU_SUPERTONIC_STEPS", "8"))

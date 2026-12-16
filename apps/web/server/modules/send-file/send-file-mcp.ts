@@ -12,7 +12,7 @@
  *
  * One JSON-RPC message per line, as the MCP stdio transport specifies.
  *
- * naru-kit (provider-parity 단계 3): it is also the naru-mcp bridge. When the
+ * naru-kit (provider-parity step 3): it is also the naru-mcp bridge. When the
  * naru run that started the AI gave it `NARU_MCP_URL` and `NARU_MCP_TOKEN`
  * (Codex: per-run `env_vars`; agy: inherited from the process naru spawned),
  * `tools/list` and `tools/call` go to naru's server, which answers with all of

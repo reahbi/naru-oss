@@ -3,7 +3,7 @@
 //   node scripts/naru-doctor.mjs            (Mac or Windows; exit code 1 when something failed)
 // Checks: server up and bound to 127.0.0.1 only, the service (launchd / Task Scheduler),
 // sleep off, Tailscale running, `tailscale serve` tailnet-only with no funnel, .env
-// (HOST, no VITE_IS_PLATFORM), Claude login, voice backend, recent database backup and
+// (HOST), Claude login, voice backend, recent database backup and
 // conversation-history mirror, (Mac hub) a phone subscribed to web push, and the side browser
 // (a browser to drive, playwright-core, the browser tools switched on; advisory).
 import { execFileSync } from 'node:child_process';
@@ -59,7 +59,7 @@ const listeners = isMac
   : isWin ? (powershell(`(Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue).LocalAddress`) || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
 const openToAll = listeners.some((a) => /^\*|0\.0\.0\.0|^\[?::\]?(:|$)/.test(a));
 check('server is not open to the network', listeners.length > 0 && !openToAll, listeners.join(', ') || 'not listening', 'set HOST=127.0.0.1 in apps/web/.env and restart');
-check('.env: HOST=127.0.0.1 and VITE_IS_PLATFORM off', (env.HOST ?? '127.0.0.1') === '127.0.0.1' && !env.VITE_IS_PLATFORM, `HOST=${env.HOST ?? '(unset: 127.0.0.1)'}${env.VITE_IS_PLATFORM ? ', VITE_IS_PLATFORM set' : ''}`, 'HOST=127.0.0.1, remove VITE_IS_PLATFORM (it turns auth off)');
+check('.env: HOST=127.0.0.1', (env.HOST ?? '127.0.0.1') === '127.0.0.1', `HOST=${env.HOST ?? '(unset: 127.0.0.1)'}`, 'set HOST=127.0.0.1 in apps/web/.env and restart');
 
 // 2. service
 if (isMac) {

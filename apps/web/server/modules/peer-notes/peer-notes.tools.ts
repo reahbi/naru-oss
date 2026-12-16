@@ -6,7 +6,7 @@ import { peerNotesDb, sessionsDb } from '@/modules/database/index.js';
 import { isWorkRequest, noteFromSendMessage, workFromSendMessage } from './peer-notes.service.js';
 
 /**
- * naru-kit (provider-parity 단계 3): Claude reaches other naru conversations
+ * naru-kit (provider-parity step 3): Claude reaches other naru conversations
  * through its own `SendMessage` / `ListAgents` (claude-tools.md §2). Codex and
  * Gemini have neither, so naru gives them two tools on the same note and
  * hand-off rules: a plain message to a conversation is kept as a note it reads

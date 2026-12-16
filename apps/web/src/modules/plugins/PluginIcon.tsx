@@ -60,7 +60,16 @@ export default function PluginIcon({ pluginName, iconFile, className }: Props) {
   const [svg, setSvg] = useState<string | null>(url ? (svgCache.get(url) ?? null) : null);
 
   useEffect(() => {
-    if (!iconFile || !url || svgCache.has(url)) return;
+    if (!iconFile || !url) {
+      setSvg(null);
+      return;
+    }
+    const cached = svgCache.get(url);
+    if (cached !== undefined) {
+      setSvg(cached);
+      return;
+    }
+    let cancelled = false;
     api.plugins.asset(pluginName, iconFile)
       .then((r) => {
         if (!r.ok) return;
@@ -71,10 +80,11 @@ export default function PluginIcon({ pluginName, iconFile, className }: Props) {
         const sanitized = sanitizeSvg(text);
         if (sanitized) {
           svgCache.set(url, sanitized);
-          setSvg(sanitized);
+          if (!cancelled) setSvg(sanitized);
         }
       })
       .catch(() => {});
+    return () => { cancelled = true; };
   }, [url, pluginName, iconFile]);
 
   if (!svg) return <span className={className} />;

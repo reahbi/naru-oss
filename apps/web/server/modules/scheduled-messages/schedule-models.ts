@@ -4,8 +4,8 @@ import type { LLMProvider } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
 
 /**
- * naru (2026-12-10, 사용자 "내가 지시하면 그 모델로 돌릴 수 있도록 … 설정에 예약 탭에서 모델을 미리 설정도
- * (1차, 2차 모델)"; specs/everyday-flow.md §5.4.1): which AI and model a schedule runs on.
+ * naru (2026-12-10; requirement: a schedule runs on the model the user names for it, and the Schedules tab of Settings
+ * presets a 1st and a 2nd model; specs/everyday-flow.md §5.4.1): which AI and model a schedule runs on.
  *
  *  1. The model the user named for it — in words to the AI (“내일 8시에 소넷으로 …”, the tool's `model`) or
  *     picked on a schedule screen.

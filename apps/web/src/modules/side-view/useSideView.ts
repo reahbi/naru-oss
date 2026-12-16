@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 import { useWebSocket } from '@/shared/context/WebSocketContext';
 import { applyEvent, loadEntry, setOpen, useSideEntry, type SideViewEvent } from '@/modules/side-view/sideViewStore';
-import { browserPaneBridge, tunnelPathFor } from '@/modules/side-view/desktopBrowser';
+import { browserPaneBridge, notePane, tunnelPathFor } from '@/modules/side-view/desktopBrowser';
 
 /** naru (M17, docs/specs/side-view.md §5.1): the side view's sync and shortcut. */
 
@@ -28,7 +28,7 @@ export function useDesktopPaneLink(sessionId: string | null, computerId: string 
   useEffect(() => {
     const bridge = browserPaneBridge();
     if (!bridge?.ensure || !sessionId) return;
-    void bridge.ensure({ sessionId, tunnelPath: tunnelPathFor(computerId) }).catch(() => undefined);
+    void bridge.ensure({ sessionId, tunnelPath: tunnelPathFor(computerId) }).then(notePane).catch(() => undefined);
   }, [sessionId, computerId]);
 }
 

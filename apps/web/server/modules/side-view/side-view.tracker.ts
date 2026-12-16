@@ -29,6 +29,11 @@ import type { SessionTabOwner } from '@/modules/database/index.js';
  * empty side view). `aside repl` in a shell closes its tabs when the command exits, so
  * the list is also read every 2 s while it runs.
  *
+ * Codex and Gemini cannot be held back before a call, so their "before" list is often read
+ * when the new tab is already open (2026-12-16: a tab opened that way was taken for an old one and
+ * never showed). For them a tab first seen since the call began, on the site its code opens,
+ * counts as new all the same; with no earlier list to compare, the address Aside names decides.
+ *
  * Only tab ids, owner kinds and times are kept; addresses and titles are compared in
  * memory and never stored or logged (they are the user's page data).
  */
@@ -86,6 +91,8 @@ const AGENT_POLL_MS = 2_000;
 const AGENT_NO_TAB_RELEASE_MS = 60_000;
 const AGENT_MAX_MS = 10 * 60_000;
 const PENDING_MAX_MS = 20 * 60_000;
+/** A call that is not held back may be told to us this long after it began. */
+const LATE_START_MS = 2_000;
 /** A shell REPL's code file bigger than this is not read (the call is then watched as if it opens tabs). */
 const MAX_CODE_FILE_BYTES = 512 * 1024;
 
@@ -275,6 +282,10 @@ type Pending = {
   sessionId: string;
   call: AsideCall;
   before: Map<string, ListedTab> | null;
+  /** Not held back, and no tab list was known from before it: `before` may already hold its tabs. */
+  unsureBefore: boolean;
+  /** Not held back: tabs of `before` first seen since the call began (its own, if Aside names their address). */
+  sinceStart: Set<string>;
   startedAt: number;
   turn: Turn;
   /** Shell REPL: tabs seen appearing while it ran (they close when it exits), first sighting. */
@@ -305,6 +316,9 @@ export class SideViewTracker {
   private readonly pending = new Map<string, Pending>();
   private agentRun: AgentRun | null = null;
   private readonly agentWaiters: Array<() => void> = [];
+  /** Open tabs → when a list first showed them; `firstListAt`: when the first list was read. */
+  private firstSeen = new Map<string, number>();
+  private firstListAt: number | null = null;
 
   constructor(private readonly deps: TrackerDeps) {}
 
@@ -322,7 +336,11 @@ export class SideViewTracker {
 
   private async list(): Promise<Map<string, ListedTab> | null> {
     try {
-      return byId(await this.deps.listTabs());
+      const tabs = byId(await this.deps.listTabs());
+      const now = this.now();
+      this.firstListAt ??= now;
+      this.firstSeen = new Map([...tabs.keys()].map((id) => [id, this.firstSeen.get(id) ?? now]));
+      return tabs;
     } catch {
       // Aside off or slow: the call goes ahead, it just is not tracked.
       return null;
@@ -369,7 +387,7 @@ export class SideViewTracker {
    */
   async before(toolUseId: string, sessionId: string, call: AsideCall, turn: Turn, options: { wait?: boolean } = {}): Promise<void> {
     this.sweep();
-    // naru-kit (provider-parity 단계 4): Codex · Gemini cannot be held back (no blocking
+    // naru-kit (provider-parity step 4): Codex · Gemini cannot be held back (no blocking
     // hook) — the call already runs, so the tabs are listed at once, without waiting.
     const wait = options.wait !== false;
     // A person holds one of this session's tabs: wait for them (spec §5.1, AC 4).
@@ -387,8 +405,18 @@ export class SideViewTracker {
       }
     }
 
+    const began = this.now() - LATE_START_MS;
+    const knownBefore = this.firstListAt !== null && this.firstListAt < began;
     const before = await this.list();
-    const pending: Pending = { sessionId, call, before, startedAt: this.now(), turn, watched: new Map(), pictures: new Map(), early: new Set(), timer: null, stopped: false };
+    const sinceStart = new Set<string>();
+    if (!wait && before && knownBefore && call.kind === 'repl') {
+      for (const [id, tab] of before) {
+        if ((this.firstSeen.get(id) ?? 0) < began) continue;
+        if (onTargetSite(tab.url, call.openTargets)) before.delete(id);
+        else sinceStart.add(id);
+      }
+    }
+    const pending: Pending = { sessionId, call, before, unsureBefore: !wait && !knownBefore, sinceStart, startedAt: this.now(), turn, watched: new Map(), pictures: new Map(), early: new Set(), timer: null, stopped: false };
     this.pending.set(toolUseId, pending);
     // Work started (the handle's dot); the side view itself opens only once there is a tab.
     this.deps.announce({ sessionId, reason: 'work', turnStart: false, focus: null, agent: call.kind === 'agent' });
@@ -493,6 +521,20 @@ export class SideViewTracker {
         for (const [id, tab] of after) {
           if (before.has(id)) continue;
           candidates.set(id, [...(candidates.get(id) ?? []), tab.url]);
+        }
+        const named = readOpenedTabs(response)?.urls ?? [];
+        for (const id of pending.sinceStart) {
+          const tab = after.get(id);
+          if (tab && named.some((url) => sameUrl(url, tab.url)) && !this.claimedElsewhere(sessionId, id)) candidates.set(id, [tab.url]);
+        }
+        // (Not when the call closed a tab: the one left could be the user's own, at the same address.)
+        if (pending.unsureBefore && !/^\[system\][^\n]*\bclosed\b/im.test(resultText(response))) {
+          // Nothing to compare with: the one open tab with an address Aside says it just opened.
+          const known = this.deps.sessionTabIds(sessionId);
+          for (const address of named) {
+            const same = [...after].filter(([, tab]) => sameUrl(tab.url, address));
+            if (same.length === 1 && !known.has(same[0][0]) && !this.claimedElsewhere(sessionId, same[0][0])) candidates.set(same[0][0], [address]);
+          }
         }
         for (const { id, sure } of this.ownTabs(sessionId, call, candidates, response, pending.early)) {
           if (sure) this.deps.releaseElsewhere?.(sessionId, id);

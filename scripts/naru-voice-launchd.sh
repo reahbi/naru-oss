@@ -27,7 +27,7 @@ PORT="${NARU_VOICE_PORT:-3011}"
 SUPPORT="${NARU_VOICE_HOME:-$HOME/Library/Application Support/naru}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 VENV="${NARU_VOICE_VENV:-$HOME/.local/share/naru/venvs/voice}"
-PY="${NARU_VOICE_PYTHON:-/opt/homebrew/bin/python3.11}"
+PY="${NARU_VOICE_PYTHON:-$(command -v python3.11 2>/dev/null || echo /opt/homebrew/bin/python3.11)}"
 ENV_FILE="$REPO/apps/web/.env"
 ENV_MARK="# naru-voice-launchd (dictation engine on this Mac)"
 ENV_LINES=("VOICE_API_BASE_URL=http://127.0.0.1:$PORT/v1" "VOICE_TTS=off")
@@ -99,8 +99,9 @@ remove_env_lines() {
 }
 
 build_whisperd() {
-  local w g
-  w="$(brew --prefix whisper-cpp 2>/dev/null || true)"; g="$(brew --prefix ggml 2>/dev/null || true)"
+  local brew w g
+  brew="$(command -v brew || true)"; [ -n "$brew" ] || brew=/opt/homebrew/bin/brew
+  w="$("$brew" --prefix whisper-cpp 2>/dev/null || true)"; g="$("$brew" --prefix ggml 2>/dev/null || true)"
   rm -f "$APP/naru-whisperd"
   if [ -n "$w" ] && [ -n "$g" ] && clang -O2 -Wall -o "$APP/naru-whisperd" "$REPO/scripts/voice/naru_whisperd.c" \
       -I"$w/include" -I"$g/include" -L"$w/lib" -L"$g/lib" -lwhisper -lggml -Wl,-rpath,"$w/lib" -Wl,-rpath,"$g/lib"; then

@@ -23,14 +23,15 @@ import { SPEAK_TOOL, voiceInstructions, voiceReportLength, wantsFull, type Voice
  * whole thing (“자세히 · 다 읽어 줘 · 다시 말해 줘”, the phone's “이 답 들어보기” too) gets the
  * current length whatever the setting.
  *
- * naru (voice-final, 2026-11-25 사용자 결정): **소리는 작업이 완전히 끝났을 때 한 번만 만든다.** 전에는 `speak`를 부른
- * 그 자리에서 만들기 시작해, 그 뒤에 멈춘 턴도 끝까지 만들고, 두 번 부르면 두 개를 만들고, 뒤에서 도는 일(백그라운드
- * 에이전트 · 명령)이 남아 있어도 그때의 답으로 만들었다. 이제 `speak`는 원고를 맡아만 두고(마지막 것이 이긴다, 번호는
- * 하나), 턴이 정상으로 끝나고 **뒤에서 도는 일도 없을 때** 만든다. 일이 남았으면 그 일이 알리러 오는 턴들을 기다린다 —
- * 그 턴에서 다시 부른 원고가 있으면 그것을, 없으면 마지막 턴의 답 글 요약을, 그도 없으면 맡아 둔 원고를. 실패 · 멈춤이면
- * 만들지 않는다. 기다리는 사이 사람이 새 말을 보내면(`rearm`) 맡아 둔 것은 버린다 — 그 말이 맡는다.
+ * naru (voice-final, decided 2026-11-25): **the audio is made once, when the work has completely finished.** Before, it started
+ * being made the moment `speak` was called: a turn stopped after that was still made to the end, two calls made two, and it was
+ * made from the answer of that moment even while work was still running behind it (background agents and commands). Now `speak`
+ * only holds the script (the last one wins, there is one id), and the audio is made when the turn ends normally **and nothing is
+ * running behind it**. If work remains, the turns in which that work reports back are waited for: a script given again in such a
+ * turn is used, else a summary of the last turn's answer text, else the held script. On failure or a stop nothing is made. If the
+ * person sends a new message while it waits (`rearm`), what was held is dropped; that message takes over.
  */
-/** 화면 답 뒤에 붙여 부르는 도구 — 그 앞의 글이 끊기지 않는다(voice-text-first). */
+/** Tools called after the screen answer that do not break the text before them (voice-text-first). */
 const QUIET_TOOLS = new Set(['mcp__naru__send_file']);
 
 export function startVoiceTurn(input: {
@@ -42,7 +43,7 @@ export function startVoiceTurn(input: {
   prompt?: string | null;
   /** The setting; defaults to the one index.ts wired (secretary settings). */
   length?: () => VoiceLength;
-  /** voice-final: 이 세션에 뒤에서 도는 일이 아직 있나(런타임의 백그라운드 작업 추적). 모르면 없다고 본다. */
+  /** voice-final: whether this session still has work running behind it (the runtime's background-work tracking). Unknown counts as none. */
   outstanding?: () => boolean;
   /** Optional explicit UI locale for this voice turn (defaults to user's saved language). */
   language?: string;
@@ -64,17 +65,18 @@ export function startVoiceTurn(input: {
   // written between tool calls (the summary covers the reply, never the work log).
   let answer = '';
   let earlier = '';
-  /** 이번 턴에 `speak`를 불렀나. */
+  /** Whether `speak` was called in this turn. */
   let spokeThisTurn = false;
   /**
-   * voice-text-first: `speak`를 부르기 바로 앞에 쓴 글(send_file 같은 조용한 도구는 건너뛴다). 화면에 답이 있나를 이걸로 본다.
-   * onMessage가 speak 호출을 먼저 보면 거기서 잡아 두고, 아직 못 봤으면 `screen`(지금까지 쓴 글)을 쓴다.
+   * voice-text-first: the text written just before `speak` was called (quiet tools such as send_file are skipped). This decides whether the screen
+   * has an answer.
+   * When onMessage sees the speak call first it is captured there; when it has not yet, `screen` (the text written so far) is used.
    */
   let screen = '';
   let screenAtSpeak: string | null = null;
-  /** 맡아 둔 원고(마지막 것) — 번호는 음성 턴 하나에 하나. */
+  /** The held script (the last one); one id per voice turn. */
   let held: { speechId: string; script: string } | null = null;
-  /** 음성 턴은 끝났고 뒤에서 도는 일을 기다린다. */
+  /** The voice turn has ended and work running behind it is being waited for. */
   let waiting = false;
 
   const resetTurn = () => {
@@ -92,7 +94,7 @@ export function startVoiceTurn(input: {
   };
   const sessionId = () => input.sessionId as string;
 
-  /** 지금 만든다 — 다시 부른 원고 > 마지막 턴 답 요약 > 맡아 둔 원고. 만들 것이 없으면 null. */
+  /** Makes it now: a script given again > a summary of the last turn's answer > the held script. null when there is nothing to make. */
   const lang = input.language ?? resolveUserLanguage(typeof input.userId === 'number' ? input.userId : null);
   const make = (reply: string) => {
     const keep = held;
@@ -102,7 +104,7 @@ export function startVoiceTurn(input: {
     if (keep && (fresh || !wasWaiting || !reply)) {
       return input.service!.speak({ sessionId: sessionId(), userId: input.userId, script: keep.script, source: 'claude', speechId: keep.speechId, language: lang });
     }
-    // 원고를 넘겼는데 맡은 것이 없다 — 대체 요약으로 덮지 않는다(전과 같다).
+    // A script was handed over but nothing is held: it is not replaced with a fallback summary (as before).
     if (fresh && !keep) return null;
     if (!reply) return null;
     const script = input.service!.summaryScript(reply);
@@ -114,7 +116,7 @@ export function startVoiceTurn(input: {
     get active() {
       return active;
     },
-    /** voice-final: 음성 턴이 끝났고 뒤에서 도는 일이 끝나기를 기다리는 중. */
+    /** voice-final: the voice turn has ended and it is waiting for the work behind it to finish. */
     get waiting() {
       return waiting;
     },
@@ -123,10 +125,11 @@ export function startVoiceTurn(input: {
       return length;
     },
     extra() {
-      // voice-text-first (2026-11-29): `speak`는 음성 턴이 아니어도 늘 붙여 둔다. 앞 대화에서 음성으로 답했으면 Claude가 키보드로
-      // 보낸 턴에도 그 꼴을 따라 원고만 넘기고 글 답을 안 썼다 — 도구가 없으면 "No such tool" 오류만 받고 원고에 쓴 것을 답한
-      // 것으로 여겨 화면이 비었다(11-24~29 열 번). 이제 그 자리에서 "글로 다 써라"를 돌려준다. 음성 턴인지는 부를 때 본다
-      // (`active` — 같은 프로세스에 키보드 말이 오면 `rearm(false)`로 꺼진다). 지침은 음성 턴에만 붙는다.
+      // voice-text-first (2026-11-29): `speak` is always attached, also outside a voice turn. After an earlier voice answer in the conversation,
+      // Claude followed that pattern on a turn sent by keyboard too: it handed over only a script and wrote no text answer. Without the tool
+      // it got only a "No such tool" error, took what it had written in the script as answered, and the screen stayed empty (ten times,
+      // 11-24 to 11-29). Now the tool answers on the spot with "write it all as text". Whether it is a voice turn is checked at call time
+      // (`active`: a keyboard message to the same process turns it off with `rearm(false)`). The instructions are attached to voice turns only.
       const speak = tool(
         'speak',
         'Voice turns only — when this message came in by voice (the system prompt has [voice mode] or [음성 모드] for it): give the user the spoken version of the answer you already wrote on screen (a natural narration script for TTS in the same language as your reply). Call once, at the end. A typed message gets no voice: answer it in text and do not call this.',
@@ -134,7 +137,7 @@ export function startVoiceTurn(input: {
         async (args) => {
           const before = (screenAtSpeak ?? screen).trim();
           screenAtSpeak = null;
-          // 화면 답이 없다 — 원고만 있고 글이 없거나, 앞에 진행 메모 한 줄뿐이다.
+          // No screen answer: there is only a script and no text, or just a one-line progress note before it.
           const noScreen = before.length < Math.min(40, args.script.length / 5);
           // A later turn of the same process that did not come in by voice (see `rearm`), or a process that started on a typed message.
           if (!active) {
@@ -143,13 +146,14 @@ export function startVoiceTurn(input: {
               : 'This message was typed, not spoken, so no voice is made. Your text answer above stands — end the turn without mentioning voice.';
             return { content: [{ type: 'text', text: JSON.stringify({ queued: false, reason: 'not a voice turn', next }) }] };
           }
-          // voice-final: 맡아만 둔다. 다시 부르면 원고만 바뀐다(번호는 그대로 — 소리는 하나).
+          // voice-final: it is only held. Calling again changes just the script (the id stays; there is one audio).
           const speechId = held?.speechId ?? newId();
           held = { speechId, script: args.script };
           spokeThisTurn = true;
           const busy = outstanding();
           input.service?.markQueued?.(speechId, busy ? 'waiting' : 'pending');
-          // voice-text-first: 사용자는 글을 먼저 보고 소리를 뒤에 듣는다. 글 없이 원고만 왔으면 지금 글을 쓰게 한다(원고는 맡아 둔다).
+          // voice-text-first: the user reads the text first and hears the audio after it. A script that came without text makes Claude write the text
+          // now (the script is held).
           const next = noScreen
             ? 'Narration kept. Your answer is not on screen yet — the user reads the text first and hears the voice after it. Write the full screen answer now, as you normally would (do not call speak again unless the narration changes), then end the turn.'
             : busy
@@ -176,11 +180,12 @@ export function startVoiceTurn(input: {
           if (active) answer += `${block.text}\n`;
         }
         if (block?.type === 'tool_use') {
-          // voice-text-first: 화면 글은 키보드 턴에도 센다(speak가 "글로 다 써라"를 고를 때 본다). 조용한 도구는 글을 끊지 않는다.
+          // voice-text-first: screen text is counted on keyboard turns too (speak looks at it when it chooses "write it all as text"). A quiet tool
+          // does not break the text.
           if (block.name === SPEAK_TOOL) screenAtSpeak = screen;
           else if (!QUIET_TOOLS.has(block.name)) screen = '';
           if (!active) continue;
-          // 원고를 넘겼다 — 도구가 원고를 못 받았어도(늦게 온 턴 · 끊김) 대체 요약으로 덮지 않는다.
+          // A script was handed over: even if the tool did not receive it (a late turn, a cut connection) it is not replaced with a fallback summary.
           if (block.name === SPEAK_TOOL) spokeThisTurn = true;
           if (answer.trim()) earlier = answer;
           answer = '';
@@ -193,7 +198,7 @@ export function startVoiceTurn(input: {
      * exists when the process started on a voice turn; without it the summary
      * below still speaks the answer.
      *
-     * voice-final: 기다리던 소리는 버린다 — 사람이 새 말을 했으니 그 말의 턴이 맡는다.
+     * voice-final: the audio that was waiting is dropped; the person said something new, so that message's turn takes over.
      */
     rearm(enabled: boolean) {
       const dropped = held;
@@ -203,8 +208,9 @@ export function startVoiceTurn(input: {
       active = Boolean(enabled && input.sessionId && input.service);
     },
     /**
-     * The turn ended. 실패면 만들지 않는다. 뒤에서 도는 일이 남았으면 기다린다(그 일이 알리러 오는 턴의 끝에 다시 온다).
-     * 다 끝났으면 지금 한 번 만든다.
+     * The turn ended. On failure nothing is made. If work is still running behind it, it waits (this is called again at the end of the turn in which
+     * that work reports back).
+     * When everything has finished, it is made now, once.
      */
     onResult(isError: boolean) {
       if (!active) {
@@ -230,8 +236,8 @@ export function startVoiceTurn(input: {
       return make(reply);
     },
     /**
-     * voice-final: 프로세스가 끝났다(뒤의 일을 기다리던 시한이 차서 닫혔거나, 멈췄거나, 죽었다). 기다리던 소리가 있으면 —
-     * 멈춘 것이 아니면 맡아 둔 것으로 지금 만든다(더 올 턴이 없다). 멈췄으면 버린다.
+     * voice-final: the process ended (closed because the limit for waiting on the work behind it ran out, or stopped, or died). If audio was waiting:
+     * unless it was a stop, it is made now from what was held (no more turns will come). After a stop it is dropped.
      */
     onEnd(aborted: boolean) {
       if (!active || !waiting) {

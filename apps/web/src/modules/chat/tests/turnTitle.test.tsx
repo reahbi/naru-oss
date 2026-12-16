@@ -78,8 +78,8 @@ const pane = (chatMessages: ChatMessage[], provider = 'claude') => (
       {...({
         ...stable,
         onWheel: noop, onTouchMove: noop, isLoadingSessionMessages: false, chatMessages, currentSessionId: 'turn-title-session',
-        provider, setProvider: noop, setProviderModel: noop, providerModelsLoading: false, tasksEnabled: false,
-        isTaskMasterInstalled: false, onShowAllTasks: null, setInput: noop, isLoadingMoreMessages: false, hasMoreMessages: false,
+        provider, setProvider: noop, setProviderModel: noop, providerModelsLoading: false,
+        setInput: noop, isLoadingMoreMessages: false, hasMoreMessages: false,
         totalMessages: chatMessages.length, sessionMessagesCount: chatMessages.length, visibleMessageCount: 1000,
         visibleMessages: chatMessages, loadEarlierMessages: noop, revealMessage: noop, sendMessage: noop, loadAllMessages: noop,
         allMessagesLoaded: true, isLoadingAllMessages: false, loadAllJustFinished: false, showLoadAllOverlay: false,

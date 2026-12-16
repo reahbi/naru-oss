@@ -26,7 +26,8 @@
     "browser": "브라우저",
     "computer": "컴퓨터",
     "flow": "흐름",
-    "mailbox": "우체통"
+    "mailbox": "우체통",
+    "views": "작업 공간 보기"
   },
   "status": {
     "loading": "로딩 중...",
@@ -57,7 +58,9 @@
     "back": "뒤로",
     "next": "다음",
     "previous": "이전",
-    "logout": "로그아웃"
+    "logout": "로그아웃",
+    "scrollTabsLeft": "탭 왼쪽으로 스크롤",
+    "scrollTabsRight": "탭 오른쪽으로 스크롤"
   },
   "common": {
     "language": "언어",
@@ -72,7 +75,10 @@
     "version": "버전",
     "select": "선택",
     "selectAll": "전체 선택",
-    "deselectAll": "전체 해제"
+    "deselectAll": "전체 해제",
+    "cancel": "취소",
+    "done": "완료",
+    "failed": "실패"
   },
   "time": {
     "justNow": "방금 전",
@@ -153,6 +159,36 @@
       "refresh": "새로 고침",
       "menuLabel": "파일 컨텍스트 메뉴",
       "loading": "로딩 중..."
+    },
+    "dropToUploadTo": "\"{{folder}}\" 폴더에 놓아서 업로드",
+    "dropToUpload": "파일을 놓아서 업로드",
+    "delete": {
+      "title": "{{type}} 삭제",
+      "folderWarning": "이 폴더와 안의 모든 내용이 영구적으로 삭제됩니다.",
+      "fileWarning": "이 파일이 영구적으로 삭제됩니다.",
+      "confirm": "삭제"
+    },
+    "uploadingFiles": "파일 업로드 중",
+    "uploadFiles": "파일 업로드 (개당 최대 {{size}})",
+    "uploadToFolder": "\"{{folder}}\" 폴더에 업로드",
+    "uploadComplete": "업로드 완료",
+    "uploadFailed": "업로드 실패",
+    "uploadedCount": "{{total}}개 중 {{uploaded}}개 {{label}} 업로드됨",
+    "validation": {
+      "emptyName": "이름을 비워 둘 수 없어요",
+      "invalidChars": "이름에 사용할 수 없는 문자가 들어 있어요",
+      "reserved": "예약된 이름이라 사용할 수 없어요",
+      "dotsOnly": "이름을 마침표만으로 지을 수 없어요"
+    },
+    "toast": {
+      "renamed": "이름을 바꿨어요",
+      "folderDeleted": "폴더를 삭제했어요",
+      "fileDeleted": "파일을 삭제했어요",
+      "fileCreated": "파일을 만들었어요",
+      "folderCreated": "폴더를 만들었어요",
+      "copyFailed": "경로를 복사하지 못했어요",
+      "pathCopied": "경로를 복사했어요",
+      "folderDownloaded": "폴더를 ZIP으로 내려받았어요"
     }
   },
   "projectWizard": {
@@ -432,7 +468,15 @@
     "pathLabel": "경로:",
     "useThisFolder": "이 폴더 사용",
     "gitBadge": "Git",
-    "registeredBadge": "등록됨"
+    "registeredBadge": "등록됨",
+    "placesLabel": "바로 가기",
+    "places": {
+      "desktop": "바탕화면",
+      "downloads": "다운로드",
+      "documents": "문서",
+      "home": "내 폴더",
+      "homeNamed": "{{name}} 폴더"
+    }
   },
   "misc": {
     "errorTitle": "문제가 발생했습니다",
@@ -452,7 +496,8 @@
     "closeLoginModal": "로그인 창 닫기",
     "openSignInPage": "로그인 페이지 열기",
     "signInPageHint": "브라우저에서 로그인하세요. 코드가 나오면 아래 터미널에 붙여 넣으면 됩니다.",
-    "pluginLoadFailed": "플러그인을 불러오지 못했습니다: {{error}}"
+    "pluginLoadFailed": "플러그인을 불러오지 못했습니다: {{error}}",
+    "providerLoginTitle": "{{provider}} 로그인"
   },
   "workflow": {
     "title": "워크플로",
@@ -667,9 +712,9 @@
       "quietHint": "질문·승인 대기와 사용자에게 묻고 끝난 답은 기다리지 않고 바로 요약합니다.",
       "minutes": "{{count}}분",
       "route": "요약 경로",
-      "routeHint": "구독은 Claude 사용량에서, Kiro는 Kiro 크레딧(Haiku 0.06배)에서 빠집니다.",
+      "routeHint": "구독 경로는 Claude 사용량에서, {{gateway}} 경로는 그 서비스의 크레딧에서 빠져요.",
       "subscription": "Claude 구독",
-      "kiro": "Kiro 게이트웨이",
+      "gateway": "{{gateway}} 게이트웨이",
       "previewDomains": "미리보기 주소",
       "previewDomainsHint": "답에 이 주소가 나오면 턴 줄 아래에 \"미리보기 열기\" 칩이 뜹니다. 기본: {{defaults}}. 여기에 도메인을 더할 수 있어요.",
       "previewDomainsPlaceholder": "예: fly.dev",
@@ -679,10 +724,10 @@
     },
     "briefing": {
       "title": "아침 정리",
-      "description": "매일 아침 허브가 어제 한 일·지금 내 차례·오늘 예약을 짧은 음성으로 정리해 둡니다. 흐름이 이미 쓴 글로 만들어 모델을 부르지 않습니다. 차에 타면 휴대폰이 틀어 줍니다.",
+      "description": "매일 아침 허브가 어제 한 일·지금 내 차례·오늘 예약을 짧은 음성으로 정리해 둡니다. 흐름이 이미 쓴 글로 만들어 모델을 부르지 않습니다.",
       "enabled": "아침 정리 만들기",
-      "enabledHint": "허브(Mac)에서 음성 답과 같은 목소리로 굽습니다. 휴대폰에서 \"더 자세히\"로 긴 판도 들을 수 있습니다.",
-      "enabledHintDesktop": "허브(Mac)에 음성 엔진이 설정돼 있으면 흐름 화면의 '어제 정리'에서 소리로 들을 수 있습니다.",
+      "enabledHint": "허브에서 음성 답과 같은 목소리로 만듭니다. 차에 타면 휴대폰이 틀어 주고, \"더 자세히\"로 긴 판도 들을 수 있습니다.",
+      "enabledHintDesktop": "허브에 음성 엔진이 설정돼 있으면 흐름 화면의 '어제 정리'에서 소리로 들을 수 있습니다.",
       "time": "만드는 시각",
       "timeHint": "어제 하루는 04:00에 굳습니다. 이 시각에 허브가 꺼져 있었으면 그날 아침 안에 켜질 때 만듭니다.",
       "notHub": "이 컴퓨터는 허브가 아니라서 아침 정리를 만들지 않습니다. 허브의 설정에서 바꾸세요.",
@@ -791,7 +836,7 @@
     "checkNow": "지금 확인",
     "unconnected": {
       "title": "우체통이 아직 연결되지 않았어요",
-      "body": "프로젝트에 통로를 열어 달라고 Claude에게 말해 보세요. 내 사이트와 앱에서 온 소식이 여기에 쌓여요."
+      "body": "프로젝트에 통로를 열어 달라고 AI에게 말해 보세요. 내 사이트와 앱에서 온 소식이 여기에 쌓여요."
     },
     "empty": {
       "title": "우체통이 비었어요",
@@ -799,7 +844,7 @@
     },
     "state": {
       "new": "새로 옴",
-      "working": "Claude가 보는 중",
+      "working": "AI가 보는 중",
       "done": "끝"
     },
     "openLink": "온 곳에서 보기",
@@ -812,34 +857,35 @@
     "projectBadge": "우체통에 새 소식 {{count}}개",
     "button": {
       "open": "이 프로젝트 우체통 보기",
-      "create": "우체통 통로 만들기 (Claude가 무엇을 받을지 물어봐요)",
+      "create": "우체통 통로 만들기",
+      "createHint": "AI가 무엇을 받을지 물어봐요",
       "createShort": "통로 만들기"
     },
     "channels": {
       "button": "통로 {{count}}",
-      "hint": "통로는 내 사이트·앱이 소식을 보내는 길이에요. 새 통로는 사이드바에서 프로젝트에 마우스를 올려 우체통 단추로 만들어요.",
+      "hint": "통로는 내 사이트·앱이 소식을 보내는 길이에요. 새 통로는 프로젝트의 ⋯ 메뉴에서 \"우체통 통로 만들기\"로 만들어요.",
       "none": "아직 통로가 없어요.",
       "noNews": "아직 받은 소식이 없어요",
       "stats": "받은 소식 {{count}} · 할 일 {{open}} · 마지막 {{time}}",
       "only": "이 프로젝트만 보기",
-      "edit": "Claude에게 바꿔 달라기",
+      "edit": "AI에게 바꿔 달라기",
       "remove": "지우기",
-      "removeConfirm": "지우면 나루가 이 통로로 오는 소식을 더 받지 않아요. 앱은 코드를 빼기 전까지 계속 보내니, 정리는 Claude에게 부탁하세요.",
+      "removeConfirm": "지우면 나루가 이 통로로 오는 소식을 더 받지 않아요. 앱은 코드를 빼기 전까지 계속 보내니, 정리는 AI에게 부탁하세요.",
       "removeYes": "통로 지우기",
       "cancel": "취소"
     },
     "noChannel": {
       "title": "{{name}}에는 아직 통로가 없어요",
-      "body": "Claude가 앱을 살펴보고, 무엇을 받을지 물어본 뒤 연결해요."
+      "body": "AI가 앱을 살펴보고, 무엇을 받을지 물어본 뒤 연결해요."
     },
     "noticeDone": "봤어요 — 치우기",
     "rules": {
       "anyKind": "모든 소식",
-      "none": "소식이 오면 Claude가 저절로 일하게 하려면 대화에서 말해 주세요(예: \"수정 요청 오면 알아서 의견 회수해 줘\"). 만든 규칙은 여기서 켜요.",
+      "none": "소식이 오면 AI가 저절로 일하게 하려면 대화에서 말해 주세요(예: \"수정 요청 오면 알아서 의견 회수해 줘\"). 만든 규칙은 여기서 켜요.",
       "then": "오면 →",
       "toggle": "저절로 시작",
       "on": "켜짐 — 저절로 시작해요",
-      "off": "꺼짐 — 켜면 Claude가 저절로 시작해요",
+      "off": "꺼짐 — 켜면 AI가 저절로 시작해요",
       "remove": "규칙 지우기"
     },
     "auto": {
@@ -908,5 +954,8 @@
       "chat": "첫 대화 해 보기",
       "devices": "다른 컴퓨터나 휴대폰에서도 쓰기 (선택)"
     }
+  },
+  "terminalShortcuts": {
+    "paste": "붙여넣기"
   }
 }

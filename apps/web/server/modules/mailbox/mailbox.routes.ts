@@ -62,8 +62,7 @@ export function createMailboxRouter(service: MailboxService): express.Router {
   }));
 
   router.post('/channel-chat', asyncHandler(async (req: Request, res: Response) => {
-    const mode = typeof req.body?.permissionMode === 'string' && ['default', 'acceptEdits', 'bypassPermissions', 'plan'].includes(req.body.permissionMode) ? req.body.permissionMode : undefined;
-    res.json(createApiSuccessResponse(await service.startSetupChat(readString(req.body?.projectPath, 'projectPath'), readUserId(req), mode)));
+    res.json(createApiSuccessResponse(await service.startSetupChat(readString(req.body?.projectPath, 'projectPath'), readUserId(req))));
   }));
 
   router.post('/rules/:id/enabled', asyncHandler(async (req: Request, res: Response) => {

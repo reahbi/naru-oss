@@ -122,12 +122,12 @@ export default function SharedFileCard({ toolInput, toolResult }: { toolInput: u
     return () => { active = false; };
   }, [file?.asset, isImage, file?.size]);
 
-  const withBlob = async (use: (url: string) => void) => {
+  const withBlob = async (apply: (url: string) => void) => {
     if (!file) return;
     setBusy(true);
     setError(null);
     try {
-      use(await loadAsset(file.asset));
+      apply(await loadAsset(file.asset));
     } catch (reason) {
       if (reason instanceof AssetGoneError) setGone(true);
       else setError((reason as Error).message);

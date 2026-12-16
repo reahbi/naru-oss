@@ -368,3 +368,46 @@ test('Aside being off does not stop the call', async () => {
   await tracker.before('t1', 's1', repl(), { announced: false });
   await tracker.after('t1', openedLine('https://example.com/AA'));
 });
+
+// Codex · Gemini (no blocking hook): the "before" list is read when the call already runs (2026-12-16).
+test('a call that is not held back still gets the tab it opened before the list was read', async () => {
+  const h = harness([tab(U, 'https://mail.example/')]);
+  h.advance(10_000);
+  await h.tracker.before('t0', 's1', repl('console.log(1)'), { announced: false }, { wait: false });
+  await h.tracker.after('t0');
+  h.advance(60_000);
+  // The tab is already open at the first look.
+  h.set([tab(U, 'https://mail.example/'), tab(A)]);
+  await h.tracker.before('t1', 's1', repl(), { announced: false }, { wait: false });
+  await h.tracker.after('t1', openedLine('https://example.com/AA'));
+  assert.deepEqual([...h.rows.keys()], [A]);
+  assert.equal(h.events.at(-1)?.focus, A);
+
+  // Redirected elsewhere (a sign-in page): the address Aside names decides. A tab the user opened meanwhile is not taken.
+  h.advance(60_000);
+  h.set([tab(U, 'https://mail.example/'), tab(A), tab(B, 'https://login.other/'), tab(C, 'https://news.other/')]);
+  await h.tracker.before('t2', 's1', repl(), { announced: false }, { wait: false });
+  await h.tracker.after('t2', openedLine('https://login.other/'));
+  assert.deepEqual([...h.rows.keys()].sort(), [A, B]);
+  h.tracker.stop();
+});
+
+test('with no earlier list, a call not held back takes only the one tab at the address Aside names', async () => {
+  const first = harness([tab(U, 'https://mail.example/'), tab(A)]);
+  await first.tracker.before('t1', 's1', repl(), { announced: false }, { wait: false });
+  await first.tracker.after('t1', openedLine('https://example.com/AA'));
+  assert.deepEqual([...first.rows.keys()], [A]);
+  first.tracker.stop();
+
+  // The user has that address open too, or the call closed its own tab: nothing is taken.
+  const two = harness([tab(U, 'https://example.com/AA'), tab(A)]);
+  await two.tracker.before('t1', 's1', repl(), { announced: false }, { wait: false });
+  await two.tracker.after('t1', openedLine('https://example.com/AA'));
+  assert.equal(two.rows.size, 0);
+  two.tracker.stop();
+  const closed = harness([tab(U, 'https://example.com/AA')]);
+  await closed.tracker.before('t1', 's1', repl(), { announced: false }, { wait: false });
+  await closed.tracker.after('t1', [...openedLine('https://example.com/AA'), { type: 'text', text: '[system] last tab closed. `page` is now null.' }]);
+  assert.equal(closed.rows.size, 0);
+  closed.tracker.stop();
+});

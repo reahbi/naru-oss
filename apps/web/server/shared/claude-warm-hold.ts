@@ -10,7 +10,7 @@
  * - RAM bound: strictly MAX 1 warm idle session across the server; a newer warm hold
  *   evicts any previous idle warm hold before registering itself.
  * - Strict fingerprint: model, effort, permissionMode, cwd, autoCompactAt, toolsSettings,
- *   Kiro gateway config, ~/.claude.json mtime+size, and an invalidation epoch (bumped on
+ *   gateway config, ~/.claude.json mtime+size, and an invalidation epoch (bumped on
  *   Claude account switch or project memory changes). Any mismatch immediately releases
  *   the warm process and falls back to a normal cold spawn.
  * - Special runs (one-shot scheduled model overrides, untrusted mailbox runs, errored,

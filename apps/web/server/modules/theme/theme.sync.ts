@@ -45,6 +45,12 @@ export function packFilePaths(pack: ThemePack, raw: Record<string, unknown>): st
   add(pack.deck?.stripArt);
   add(pack.deck?.stripArtNight);
   for (const tile of pack.deck?.idleTiles ?? []) add(tile);
+  // Optional animated token runner sprite strips (token-runner).
+  for (const variant of pack.runner?.variants ?? []) {
+    add(variant.run.file);
+    add(variant.turbo?.file);
+    add(variant.idle?.file);
+  }
   return [...files];
 }
 

@@ -5,10 +5,22 @@ import { useNavigate } from 'react-router-dom';
 
 import { FontPicker, boardApi, loadMakerChoices, splitMaker, useDraftList } from '@/modules/theme-board';
 
-import { useUiStyle } from '@/shared/context/UiStyleContext';
-import { CHAT_BACKDROPS, UI_STYLES, fetchPackListing, isBuiltinUiStyle, readThemeHistory, undoUiStyle, writeChatBackdrop } from '@/shared/uiStyle';
+import { useThemeArt, useThemeRunner, useUiStyle } from '@/shared/context/UiStyleContext';
+import {
+  CHAT_BACKDROPS,
+  UI_STYLES,
+  fetchPackListing,
+  isBuiltinUiStyle,
+  loadRunnerAssetUrl,
+  readThemeHistory,
+  readTokenRunnerEnabled,
+  readTokenRunnerVariant,
+  undoUiStyle,
+  writeChatBackdrop,
+  writeTokenRunnerEnabled,
+  writeTokenRunnerVariant,
+} from '@/shared/uiStyle';
 import type { ChatBackdrop } from '@/shared/uiStyle';
-import { useThemeArt } from '@/shared/context/UiStyleContext';
 import { useChatBackdrop } from '@/shared/ui';
 import SettingsRow from '@/modules/settings/SettingsRow';
 import { FONT_ROLES, FONT_ROLE_KEYS, fetchFontStatus, installCatalogFont, loadCatalogFont, readFontPick, writeFontPick } from '@/shared/fontChoice';
@@ -126,7 +138,7 @@ function NewThemeCard() {
   };
   return (
     <div data-naru="theme-new">
-    {/* 2026-12-02, the user: "당신의 가장 소중한 것으로 꾸며 보세요" — 안 C, without its picture (the tab stays simple). */}
+    {/* 2026-12-02: the banner reads "당신의 가장 소중한 것으로 꾸며 보세요" ("decorate it with what you treasure most") — option C, without its picture (the tab stays simple). */}
     <SettingsCard className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 px-5 py-5">
       <div className="min-w-[220px] flex-1">
         <p className="font-brush text-2xl leading-snug text-foreground">{t('themeSettings.newBannerTitleLine1')}<br />{t('themeSettings.newBannerTitleLine2')}</p>
@@ -228,6 +240,151 @@ function ChatBackdropRow() {
   );
 }
 
+/** naru (token-runner): toggle the animated token-velocity runner and pick its style with live thumbnails. */
+function TokenRunnerRow() {
+  const { t, i18n } = useTranslation('settings');
+  const activeRunner = useThemeRunner();
+  const themeId = activeRunner?.id ?? null;
+  const [enabled, setEnabled] = useState(readTokenRunnerEnabled);
+  const [pickedVariant, setPickedVariant] = useState<string | null>(() => (
+    themeId ? readTokenRunnerVariant(themeId) : null
+  ));
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+
+  useEffect(() => subscribeToUserPreferences(() => {
+    setEnabled(readTokenRunnerEnabled());
+    if (themeId) setPickedVariant(readTokenRunnerVariant(themeId));
+  }), [themeId]);
+
+  useEffect(() => {
+    setPickedVariant(themeId ? readTokenRunnerVariant(themeId) : null);
+  }, [themeId]);
+
+  // One array for as long as the theme's own list is the same: a fresh `[]` on every render
+  // re-ran the effect below, which set state, which rendered again — without end on a theme
+  // that has no runner.
+  const runnerVariants = activeRunner?.runner.variants;
+  const variants = useMemo(() => runnerVariants ?? [], [runnerVariants]);
+  useEffect(() => {
+    if (!themeId || variants.length === 0) {
+      setThumbs((current) => (Object.keys(current).length > 0 ? {} : current));
+      return undefined;
+    }
+    let cancelled = false;
+    void Promise.all(
+      variants.map(async (v) => {
+        const file = v.idle?.file ?? v.run.file;
+        const url = await loadRunnerAssetUrl(themeId, file);
+        return [v.id, url] as const;
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      const next: Record<string, string> = {};
+      for (const [id, url] of entries) if (url) next[id] = url;
+      setThumbs(next);
+    });
+    return () => { cancelled = true; };
+  }, [themeId, variants]);
+
+  const activeId = (pickedVariant && variants.some((v) => v.id === pickedVariant))
+    ? pickedVariant
+    : (activeRunner?.runner.defaultVariant ?? variants[0]?.id ?? null);
+
+  return (
+    <div className="px-4 py-3.5" data-naru="token-runner-setting">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-sm font-medium text-foreground">
+            {t('themeSettings.tokenRunner.label', { defaultValue: 'Token speed runner' })}
+          </div>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {variants.length > 0
+              ? t('themeSettings.tokenRunner.descriptionWithTheme', { defaultValue: 'Shows the theme character running faster as tokens burn. Click the character in chat to switch styles too.' })
+              : t('themeSettings.tokenRunner.description', { defaultValue: 'Shows live token burn speed above the chat box while AI is working.' })}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          data-naru="token-runner-toggle"
+          onClick={() => writeTokenRunnerEnabled(!enabled)}
+          className={cn(
+            'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            enabled ? 'bg-primary' : 'bg-muted',
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn(
+              'pointer-events-none inline-block h-5 w-5 rounded-full bg-background shadow-sm transition-transform',
+              enabled ? 'translate-x-5' : 'translate-x-0',
+            )}
+          />
+        </button>
+      </div>
+
+      {enabled && themeId && variants.length > 1 && (
+        <div className="mt-3 grid grid-cols-3 gap-2" data-naru="token-runner-variants">
+          {variants.map((variant) => {
+            const selected = variant.id === activeId;
+            const thumbUrl = thumbs[variant.id];
+            const frames = variant.idle ? 1 : variant.run.frames;
+            const h = 44;
+            const w = Math.round(h * (
+              variant.idle
+                ? variant.idle.frameWidth / variant.idle.frameHeight
+                : variant.run.frameWidth / variant.run.frameHeight
+            ));
+            const isInkMask = Boolean(variant.inkMask);
+            return (
+              <button
+                key={variant.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => writeTokenRunnerVariant(themeId, variant.id)}
+                className={cn(
+                  'flex flex-col items-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs font-medium transition-colors',
+                  selected
+                    ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary/20'
+                    : 'border-border bg-background/60 text-muted-foreground hover:border-foreground/30 hover:text-foreground',
+                )}
+              >
+                {thumbUrl && (
+                  <div
+                    aria-hidden
+                    className={isInkMask ? 'bg-foreground' : 'bg-no-repeat'}
+                    style={isInkMask ? {
+                      width: `${w}px`,
+                      height: `${h}px`,
+                      WebkitMaskImage: `url("${thumbUrl}")`,
+                      maskImage: `url("${thumbUrl}")`,
+                      WebkitMaskSize: `${frames * w}px ${h}px`,
+                      maskSize: `${frames * w}px ${h}px`,
+                      WebkitMaskPosition: '0px 0px',
+                      maskPosition: '0px 0px',
+                      WebkitMaskRepeat: 'no-repeat',
+                      maskRepeat: 'no-repeat',
+                    } : {
+                      width: `${w}px`,
+                      height: `${h}px`,
+                      backgroundImage: `url("${thumbUrl}")`,
+                      backgroundSize: `${frames * w}px ${h}px`,
+                      backgroundPosition: '0px 0px',
+                      imageRendering: variant.pixelated ? 'pixelated' : 'auto',
+                    }}
+                  />
+                )}
+                <span className="truncate">{pickLocale(variant.label, i18n.language)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ThemeSettingsTab() {
   const { t, i18n } = useTranslation('settings');
   const navigate = useNavigate();
@@ -315,15 +472,16 @@ export default function ThemeSettingsTab() {
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title={t('themeSettings.fonts', { defaultValue: 'Fonts' })}>
+      <SettingsSection title={t('themeSettings.chatBackdrop.section', { defaultValue: 'In the chat' })}>
         <SettingsCard divided>
-          <FontRows />
+          <TokenRunnerRow />
+          <ChatBackdropRow />
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title={t('themeSettings.chatBackdrop.section', { defaultValue: 'In the chat' })}>
+      <SettingsSection title={t('themeSettings.fonts', { defaultValue: 'Fonts' })}>
         <SettingsCard divided>
-          <ChatBackdropRow />
+          <FontRows />
         </SettingsCard>
       </SettingsSection>
 

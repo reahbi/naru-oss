@@ -288,7 +288,7 @@ export function withAgyAutoCompactOverride(
 
 /**
  * Sets the run env so Claude Code compacts at the user's pick for this model.
- * A Kiro run already carries a window kept under the gateway's request limit:
+ * A gateway run already carries a window kept under the gateway's request limit:
  * the pick may lower it, never raise it past that.
  */
 export function applyClaudeAutoCompactOverride(model: string | null | undefined, env: Record<string, string | undefined>): void {

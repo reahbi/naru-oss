@@ -15,7 +15,7 @@ import type { ServeStatusJson, TailscaleCli, TailscaleStatusJson } from './tails
 export type DeviceConnectStep = 'install-tailscale' | 'login-tailscale' | 'open-this-computer' | 'restart-needed' | 'ready' | 'funnel-on';
 
 /** Why the button cannot just go ahead. */
-export type DeviceConnectProblem = 'no-account' | 'serve-root-taken' | 'ts-host-mismatch' | 'not-loopback' | 'platform-mode';
+export type DeviceConnectProblem = 'no-account' | 'serve-root-taken' | 'ts-host-mismatch' | 'not-loopback';
 
 export type DeviceConnectStatus = {
   nextStep: DeviceConnectStep;
@@ -53,7 +53,6 @@ export type DeviceConnectDependencies = {
   /** The environment this server started with (process.env). */
   env: NodeJS.ProcessEnv;
   hasAccount: () => boolean;
-  isPlatform: boolean;
   supervisor: () => Promise<Supervisor>;
 };
 
@@ -116,7 +115,6 @@ export async function readDeviceConnectStatus(dependencies: DeviceConnectDepende
   if (root.elsewhere) problems.push('serve-root-taken');
   if (dnsName && envFile.tsHost && envFile.tsHost !== dnsName && !fits(running)) problems.push('ts-host-mismatch');
   if (!LOOPBACK.has((dependencies.env.HOST || '127.0.0.1').trim().toLowerCase())) problems.push('not-loopback');
-  if (dependencies.isPlatform) problems.push('platform-mode');
 
   let nextStep: DeviceConnectStep;
   if (!read.installed) nextStep = 'install-tailscale';
@@ -161,7 +159,7 @@ export async function openThisComputer(dependencies: DeviceConnectDependencies, 
   const status = await readDeviceConnectStatus(dependencies);
   const refuse = (code: DeviceConnectStep | DeviceConnectProblem, detail?: string): OpenResult => ({ status: 409, body: { state: 'refused', code, ...(detail ? { detail } : {}) } });
   if (status.nextStep === 'install-tailscale' || status.nextStep === 'login-tailscale' || status.nextStep === 'funnel-on') return refuse(status.nextStep, status.tailscale.detail ?? undefined);
-  for (const problem of ['platform-mode', 'no-account', 'not-loopback', 'serve-root-taken', 'ts-host-mismatch'] as const) {
+  for (const problem of ['no-account', 'not-loopback', 'serve-root-taken', 'ts-host-mismatch'] as const) {
     if (status.problems.includes(problem)) {
       return refuse(problem, problem === 'serve-root-taken' ? status.serveRootElsewhere ?? undefined : problem === 'ts-host-mismatch' ? `${status.envFile.tsHost} ≠ ${status.dnsName}` : undefined);
     }

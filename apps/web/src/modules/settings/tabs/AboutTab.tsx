@@ -1,9 +1,8 @@
 import { ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { NARU_WORDMARK_FONT_FAMILY } from '@/shared/constants';
+import { APP_VERSION, NARU_WORDMARK_FONT_FAMILY } from '@/shared/constants';
 import { Button, NaruLogo } from '@/shared/ui';
-import { useVersionCheck } from '@/shared/hooks/useVersionCheck';
 import { OPEN_WELCOME_TOUR_EVENT } from '@/modules/welcome-tour';
 
 // naru is a modified CloudCLI (AGPL-3.0-or-later). The upstream promo blocks —
@@ -15,7 +14,7 @@ const UPSTREAM_REPO_URL = 'https://github.com/siteboon/claudecodeui';
 /** Rendered by Settings for the "about" tab, showing the app name, version and licence. */
 export default function AboutTab() {
   const { t } = useTranslation('settings');
-  const { currentVersion } = useVersionCheck('siteboon', 'claudecodeui');
+  const currentVersion = APP_VERSION;
 
   return (
     <div className="space-y-6">

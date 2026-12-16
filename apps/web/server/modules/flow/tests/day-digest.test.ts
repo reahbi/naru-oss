@@ -77,7 +77,7 @@ test('a project day is made from summaries, kept while nothing changes, made aga
     const summarizer = createSummarizer({ model, settings });
     await summarizer.summarize(SID);
     const today = dayRange(undefined)!;
-    const digests = createDayDigests({ model, settings, today: () => today });
+    const digests = createDayDigests({ language: () => 'ko', model, settings, today: () => today });
     const scope = { kind: 'project' as const, projectPath: project };
 
     const first = digests.get(scope, today);
@@ -122,7 +122,7 @@ test('a past day is served as stored; the day close runs once', async () => {
     const summarizer = createSummarizer({ model, settings });
     const range = dayRange(undefined)!;
     const tomorrow = dayRange(undefined, Date.parse(range.to) + 6 * 60 * 60 * 1000)!;
-    const digests = createDayDigests({ model, settings, today: () => tomorrow });
+    const digests = createDayDigests({ language: () => 'ko', model, settings, today: () => tomorrow });
 
     const result = await closeDay({ range, digests, summarize: (sessionId) => summarizer.summarize(sessionId) });
     assert.deepEqual(result, { sessions: 1, projects: 1 }, 'summaries first, then the digests');
@@ -144,7 +144,7 @@ test('API: GET /digest answers at once; POST /digest/rebuild waits for the new o
     const summarizer = createSummarizer({ model, settings });
     await summarizer.summarize(SID);
     const today = dayRange(undefined)!;
-    const digests = createDayDigests({ model, settings, today: () => today });
+    const digests = createDayDigests({ language: () => 'ko', model, settings, today: () => today });
     const projectId = projectsDb.getProjectPath(project)!.project_id;
     const app = express().use('/api/flow', createFlowRouter({ boardSnapshot: () => null, summarizer, digests }));
     const server = app.listen(0, '127.0.0.1');
@@ -162,5 +162,37 @@ test('API: GET /digest answers at once; POST /digest/rebuild waits for the new o
       await new Promise<void>((resolve) => server.close(() => resolve()));
       summarizer.stop();
     }
+  });
+});
+
+test('an English-speaking owner gets the day digests asked in English, labels included', async () => {
+  await withDb(async (dir) => {
+    const { project } = await setUp(dir, [['fix the login', 'Fixed.']]);
+    const model = recordingModel((prompt, system) => {
+      if (system.startsWith('Sum up one day\'s work in one project')) {
+        return { sentence: 'Fixed the login and deployed.', waiting: [], sessions: [{ sessionId: SID, lines: ['login fix'] }], decisions: [], outputs: [] };
+      }
+      if (system.startsWith('Sum up one day\'s work on one computer')) {
+        const projectPath = /projectPath: ([^)]+)\)/.exec(prompt)?.[1] ?? '';
+        return { sentence: 'Today: the login fix.', projects: [{ projectPath, line: 'login fix', waiting: [] }] };
+      }
+      return { turns: [{ index: 0, kind: 'build', head: 'Login fix', body: 'cookie' }], title: 'Login', topicChanged: false, status: 'deployed', next: 'ship iOS', waiting: 'whether to ship iOS' };
+    });
+    await createSummarizer({ model, settings, language: () => 'en' }).summarize(SID);
+    const today = dayRange(undefined)!;
+    const digests = createDayDigests({ language: () => 'en', model, settings, today: () => today });
+
+    await digests.rebuild({ kind: 'project', projectPath: project }, today);
+    await digests.rebuild({ kind: 'computer' }, today);
+    const turnCall = model.calls[0];
+    assert.match(turnCall.prompt, /^Current title: /, 'the turn summary input is labelled in English');
+    const projectCall = model.calls.find((call) => call.system.startsWith('Sum up one day\'s work in one project'))!;
+    assert.match(projectCall.prompt, new RegExp(`^## Session ${SID} — Login\\nStatus: deployed\\nNext: ship iOS\\nWaiting for: whether to ship iOS`));
+    assert.ok(model.calls.some((call) => call.system.startsWith('Sum up one day\'s work on one computer')));
+    for (const call of model.calls.slice(1)) {
+      assert.doesNotMatch(call.system, /[가-힣]/, 'no Korean instruction');
+      assert.doesNotMatch(call.prompt, /세션|상태:|다음:|기다리는 것/, 'no Korean label');
+    }
+    assert.equal(digests.get<{ sentence: string }>({ kind: 'computer' }, today).digest?.sentence, 'Today: the login fix.');
   });
 });

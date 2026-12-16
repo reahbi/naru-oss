@@ -483,7 +483,8 @@ test('a naru resume is skipped, not forced in, when the session is running again
     assert.equal(runs.length, 0);
     assert.equal(aborts.length, 0, 'the running turn is not interrupted');
     const row = scheduledMessagesDb.listForSession(userId, SESSION_ID)[0];
-    assert.equal(row.status, 'failed');
+    // naru (2026-12-16): quietly — cancelled, not a red "Not sent" banner; the reason stays on the row.
+    assert.equal(row.status, 'cancelled');
     assert.match(row.failure_reason ?? '', /Skipped/);
   });
 });

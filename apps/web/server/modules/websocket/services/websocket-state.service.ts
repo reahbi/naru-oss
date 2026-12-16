@@ -16,7 +16,7 @@ export const WS_OPEN_STATE = 1;
 export const connectedClients = new Set<RealtimeClientConnection>();
 
 /**
- * naru phone-isolation: 채팅 연결마다 기기 토큰의 기기 id(옛 토큰 · 웹은 없음). 시험 세션의 소리 알림(`speech_ready`)은
- * 시험 폰의 연결에만 보낸다(modules/devices/test-device.ts).
+ * naru phone-isolation: per chat connection, the device id of its device token (none for old tokens and the web). A test session's audio notice
+ * (`speech_ready`) is sent only to a sandbox phone's connections (modules/devices/test-device.ts).
  */
 export const clientDevices = new WeakMap<object, string | null>();

@@ -125,7 +125,8 @@ async function findAsset(
   req: express.Request,
   res: express.Response,
 ): Promise<{ asset: FoundAsset; filename: string } | null> {
-  const filename = req.params.filename;
+  const rawFilename = req.params.filename;
+  const filename = Array.isArray(rawFilename) ? (rawFilename[0] ?? '') : rawFilename;
   const asset = await statStoredAttachmentAsset(filename);
   if (asset.status === 'invalid') {
     res.status(400).json({ error: 'Invalid asset filename' });

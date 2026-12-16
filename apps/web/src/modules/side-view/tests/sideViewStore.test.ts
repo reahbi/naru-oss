@@ -43,6 +43,9 @@ describe('side view store', () => {
     expect(shownTab(entry({ tabs: [tab(A, true), tab(B)] }))).toBe(B);
     expect(shownTab(entry({ tabs: [tab(A), tab(B)], follow: false, tab: B, focus: A }))).toBe(B);
     expect(shownTab(entry({}))).toBeNull();
+    // The picked tab closed while others are open: back to the work that goes on.
+    expect(shownTab(entry({ tabs: [tab(A), tab(B, true)], follow: false, tab: B }))).toBe(A);
+    expect(shownTab(entry({ tabs: [tab(B, true)], follow: false, tab: B }))).toBe(B);
   });
 
   it('a session without tabs has no screen; one with a tab has', () => {

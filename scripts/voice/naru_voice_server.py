@@ -18,7 +18,7 @@
                                  sec-ws) so the first answer does not wait for model loading
   GET  /health
 
-CloudCLI's voice module talks to it through VOICE_API_BASE_URL=http://127.0.0.1:3011/v1.
+naru's voice module talks to it through VOICE_API_BASE_URL=http://127.0.0.1:3011/v1.
 It listens on 127.0.0.1 only. Requests that came through `tailscale serve` (they carry
 proxy headers) must be from an owner login (NARU_OWNER_LOGINS), so another naru
 computer on the tailnet can use it (multi-machine: engines run on the Mac only);
@@ -33,6 +33,7 @@ import gc
 import json
 import os
 import re
+import shutil
 import signal
 import struct
 import subprocess
@@ -48,8 +49,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("NARU_VOICE_PORT", "3011"))
-FFMPEG = os.environ.get("NARU_FFMPEG", "/opt/homebrew/bin/ffmpeg")
-WHISPER = os.environ.get("NARU_WHISPER_CLI", "/opt/homebrew/bin/whisper-cli")
+FFMPEG = os.environ.get("NARU_FFMPEG") or shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+WHISPER = os.environ.get("NARU_WHISPER_CLI") or shutil.which("whisper-cli") or "/opt/homebrew/bin/whisper-cli"
 STT_MODEL = os.environ.get("NARU_STT_MODEL_PATH", os.path.expanduser("~/models/whisper/ggml-large-v3-turbo.bin"))
 WHISPERD = os.environ.get("NARU_WHISPERD", os.path.join(os.path.dirname(os.path.abspath(__file__)), "naru-whisperd"))
 STT_RESIDENT = os.environ.get("NARU_STT_RESIDENT", "1") != "0"

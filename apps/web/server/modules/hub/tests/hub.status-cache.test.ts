@@ -45,7 +45,7 @@ test('hub remote status cache deduplicates concurrent polls, serves within TTL, 
     forgetRemoteToken('rm-pc');
     invalidateRemoteStatusCache();
 
-    saveRemoteComputers([{ id: 'rm-pc', name: 'RM', origin: 'https://rm.example.ts.net', addedAt: new Date().toISOString() }]);
+    saveRemoteComputers([{ id: 'rm-pc', name: 'RM', origin: 'https://rm.example.ts.net' }]);
     let statusCalls = 0;
     let runningCount = 1;
     const fetchImpl = (async (url: string) => {

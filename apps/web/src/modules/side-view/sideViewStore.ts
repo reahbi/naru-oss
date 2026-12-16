@@ -41,6 +41,9 @@ export type SideViewEvent = {
 const EMPTY: SideEntry = { loaded: false, open: false, width: null, tab: null, follow: true, tabs: [], focus: null, lastWorkAt: null, lastScene: null };
 
 const entries = new Map<string, SideEntry>();
+/** When the AI was last seen working on a tab (session → tab → ms): the view stays with a tab still being worked (§16). */
+const workedAt = new Map<string, Map<string, number>>();
+export const tabWorkedAt = (sessionId: string, tabId: string): number => workedAt.get(sessionId)?.get(tabId) ?? 0;
 const listeners = new Set<() => void>();
 const loading = new Map<string, Promise<void>>();
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -142,7 +145,12 @@ export function applyEvent(event: SideViewEvent): void {
     patch.open = true;
     patch.follow = true;
   }
-  if (event.focus) patch.focus = event.focus;
+  if (event.focus) {
+    patch.focus = event.focus;
+    const times = workedAt.get(event.sessionId) ?? new Map<string, number>();
+    times.set(event.focus, Date.now());
+    workedAt.set(event.sessionId, times);
+  }
   set(event.sessionId, patch);
   // The event names ids only; read the session's tab list again.
   void loadEntry(event.sessionId).then(() => {
@@ -153,7 +161,9 @@ export function applyEvent(event: SideViewEvent): void {
 /** The tab the side view should show: the focus or newest open tab while following, else the one picked. */
 export function shownTab(entry: SideEntry): string | null {
   const open = entry.tabs.filter((tab) => !tab.closed);
-  if (entry.follow) {
+  // A tab picked by hand that has closed shows nothing any more: back to the work that goes on.
+  const pickedClosed = open.length > 0 && entry.tabs.some((tab) => tab.id === entry.tab && tab.closed);
+  if (entry.follow || pickedClosed) {
     if (entry.focus && open.some((tab) => tab.id === entry.focus)) return entry.focus;
     return open[0]?.id ?? entry.tabs[0]?.id ?? null;
   }
@@ -176,6 +186,7 @@ export function useSideEntry(sessionId: string | null): SideEntry {
 /** For tests. */
 export function resetSideViewStore(): void {
   entries.clear();
+  workedAt.clear();
   loading.clear();
   for (const timer of saveTimers.values()) clearTimeout(timer);
   saveTimers.clear();

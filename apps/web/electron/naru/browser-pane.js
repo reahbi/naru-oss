@@ -74,6 +74,9 @@ export class BrowserPanes {
   async ensure(hostId, hostContents, { sessionId, tunnelPath }) {
     const pane = await this.paneFor(hostId, hostContents, { sessionId, tunnelPath });
     pane.lastShownAt = Math.max(pane.lastShownAt, Date.now() - 1);
+    // Several computers' apps may hold this conversation: Claude uses the one it was opened in last.
+    pane.openedAt = Date.now();
+    pane.link?.sendState();
     this.trimLinks();
     return this.stateOf(pane);
   }
@@ -99,7 +102,7 @@ export class BrowserPanes {
     const key = this.paneKey(hostId, sessionId);
     let pane = this.panes.get(key);
     if (!pane) {
-      pane = { key, hostId, sessionId, target, local, tunnelPath: path, tabs: [], activeId: null, rect: null, viewport: 'desktop', lastShownAt: Date.now(), hostContents, memo: { on: false, mode: null, count: 0, end: null } };
+      pane = { key, hostId, sessionId, target, local, tunnelPath: path, tabs: [], activeId: null, rect: null, viewport: 'desktop', lastShownAt: Date.now(), openedAt: Date.now(), hostContents, memo: { on: false, mode: null, count: 0, end: null } };
       this.panes.set(key, pane);
     }
     pane.hostContents = hostContents;

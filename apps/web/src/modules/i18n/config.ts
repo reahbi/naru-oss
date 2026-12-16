@@ -19,12 +19,7 @@ import enAuth from '@/modules/i18n/locales/en/auth.json';
 import enSidebar from '@/modules/i18n/locales/en/sidebar.json';
 import enChat from '@/modules/i18n/locales/en/chat.json';
 import enCodeEditor from '@/modules/i18n/locales/en/codeEditor.json';
-// oxlint-disable-next-line importx/order
-import enTasks from '@/modules/i18n/locales/en/tasks.json';
-// oxlint-disable-next-line importx/order
 import enGit from '@/modules/i18n/locales/en/git.json';
-
-
 
 import koCommon from '@/modules/i18n/locales/ko/common.json';
 import koSettings from '@/modules/i18n/locales/ko/settings.json';
@@ -32,18 +27,7 @@ import koAuth from '@/modules/i18n/locales/ko/auth.json';
 import koSidebar from '@/modules/i18n/locales/ko/sidebar.json';
 import koChat from '@/modules/i18n/locales/ko/chat.json';
 import koCodeEditor from '@/modules/i18n/locales/ko/codeEditor.json';
-// oxlint-disable-next-line importx/order
-import koTasks from '@/modules/i18n/locales/ko/tasks.json';
 import koGit from '@/modules/i18n/locales/ko/git.json';
-
-
-
-
-
-
-
-
-
 
 // Import supported languages configuration
 import { languages } from '@/modules/i18n/languages';
@@ -132,8 +116,7 @@ i18n
         sidebar: enSidebar,
         chat: enChat,
         codeEditor: enCodeEditor,
-        tasks: enTasks,
-git: enGit,
+        git: enGit,
       },
       ko: {
         common: koCommon,
@@ -142,7 +125,6 @@ git: enGit,
         sidebar: koSidebar,
         chat: koChat,
         codeEditor: koCodeEditor,
-        tasks: koTasks,
         git: koGit,
       },
     },
@@ -157,7 +139,7 @@ git: enGit,
     debug: false,
 
     // Namespaces - load only what's needed
-    ns: ['common', 'settings', 'auth', 'sidebar', 'chat', 'codeEditor', 'tasks', 'git'],
+    ns: ['common', 'settings', 'auth', 'sidebar', 'chat', 'codeEditor', 'git'],
     defaultNS: 'common',
 
     // Key separator for nested keys (default: '.')

@@ -26,7 +26,8 @@
     "browser": "Browser",
     "computer": "Computer",
     "flow": "Flow",
-    "mailbox": "Mailbox"
+    "mailbox": "Mailbox",
+    "views": "Workspace views"
   },
   "status": {
     "loading": "Loading...",
@@ -57,7 +58,9 @@
     "back": "Back",
     "next": "Next",
     "previous": "Previous",
-    "logout": "Logout"
+    "logout": "Logout",
+    "scrollTabsLeft": "Scroll tabs left",
+    "scrollTabsRight": "Scroll tabs right"
   },
   "common": {
     "language": "Language",
@@ -72,7 +75,10 @@
     "version": "Version",
     "select": "Select",
     "selectAll": "Select All",
-    "deselectAll": "Deselect All"
+    "deselectAll": "Deselect All",
+    "cancel": "Cancel",
+    "done": "Done",
+    "failed": "Failed"
   },
   "time": {
     "justNow": "Just now",
@@ -153,6 +159,36 @@
       "refresh": "Refresh",
       "menuLabel": "File context menu",
       "loading": "Loading..."
+    },
+    "dropToUploadTo": "Drop files to upload to \"{{folder}}\"",
+    "dropToUpload": "Drop files to upload",
+    "delete": {
+      "title": "Delete {{type}}",
+      "folderWarning": "This folder and all its contents will be permanently deleted.",
+      "fileWarning": "This file will be permanently deleted.",
+      "confirm": "Delete"
+    },
+    "uploadingFiles": "Uploading files",
+    "uploadFiles": "Upload files (max {{size}} each)",
+    "uploadToFolder": "Upload files to \"{{folder}}\"",
+    "uploadComplete": "Upload complete",
+    "uploadFailed": "Upload failed",
+    "uploadedCount": "Uploaded {{uploaded}} of {{total}} {{label}}",
+    "validation": {
+      "emptyName": "Filename cannot be empty",
+      "invalidChars": "Filename contains invalid characters",
+      "reserved": "Filename is a reserved name",
+      "dotsOnly": "Filename cannot be only dots"
+    },
+    "toast": {
+      "renamed": "Renamed successfully",
+      "folderDeleted": "Folder deleted",
+      "fileDeleted": "File deleted",
+      "fileCreated": "File created successfully",
+      "folderCreated": "Folder created successfully",
+      "copyFailed": "Failed to copy path",
+      "pathCopied": "Path copied to clipboard",
+      "folderDownloaded": "Folder downloaded as ZIP"
     }
   },
   "projectWizard": {
@@ -434,7 +470,15 @@
     "pathLabel": "Path:",
     "useThisFolder": "Use this folder",
     "gitBadge": "Git",
-    "registeredBadge": "Added"
+    "registeredBadge": "Added",
+    "placesLabel": "Go to",
+    "places": {
+      "desktop": "Desktop",
+      "downloads": "Downloads",
+      "documents": "Documents",
+      "home": "Home",
+      "homeNamed": "Home ({{name}})"
+    }
   },
   "misc": {
     "errorTitle": "Something went wrong",
@@ -454,7 +498,8 @@
     "closeLoginModal": "Close login modal",
     "openSignInPage": "Open sign-in page",
     "signInPageHint": "Sign in in your browser. If a code appears, paste it into the terminal below.",
-    "pluginLoadFailed": "Plugin failed to load: {{error}}"
+    "pluginLoadFailed": "Plugin failed to load: {{error}}",
+    "providerLoginTitle": "{{provider}} sign-in"
   },
   "workflow": {
     "title": "Workflow",
@@ -676,9 +721,9 @@
       "quietHint": "Questions, approvals and replies that end by asking you are summarized at once.",
       "minutes": "{{count}} min",
       "route": "Summary route",
-      "routeHint": "Subscription uses Claude usage; Kiro uses Kiro credits (Haiku at 0.06x).",
+      "routeHint": "The subscription route counts against your Claude usage; the {{gateway}} route uses that service's own credits.",
       "subscription": "Claude subscription",
-      "kiro": "Kiro gateway",
+      "gateway": "{{gateway}} gateway",
       "previewDomains": "Preview addresses",
       "previewDomainsHint": "When a reply names an address on one of these, an \"Open preview\" chip shows under its turn line. Built in: {{defaults}}. Add your own domains here.",
       "previewDomainsPlaceholder": "e.g. fly.dev",
@@ -688,10 +733,10 @@
     },
     "briefing": {
       "title": "Morning briefing",
-      "description": "Every morning the hub puts yesterday, what is waiting for you and today's schedules into a short spoken summary — from what the flow already wrote, with no model call. The phone plays it when you get in the car.",
+      "description": "Every morning the hub puts yesterday, what is waiting for you and today's schedules into a short spoken summary — from what the flow already wrote, with no model call.",
       "enabled": "Make the morning briefing",
-      "enabledHint": "Made on the hub (Mac) with the voice replies' voice. The phone can also read the longer version (\"more detail\").",
-      "enabledHintDesktop": "When a voice engine is configured on the hub (Mac), you can listen to Yesterday's summary in the Flow tab.",
+      "enabledHint": "Made on the hub with the voice replies' voice. The phone plays it when you get in the car, and can also read the longer version (\"more detail\").",
+      "enabledHintDesktop": "When a voice engine is configured on the hub, you can listen to Yesterday's summary in the Flow tab.",
       "time": "Time to make it",
       "timeHint": "Yesterday's day is closed at 04:00; if the hub was off at this time it catches up the same morning.",
       "notHub": "This computer is not the hub, so it does not make the briefing — change it in the hub's settings.",
@@ -800,7 +845,7 @@
     "checkNow": "Check now",
     "unconnected": {
       "title": "The mailbox is not connected yet",
-      "body": "Ask Claude to open a channel for a project. News from your sites and apps will collect here."
+      "body": "Ask the AI to open a channel for a project. News from your sites and apps will collect here."
     },
     "empty": {
       "title": "The mailbox is empty",
@@ -808,7 +853,7 @@
     },
     "state": {
       "new": "New",
-      "working": "Claude is on it",
+      "working": "The AI is on it",
       "done": "Done"
     },
     "openLink": "Open where it came from",
@@ -821,34 +866,35 @@
     "projectBadge": "{{count}} new in the mailbox",
     "button": {
       "open": "Open this project in the mailbox",
-      "create": "Open a mailbox channel (Claude will ask what to connect)",
+      "create": "Open a mailbox channel",
+      "createHint": "The AI asks what to receive",
       "createShort": "Open a channel"
     },
     "channels": {
       "button": "Channels {{count}}",
-      "hint": "Channels are how your sites and apps send news here. To open a new one, hover a project in the sidebar and press its mailbox button.",
+      "hint": "Channels are how your sites and apps send news here. To open a new one, use \"Open a mailbox channel\" in a project's ⋯ menu.",
       "none": "No channels yet.",
       "noNews": "No news yet",
       "stats": "{{count}} received · {{open}} to do · last {{time}}",
       "only": "Only this project",
-      "edit": "Ask Claude to change it",
+      "edit": "Ask the AI to change it",
       "remove": "Remove",
-      "removeConfirm": "Naru stops receiving from this channel. The app keeps sending until its code is removed; ask Claude to tidy it up.",
+      "removeConfirm": "Naru stops receiving from this channel. The app keeps sending until its code is removed; ask the AI to tidy it up.",
       "removeYes": "Remove channel",
       "cancel": "Cancel"
     },
     "noChannel": {
       "title": "No channel for {{name}} yet",
-      "body": "Claude looks at the app, asks what should reach you, and connects it."
+      "body": "The AI looks at the app, asks what should reach you, and connects it."
     },
     "noticeDone": "Seen — put away",
     "rules": {
       "anyKind": "Any news",
-      "none": "To have Claude start work by itself when news arrives, say so in a conversation (e.g. \"when a correction request comes, collect the notes\"). Rules made that way are switched on here.",
+      "none": "To have the AI start work by itself when news arrives, say so in a conversation (e.g. \"when a correction request comes, collect the notes\"). Rules made that way are switched on here.",
       "then": "arrives →",
       "toggle": "Start by itself",
       "on": "On — starts by itself",
-      "off": "Off — turn on to let Claude start by itself",
+      "off": "Off — turn on to let the AI start by itself",
       "remove": "Remove rule"
     },
     "auto": {
@@ -917,5 +963,8 @@
       "chat": "Have your first chat",
       "devices": "Use it from your other computers or phone too (optional)"
     }
+  },
+  "terminalShortcuts": {
+    "paste": "Paste"
   }
 }

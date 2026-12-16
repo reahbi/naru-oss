@@ -73,7 +73,6 @@ function dependencies(file: string, cli: ReturnType<typeof fakeTailscale>['cli']
     envFilePath: file,
     env: { HOST: '127.0.0.1' },
     hasAccount: () => true,
-    isPlatform: false,
     supervisor: async () => 'launchd',
     ...overrides,
   };
@@ -189,7 +188,6 @@ test('open this computer: refused without an account, with funnel on, not logged
     ['install-tailscale', { installed: false }, {}],
     ['serve-root-taken', { status: statusJson(), serve: { Web: { [`${DNS}:443`]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:8080' } } } } } }, {}],
     ['not-loopback', { status: statusJson() }, { env: { HOST: '0.0.0.0' } }],
-    ['platform-mode', { status: statusJson() }, { isPlatform: true }],
   ];
   for (const [code, state, overrides] of cases) {
     await withEnvFile('HOST=127.0.0.1\n', async (file) => {

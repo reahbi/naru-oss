@@ -154,21 +154,21 @@ export function createCliApplication() {
   }
 }
 
-test('CLI bootstrap selects Platform authentication and cloud runtime from .env', async () => {
+test('CLI bootstrap loads .env without allowing VITE_IS_PLATFORM to bypass auth', async () => {
   const result = await runCliBootstrapFixture(true);
 
   assert.deepEqual(result, {
     command: 'status',
     environmentFileReads: 0,
     mode: 'true',
-    authNextCalled: true,
-    authStatus: 200,
-    authenticatedUsername: 'bootstrap-user',
-    runtime: 'cloud',
+    authNextCalled: false,
+    authStatus: 401,
+    authenticatedUsername: null,
+    runtime: 'local',
   });
 });
 
-test('CLI bootstrap selects OSS authentication and local runtime from .env', async () => {
+test('CLI bootstrap selects standard authentication and local runtime from .env', async () => {
   const result = await runCliBootstrapFixture(false);
 
   assert.deepEqual(result, {

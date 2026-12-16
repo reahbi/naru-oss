@@ -12,7 +12,7 @@ import {
 } from './subagent-worktree.js';
 
 /**
- * naru (docs/specs/cross-model-subagents.md, 3판 P1): one conversation hands
+ * naru (docs/specs/cross-model-subagents.md, 3rd edition P1): one conversation hands
  * another AI a piece of work with `run_agent`. The work runs in a hidden child
  * conversation (in no list), shows as a card in the parent's agent rail, and
  * when it ends the parent is woken with the report — the way Claude's own
@@ -214,8 +214,8 @@ export async function startSubagentRun(input: StartInput): Promise<StartResult> 
   const parentLabel = (parent.custom_name || 'a naru conversation').slice(0, 60);
   const options: AnyRecord = {
     ...permissionOptions(input.parentOptions ?? {}),
-    // 맡긴 일은 언제나 "전부 맡김"으로 돈다(사용자 2026-12-13 "맡긴 일은 언제나 전부 맡김으로 가자"):
-    // 아무도 보지 않는 숨은 대화라 도구마다 허락을 누르게 하면 여러 번 눌러야 한다. 깨우기 턴은 맡긴 대화의 방식을 그대로 쓴다.
+    // Handed-off work always runs as "전부 맡김" (every permission granted; decided 2026-12-13): it is a hidden conversation
+    // nobody watches, so asking for approval per tool would mean many presses. A wake-up turn uses the handed-off conversation's own mode.
     permissionMode: SUBAGENT_PERMISSION_MODE,
     ...(resolved.model ? { model: resolved.model } : {}),
     ...(effort ? { effort } : {}),

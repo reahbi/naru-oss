@@ -2,7 +2,7 @@ import type { Project } from '@/shared/types';
 
 export type ProjectSelectionMetadata = Pick<
   Project,
-  'projectId' | 'displayName' | 'fullPath' | 'path' | 'isStarred' | 'taskmaster'
+  'projectId' | 'displayName' | 'fullPath' | 'path' | 'isStarred'
   // naru: the owning computer (M7, uploads and relays) and the kanban auto-complete switch.
   | 'computerId' | 'computerName' | 'autoCompleteCards'
   // naru: whether it is a git checkout and whose worktree it is (the strip above a worktree's chat).
@@ -28,7 +28,6 @@ export function mergeProjectSelectionMetadata(
 
   const nextPath = incoming.path ?? current.path;
   const nextIsStarred = incoming.isStarred ?? current.isStarred;
-  const nextTaskmaster = incoming.taskmaster ?? current.taskmaster;
   const nextComputerId = incoming.computerId ?? current.computerId;
   const nextComputerName = incoming.computerName ?? current.computerName;
   const nextAutoComplete = incoming.autoCompleteCards ?? current.autoCompleteCards;
@@ -41,7 +40,6 @@ export function mergeProjectSelectionMetadata(
     && current.fullPath === incoming.fullPath
     && current.path === nextPath
     && current.isStarred === nextIsStarred
-    && valuesMatch(current.taskmaster, nextTaskmaster)
     && current.computerId === nextComputerId
     && current.computerName === nextComputerName
     && current.autoCompleteCards === nextAutoComplete
@@ -57,7 +55,6 @@ export function mergeProjectSelectionMetadata(
     fullPath: incoming.fullPath,
     path: nextPath,
     isStarred: nextIsStarred,
-    taskmaster: nextTaskmaster,
     computerId: nextComputerId,
     computerName: nextComputerName,
     autoCompleteCards: nextAutoComplete,

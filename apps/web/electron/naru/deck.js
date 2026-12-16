@@ -47,6 +47,11 @@ export function pickUsage(a, b) {
  * text colour and background — ASCII, no pictures). Same rule as the plugin's lookOf (render.js):
  * 일반 = dark; 수묵 = hanji paper, or ink for the 먹 ground and at night (23–7) with nightInk.
  */
+/**
+ * @param {any} settings
+ * @param {number} [hour]
+ * @param {any} [theme]
+ */
 export function sideTheme(settings, hour = new Date().getHours(), theme = null) {
   const s = settings || {};
   // §21: following naru's theme. 수묵 → the boards below; another theme → its own ground and ink.

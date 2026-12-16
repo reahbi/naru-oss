@@ -21,7 +21,7 @@ export const STATUS_STYLE: Record<FlowStatus, { icon: LucideIcon; text: string; 
 export const WAITING_ICON: LucideIcon = PauseCircle;
 
 /**
- * 2026-11-10 (흐름 강 지도): the small mark in front of a row instead of a badge, so the
+ * 2026-11-10 (flow river map): the small mark in front of a row instead of a badge, so the
  * title starts at the same place on every row. Colours come from the palette the 수묵
  * look remaps: orange = 치자 (waits on you), blue = 쪽빛 (moving), violet = 먹보라 (scheduled).
  */

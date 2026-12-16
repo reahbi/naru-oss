@@ -5,15 +5,15 @@ import test from 'node:test';
 
 import { WebSocket, WebSocketServer } from 'ws';
 
-import { USER_IDLE_MS, handlePaneLink, paneLinkFor, waitForPaneIdle } from '@/modules/side-view/side-view.pane-link.js';
+import { USER_IDLE_MS, handlePaneLink, onPaneLinkChange, paneLinkFor, waitForPaneIdle } from '@/modules/side-view/side-view.pane-link.js';
 
 // naru (M17 §15.6): the desktop app lends a conversation's browser pane; Playwright reaches
 // it through a loopback endpoint, and the person's input makes Claude wait.
 
-async function linkServer() {
+async function linkServer(pingMs?: number) {
   const server = http.createServer();
   const wss = new WebSocketServer({ server });
-  wss.on('connection', (ws, request) => handlePaneLink(ws, request.url));
+  wss.on('connection', (ws, request) => handlePaneLink(ws, request.url, undefined, pingMs));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
   return {
@@ -67,19 +67,71 @@ test('a linked pane relays CDP between Playwright and the app, and unlinks on cl
   server.close();
 });
 
-test('a newer app link for the same conversation replaces the older one', async () => {
+test('two apps on one conversation both stay linked; Claude uses the one the person used last', async () => {
   const server = await linkServer();
-  const first = new WebSocket(`ws://127.0.0.1:${server.port}/side-view-pane?sessionId=s-2`);
-  await opened(first);
-  await until(() => Boolean(paneLinkFor('s-2')));
-  const older = paneLinkFor('s-2');
-  const firstClosed = new Promise<void>((resolve) => first.once('close', () => resolve()));
-  const second = new WebSocket(`ws://127.0.0.1:${server.port}/side-view-pane?sessionId=s-2`);
-  await opened(second);
-  await firstClosed;
-  await until(() => paneLinkFor('s-2') !== older && Boolean(paneLinkFor('s-2')));
-  assert.notEqual(paneLinkFor('s-2'), older);
-  second.close();
+  const connect = async (computer: string) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}/side-view-pane?sessionId=s-2`);
+    await opened(ws);
+    ws.send(JSON.stringify({ type: 'state', computer }));
+    return ws;
+  };
+  const gone: string[] = [];
+  const off = onPaneLinkChange((sessionId, link) => { if (sessionId === 's-2' && !link) gone.push(sessionId); });
+  const mac = await connect('Mac');
+  mac.on('close', () => gone.push('mac closed'));
+  await until(() => paneLinkFor('s-2')?.computer === 'Mac');
+  await new Promise((r) => setTimeout(r, 5));
+  const windows = await connect('Windows');
+  await until(() => paneLinkFor('s-2')?.computer === 'Windows');
+  // Nobody is pushed off (that made both apps reconnect against each other for hours).
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(mac.readyState, WebSocket.OPEN);
+  assert.deepEqual(gone, []);
+
+  // The person clicks in the Mac's pane: Claude works there.
+  mac.send(JSON.stringify({ type: 'input', at: Date.now() }));
+  await until(() => paneLinkFor('s-2')?.computer === 'Mac');
+  assert.equal(paneLinkFor('s-2')?.computer, 'Mac');
+
+  // The unused one leaves: nothing ends. The used one leaves: Claude's session there ends.
+  windows.close();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(gone, []);
+  mac.removeAllListeners('close');
+  mac.close();
+  await until(() => gone.length > 0);
+  assert.deepEqual(gone, ['s-2']);
+  assert.equal(paneLinkFor('s-2'), null);
+  off();
+  server.close();
+});
+
+test('an app that reconnects by itself does not take Claude from the computer the person is at', async () => {
+  const server = await linkServer();
+  const url = `ws://127.0.0.1:${server.port}/side-view-pane?sessionId=s-4`;
+  const here = new WebSocket(url);
+  await opened(here);
+  here.send(JSON.stringify({ type: 'state', computer: 'here', openedAgoMs: 1_000 }));
+  await until(() => paneLinkFor('s-4')?.computer === 'here');
+  const away = new WebSocket(url);
+  await opened(away);
+  away.send(JSON.stringify({ type: 'state', computer: 'away', openedAgoMs: 3_600_000 }));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(paneLinkFor('s-4')?.computer, 'here');
+  here.close();
+  await until(() => paneLinkFor('s-4')?.computer === 'away');
+  assert.equal(paneLinkFor('s-4')?.computer, 'away');
+  away.close();
+  server.close();
+});
+
+test('a link whose computer went silent is dropped', async () => {
+  const server = await linkServer(30);
+  const app = new WebSocket(`ws://127.0.0.1:${server.port}/side-view-pane?sessionId=s-5`, { autoPong: false });
+  await opened(app);
+  await until(() => Boolean(paneLinkFor('s-5')));
+  await until(() => !paneLinkFor('s-5'));
+  assert.equal(paneLinkFor('s-5'), null);
   server.close();
 });
 

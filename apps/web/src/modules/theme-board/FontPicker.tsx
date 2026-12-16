@@ -10,7 +10,7 @@ import type { CatalogFont, FontRole } from '@shared/fontCatalog';
 import { pickLocale } from '@shared/locales';
 
 /**
- * naru (2026-12-02, the user: "글씨체가 직관적으로 바꾸었을 때 잘 보이는지"): a font list that
+ * naru (2026-12-02; requirement: a font change must be easy to see at a glance): a font list that
  * shows every font in its own letters before it is downloaded — a picture of its name
  * (public/fonts/preview) painted in the text colour — instead of a plain select of names.
  * Used by the theme board and Settings › 테마 › 글씨체.

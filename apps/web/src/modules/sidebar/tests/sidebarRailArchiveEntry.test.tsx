@@ -113,8 +113,6 @@ function Harness({
     initialSessionsLoaded: new Set<string>(),
     loadingMoreProjects: new Set<string>(),
     currentTime: NOW,
-    tasksEnabled: false,
-    mcpServerStatus: null,
     onRenameDraftChange: () => {},
     onToggleProject: () => {},
     onProjectSelect: () => {},
@@ -179,11 +177,7 @@ function Harness({
       isRefreshing={false}
       onCreateProject={() => {}}
       onCollapseSidebar={() => {}}
-      updateAvailable={false}
       restartRequired={false}
-      releaseInfo={null}
-      latestVersion={null}
-      onShowVersionModal={() => {}}
       projectListProps={projectListProps}
       computerStatus={{
         sessionsRunning: [],

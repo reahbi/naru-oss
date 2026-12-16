@@ -75,7 +75,7 @@ export type ProviderModelActions = {
 //----------------- PROJECTS AND SESSIONS ------------
 
 /** Identifies the workspace pane the user is looking at; plugin panes are namespaced by plugin id. */
-export type AppTab = 'chat' | 'files' | 'shell' | 'git' | 'tasks' | 'browser' | 'flow' | 'mailbox' | `plugin:${string}`;
+export type AppTab = 'chat' | 'files' | 'shell' | 'git' | 'flow' | 'mailbox' | `plugin:${string}`;
 
 /** A message queued to be sent to a session at a future time. */
 /** naru (2026-12-10): an AI and one of its models, picked for a schedule or in Settings › Schedules. */
@@ -105,9 +105,9 @@ export type ScheduledMessage = {
   serverCreated?: boolean;
   /** naru (M11): the slot that was not sent because the computer was off. */
   missedAt?: string | null;
-  /** naru (일정 화면): set while a repeat is paused. */
+  /** naru (schedule screen): set while a repeat is paused. */
   pausedAt?: string | null;
-  /** naru (일정 화면): how many times a repeat may go; null = no limit. */
+  /** naru (schedule screen): how many times a repeat may go; null = no limit. */
   maxRuns?: number | null;
   runCount?: number;
   /** naru (T5): 'same' reuses the session; 'fresh' starts a new session each run and archives the prior one. */
@@ -1443,6 +1443,12 @@ export type FolderSuggestion = {
   isRegistered?: boolean;
 };
 
+/** naru: a common place (home, desktop, downloads, documents) on the browsed computer, shown as a shortcut in the folder browser. */
+export type FolderPlace = {
+  id: 'home' | 'desktop' | 'downloads' | 'documents';
+  path: string;
+};
+
 export type GithubAuthSource = 'gh' | 'token' | 'none';
 
 export type GithubAccountInfo = {
@@ -1756,8 +1762,6 @@ export type SidebarProjectListProps = SessionRowActions & {
   initialSessionsLoaded: Set<string>;
   currentTime: Date;
   deletingProjects: Set<string>;
-  tasksEnabled: boolean;
-  mcpServerStatus: MCPServerStatus;
   getProjectSessions: (project: Project) => SessionWithProvider[];
   onLoadMoreSessions: (projectId: string) => void;
   loadingMoreProjects: Set<string>;

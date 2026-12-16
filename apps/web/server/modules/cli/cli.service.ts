@@ -18,7 +18,6 @@ type CliServiceDependencies = {
   fileSystem: CliFileSystem;
   output: CliOutput;
   startServer(): Promise<void>;
-  startBrowserUseMcp(): Promise<void>;
 };
 
 type ParsedCliArguments = {
@@ -116,7 +115,6 @@ Usage:
 
 Commands:
   start            Start the naru server (default)
-  browser-use-mcp  Run Browser MCP stdio server
   status           Show configuration and data locations
   update           Show how to update naru
   help             Show this help information
@@ -184,9 +182,6 @@ export function createCliService(dependencies: CliServiceDependencies): CliAppli
       switch (parsedArguments.command) {
         case 'start':
           await dependencies.startServer();
-          return 0;
-        case 'browser-use-mcp':
-          await dependencies.startBrowserUseMcp();
           return 0;
         case 'status':
         case 'info':

@@ -1,4 +1,4 @@
-// naru (일정 화면, 2026-11-09): make or change a schedule without asking Claude.
+// naru (schedule screen, 2026-11-09): make or change a schedule without asking Claude.
 // Cron is deliberately absent: the choices are 한 번 · 매일 · 평일 · 매주.
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';

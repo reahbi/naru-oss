@@ -112,5 +112,5 @@ test('the composer button keeps a context size, so Opus 1M does not read as plai
   assert.equal(compactModelLabel('Sonnet (1M context)'), 'Sonnet 1M');
   assert.equal(compactModelLabel('Opus'), 'Opus');
   assert.equal(compactModelLabel('Default (recommended)'), 'Default');
-  assert.equal(compactModelLabel('Kiro · Claude Opus 5.5'), 'Kiro · Claude Opus 5.5');
+  assert.equal(compactModelLabel('Gateway · Claude Opus 5.5'), 'Gateway · Claude Opus 5.5');
 });

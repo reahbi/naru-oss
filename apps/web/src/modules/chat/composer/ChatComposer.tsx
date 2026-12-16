@@ -11,7 +11,7 @@ import type {
   RefObject,
   TouchEvent,
 } from 'react';
-import { PaperclipIcon, MessageSquareIcon, XIcon, Loader2, ArrowUpIcon, PencilIcon, LockIcon, CheckSquare, Square, AlertTriangleIcon } from 'lucide-react';
+import { PaperclipIcon, MessageSquareIcon, XIcon, Loader2, ArrowUpIcon, PencilIcon, LockIcon, CheckSquare, Square, AlertTriangleIcon, Gauge, PawPrint } from 'lucide-react';
 
 import { readShrinkUploads, writeShrinkUploads } from '@/modules/chat/utils/attachmentUpload';
 
@@ -33,6 +33,11 @@ import {
 } from '@/modules/chat/composer/PromptInput';
 import CommandMenu from '@/modules/chat/composer/CommandMenu';
 import ActivityIndicator from '@/modules/chat/composer/ActivityIndicator';
+import TokenRunnerTrack from '@/modules/chat/composer/TokenRunnerTrack';
+import { useTokenVelocity } from '@/modules/chat/hooks/useTokenVelocity';
+import { useThemeRunner } from '@/shared/context/UiStyleContext';
+import { readSessionRunnerEnabled, writeSessionRunnerEnabled } from '@/shared/uiStyle';
+import { subscribeToUserPreferences } from '@/shared/userSettings';
 import ComposerAttachment from '@/modules/chat/composer/ComposerAttachment';
 import VoiceInputButton from '@/modules/chat/composer/VoiceInputButton';
 import VoiceRecordingBar, { COMPOSER_VOICE_TOGGLE_EVENT } from '@/modules/chat/composer/VoiceRecordingBar';
@@ -257,8 +262,6 @@ export default function ChatComposer({
   promptHint = null,
   onAcceptPromptHint,
 }: ChatComposerProps) {
-  // naru (landing review): the simple look leaves out the commands list (the context meter stays).
-  const simpleMode = useUiPreferenceOr('simpleMode', false);
   const activeAccountPool = useMemo(
     () => planUsageOverview?.find((item) => item.provider === activeProvider)?.accountPool ?? null,
     [planUsageOverview, activeProvider],
@@ -369,6 +372,26 @@ export default function ChatComposer({
   // Hide the thinking/status bar while any permission request is pending
   const hasPendingPermissions = pendingPermissionRequests.length > 0;
   const hasActivityIndicator = Boolean(activity && !hasPendingPermissions);
+  const tokenVelocity = useTokenVelocity(extrasSessionId, isLoading || hasActivityIndicator);
+  const activeRunner = useThemeRunner();
+  const isCatRunner = Boolean(activeRunner?.id?.includes('kitty') || activeRunner?.id?.includes('cat'));
+  const runnerScopeKey = extrasSessionId ?? null;
+  const [tokenRunnerEnabled, setTokenRunnerEnabled] = useState(() => readSessionRunnerEnabled(runnerScopeKey));
+  const [runnerPreviewNonce, setRunnerPreviewNonce] = useState(0);
+  useEffect(() => {
+    setTokenRunnerEnabled(readSessionRunnerEnabled(runnerScopeKey));
+  }, [runnerScopeKey]);
+  useEffect(() => subscribeToUserPreferences(() => {
+    setTokenRunnerEnabled(readSessionRunnerEnabled(runnerScopeKey));
+  }), [runnerScopeKey]);
+  const handleToggleTokenRunner = useCallback(() => {
+    const next = !readSessionRunnerEnabled(runnerScopeKey);
+    writeSessionRunnerEnabled(runnerScopeKey, next);
+    setTokenRunnerEnabled(next);
+    if (next && !isLoading && !hasActivityIndicator) {
+      setRunnerPreviewNonce((n) => n + 1);
+    }
+  }, [runnerScopeKey, isLoading, hasActivityIndicator]);
 
   // naru (M17 §15.4): side-view memos waiting for this conversation make a message on their own.
   const extrasCount = useComposerExtrasCount(extrasSessionId);
@@ -422,11 +445,7 @@ export default function ChatComposer({
 
   return (
     <div className="chat-composer-shell relative flex-shrink-0 px-2 pb-2 pt-0 sm:px-4 sm:pb-4 md:px-4 md:pb-6">
-      {!hasPendingPermissions && (
-        <div className="pointer-events-none absolute bottom-full left-1/2 z-10 w-[calc(100%-1rem)] max-w-[var(--naru-chat-width)] -translate-x-1/2 translate-y-px bg-transparent sm:w-[calc(100%-2rem)]">
-          <ActivityIndicator activity={activity} onAbort={onAbortSession} isInputFocused={isInputFocused} />
-        </div>
-      )}
+      {/* ActivityIndicator renders directly above PromptInput inside the composer flow below so it never floats above TokenRunnerTrack. */}
 
       {pendingPermissionRequests.length > 0 && (
         <div className="mx-auto mb-3 max-w-[var(--naru-chat-width)]">
@@ -515,6 +534,23 @@ export default function ChatComposer({
           isOpen={isCommandMenuOpen}
           frequentCommands={frequentCommands}
         />
+
+        {!hasPendingPermissions && (
+          <TokenRunnerTrack
+            scopeKey={runnerScopeKey}
+            velocity={tokenVelocity}
+            isProcessing={isLoading || hasActivityIndicator}
+            tokenUsage={tokenBudget}
+            hasActivityBar={hasActivityIndicator}
+            previewNonce={runnerPreviewNonce}
+          />
+        )}
+
+        {!hasPendingPermissions && (
+          <div className="pointer-events-none relative z-10 translate-y-px bg-transparent">
+            <ActivityIndicator activity={activity} onAbort={onAbortSession} isInputFocused={isInputFocused} />
+          </div>
+        )}
 
         <PromptInput
           onSubmit={onSubmit as (event: FormEvent<HTMLFormElement>) => void}
@@ -633,7 +669,7 @@ export default function ChatComposer({
 
           <PromptInputBody>
             <div ref={inputHighlightRef} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
-              <div className="chat-input-placeholder block w-full whitespace-pre-wrap break-words px-4 py-2 text-sm leading-6 text-transparent">
+              <div className="chat-input-placeholder block w-full whitespace-pre-wrap break-words py-2 pl-4 pr-10 text-sm leading-6 text-transparent">
                 {renderInputWithMentions(input)}
               </div>
             </div>
@@ -651,11 +687,33 @@ export default function ChatComposer({
               onBlur={() => onInputFocusChange?.(false)}
               onInput={onTextareaInput}
               placeholder={!input && !isLoading && promptHint ? '' : placeholder}
+              className="pr-10"
             />
+            <div className="absolute right-2 top-1.5 z-20">
+              <PromptInputButton
+                tooltip={{
+                  content: tokenRunnerEnabled
+                    ? t('tokenRunner.hide', { defaultValue: 'Hide token runner' })
+                    : t('tokenRunner.show', { defaultValue: 'Show token runner' }),
+                  side: 'left',
+                }}
+                onClick={handleToggleTokenRunner}
+                aria-pressed={tokenRunnerEnabled}
+                aria-label={tokenRunnerEnabled
+                  ? t('tokenRunner.hide', { defaultValue: 'Hide token runner' })
+                  : t('tokenRunner.show', { defaultValue: 'Show token runner' })}
+                data-naru="token-runner-composer-toggle"
+                className={tokenRunnerEnabled
+                  ? 'h-6 w-6 rounded-md bg-primary/10 text-primary/80 hover:bg-primary/15 hover:text-primary [&_svg]:size-3.5'
+                  : 'h-6 w-6 rounded-md text-muted-foreground/45 hover:bg-accent/60 hover:text-foreground [&_svg]:size-3.5'}
+              >
+                {isCatRunner ? <PawPrint /> : <Gauge />}
+              </PromptInputButton>
+            </div>
             {!input && !isLoading && promptHint && (
               <div
                 data-naru="prompt-hint"
-                className="pointer-events-none absolute inset-x-4 top-2 flex items-center gap-2 text-sm leading-6 text-muted-foreground/60"
+                className="pointer-events-none absolute left-4 right-10 top-2 flex items-center gap-2 text-sm leading-6 text-muted-foreground/60"
               >
                 <span className="min-w-0 truncate">{promptHint}</span>
                 <button
@@ -707,7 +765,6 @@ export default function ChatComposer({
               />
             )}
 
-            {/* naru: the context meter stays in the simple look too — every AI and every user needs it. */}
             <TokenUsageSummary
               usage={tokenBudget}
               provider={activeProvider}
@@ -716,8 +773,7 @@ export default function ChatComposer({
               onClick={onShowTokenUsage}
             />
 
-            {/* naru (landing journey): the commands list is a developer tool; "/" in the box still opens it. */}
-            {!simpleMode && <PromptInputButton
+            <PromptInputButton
               tooltip={{ content: t('input.showAllCommands') }}
               onClick={onToggleCommandMenu}
               className="relative"
@@ -730,7 +786,7 @@ export default function ChatComposer({
                   {slashCommandsCount}
                 </span>
               )}
-            </PromptInputButton>}
+            </PromptInputButton>
 
             {hasInput && (
               <PromptInputButton

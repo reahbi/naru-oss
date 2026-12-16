@@ -1,5 +1,5 @@
 /**
- * naru (2026-12-01, the user: "글씨체도 커스텀 가능하게, 무료 글씨체를 더 담고, 필요하면 다운도"):
+ * naru (2026-12-01; requirement: fonts can be customised, more free fonts are included, and one is downloaded when needed):
  * the fonts a user can pick for the body, headings and the brush lettering.
  *
  * Two are in the app already (Pretendard, 조선궁서체 subset). The others are free

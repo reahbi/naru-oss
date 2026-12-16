@@ -19,8 +19,10 @@ import {
   ingestTranscript,
   parseSummaryOutput,
   sessionStatus,
+  summarySystemPrompt,
 } from '@/modules/flow/index.js';
 import type { SummaryModel } from '@/modules/flow/index.js';
+import { GATEWAY_ROUTE } from '@/modules/providers/list/claude/claude-gateway.js';
 
 // naru (M10, specs/flow.md §6): the summarizer's rules, with a fake model.
 
@@ -60,7 +62,7 @@ const row = (index: number, extra: Partial<WorkLogRow> = {}): WorkLogRow => ({
 
 test('the input stays under 6,000 characters by cutting the oldest turns to their preview', () => {
   const turns = Array.from({ length: 9 }, (_, index) => row(index));
-  const text = buildSummaryInput({ title: '제목', topic: null, turns });
+  const text = buildSummaryInput({ title: '제목', topic: null, turns }, 'ko');
   assert.ok(text.length <= 6000, `${text.length}`);
   assert.match(text, /답: 미리보기 0/, 'the oldest turn is its preview');
   assert.match(text, /답: 답 8 ㄴ/, 'the newest turn keeps its answer');
@@ -69,11 +71,11 @@ test('the input stays under 6,000 characters by cutting the oldest turns to thei
 });
 
 test('model output is checked: unknown turns dropped, unknown kinds become build', () => {
-  const output = parseSummaryOutput({ turns: [{ index: 1, kind: 'weird', head: ' 로그인  수정 ', body: 'x' }, { index: 99, kind: 'build', head: 'no', body: '' }], title: '로그인', topicChanged: false, status: 's', next: '', waiting: '' }, [1, 2]);
+  const output = parseSummaryOutput({ turns: [{ index: 1, kind: 'weird', head: ' 로그인  수정 ', body: 'x' }, { index: 99, kind: 'build', head: 'no', body: '' }], title: '로그인', topicChanged: false, status: 's', next: '', waiting: '' }, [1, 2], 'ko');
   assert.deepEqual(output?.turns, [{ index: 1, kind: 'build', head: '로그인 수정', body: 'x' }]);
-  assert.equal(parseSummaryOutput('not json', [1]), null);
-  assert.equal(parseSummaryOutput({ turns: [], title: 't', waiting: '""', next: '없음', status: 's' }, [1])?.waiting, '', 'a quoted empty string is empty');
-  assert.equal(parseSummaryOutput({ turns: [], title: '' }, [1]), null);
+  assert.equal(parseSummaryOutput('not json', [1], 'ko'), null);
+  assert.equal(parseSummaryOutput({ turns: [], title: 't', waiting: '""', next: '없음', status: 's' }, [1], 'ko')?.waiting, '', 'a quoted empty string is empty');
+  assert.equal(parseSummaryOutput({ turns: [], title: '' }, [1], 'ko'), null);
 });
 
 async function withDb(run: (dir: string) => Promise<void>) {
@@ -241,8 +243,8 @@ test('API: the session carries its summary; [제목 다시 짓기] renames; sett
       assert.equal(detail.turns[0].head, '처음');
       const retitled = await (await fetch(`${base}/sessions/${SID}/retitle`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json() as { title: string };
       assert.equal(retitled.title, '새 제목');
-      const saved = await (await fetch(`${base}/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ quietMinutes: 10, route: 'kiro', enabled: false }) })).json();
-      assert.deepEqual(saved, { enabled: false, quietMinutes: 10, route: 'kiro', previewDomains: [], onFinish: true }, 'onFinish defaults on (deck.md §7)');
+      const saved = await (await fetch(`${base}/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ quietMinutes: 10, route: GATEWAY_ROUTE, enabled: false }) })).json();
+      assert.deepEqual(saved, { enabled: false, quietMinutes: 10, route: GATEWAY_ROUTE, previewDomains: [], onFinish: true }, 'onFinish defaults on (deck.md §7)');
       assert.deepEqual(await (await fetch(`${base}/settings`)).json(), saved);
       const clamped = await (await fetch(`${base}/settings`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ quietMinutes: 999 }) })).json() as { quietMinutes: number };
       assert.equal(clamped.quietMinutes, 5, 'out of range falls back to the default');
@@ -253,13 +255,43 @@ test('API: the session carries its summary; [제목 다시 짓기] renames; sett
   });
 });
 
+test('the summary is asked in the owner\'s language: Korean wording as it was, English wording with wider limits', () => {
+  const turns = [row(0), row(1)];
+  const ko = buildSummaryInput({ title: null, topic: null, turns }, 'ko');
+  assert.match(ko, /^지금 제목: \(없음\)\n지금 주제: \(없음\)/);
+  assert.match(ko, /\[턴 1\] 10:01\n요청: 요청 1/);
+  const en = buildSummaryInput({ title: null, topic: null, turns }, 'en');
+  assert.match(en, /^Current title: \(none\)\nCurrent topic: \(none\)/);
+  assert.match(en, /\[Turn 1\] 10:01\nRequest: 요청 1/);
+  assert.match(en, /Changed files: a\.ts/);
+  assert.match(en, /Commits: fix: a/);
+  assert.doesNotMatch(en, /요청:|답:|바뀐 파일|커밋:/, 'no Korean label in the English input');
+  // A language with no pack of its own gets the English one.
+  assert.equal(buildSummaryInput({ title: null, topic: null, turns }, 'fr'), en);
+
+  assert.match(summarySystemPrompt('ko'), /^코딩 에이전트 세션의 최근 턴들을/);
+  assert.match(summarySystemPrompt('en'), /^Summarize the latest turns of a coding-agent session/);
+  assert.doesNotMatch(summarySystemPrompt('en'), /[가-힣]/);
+  for (const field of ['turns', 'title', 'topicChanged', 'status', 'next', 'waiting', 'deckHead', 'deckLine', 'risky']) {
+    assert.ok(summarySystemPrompt('en').includes(`${field}`), `the English prompt explains ${field}`);
+    assert.ok(summarySystemPrompt('ko').includes(`${field}`), `the Korean prompt explains ${field}`);
+  }
+
+  // English says the same thing in more letters, so more of each field is kept.
+  const long = { turns: [{ index: 1, kind: 'build', head: 'h'.repeat(100), body: 'b'.repeat(400) }], title: 't'.repeat(100), status: 's'.repeat(400), next: '', waiting: '', deckHead: 'd'.repeat(100), deckLine: 'l'.repeat(200) };
+  const keptKo = parseSummaryOutput(long, [1], 'ko')!;
+  const keptEn = parseSummaryOutput(long, [1], 'en')!;
+  assert.deepEqual([keptKo.turns[0].head.length, keptKo.turns[0].body.length, keptKo.title.length, keptKo.status.length, keptKo.deckHead.length, keptKo.deckLine.length], [40, 120, 40, 160, 20, 48]);
+  assert.deepEqual([keptEn.turns[0].head.length, keptEn.turns[0].body.length, keptEn.title.length, keptEn.status.length, keptEn.deckHead.length, keptEn.deckLine.length], [60, 240, 60, 240, 40, 96]);
+});
+
 // M15 (deck.md §6.1.1, §7): the deck strip's own title/line, and "summarize when it finishes".
 
 test('the deck title and line come from the same summary; an empty one keeps the last', async () => {
-  const output = parseSummaryOutput({ turns: [], title: 't', status: '', next: '', waiting: '', deckHead: ' 덱 오픈소스  14개 조사 ', deckLine: 'N4 Pro 직접 지원은 없고, DeckBridge 방식이 가장 가깝다.' + ' 그리고'.repeat(10) }, [1]);
+  const output = parseSummaryOutput({ turns: [], title: 't', status: '', next: '', waiting: '', deckHead: ' 덱 오픈소스  14개 조사 ', deckLine: 'N4 Pro 직접 지원은 없고, DeckBridge 방식이 가장 가깝다.' + ' 그리고'.repeat(10) }, [1], 'ko');
   assert.equal(output?.deckHead, '덱 오픈소스 14개 조사');
   assert.ok((output?.deckLine.length ?? 0) <= 48, 'a long line is clipped');
-  assert.equal(parseSummaryOutput({ turns: [], title: 't' }, [1])?.deckHead, '', 'an old-style answer still parses');
+  assert.equal(parseSummaryOutput({ turns: [], title: 't' }, [1], 'ko')?.deckHead, '', 'an old-style answer still parses');
   await withDb(async (dir) => {
     clock = Date.now() - 60 * 60_000;
     await setUp(dir, [prompt('조사해줘'), reply('조사했습니다.'), prompt('더'), reply('더 했습니다.')]);

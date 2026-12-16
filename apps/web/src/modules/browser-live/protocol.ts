@@ -1,6 +1,5 @@
 import { getStoredAuthToken } from '@/shared/authToken';
 import { LOCAL_COMPUTER_ID } from '@/shared/naruComputer';
-import { IS_PLATFORM } from '@/shared/utils';
 
 /**
  * naru (M13, docs/specs/browser-login.md §6.5, §6.6): the desktop side of the
@@ -21,6 +20,8 @@ export const browserName = (browser: string | null | undefined) => (browser === 
 export type ServerMessage =
   | { type: 'ready'; viewport: Viewport | null; dpr: number; tabs: LiveTabInfo[]; tab: LiveTabInfo; control: ControlState; you: string; handoff: { id: string; status: HandoffStatus; site: string; whyText: string } | null; machine: string; browser: string; fit?: boolean }
   | { type: 'tab'; id: string; url: string; title: string; viewport: Viewport | null; dpr: number }
+  /** (M17 §16) The session's tabs changed while its side view is open. */
+  | { type: 'tabs'; tabs: LiveTabInfo[] }
   | { type: 'control'; holder: ControlState['holder']; by: string | null }
   | { type: 'clip'; clip: ClipRect | null; gen: number }
   | { type: 'handoff'; id: string; status: HandoffStatus }
@@ -40,7 +41,6 @@ export function browserLiveUrl(computerId: string | null | undefined, location: 
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const prefix = computerId && computerId !== LOCAL_COMPUTER_ID ? `/c/${encodeURIComponent(computerId)}` : '';
   const base = `${protocol}//${location.host}${prefix}/browser-live?browser=${browser === 'chrome' ? 'chrome' : 'aside'}`;
-  if (IS_PLATFORM) return base;
   const token = getStoredAuthToken();
   if (!token) return null;
   return `${base}&token=${encodeURIComponent(token)}`;

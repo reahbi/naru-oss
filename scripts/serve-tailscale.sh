@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Expose the local naru server (127.0.0.1:3001) to the tailnet with `tailscale serve`
-# (HTTPS, tailnet only). Never funnel. See docs/PLAN.md D6 and §8.
+# (HTTPS, tailnet only). Never use `tailscale funnel`.
 #
-# Refuses to run until the first login account exists: while CloudCLI has no
+# Refuses to run until the first login account exists: while naru has no
 # account, anyone who can reach the page can register as its owner.
 #
-# Usage: scripts/serve-tailscale.sh [port]     (macOS; Windows uses `tailscale serve --bg 3001`, M3)
+# Usage: scripts/serve-tailscale.sh [port]     (macOS; Windows uses `tailscale serve --bg 3001`)
 set -euo pipefail
 
 PORT="${1:-3001}"

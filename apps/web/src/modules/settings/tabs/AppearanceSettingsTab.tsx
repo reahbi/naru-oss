@@ -91,17 +91,17 @@ export default function AppearanceSettingsTab({
         </SettingsCard>
       </SettingsSection>
 
-      {/* naru (landing review): a new install starts simple; developers turn their tools back on here. */}
-      <SettingsSection title={t('appearanceSettings.developer.section', { defaultValue: 'Developer features' })}>
+      {/* naru (2026-12-16): only the Shell and Git tabs can be hidden; they show by default. */}
+      <SettingsSection title={t('appearanceSettings.terminalGitTabs.section', { defaultValue: 'Top tabs' })}>
         <SettingsCard divided>
           <SettingsRow
-            label={t('appearanceSettings.developer.label', { defaultValue: 'Show developer features' })}
-            description={t('appearanceSettings.developer.description', { defaultValue: 'Shell, Files and Git tabs, plus the command list under the message box.' })}
+            label={t('appearanceSettings.terminalGitTabs.label', { defaultValue: 'Show the terminal and Git tabs' })}
+            description={t('appearanceSettings.terminalGitTabs.description', { defaultValue: 'Turn off to hide the Shell and Source Control tabs at the top. The other tabs always show.' })}
           >
             <SettingsToggle
               checked={!preferences.simpleMode}
               onChange={(value) => setPreference('simpleMode', !value)}
-              ariaLabel={t('appearanceSettings.developer.label', { defaultValue: 'Show developer features' })}
+              ariaLabel={t('appearanceSettings.terminalGitTabs.label', { defaultValue: 'Show the terminal and Git tabs' })}
             />
           </SettingsRow>
         </SettingsCard>

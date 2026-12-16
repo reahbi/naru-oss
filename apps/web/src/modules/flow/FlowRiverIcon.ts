@@ -1,7 +1,7 @@
 import { createLucideIcon } from 'lucide-react';
 
 /**
- * naru (2026-11-10, 흐름 강 지도): the flow tab's icon — one winding stream that
+ * naru (2026-11-10, flow river map): the flow tab's icon — one winding stream that
  * parts three ways, the map's computer → project → session in one mark. Drawn on
  * lucide's 24 px grid with its stroke, so it sits among the other tab icons.
  */

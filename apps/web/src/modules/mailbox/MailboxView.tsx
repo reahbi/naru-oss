@@ -116,7 +116,7 @@ export default function MailboxView({ onOpenSession }: Props) {
       <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-muted-foreground" data-naru-mailbox="unconnected">
         <Mailbox className="h-8 w-8" strokeWidth={1.5} />
         <p className="font-heading text-lg text-foreground">{t('mailbox.unconnected.title', { defaultValue: 'The mailbox is not connected yet' })}</p>
-        <p className="max-w-md text-sm">{t('mailbox.unconnected.body', { defaultValue: 'Ask Claude to open a channel for a project. News from your sites and apps will collect here.' })}</p>
+        <p className="max-w-md text-sm">{t('mailbox.unconnected.body', { defaultValue: 'Ask the AI to open a channel for a project. News from your sites and apps will collect here.' })}</p>
       </div>
     );
   }
@@ -179,7 +179,7 @@ export default function MailboxView({ onOpenSession }: Props) {
           {view && filter && !view.channels.some((channel) => channel.projectPath === filter) && (
             <div className="flex flex-col items-center gap-2 py-16 text-center text-muted-foreground" data-naru-mailbox="no-channel">
               <p className="font-heading text-lg text-foreground">{t('mailbox.noChannel.title', { defaultValue: 'No channel for {{name}} yet', name: baseName(filter) })}</p>
-              <p className="max-w-md text-sm">{t('mailbox.noChannel.body', { defaultValue: 'Claude looks at the app, asks what should reach you, and connects it.' })}</p>
+              <p className="max-w-md text-sm">{t('mailbox.noChannel.body', { defaultValue: 'The AI looks at the app, asks what should reach you, and connects it.' })}</p>
               <Button
                 size="sm"
                 className="mt-1 h-8 gap-1.5 px-3 text-[12.5px]"
@@ -270,7 +270,7 @@ function MailboxRow({ item, time, fullTime, busy, failed, onAct, onOpenSession }
   const stateLabel = item.state === 'new'
     ? (item.todo ? <span className="inline-flex items-center gap-1 text-[11.5px] text-red-700 dark:text-red-400"><span className="h-1.5 w-1.5 rounded-full bg-red-600" />{t('mailbox.state.new', { defaultValue: 'New' })}</span> : null)
     : item.state === 'working'
-      ? <span className="inline-flex items-center gap-1 text-[11.5px] text-green-700 dark:text-green-400"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-green-600" />{t('mailbox.state.working', { defaultValue: 'Claude is on it' })}</span>
+      ? <span className="inline-flex items-center gap-1 text-[11.5px] text-green-700 dark:text-green-400"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-green-600" />{t('mailbox.state.working', { defaultValue: 'The AI is on it' })}</span>
       : <span className="text-[11.5px] text-muted-foreground">{t('mailbox.state.done', { defaultValue: 'Done' })}</span>;
 
   return (

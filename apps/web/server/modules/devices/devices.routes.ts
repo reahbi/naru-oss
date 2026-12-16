@@ -13,7 +13,7 @@ const fail = (res: express.Response, error: unknown) => {
 };
 
 /**
- * /api/devices — 허브의 기기 목록(docs/specs/secretary.md §기기). 토큰이 필요하다(index.ts가 authenticateToken 뒤에 단다).
+ * /api/devices — the hub's device list (docs/specs/secretary.md §기기, "devices"). Needs a token (index.ts mounts it behind authenticateToken).
  */
 export function createDevicesRouter(devices: Devices): express.Router {
   const router = express.Router();
@@ -42,8 +42,8 @@ export function createDevicesRouter(devices: Devices): express.Router {
 }
 
 /**
- * /api/devices/pair — 새 기기가 토큰 없이 부르는 둘(코드 넣기 · 승인 기다리기). 접근 지킴이(Host · Origin · tailnet)는 그대로 탄다.
- * 다섯 번 틀리면 1시간 잠긴다(서비스가 센다).
+ * /api/devices/pair — the two calls a new device makes without a token (entering the code, waiting for approval). The access guard
+ * (Host, Origin, tailnet) still applies. Five wrong tries lock it for an hour (the service counts).
  */
 export function createDevicePairRouter(devices: Devices): express.Router {
   const router = express.Router();

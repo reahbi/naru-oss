@@ -9,7 +9,7 @@ import { resolveOwnerLanguage, resolveUserLanguage } from '@/modules/user/user-l
 import { tr } from '@/shared/i18n/index.js';
 import { APP_ICON_FILES, appIconFor } from './theme.appicon.js';
 import type { AppIconFile } from './theme.appicon.js';
-import { artPath } from './theme.art.js';
+import { artPath, runnerAssetPath } from './theme.art.js';
 import { readBoardChat, sendBoardMessage } from './theme.chat.js';
 import type { BoardMessage } from './theme.chat.js';
 import {
@@ -224,7 +224,7 @@ export function createThemeBoardRouter(options: {
     }
   });
 
-  // ── Editing a slot by hand (2026-12-01, the user: "각 테마 수정 칸에서 대부분을 고칠 수 있게") ──
+  // ── Editing a slot by hand (2026-12-01; requirement: most of a theme can be changed in its own edit slots) ──
   // Each makes an option of the user's own, puts it on and pins the slot (like a pick), so the AI keeps it.
   const putOn = (id: string, slot: Slot, input: { name: string; line?: string; value: unknown }) => {
     const { option } = addOption(id, slot, { ...input, source: 'user' }, dir());
@@ -244,11 +244,12 @@ export function createThemeBoardRouter(options: {
   });
 
   /** The user's own picture for a picture slot, made fit for it by the server. */
-  const uploadMeta = (slot: Slot, lang: string): { as: 'landscape-photo' | 'chat-photo' | 'character' | 'mark'; name: string; line: string } | undefined => {
+  const uploadMeta = (slot: Slot, lang: string): { as: 'landscape-photo' | 'chat-photo' | 'character' | 'runner-sheet' | 'mark'; name: string; line: string } | undefined => {
     switch (slot) {
       case 'landscape': return { as: 'landscape-photo', name: tr(lang, 'theme.myPhoto'), line: tr(lang, 'theme.myPhotoLandscapeLine') };
       case 'chat': return { as: 'chat-photo', name: tr(lang, 'theme.myPhoto'), line: tr(lang, 'theme.myPhotoChatLine') };
       case 'character': return { as: 'character', name: tr(lang, 'theme.myDrawing'), line: tr(lang, 'theme.myDrawingCharacterLine') };
+      case 'runner': return { as: 'runner-sheet', name: tr(lang, 'theme.myDrawing'), line: tr(lang, 'theme.myRunnerLine') };
       case 'icon': return { as: 'mark', name: tr(lang, 'theme.myDrawing'), line: tr(lang, 'theme.myDrawingIconLine') };
       default: return undefined;
     }
@@ -265,7 +266,8 @@ export function createThemeBoardRouter(options: {
       const value = slot === 'landscape' ? { kind: 'asset', assetId: note.id, mode: 'photo' }
         : slot === 'chat' ? { kind: 'asset', assetId: note.id }
           : slot === 'character' ? { kind: 'asset', assetId: note.id, mode: 'colour' }
-            : { mark: 'asset', assetId: note.id, tile: 'background' };
+            : slot === 'runner' ? { kind: 'asset', assetId: note.id, frames: note.frames ?? 6, frameWidth: note.frameWidth ?? 180, frameHeight: note.frameHeight ?? 132 }
+              : { mark: 'asset', assetId: note.id, tile: 'background' };
       response.json(putOn(id, slot, { name: kind.name, line: kind.line, value }));
     } catch (error) {
       fail(response, error);
@@ -350,6 +352,21 @@ export function createThemeBoardRouter(options: {
       const full = artPath(packDir, readPack(draft.packId, packDir), slot as ArtSlot);
       response.type(full.endsWith('.png') ? 'image/png' : 'image/webp');
       response.setHeader('Cache-Control', 'no-store');
+      response.sendFile(full);
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+
+  router.get('/drafts/:id/runner-asset', (request, response) => {
+    try {
+      const file = typeof request.query.path === 'string' ? request.query.path : '';
+      const draft = readDraft(String(request.params.id), dir());
+      const packDir = draftPackDir(draft.id, dir());
+      const full = runnerAssetPath(packDir, readPack(draft.packId, packDir), file);
+      response.type(full.endsWith('.png') ? 'image/png' : 'image/webp');
+      response.setHeader('Cache-Control', 'no-store');
+      response.setHeader('X-Content-Type-Options', 'nosniff');
       response.sendFile(full);
     } catch (error) {
       fail(response, error);

@@ -36,7 +36,7 @@ const respond = (data: unknown) => sessionWorkspace.mockResolvedValue({ ok: true
 
 const renderTitle = (selectedSession: ProjectSession = session) => render(
   <WorkspaceTitle activeTab="chat" selectedProject={project} selectedSession={selectedSession}
-    shouldShowTasksTab={false} onRenameSession={async () => true} />,
+    onRenameSession={async () => true} />,
 );
 
 beforeEach(() => {
@@ -73,7 +73,7 @@ test('new activity rechecks, so a move into a worktree shows up', async () => {
   respond({ cwd: '/w', branch: 'b', worktree: { name: 'moved', path: '/w', exists: true } });
   rerender(
     <WorkspaceTitle activeTab="chat" selectedProject={project} selectedSession={{ ...session, lastActivity: 't2' }}
-      shouldShowTasksTab={false} onRenameSession={async () => true} />,
+      onRenameSession={async () => true} />,
   );
   await screen.findByText('moved');
   assert.equal(sessionWorkspace.mock.calls.length, 2);

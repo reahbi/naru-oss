@@ -71,6 +71,20 @@ function isSessionTab(sessionId: string | null, browser: LiveBrowser, tabId: str
   }
 }
 
+/**
+ * (M17 §16) The session's tabs changed while its side view is open: send the new list, or the
+ * view knows only the tabs there were when it connected. Never throws.
+ */
+export async function refreshSideTabs(sessionId: string): Promise<void> {
+  const set = live.get('aside');
+  const viewers = set?.viewers().filter((viewer) => viewer.side && viewer.sessionId === sessionId) ?? [];
+  if (!set || viewers.length === 0) return;
+  try {
+    const list = (await set.listTabs()).filter((item) => isSessionTab(sessionId, 'aside', item.id));
+    for (const viewer of viewers) viewer.events.json({ type: 'tabs', tabs: list });
+  } catch { /* Aside off or slow: the next change tries again */ }
+}
+
 function liveTabs(browser: LiveBrowser, deps: BrowserLiveDependencies): LiveTabs {
   const existing = live.get(browser);
   if (existing) return existing;

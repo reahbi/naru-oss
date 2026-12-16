@@ -2,6 +2,8 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
 import { sessionsDb } from '@/modules/database/index.js';
+import { resolveOwnerLanguage } from '@/modules/user/user-language.js';
+import { tr } from '@/shared/i18n/index.js';
 import type { LLMProvider } from '@/shared/types.js';
 
 import {
@@ -39,7 +41,7 @@ export const SCHEDULE_TOOL_NAMES = [SCHEDULE_MESSAGE_TOOL, LIST_SCHEDULED_TOOL, 
 /** Claude tools naru sessions do not get: its own schedule does not outlive the process (§5.4). */
 export const NARU_DISALLOWED_TOOLS = ['CronCreate'];
 
-/** naru-kit (provider-parity 단계 3): the part every AI gets; Claude also gets the line about its own tools. */
+/** naru-kit (provider-parity step 3): the part every AI gets; Claude also gets the line about its own tools. */
 export const SCHEDULE_INSTRUCTIONS_COMMON = [
   'naru scheduling: when the user asks for something to happen later, at a time, or repeatedly',
   '(e.g. "in 5 minutes", "tomorrow at 8 AM", "daily", "weekdays", "every 30 minutes", "5분 뒤에", "내일 아침 8시에", "매일"), call the schedule_message tool and end the turn.',
@@ -234,7 +236,7 @@ export function isNaruLoopWakeup(input: unknown): boolean {
 }
 
 /** The schedule list's name for an autonomous `/loop` run, whose prompt is only the sentinel. */
-export const AUTONOMOUS_LOOP_TITLE = '자율 /loop';
+export const autonomousLoopTitle = (lang: unknown = resolveOwnerLanguage()): string => tr(lang, 'schedule.autonomousLoop');
 
 const isAutonomousLoopPrompt = (prompt: string) => prompt.includes('<<autonomous-loop');
 
@@ -263,7 +265,7 @@ export function loopWakeupFromHook(input: unknown, context: ToolContext, now: Da
     content: String(wakeup.prompt).trim(),
     options: withScheduleTitle(
       { ...carriedOptions(context.runOptions), [LOOP_OPTION]: true },
-      isAutonomousLoopPrompt(String(wakeup.prompt)) ? AUTONOMOUS_LOOP_TITLE : undefined,
+      isAutonomousLoopPrompt(String(wakeup.prompt)) ? autonomousLoopTitle() : undefined,
     ),
     scheduledFor: at.toISOString(),
     createdBy: 'claude',

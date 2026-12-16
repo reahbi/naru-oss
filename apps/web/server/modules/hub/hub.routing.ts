@@ -119,7 +119,7 @@ export function callerIsSignedIn(authenticate: express.RequestHandler, request: 
  * they take this computer's own bridge token, not a hub login, so a call whose arguments
  * named a session of another computer was sent to the relay and refused with 401.
  */
-const LOCAL_ONLY = /^\/(auth|hub|mailbox|computer|naru-update|notification-snooze|notifications|settings|user|voice|voice-reply|assets|plugins|browser-use|browser-use-mcp|naru-mcp|shared-settings)(\/|$)/;
+const LOCAL_ONLY = /^\/(auth|hub|mailbox|computer|naru-update|notification-snooze|notifications|settings|user|voice|voice-reply|assets|plugins|browser-use|naru-mcp|shared-settings|devices|device-connect|naru|theme|secretary|diag|agent)(\/|$)/;
 
 export function createHubRoutingMiddleware(authenticate: express.RequestHandler): express.RequestHandler {
   return (request, response, next) => {

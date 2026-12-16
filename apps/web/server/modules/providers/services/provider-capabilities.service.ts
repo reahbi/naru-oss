@@ -95,7 +95,7 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
     supportsImages: true,
     supportsFiles: true,
     supportsAbort: true,
-    // naru (native-commands.md 단계 B): through the app-server Codex asks, on naru's card.
+    // naru (native-commands.md step B): through the app-server Codex asks, on naru's card.
     supportsPermissionRequests: true,
     supportsTokenUsage: true,
     supportsEffort: true,
@@ -134,7 +134,7 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
     supportsImages: true,
     supportsFiles: true,
     supportsAbort: true,
-    // naru (native-commands.md 단계 C): through agy's ACP server, `default` asks on naru's card.
+    // naru (native-commands.md step C): through agy's ACP server, `default` asks on naru's card.
     supportsPermissionRequests: true,
     supportsTokenUsage: true,
     supportsEffort: true,

@@ -1,4 +1,4 @@
-// naru (artifacts/memory-v2/PLAN-FINAL.md 4·5단계): which memories every conversation carries, and
+// naru (memory v2 plan, steps 4 and 5): which memories every conversation carries, and
 // finding the rest when they matter.
 //  - Always loaded: what the user set in a conversation, what they marked "늘 보기", open questions.
 //    Imported Claude memories carry `by: user` only because of their kind, so they are not enough.

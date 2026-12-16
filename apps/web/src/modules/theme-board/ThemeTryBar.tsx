@@ -11,7 +11,7 @@ import { pickLocale } from '@shared/locales';
 const POLL_MS = 4000;
 
 /**
- * naru (theming §3, 2026-12-01 "입어 보고 일하기"): while a board's draft is worn over the
+ * naru (theming §3, 2026-12-01 "입어 보고 일하기", "try it on while you work"): while a board's draft is worn over the
  * whole app, a small bar says so — whether the board's AI is still making it, and the
  * three ways out: back to the board, keep it, take it off. Each change on the board
  * (the AI's new picks, a tap on another computer) is put on within a few seconds.

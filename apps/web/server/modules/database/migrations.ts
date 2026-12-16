@@ -800,12 +800,13 @@ export const runMigrations = (db: Database) => {
     db.exec(NARU_SIDE_VIEW_TABLES_SCHEMA_SQL);
     // M16 (channels.md): the mailbox — outside news fetched from the user's Cloudflare Worker.
     db.exec(NARU_MAILBOX_TABLES_SCHEMA_SQL);
-    // 음성 비서(secretary.md §기록): 비서가 받은 말 하나에 한 줄. 공개본 스텁에서는 빈 문자열이므로 건너뛴다.
+    // Voice secretary (secretary.md §기록, "log"): one row per utterance the secretary received. The public stub has an empty string here, so it is skipped.
     if (NARU_SECRETARY_TABLES_SCHEMA_SQL.trim()) {
       db.exec(NARU_SECRETARY_TABLES_SCHEMA_SQL);
-      // sec-presets: 비서가 보낸 글의 메타데이터(출처 · 전하는 방식 · 받아쓴 원문) — 글에는 꼬리를 안 붙인다
+      // sec-presets: metadata of a message the secretary sent (source, how it was passed on, the transcribed original). Nothing is appended to the
+      // message itself
       addColumnToTableIfNotExists(db, 'secretary_dispatches', (db.prepare('PRAGMA table_info(secretary_dispatches)').all() as { name: string }[]).map((c) => c.name), 'relay', 'TEXT');
-      // sec-orch-gate(naru-android 계획 2026-11-27-sec-orchestrator §6.1 · §6.2): 누가 보냈나 · 맡은 일 · 쥔 범위 · 묻는 중이 된 때
+      // sec-orch-gate: who sent it, the work taken on, the scope held, and when it started asking
       {
         const dispatchCols = (db.prepare('PRAGMA table_info(secretary_dispatches)').all() as { name: string }[]).map((c) => c.name);
         addColumnToTableIfNotExists(db, 'secretary_dispatches', dispatchCols, 'sender', "TEXT NOT NULL DEFAULT 'front'");
@@ -814,21 +815,22 @@ export const runMigrations = (db: Database) => {
         addColumnToTableIfNotExists(db, 'secretary_orch_runs', orchCols, 'scope', "TEXT NOT NULL DEFAULT '[]'");
         addColumnToTableIfNotExists(db, 'secretary_orch_runs', orchCols, 'asked_at', 'TEXT');
       }
-      // sec-ledger-alert(naru-android 계획 2026-12-06-sec-brain B6): 약속의 때 · 소리로 꺼낸 때 · 꺼낸 수
+      // sec-ledger-alert (B6): when a promise is due, when it was brought up aloud, and how many times
       {
         const itemCols = (db.prepare('PRAGMA table_info(secretary_items)').all() as { name: string }[]).map((c) => c.name);
         addColumnToTableIfNotExists(db, 'secretary_items', itemCols, 'due_at', 'TEXT');
         addColumnToTableIfNotExists(db, 'secretary_items', itemCols, 'nudged_at', 'TEXT');
         addColumnToTableIfNotExists(db, 'secretary_items', itemCols, 'nudges', 'INTEGER NOT NULL DEFAULT 0');
       }
-      // phone-isolation(2026-12-08): 비서 말 한 줄의 폰 · 레인 — 시험 폰의 말을 실사용 기록에서 뺀다
+      // phone-isolation (2026-12-08): the phone and lane of each secretary utterance, so a sandbox phone's utterances stay out of the real log
       {
         const turnCols = (db.prepare('PRAGMA table_info(secretary_turns)').all() as { name: string }[]).map((c) => c.name);
         addColumnToTableIfNotExists(db, 'secretary_turns', turnCols, 'device', 'TEXT');
         addColumnToTableIfNotExists(db, 'secretary_turns', turnCols, 'lane', 'TEXT');
       }
     }
-    // sec-devices(secretary.md §기기): 허브의 기기 목록 · 새 기기 코드 — 폐기된 기기 토큰은 받지 않는다. 시험 폰이 만든 세션(phone-isolation)도 여기
+    // sec-devices (secretary.md §기기, "devices"): the hub's device list and new-device codes; a revoked device's token is refused. Sessions a sandbox
+    // phone made (phone-isolation) are here too
     db.exec(NARU_DEVICES_TABLES_SCHEMA_SQL);
     // naru (docs/specs/claude-tools.md §2.3): notes Claude sessions leave each other.
     db.exec(NARU_PEER_NOTES_TABLES_SCHEMA_SQL);
@@ -838,7 +840,7 @@ export const runMigrations = (db: Database) => {
     db.exec(NARU_SESSION_HANDOFFS_SCHEMA_SQL);
     // naru (T3c): persistent page comments anchored per project URL.
     db.exec(NARU_PAGE_COMMENTS_SCHEMA_SQL);
-    // M16 3단계: automatic work — the global stop switch and which rule started an item.
+    // M16 step 3: automatic work — the global stop switch and which rule started an item.
     addColumnToTableIfNotExists(db, 'mailbox_config', (db.prepare('PRAGMA table_info(mailbox_config)').all() as { name: string }[]).map((c) => c.name), 'auto_paused', 'INTEGER NOT NULL DEFAULT 0');
     addColumnToTableIfNotExists(db, 'mailbox_items', (db.prepare('PRAGMA table_info(mailbox_items)').all() as { name: string }[]).map((c) => c.name), 'rule_id', 'TEXT');
     // naru (T4): optional git worktree isolation columns on naru_subagent_runs.

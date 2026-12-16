@@ -1,5 +1,5 @@
 /**
- * naru (docs/specs/naru-turn.md §4.6, provider-parity 단계 3 · 4): text naru puts
+ * naru (docs/specs/naru-turn.md §4.6, provider-parity step 3 · 4): text naru puts
  * in front of a prompt for an AI that has no per-conversation instruction slot
  * (agy) or no hook to slip a note in (Codex, Gemini) — naru's instructions and
  * the notes that arrived while the conversation rested. It is wrapped in

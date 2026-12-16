@@ -35,12 +35,12 @@ import {
   truncateSubagentActivity,
 } from '@/shared/utils.js';
 import { sessionsDb } from '@/modules/database/index.js';
-import { kiroClaudeContextWindow } from '@/modules/providers/list/claude/kiro-claude-gateway.js';
+import { gatewayContextWindow } from '@/modules/providers/list/claude/claude-gateway.js';
 import { claudeContextWindowFromModel } from '@/modules/providers/services/auto-compact-limit.js';
 
 /** naru: a session's window before any turn reported one since the server started. */
 function claudeWindowForModel(model: string | null | undefined): number | undefined {
-  return kiroClaudeContextWindow(model) ?? claudeContextWindowFromModel(model);
+  return gatewayContextWindow(model) ?? claudeContextWindowFromModel(model);
 }
 import { getClaudeSDKSessionStartTime } from '@/modules/providers/list/claude/claude-runtime.provider.js';
 import {

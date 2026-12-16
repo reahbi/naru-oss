@@ -1,5 +1,5 @@
 /**
- * naru (docs/specs/provider-parity.md 단계 2): turns out of a Codex rollout
+ * naru (docs/specs/provider-parity.md step 2): turns out of a Codex rollout
  * (`~/.codex/sessions/…/rollout-*.jsonl`), in the same shape the Claude and
  * agy parsers produce, so a Codex conversation reaches the flow view, the
  * morning brief, the summaries, the titles and the secretary's reports.

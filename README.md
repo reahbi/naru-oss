@@ -3,7 +3,7 @@
 
   <h1>naru</h1>
 
-  <p><strong>Run Claude Code, OpenAI Codex, and Gemini across all your computers — from one calm screen.</strong></p>
+  <p><strong>Run Claude Code, OpenAI Codex, Gemini and OpenCode across all your computers — from one calm screen.</strong></p>
 
   <p>
     <a href="README.md"><strong>English</strong></a> ·
@@ -15,8 +15,8 @@
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-23201b?style=flat-square" alt="AGPL-3.0-or-later" /></a>
     <img src="https://img.shields.io/badge/Node.js-22-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 22" />
-    <img src="https://img.shields.io/badge/OS-macOS%20%7C%20Windows%20%7C%20Linux-555555?style=flat-square" alt="macOS Windows Linux" />
-    <img src="https://img.shields.io/badge/AI-Claude%20%7C%20Codex%20%7C%20Gemini-c96442?style=flat-square" alt="Claude Codex Gemini" />
+    <img src="https://img.shields.io/badge/OS-macOS%20%7C%20Windows-555555?style=flat-square" alt="macOS Windows" />
+    <img src="https://img.shields.io/badge/AI-Claude%20%7C%20Codex%20%7C%20Gemini%20%7C%20OpenCode-c96442?style=flat-square" alt="Claude Codex Gemini OpenCode" />
   </p>
 
   <br />
@@ -25,73 +25,75 @@
     <img src="assets/readme-workspace-en.webp" alt="naru desktop workspace" width="92%" />
   </a>
 
-  <p><sub>Self-hosted, local-first, zero open ports. Modified fork of <a href="https://github.com/siteboon/claudecodeui">CloudCLI UI</a>.</sub></p>
+  <p><sub>Self-hosted and local-first: nothing is exposed to your LAN or the internet. A modified fork of <a href="https://github.com/siteboon/claudecodeui">CloudCLI UI</a>.</sub></p>
 </div>
 
 ---
 
 ## Why naru?
 
-Every AI coding CLI is great on its own — until you have three AIs, multiple accounts, a Mac at home, a Windows PC at work, and a phone in your pocket.
+Every AI coding CLI is great on its own — until you have several of them, more than one account, a Mac at home, a Windows PC at work, and a phone in your pocket.
 
-**naru** puts your local **Claude Code**, **OpenAI Codex**, and **Gemini** into one clean desktop workspace. Each computer runs its own private naru server; connect them over your private **Tailscale** network, and one always-on machine (the hub) lets you see and control every project from anywhere.
+**naru** puts the AI CLIs installed on your computers into one desktop workspace. Each computer runs its own naru server; connect them over your private **Tailscale** network, and one always-on machine (the hub) lets you see and steer every project from any of them.
+
+naru works with four AI CLIs: **Claude Code**, **OpenAI Codex**, **Gemini** (through the Antigravity CLI, `agy`) and **OpenCode**. Claude Code, Codex and Gemini get every feature below. OpenCode runs as a chat provider with its own models, MCP servers and skills, but without naru's built-in tools, approval cards or automatic resume after a usage limit.
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🤖 Three AIs, One Experience</h3>
-      Run <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>, and <strong>Gemini</strong> side by side with unified chat history, native <code>/</code> commands, approval cards, mid-turn steering, and <strong>one-click model handoff</strong> to continue a session on another AI.
+      <h3>Several AIs, one workspace</h3>
+      Use <strong>Claude Code</strong>, <strong>Codex</strong> and <strong>Gemini</strong> side by side: one chat history, each AI's own <code>/</code> commands, approval cards, steering in the middle of a turn, and <strong>handing a conversation over</strong> to another AI.
     </td>
     <td width="50%" valign="top">
-      <h3>🌐 Side Browser &amp; Android Phone Screen</h3>
-      Preview local web apps right next to the chat — <strong>annotate, grab DOM elements, or draw</strong> directly on the page. Switch to <strong>Phone</strong> to stream and control real Android phones (USB/Wi-Fi) or AVD emulators.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🌿 Worktrees, Sub-agents &amp; Side Ask</h3>
-      Start isolated Git worktree chats and merge branches back from the UI. Delegate tasks to another AI in an auto-isolated worktree, or pop open <strong>Quick Side Question</strong> (<code>/side</code>) without interrupting a running turn.
-    </td>
-    <td width="50%" valign="top">
-      <h3>⏰ Smart Schedules &amp; Flow View</h3>
-      Track running turns, approvals, and completions in <strong>Flow</strong>. Schedule recurring jobs with multi-weekday pickers, cron, isolated worktrees, and fresh-chat auto-archiving — all surviving server restarts.
+      <h3>Side browser and Android phone screen</h3>
+      Preview a local web app right next to the chat. In the desktop app you can leave a <strong>Memo</strong> on an element, <strong>Grab</strong> it into the chat, or <strong>Draw</strong> on the page. The <strong>Phone</strong> tab shows and controls an Android phone (USB or Wi-Fi) or an emulator.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🔄 Multi-Account Pool &amp; Auto-Resume</h3>
-      Keep multiple Claude &amp; Gemini accounts in an encrypted local vault, monitor 5-hour and weekly usage with reset timers, auto-switch on limits, and resume automatically when quota resets.
+      <h3>Worktrees, sub-agents and side questions</h3>
+      Start a chat in its own Git worktree and merge the branch back from the UI. Hand a task to another AI in a worktree of its own, or ask a <strong>quick side question</strong> (<code>/side</code>) without interrupting the running turn.
     </td>
     <td width="50%" valign="top">
-      <h3>🎙️ Voice, Window Capture &amp; Themes</h3>
-      Pick from 3 curated voice models per OS with zero-token filler/dictionary cleanup, attach any active window with <code>Alt+Shift+V</code> (<code>⌥⇧V</code>), customize themes, or control naru from a Stream Deck / Mirabox.
+      <h3>Schedules and the Flow view</h3>
+      <strong>Flow</strong> shows which turns are running, waiting for approval, or finished. Schedules repeat on the weekdays you pick or on a cron expression, can run in a worktree, can start a fresh chat each run, and survive a server restart.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Several accounts, automatic resume</h3>
+      Keep more than one Claude or Gemini account on file (encrypted on disk with a key that stays on that computer), watch the 5-hour and weekly usage with their reset times, switch accounts when one hits its limit, and resume when the limit resets.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Voice, window capture and themes</h3>
+      Dictate with a speech model that runs on your own computer, with filler-word and word-list cleanup that needs no AI call. Attach the front window with <code>Alt+Shift+V</code> (<code>⌥⇧V</code>), change the theme, or follow your sessions on a Stream Deck or Mirabox.
     </td>
   </tr>
 </table>
 
 ---
 
-## ⚡ Quick Start (1 Line to Any AI)
+## Quick start: one line to your AI
 
-Already have **Claude Code**, **Codex**, or **Gemini** on your computer? Copy and paste this single line — your AI will read [INSTALL.md](INSTALL.md) and set up everything for you:
+Already have **Claude Code**, **Codex** or **Gemini** on your computer? Paste this line into it. Your AI reads [INSTALL.md](INSTALL.md) and does the setup:
 
 ```text
 Clone https://github.com/reahbi/naru-oss into ~/naru and install naru on this computer following INSTALL.md inside it.
 ```
 
 > **What happens next:**
-> 1. Your AI installs any missing prerequisites (git, Node 22, Claude Code), builds naru, and registers it as a background service.
-> 2. It only pauses when your own click or sign-in is needed (AI login, installer confirmation, optional Tailscale).
-> 3. naru opens straight to **AI connection check** — **no username or password required** on your own computer by default (you can enable lock screen anytime in **Settings › Security**).
+> 1. Your AI installs what is missing (git, Node 22, Claude Code), builds naru and registers it as a background service.
+> 2. It stops only when your own click or sign-in is needed (an AI login, an installer prompt, optionally Tailscale).
+> 3. naru opens on **Check your AI**. On your own computer there is no username or password by default; you can turn on a password lock in **Settings › Security**.
 >
-> Re-running the same line is completely safe — anything already installed is skipped.
+> Sending the same line again is fine: what is already installed is skipped.
 
 <details>
-<summary><strong>Without an AI: one-command installer (Mac &amp; Windows)</strong></summary>
+<summary><strong>Without an AI: the installer script (Mac and Windows)</strong></summary>
 
 <br />
 
-Clone the repo, then run the installer for your OS:
+Clone the repository, then run the installer for your OS:
 
 **macOS**
 ```bash
@@ -108,19 +110,21 @@ powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -InstallMis
 ```
 
 Useful flags:
-- `--check-only` / `-CheckOnly` — inspect prerequisites without changing anything
-- `--language en|ko` / `-Language en|ko` — set initial UI language
-- `--skip-desktop` / `-SkipDesktop` or `--skip-aside` / `-SkipAside` — skip optional desktop app or Aside
-- `-WithVoice` (Windows) — pre-install local CPU voice dictation (also offered on first launch)
+- `--check-only` / `-CheckOnly` — report what is installed and what is missing, change nothing
+- `--language en|ko` / `-Language en|ko` — the language naru starts in
+- `--skip-desktop` / `-SkipDesktop` and `--skip-aside` / `-SkipAside` — leave out the desktop app or the Aside step
+- `-WithVoice` (Windows) — install dictation now (naru also offers it on first run)
+
+Aside is a separate browser-agent app that lets an AI work in your own signed-in browser. naru does not need it: the installer only connects Aside when it is already installed.
 
 </details>
 
 <details>
-<summary><strong>Manual install step by step</strong></summary>
+<summary><strong>Manual install, step by step</strong></summary>
 
 <br />
 
-**1. Clone and build** (use `git clone` so in-app **Settings › Update** works; on Mac, keep it in `~/naru` rather than `~/Documents` or `~/Desktop` to avoid macOS folder-access prompts):
+**1. Clone and build.** Use `git clone` rather than a ZIP download so that **Settings › Update** works. On a Mac, keep the clone in `~/naru` rather than under `~/Documents`, `~/Desktop` or `~/Downloads`, where macOS privacy prompts can stall a background server.
 
 ```bash
 git clone https://github.com/reahbi/naru-oss.git ~/naru
@@ -129,187 +133,202 @@ npm ci
 npm run build:client
 ```
 
-> Run `npm ci` without `--ignore-scripts` so native terminal and SQLite modules build properly.
+> Run `npm ci` without `--ignore-scripts`: the terminal and SQLite modules are native and need their install step.
 
-**2. Register as a background service**
+**2. Register the background service.** The service scripts live in the repository root, so go back there first.
 
 - **macOS:**
   ```bash
-  scripts/naru-server-launchd.sh print     # verify Node 22 & AI CLI paths
-  scripts/naru-server-launchd.sh install   # starts on login, restarts on exit
+  cd ~/naru
+  scripts/naru-server-launchd.sh print     # shows which Node 22 and claude it will use
+  scripts/naru-server-launchd.sh install   # starts at login, restarts if it exits
   ```
 - **Windows (PowerShell):**
   ```powershell
+  cd $HOME\naru
   powershell -ExecutionPolicy Bypass -File scripts\naru-server-windows.ps1 install
   ```
 
-No `.env` file is required — naru listens on `127.0.0.1:3001` only. Copy `apps/web/.env.example` to `apps/web/.env` only when customizing options (e.g. `NARU_DEFAULT_LANGUAGE=en`).
+No `.env` file is needed: naru listens on `127.0.0.1:3001` only. Copy `apps/web/.env.example` to `apps/web/.env` when you want to change an option (for example `NARU_DEFAULT_LANGUAGE=ko`).
 
-**3. Open & verify**
+**3. Open and check.**
 - Open **http://localhost:3001** in your browser.
-- Run a health check anytime:
+- Run the health check from the repository root at any time:
   ```bash
   node scripts/naru-doctor.mjs
   ```
 
 </details>
 
+<details>
+<summary><strong>Linux: manual and experimental</strong></summary>
+
+<br />
+
+naru is developed and tested on macOS and Windows. On Linux there is no installer and no service script, and the desktop app, the voice installers and computer screen sharing are not available.
+
+What does exist: the server and the web UI are plain Node, so you can build them as in the manual install above and start the server yourself from `apps/web` with `npm run server:dev` (the same command the Mac service runs). If you run it as a systemd unit named `naru` (or name your unit in `NARU_SYSTEMD_UNIT`), **Settings › Update** and `scripts/naru-restart.mjs` restart it through `systemctl`. `scripts/naru-doctor.mjs` checks the listening address and the service on macOS and Windows only, so expect it to report those two lines as failed.
+
+</details>
+
 ---
 
-## 📸 Visual Tour
+## Visual tour
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="assets/readme-sideview-en.webp" alt="Side view browser, Phone tab, and Quick Side Question" width="100%" /><br />
-      <strong>Side View (Browser · Phone) &amp; Quick Side Question</strong>
+      <img src="assets/readme-sideview-en.webp" alt="Side view with the browser, the Phone tab and a quick side question" width="100%" /><br />
+      <strong>Side view (browser and phone) and a quick side question</strong>
     </td>
     <td width="50%" align="center">
-      <img src="assets/readme-voice-en.webp" alt="Voice 3-model picker and instant dictation cleanup" width="100%" /><br />
-      <strong>Voice 3-Model Picker &amp; Zero-Token Cleanup</strong>
+      <img src="assets/readme-voice-en.webp" alt="Voice settings and dictation cleanup" width="100%" /><br />
+      <strong>Voice settings and dictation cleanup</strong>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="assets/readme-schedules-en.webp" alt="Smart schedules with multi-weekday, fresh chat, and worktree isolation" width="100%" /><br />
-      <strong>Schedules: Multi-Weekday, Fresh Chat &amp; Worktree</strong>
+      <img src="assets/readme-schedules-en.webp" alt="A schedule with weekdays, a fresh chat each run and a worktree" width="100%" /><br />
+      <strong>Schedules: weekdays, a fresh chat each run, a worktree</strong>
     </td>
     <td width="50%" align="center">
       <a href="https://reahbi.github.io/naru-oss/">
         <img src="https://reahbi.github.io/naru-oss/assets/videos/poster-tutorial-en.jpg" alt="Watch naru demo videos" width="100%" />
       </a><br />
-      <strong><a href="https://reahbi.github.io/naru-oss/">🎬 Watch Short Demo Videos &amp; Interactive Tour →</a></strong>
+      <strong><a href="https://reahbi.github.io/naru-oss/">Short demo videos and an interactive tour →</a></strong>
     </td>
   </tr>
 </table>
 
 ---
 
-## 🖥️ Connect Your Other Computers &amp; Phone (Optional)
+## Connect your other computers and phone (optional)
 
-By default, naru stays **100% local** to the computer you installed it on. To access it from your other computers or phone privately over **Tailscale** (free for personal devices, zero port forwarding):
+By default naru can be reached only from the computer it is installed on. (The AI CLIs themselves still talk to their own services, as they do in a terminal.) To use naru from your other devices, connect them with **Tailscale**, a private network between your own devices that is free for personal use and needs no port forwarding.
 
-Open **[Add a computer]** from the top-left computer button (or **Settings › Computer**):
+Open **[Add a computer]** from the computer button at the top left, or go to **Settings › Computers**:
 
-| | Ask naru (Recommended) | Do it yourself |
+| | Ask naru (recommended) | Do it yourself |
 |---|---|---|
-| **Best for** | You already added a project folder | Prefer clicking buttons step by step |
-| **How it works** | Tell naru `"Connect my other computer"` — it sets up Tailscale, opens this machine on your tailnet, discovers others, and adds them | ① Open this computer to your devices ② Install naru on the other PC &amp; sign into the same Tailscale account ③ Discover &amp; add |
-| **Your part** | Sign into Tailscale &amp; approve HTTPS once | Same + button clicks |
+| **Best when** | You already added a project folder | You prefer to press the buttons step by step |
+| **How it works** | A new chat sends naru `"Connect my other computer"`. naru gets this computer ready, finds naru on your other devices through Tailscale and adds them | ① Open this computer to your devices ② On the other computer: install naru and sign in to the same Tailscale account ③ Find and add it |
+| **Your part** | Sign in to Tailscale and approve HTTPS once | The same, plus the buttons |
 
-> **Security rule — never do:** `HOST=0.0.0.0`, router port forwarding, `tailscale funnel`, or `VITE_IS_PLATFORM=true` (disables authentication).
+On a phone, open naru's Tailscale address in the browser. The phone app and the voice secretary are not in this repository.
+
+> **Never do this:** `HOST=0.0.0.0`, router port forwarding, or `tailscale funnel`. Each of them puts a server with shell access on a network you do not control.
 
 <details>
-<summary><strong>Manual Tailscale &amp; multi-machine hub CLI setup</strong></summary>
+<summary><strong>By hand: Tailscale and the hub from a terminal</strong></summary>
 
 <br />
 
-1. **Set a password first** in **Settings › Security** before exposing naru on your tailnet.
-2. Serve naru on your private tailnet:
+1. Turn on the password lock in **Settings › Security**. The hub command in step 4 signs in with that password.
+2. Serve naru on your tailnet only (run from the repository root):
    - **Mac:** `scripts/serve-tailscale.sh`
    - **Windows:** `tailscale serve --bg 3001`
 3. Add two lines to `apps/web/.env` and restart naru:
    ```env
    NARU_TS_HOST=<this-machine>.<tailnet>.ts.net
-   NARU_OWNER_LOGINS=<your-tailscale-email>
+   NARU_OWNER_LOGINS=<your-tailscale-login>
    ```
-4. Link another machine from your hub computer via **Settings › Computer › Add a computer**, or CLI:
+4. On the hub, add the other computer in **Settings › Computers**, or from the repository root:
    ```bash
-   printf '%s' "<password>" | NARU_USER=<account> node scripts/naru-hub.mjs add <other-machine>.<tailnet>.ts.net
+   printf '%s' "<password>" | NARU_USER=<login name> node scripts/naru-hub.mjs add <other-machine>.<tailnet>.ts.net
    ```
-   Once linked, **Settings › Update** on the hub keeps every computer and desktop app in sync.
+   `NARU_USER` is your naru login name; it is `local` on an install that started without a password.
+   Once linked, **Settings › Update** on the hub updates every computer and its desktop app.
 
 </details>
 
 ---
 
-## 📋 Requirements
+## Requirements
 
 - **git** and **Node 22** (`apps/web/.nvmrc`)
-- **At least one local AI CLI:** **Claude Code** (`claude`), **OpenAI Codex** (`codex`), or **Gemini** (`agy`) — naru reuses your existing local login or API key (`--install-missing` installs Claude Code if none is found)
-- **Tailscale** *(optional — only needed for multi-device access)*
-- **Windows only:** Python and Visual Studio Build Tools if a native module needs compiling
+- **At least one AI CLI, installed and signed in:** Claude Code (`claude`), OpenAI Codex (`codex`), Gemini (`agy`) or OpenCode (`opencode`). naru uses the login or API key the CLI already has. The installers look for the first three, and `--install-missing` installs Claude Code when none of them is found.
+- **Tailscale** *(optional — only to reach naru from other devices)*
+- **Windows only:** Python and Visual Studio Build Tools, if a native module has to be compiled
 
 ---
 
-## 🧩 Optional Add-ons
+## Optional add-ons
 
-Every add-on stays off until you turn it on.
+Each add-on stays off until you turn it on.
 
 <details>
-<summary><strong>🎙️ Local Voice Dictation &amp; TTS</strong></summary>
+<summary><strong>Local dictation and read-aloud</strong></summary>
 
 <br />
 
-- **Mac (Apple Silicon + Homebrew):** Offered on first launch and in **Settings › Voice** (one click). Installs Cohere Transcribe 2 (~3.4 GB) or lightweight SenseVoice ONNX (~253 MB). Manual: `scripts/naru-voice-launchd.sh install-dictation` (or `install` for dictation + Qwen3-TTS read-aloud).
-- **Windows (CPU-only, no GPU needed):** Offered on first launch and in **Settings › Voice** (`whisper.cpp`, ~600 MB). Manual: `scripts\naru-voice-windows.ps1 install -Language en`.
+- **Mac (Apple Silicon, Homebrew):** offered on first run and in **Settings › Voice**. It installs Cohere Transcribe 2 (a 2.6 GB model, about 3.4 GB with its Python packages). By hand: `scripts/naru-voice-launchd.sh install-dictation`, or `install` for dictation plus read-aloud with Qwen3-TTS.
+- **Windows (CPU only, no graphics card needed):** offered on first run and in **Settings › Voice**. It installs `whisper.cpp` with the Whisper Large v3 Turbo model (about 600 MB). By hand: `scripts\naru-voice-windows.ps1 install -Language en`. Dictation only.
+- **Any OpenAI-compatible speech endpoint,** including a cloud one, works through `VOICE_API_BASE_URL` in `apps/web/.env`. What you say is then sent to that endpoint.
 
 </details>
 
 <details>
-<summary><strong>💻 Thin Desktop App (Mac &amp; Windows)</strong></summary>
+<summary><strong>Desktop app (Mac and Windows)</strong></summary>
 
 <br />
 
-Enables the embedded real side-view browser (with Annotate / Grab / Draw), `Alt+Space` Quick Ask, and `Alt+Shift+V` global window capture.
+The desktop app adds the real side browser (Memo, Grab, Draw), **Quick ask** from any app with `Alt+Space`, and window capture with `Alt+Shift+V`. The installers build it for you; to build it yourself:
 
 ```bash
 cd apps/web
 npm run desktop:naru:dist:mac    # or desktop:naru:dist:win
 ```
 
-Installers appear under `apps/web/release/naru-desktop/`. Once installed, naru's built-in updater keeps the desktop app updated automatically.
+The result appears under `apps/web/release/naru-desktop/`. The build is not code-signed, so Windows shows an "unknown publisher" warning when you run its installer. After the first install, **Settings › Update** updates the app together with the server.
 
 </details>
 
 <details>
-<summary><strong>🎛️ Physical Deck (Mirabox / Stream Deck)</strong></summary>
+<summary><strong>Stream Deck and Mirabox</strong></summary>
 
 <br />
 
-Works with Elgato Stream Deck software (and OpenDeck on Mirabox/Linux). Verified on Mirabox N4 Pro; experimental layouts for Stream Deck + / MK.2 / Mini / Neo / XL.
+A plugin for the Elgato Stream Deck app (and OpenDeck) puts your sessions on the keys. It is tested on a Mirabox N4 Pro; layouts for Stream Deck +, MK.2, Mini, Neo and XL follow the published key grids and are not yet tested on the hardware. Details: [apps/deck/README.md](apps/deck/README.md).
 
-- Open **Settings › Computer › Deck**, ask naru `"Set up my deck"`, or run `scripts/install-deck-mac.sh` / `scripts\install-deck-windows.ps1`.
-- Never overwrites existing profiles — drag `"naru → naru"` onto any empty key slot.
+- Install it from **Settings › Computers › Deck**, by telling naru `"Set up my deck"`, or with `scripts/install-deck-mac.sh` / `scripts\install-deck-windows.ps1`.
+- Your existing profiles are not changed. After the install, restart the Stream Deck app, find the **naru** category in its action list and drag the action also called **naru** onto one empty key. Pressing that key opens naru's own key layout.
 
 </details>
 
 <details>
-<summary><strong>📬 External Mailbox &amp; Extra AI Backends</strong></summary>
+<summary><strong>Mailbox for outside news</strong></summary>
 
 <br />
 
-- **Mailbox (`apps/post`):** Receive reviews, purchases, or inquiries from your own sites via a Cloudflare Worker + D1 (`cd apps/post && npm ci && npx wrangler deploy`), then connect via `POST /api/mailbox/config`.
-- **Gemini (`agy`):** Install &amp; sign in to Antigravity CLI, then pick Gemini in the provider selector.
-- **Claude via Kiro:** Set `KIRO_CLAUDE_BASE_URL` and `KIRO_CLAUDE_AUTH_TOKEN` in `apps/web/.env`.
+`apps/post` is a small Cloudflare Worker (with a D1 database) that you deploy to your own Cloudflare account. Your sites and apps post reviews, purchases or inquiries to it, and naru collects them once a minute. How to deploy and connect it: [apps/post/README.md](apps/post/README.md).
 
 </details>
 
 ---
 
-## 🛠️ Project Layout, Updates &amp; Development
+## Project layout, data and updates
 
 <details>
-<summary><strong>Folders, data locations, backup, updates &amp; uninstall</strong></summary>
+<summary><strong>Folders, data locations, backup, update and uninstall</strong></summary>
 
 <br />
 
 | Folder | Purpose |
 |---|---|
-| `apps/web` | naru server (Express + WebSocket), React + Vite UI, and thin Electron shell (`electron/naru`) |
-| `apps/deck` | Mirabox / Stream Deck plugin *(optional)* |
+| `apps/web` | The naru server (Express + WebSocket), the web UI (React + Vite) and the desktop app (`electron/naru`). Overview: [apps/web/docs/ARCHITECTURE.md](apps/web/docs/ARCHITECTURE.md) |
+| `apps/deck` | Stream Deck / Mirabox plugin *(optional)* |
 | `apps/post` | Cloudflare Worker mailbox *(optional)* |
-| `scripts` | Service setup, health doctor, backup, updater, and local voice server |
+| `scripts` | Installers, service setup, health check, backup, updater and the local voice server |
 
-- **Data:** `~/.cloudcli` (settings DB `auth.db`, uploads), `~/.naru` (themes &amp; fonts). Chat transcripts are read directly from each AI CLI's own local history.
-- **Backup:** `node scripts/naru-backup.mjs install`
-- **Update:** Click **naru update** in the sidebar or **Settings › Update**, or run `node scripts/naru-update.mjs --ref origin/main --fetch`.
-- **Uninstall service:** Mac `scripts/naru-server-launchd.sh uninstall` · Windows `scripts\naru-server-windows.ps1 uninstall`
+- **Data:** `~/.cloudcli` (the database `auth.db`, uploaded files, saved AI accounts) and `~/.naru` (themes, fonts, project memory, voice settings). Conversations are not copied: naru reads each AI CLI's own history. The names `~/.cloudcli`, `~/.claude-code-ui/plugins`, the `CLOUDCLI_*` environment variables and the macOS service label `com.claude.naru` are inherited from the upstream project and kept so that existing installs keep working.
+- **Backup:** `node scripts/naru-backup.mjs install` backs the database up every day.
+- **Update:** **naru update** in the sidebar, **Settings › Update**, or `node scripts/naru-update.mjs --ref origin/main --fetch`.
+- **Remove the service:** Mac `scripts/naru-server-launchd.sh uninstall` · Windows `scripts\naru-server-windows.ps1 uninstall`
 
 </details>
 
 <details>
-<summary><strong>Development &amp; tests</strong></summary>
+<summary><strong>Development and tests</strong></summary>
 
 <br />
 
@@ -317,10 +336,10 @@ Works with Elgato Stream Deck software (and OpenDeck on Mirabox/Linux). Verified
 cd apps/web
 npm run dev             # Express server + Vite dev server
 npm run test:client     # UI tests (vitest)
-npm run test            # Server tests (node:test)
+npm run test            # server tests (node:test)
 ```
 
-See [AGENTS.md](AGENTS.md) for contribution guidelines.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build, test and send changes.
 
 </details>
 
@@ -328,6 +347,6 @@ See [AGENTS.md](AGENTS.md) for contribution guidelines.
 
 ## License
 
-Licensed under [AGPL-3.0-or-later](LICENSE). `apps/web` is a modified fork of [CloudCLI UI](https://github.com/siteboon/claudecodeui) (`80fbeac`) and preserves its Section 7 additional terms and [`apps/web/NOTICE`](apps/web/NOTICE) (including third-party MIT notices such as [Orca](https://github.com/stablyai/orca)).
+Licensed under [AGPL-3.0-or-later](LICENSE). `apps/web` is a modified fork of [CloudCLI UI](https://github.com/siteboon/claudecodeui) (`80fbeac`) and keeps its Section 7 additional terms and the notices in [`apps/web/NOTICE`](apps/web/NOTICE), which also lists the third-party work naru ships or adapts.
 
 naru is an independent project and is not affiliated with Anthropic, OpenAI, Google, Siteboon AI B.V. / CloudCLI, Elgato / Corsair, Mirabox, or Ulanzi.

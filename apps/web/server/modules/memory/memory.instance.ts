@@ -10,7 +10,7 @@ export const memoryStore = createMemoryStore();
 /** Settings keys (§4.6): one switch for everything, and projects where it is off. */
 export const MEMORY_ENABLED_KEY = 'memory.enabled';
 export const MEMORY_OFF_PROJECTS_KEY = 'memory.offProjects';
-/** v2 layers (artifacts/memory-v2/PLAN-FINAL.md 5단계): off until the imported memories are sorted. */
+/** v2 layers (memory v2 plan, step 5): off until the imported memories are sorted. */
 export const MEMORY_LAYERS_KEY = 'memory.layers';
 
 export function memoryLayersOn(_projectId: string | null): boolean {

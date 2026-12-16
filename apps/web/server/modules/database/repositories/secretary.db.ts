@@ -18,8 +18,6 @@ export type SecretaryReportRow = Record<string, unknown>;
 export type SecretaryItemRow = Record<string, unknown>;
 export type SecretaryOrchRunRow = Record<string, unknown>;
 
-export const ITEM_KINDS = new Set(['new', 'send']);
-
 export const secretaryDb = {
   insert: () => {},
   list: (): SecretaryTurnRow[] => [],

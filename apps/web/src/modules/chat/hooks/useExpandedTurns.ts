@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 
 /**
- * Which turn lines the user opened (naru M11 §5.1 "펼침 상태는 세션 안에서 기억").
+ * Which turn lines the user opened (naru M11 §5.1: the open state is remembered within the session).
  *
  * Kept per chat session for the life of the browser tab: leaving a session and
  * coming back, or the lazy rows unmounting off screen, does not fold a turn the

@@ -3,7 +3,7 @@ import { appConfigDb, devicesDb } from '@/modules/database/index.js';
 import { createDeviceSockets } from './devices.sockets.js';
 import { createDevices, type DeviceStore } from './devices.service.js';
 
-/** 서버 하나에 기기 목록 하나(허브 DB). */
+/** One device list per server (the hub's DB). */
 export const deviceSockets = createDeviceSockets();
 
 const store: DeviceStore = {
@@ -20,21 +20,21 @@ export const devices = createDevices({
   sockets: deviceSockets,
   hubOrigin: () => (process.env.NARU_TS_HOST ? `https://${process.env.NARU_TS_HOST}` : null),
   issueToken: (deviceId) => {
-    if (!issueToken) throw new Error('토큰 발급기가 아직 없다');
+    if (!issueToken) throw new Error('the token issuer is not set yet');
     return issueToken(deviceId);
   },
   extras: (row) => extras?.(row) ?? {},
   log: (line) => console.log(line),
 });
 
-/** 승인된 새 기기가 받을 토큰(index.ts — auth 모듈의 generateToken을 끼운다). */
+/** The token an approved new device receives (index.ts plugs in the auth module's generateToken). */
 export function setDeviceTokenIssuer(fn: (deviceId: string) => string): void {
   issueToken = fn;
 }
-/** 목록에 덧붙일 것(비서: 비서 기기 이름의 앱 수 · 손발). */
+/** What is added to the list (the secretary: app count and hands under the secretary device name). */
 export function setDeviceExtras(fn: typeof extras): void {
   extras = fn;
 }
 
-/** `NARU_REQUIRE_DEVICE=1`이면 기기 없는(옛) 토큰을 받지 않는다. 기본 꺼짐. */
+/** With `NARU_REQUIRE_DEVICE=1`, an (old) token without a device is refused. Off by default. */
 export const requireDevice = (): boolean => process.env.NARU_REQUIRE_DEVICE === '1';

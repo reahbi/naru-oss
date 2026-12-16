@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-// @ts-expect-error — the desktop app's plain JS module (no types)
 import { PaneCdpLink } from '../../../../electron/naru/browser-pane-cdp.js';
 
 // The desktop app lends its browser pane to Playwright. Opening a tab announces it from two
@@ -45,7 +44,7 @@ function makeLink() {
       return tab.id;
     },
   };
-  link = new PaneCdpLink({ pane, panes, target: async () => null, computerName: () => 'test' });
+  link = new PaneCdpLink({ pane, panes: panes as any, target: async () => null, computerName: () => 'test' });
   const events: any[] = [];
   link.emit = (data: any) => events.push(data);
   link.send = () => {};

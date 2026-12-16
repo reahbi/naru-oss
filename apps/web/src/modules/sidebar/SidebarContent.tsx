@@ -63,11 +63,7 @@ type SidebarContentProps = {
   onCreateProject: () => void;
   onCollapseSidebar: () => void;
   onGoHome?: () => void;
-  updateAvailable: boolean;
   restartRequired: boolean;
-  releaseInfo: ReleaseInfo | null;
-  latestVersion: string | null;
-  onShowVersionModal: () => void;
   projectListProps: SidebarProjectListProps;
   /** naru: what is running and what finished unread, polled by the sidebar. */
   computerStatus: ComputerStatus & { markRead: (sessionId: string) => void };
@@ -116,11 +112,7 @@ export default function SidebarContent({
   onCreateProject,
   onCollapseSidebar,
   onGoHome,
-  updateAvailable,
   restartRequired,
-  releaseInfo,
-  latestVersion,
-  onShowVersionModal,
   projectListProps,
   computerStatus,
   railStyle = 'seals',
@@ -654,11 +646,7 @@ export default function SidebarContent({
 
       {!isRenamingOnMobile && (
         <SidebarFooter
-          updateAvailable={updateAvailable}
           restartRequired={restartRequired}
-          releaseInfo={releaseInfo}
-          latestVersion={latestVersion}
-          onShowVersionModal={onShowVersionModal}
           t={t}
         />
       )}

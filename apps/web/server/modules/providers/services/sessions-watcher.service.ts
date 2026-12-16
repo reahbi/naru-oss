@@ -342,7 +342,7 @@ async function onUpdate(
     });
     // naru (M10, specs/flow.md §5.1): the turn reaches the work log before
     // session_upserted goes out, so a client reading the flow then sees it.
-    // provider-parity 단계 2: Codex rollouts too.
+    // provider-parity step 2: Codex rollouts too.
     if ((provider === 'claude' || provider === 'gemini' || provider === 'codex') && result.sessionId) {
       await ingestTranscriptSafely(filePath, result.sessionId);
     }

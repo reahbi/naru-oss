@@ -110,7 +110,7 @@ test('the compaction point picked on screen is kept per AI and model, and reache
     recordAutoCompactOverrideFromTurn('claude', { model: 'opus[1m]', autoCompactAt: 0 });
     assert.equal(getAutoCompactOverride('claude', 'opus[1m]'), undefined);
 
-    // Claude: a window 33K above the point, kept within 100K–1M; a Kiro run is only lowered.
+    // Claude: a window 33K above the point, kept within 100K–1M; a gateway run is only lowered.
     assert.equal(claudeAutoCompactWindowFor(600_000), 633_000);
     assert.equal(claudeAutoCompactWindowFor(20_000), 100_000);
     assert.equal(claudeAutoCompactWindowFor(990_000), 1_000_000);
@@ -118,9 +118,9 @@ test('the compaction point picked on screen is kept per AI and model, and reache
     const env: Record<string, string | undefined> = {};
     applyClaudeAutoCompactOverride('opus[1m]', env);
     assert.equal(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '533000');
-    const kiro: Record<string, string | undefined> = { ANTHROPIC_BASE_URL: 'http://gw', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '400000' };
-    applyClaudeAutoCompactOverride('opus[1m]', kiro);
-    assert.equal(kiro.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '400000');
+    const gatewayRun: Record<string, string | undefined> = { ANTHROPIC_BASE_URL: 'http://gw', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '400000' };
+    applyClaudeAutoCompactOverride('opus[1m]', gatewayRun);
+    assert.equal(gatewayRun.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '400000');
     const untouched: Record<string, string | undefined> = {};
     applyClaudeAutoCompactOverride('sonnet', untouched);
     assert.equal(untouched.CLAUDE_CODE_AUTO_COMPACT_WINDOW, undefined);

@@ -7,7 +7,7 @@ import type {
   ProviderModelOption,
   ProviderModelsDefinition,
 } from '@/shared/types.js';
-import { readKiroClaudeModelOptions } from './kiro-claude-gateway.js';
+import { readGatewayModelOptions } from './claude-gateway.js';
 import {
   buildDefaultProviderCurrentActiveModel,
   isPlaceholderProviderModel,
@@ -316,16 +316,16 @@ export class ClaudeProviderModels implements IProviderModels {
     // const supportedModels = await queryInstance.supportedModels();
     // queryInstance.close();
     // return buildClaudeModelsDefinition(supportedModels);
-    // naru: Claude models served by a configured Kiro gateway are listed in
-    // the same picker, prefixed `kiro-claude/`. The list is empty unless a
+    // naru: Claude models served by a configured gateway are listed in the
+    // same picker, under the gateway's own prefix. The list is empty unless a
     // gateway is configured and reachable, so this is a no-op otherwise.
-    const kiroClaudeOptions = await readKiroClaudeModelOptions();
-    if (kiroClaudeOptions.length === 0) {
+    const gatewayOptions = await readGatewayModelOptions();
+    if (gatewayOptions.length === 0) {
       return CLAUDE_PREDEFINED_MODELS;
     }
     return {
       ...CLAUDE_PREDEFINED_MODELS,
-      OPTIONS: [...CLAUDE_PREDEFINED_MODELS.OPTIONS, ...kiroClaudeOptions],
+      OPTIONS: [...CLAUDE_PREDEFINED_MODELS.OPTIONS, ...gatewayOptions],
     };
   }
 

@@ -360,7 +360,6 @@ const renderController = (onSessionDelete = vi.fn(), initialActivity: SessionAct
         onSessionDelete,
         onLoadMoreSessions: noop,
         onProjectDelete: noop,
-        setCurrentProject: noop,
         setSidebarVisible: noop,
         sidebarVisible: true,
         keepProjectsExpanded,

@@ -1,5 +1,7 @@
 import { appConfigDb, sessionsDb, workLogDb } from '@/modules/database/index.js';
 import type { SessionDigestRow, WorkLogRow } from '@/modules/database/index.js';
+import { GATEWAY_ROUTE } from '@/modules/providers/list/claude/claude-gateway.js';
+import { resolveOwnerLanguage } from '@/modules/user/user-language.js';
 
 import { normalizeDomainList } from './preview-links.js';
 import type { SummaryModel, SummaryRoute, SummaryUsage } from './summarizer.model.js';
@@ -50,7 +52,7 @@ export function normalizeSettings(value: Partial<SummarizerSettings>): Summarize
   return {
     enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_SUMMARIZER_SETTINGS.enabled,
     quietMinutes: Number.isFinite(quiet) && quiet >= 1 && quiet <= 60 ? Math.round(quiet) : DEFAULT_SUMMARIZER_SETTINGS.quietMinutes,
-    route: value.route === 'kiro' ? 'kiro' : value.route === 'gemini' ? 'gemini' : 'subscription',
+    route: value.route === GATEWAY_ROUTE ? GATEWAY_ROUTE : value.route === 'gemini' ? 'gemini' : 'subscription',
     previewDomains: normalizeDomainList(value.previewDomains),
     onFinish: typeof value.onFinish === 'boolean' ? value.onFinish : DEFAULT_SUMMARIZER_SETTINGS.onFinish,
   };
@@ -76,6 +78,8 @@ export type SummarizerDependencies = {
   onSummarized?: (sessionId: string) => void;
   /** The session's title changed (the sidebar re-reads it). */
   onTitleChanged?: (sessionId: string) => void;
+  /** The language the summary is asked in (its labels and length limits). Defaults to the owner's. */
+  language?: () => unknown;
 };
 
 function parseTopics(value: string | null | undefined): Topic[] {
@@ -180,11 +184,12 @@ export function createSummarizer(dependencies: SummarizerDependencies) {
     if (!previous?.title && turns.length > FIRST_SUMMARY_TURNS) turns = turns.slice(-FIRST_SUMMARY_TURNS);
 
     const topics = parseTopics(previous?.topics);
+    const lang = (dependencies.language ?? resolveOwnerLanguage)();
     const prompt = buildSummaryInput({
       title: previous?.title ?? session.custom_name ?? null,
       topic: topics[topics.length - 1]?.name ?? null,
       turns,
-    });
+    }, lang);
     let result;
     try {
       result = await dependencies.model(prompt, config.route);
@@ -195,7 +200,7 @@ export function createSummarizer(dependencies: SummarizerDependencies) {
       if ((previous?.attempts ?? 0) + 1 < MAX_ATTEMPTS) schedule(sessionId, now() + config.quietMinutes * 60_000);
       return { done: false, reason: message };
     }
-    const output = parseSummaryOutput(result.output, turns.map((turn) => turn.turn_index));
+    const output = parseSummaryOutput(result.output, turns.map((turn) => turn.turn_index), lang);
     if (!output) {
       workLogDb.recordSummaryFailure(sessionId, 'unusable model output');
       return { done: false, reason: 'unusable model output' };

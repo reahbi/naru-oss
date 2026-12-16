@@ -73,7 +73,6 @@ async function withHub(run: (hub: { url: string; remoteCalls: string[] }) => Pro
   app.get('/api/assets/d/:id', (_request, response) => { response.json({ open: 'asset' }); });
   app.post('/api/notification-snooze/:id', (_request, response) => { response.json({ open: 'snooze' }); });
   app.post('/api/naru-mcp/tools/call', (_request, response) => { response.json({ open: 'naru-mcp' }); });
-  app.post('/api/browser-use-mcp/tools/:name', (_request, response) => { response.json({ open: 'browser-mcp' }); });
   app.get('/api/computer', (_request, response) => { response.json({ open: 'computer' }); });
   // Signed-in paths.
   app.get('/api/projects', authenticate, (_request, response) => { response.json([{ projectId: 'local', sessions: [] }]); });
@@ -171,7 +170,6 @@ test('N5: open paths answer without a login and without the login check standing
     assert.deepEqual(await (await post(`/api/notification-snooze/${NEW_SESSION}`)).json(), { open: 'snooze' });
     assert.deepEqual(await (await fetch(`${url}/api/computer`)).json(), { open: 'computer' });
     assert.deepEqual(await (await post('/api/naru-mcp/tools/call', { name: 'list_scheduled', arguments: {} })).json(), { open: 'naru-mcp' });
-    assert.deepEqual(await (await post('/api/browser-use-mcp/tools/browser_list_sessions')).json(), { open: 'browser-mcp' });
     assert.deepEqual(remoteCalls, []);
   });
 });

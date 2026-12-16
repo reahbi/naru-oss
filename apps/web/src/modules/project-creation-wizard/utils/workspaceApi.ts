@@ -1,5 +1,5 @@
 import { api } from '@/shared/api';
-import type { FolderSuggestion, GithubTokenCredential, TokenMode } from '@/shared/types';
+import type { FolderPlace, FolderSuggestion, GithubTokenCredential, TokenMode } from '@/shared/types';
 
 type CredentialsResponse = {
   credentials?: GithubTokenCredential[];
@@ -9,6 +9,7 @@ type CredentialsResponse = {
 type BrowseFilesystemResponse = {
   path?: string;
   suggestions?: FolderSuggestion[];
+  places?: FolderPlace[];
   error?: string;
 };
 
@@ -120,6 +121,7 @@ export const browseFilesystemFolders = async (pathToBrowse: string) => {
   return {
     path: data.path || pathToBrowse,
     suggestions: (data.suggestions || []) as FolderSuggestion[],
+    places: Array.isArray(data.places) ? data.places : [],
   };
 };
 

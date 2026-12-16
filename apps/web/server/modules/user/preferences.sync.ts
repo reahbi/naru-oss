@@ -265,7 +265,7 @@ export function createHubPreferenceStore({ origin, fetchImpl = fetch, local }: H
         await flushPending(app);
         return await call('POST', '/preferences/separate', app, { separate });
       } catch (error) {
-        throw Object.assign(new Error('The hub (Mac) is not answering, so this cannot be changed now.'), {
+        throw Object.assign(new Error('The hub is not answering, so this cannot be changed now.'), {
           statusCode: (error as { hubStatus?: number }).hubStatus === 400 ? 400 : 503,
         });
       }

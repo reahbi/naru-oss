@@ -1,11 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Eye, EyeOff, FolderOpen, FolderPlus, GitBranch, Loader2, Plus, X } from 'lucide-react';
+import { Download, Eye, EyeOff, FileText, FolderOpen, FolderPlus, GitBranch, Home, Loader2, Monitor, Plus, X } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 
 import { Button, Input } from '@/shared/ui';
 import { browseFilesystemFolders, createFolderInFilesystem } from '@/modules/project-creation-wizard/utils/workspaceApi';
 import { getParentPath, joinFolderPath } from '@/modules/project-creation-wizard/utils/pathUtils';
-import type { FolderSuggestion } from '@/shared/types';
+import type { FolderPlace, FolderSuggestion } from '@/shared/types';
+
+// naru: shortcut order and icons for the common places the server found.
+const PLACE_ICONS: Record<FolderPlace['id'], LucideIcon> = {
+  desktop: Monitor,
+  downloads: Download,
+  documents: FileText,
+  home: Home,
+};
+const PLACE_ORDER: FolderPlace['id'][] = ['desktop', 'downloads', 'documents', 'home'];
+
+function samePath(left: string, right: string): boolean {
+  const normalize = (value: string) => value.replace(/[\\/]+$/, '').toLowerCase();
+  return normalize(left) === normalize(right);
+}
 
 type FolderBrowserModalProps = {
   isOpen: boolean;
@@ -26,6 +41,7 @@ export default function FolderBrowserModal({
   const { t } = useTranslation();
   const [currentPath, setCurrentPath] = useState('~');
   const [folders, setFolders] = useState<FolderSuggestion[]>([]);
+  const [places, setPlaces] = useState<FolderPlace[]>([]);
   const [loadingFolders, setLoadingFolders] = useState(false);
   const [showHiddenFolders, setShowHiddenFolders] = useState(false);
   const [showNewFolderInput, setShowNewFolderInput] = useState(false);
@@ -46,6 +62,9 @@ export default function FolderBrowserModal({
       const result = await browseFilesystemFolders(pathToLoad);
       setCurrentPath(result.path);
       setFolders(result.suggestions);
+      if (result.places.length > 0) {
+        setPlaces(result.places);
+      }
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : t('folderBrowser.loadFailed'));
     } finally {
@@ -106,6 +125,9 @@ export default function FolderBrowserModal({
   }, [currentPath, loadFolders, newFolderName, t]);
 
   const parentPath = getParentPath(currentPath);
+  const orderedPlaces = PLACE_ORDER
+    .map((id) => places.find((place) => place.id === id))
+    .filter((place): place is FolderPlace => Boolean(place));
 
   if (!isOpen) {
     return null;
@@ -153,6 +175,40 @@ export default function FolderBrowserModal({
             </button>
           </div>
         </div>
+
+        {orderedPlaces.length > 0 && (
+          <div className="border-b border-gray-200 px-4 py-3 dark:border-gray-700">
+            <p className="mb-2 text-xs font-medium text-gray-500 dark:text-gray-400">{t('folderBrowser.placesLabel')}</p>
+            <div className="flex flex-wrap gap-2">
+              {orderedPlaces.map((place) => {
+                const Icon = PLACE_ICONS[place.id];
+                const active = samePath(place.path, currentPath);
+                // The home shortcut carries the folder's own name ("user 폴더"), the
+                // name the person sees in Finder or File Explorer.
+                const homeName = place.id === 'home' ? place.path.split(/[\\/]/).filter(Boolean).pop() : undefined;
+                return (
+                  <button
+                    key={place.id}
+                    type="button"
+                    onClick={() => loadFolders(place.path)}
+                    title={place.path}
+                    aria-pressed={active}
+                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                      active
+                        ? 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+                        : 'border-gray-200 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {homeName
+                      ? t('folderBrowser.places.homeNamed', { name: homeName })
+                      : t(`folderBrowser.places.${place.id}`)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {showNewFolderInput && (
           <div className="border-b border-gray-200 bg-blue-50 px-4 py-3 dark:border-gray-700 dark:bg-blue-900/20">

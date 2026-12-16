@@ -69,7 +69,7 @@ export default function ProjectEffects({
   }, [navigate, refreshProjectsSilently, setActiveTab, setSidebarOpen]);
 
   // naru (M15, deck.md §6.5): the desktop app opens a session here instead of reloading the
-  // page (about 1 s → 0.05 s on d3). The chat follows the URL at once; the sidebar's row is
+  // page (about 1 s → 0.05 s on a Windows desktop). The chat follows the URL at once; the sidebar's row is
   // scrolled into view, again once the project list is fresh (a session started elsewhere
   // shows up only then). Without this hook (older server, signed out) the app reloads.
   useEffect(() => {

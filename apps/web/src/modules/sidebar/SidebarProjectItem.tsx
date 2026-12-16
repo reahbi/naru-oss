@@ -7,13 +7,11 @@ import { ActionMenu, Button } from '@/shared/ui';
 import { cn } from '@/shared/utils';
 import { LOCAL_COMPUTER_ID } from '@/shared/naruComputer';
 import { projectColorClass, projectIconFor } from '@/modules/sidebar/utils/projectIcons';
-import type { LLMProvider, MCPServerStatus, Project, ProjectSession, SessionWithProvider, SessionWorkTree, SidebarSessionSelection } from '@/shared/types';
-import { getTaskIndicatorStatus } from '@/modules/sidebar/utils/sidebarProjectFormatting';
-import TaskIndicator from '@/modules/sidebar/TaskIndicator';
+import type { LLMProvider, Project, ProjectSession, SessionWithProvider, SessionWorkTree, SidebarSessionSelection } from '@/shared/types';
 import SidebarProjectSessions from '@/modules/sidebar/SidebarProjectSessions';
 import { useCompactSidebar } from '@/modules/sidebar/hooks/useCompactSidebar';
 import ComputerChip from '@/modules/hub/ComputerChip';
-import { MailboxProjectBadge, MailboxProjectButton } from '@/modules/mailbox';
+import { MailboxProjectBadge, useMailboxProjectMenuItem } from '@/modules/mailbox';
 
 type SidebarProjectItemProps = {
   project: Project;
@@ -32,8 +30,6 @@ type SidebarProjectItemProps = {
   /** The session being renamed, when it belongs to this project. */
   sessionRenameId: string | null;
   sessionRenameDraft: string;
-  tasksEnabled: boolean;
-  mcpServerStatus: MCPServerStatus;
   onRenameDraftChange: (name: string) => void;
   onToggleProject: (projectId: string) => void;
   onProjectSelect: (project: Project) => void;
@@ -108,8 +104,6 @@ function SidebarProjectItem({
   currentTime,
   sessionRenameId,
   sessionRenameDraft,
-  tasksEnabled,
-  mcpServerStatus,
   onRenameDraftChange,
   onToggleProject,
   onProjectSelect,
@@ -171,7 +165,6 @@ function SidebarProjectItem({
   // appear because a project registered on a Windows computer is listed on the
   // Mac, and the path arrives in that computer's spelling.
   const parentFolderLabel = project.fullPath.split(/[\\/]/).filter(Boolean).slice(-1)[0] ?? project.fullPath;
-  const taskStatus = getTaskIndicatorStatus(project, mcpServerStatus);
   const mobileRenameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -197,6 +190,8 @@ function SidebarProjectItem({
   }, [isEditing]);
 
   const isCompact = useCompactSidebar();
+  // naru (M16): the mailbox channel lives in the ⋯ menu (2026-12-14), not as a button of its own.
+  const mailboxMenuItem = useMailboxProjectMenuItem(project.fullPath, Boolean(project.computerName));
 
   // naru: the grip that moves this project inside its section. `touch-action:
   // none` is what keeps a drag started here from scrolling the sidebar instead,
@@ -325,13 +320,6 @@ function SidebarProjectItem({
                           {projectIconNode}
                           <span className="truncate">{project.displayName}</span>
                         </h3>
-                        {tasksEnabled && (
-                          <TaskIndicator
-                            status={taskStatus}
-                            size="xs"
-                            className="ml-2 hidden flex-shrink-0 md:inline-flex"
-                          />
-                        )}
                       </div>
                       <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                         <ComputerChip name={project.computerName} />
@@ -459,7 +447,6 @@ function SidebarProjectItem({
             </span>
             <MailboxProjectBadge projectPath={project.fullPath} />
             <span className="flex-1" />
-            <MailboxProjectButton projectPath={project.fullPath} remote={Boolean(project.computerName)} />
             <Button
               size="sm"
               className="h-7 w-7 shrink-0 p-0"
@@ -502,6 +489,7 @@ function SidebarProjectItem({
                   icon: GitBranch,
                   onSelect: () => onCleanupWorktrees(project),
                 }] : []),
+                ...(mailboxMenuItem ? [mailboxMenuItem] : []),
                 ...(onEditDisplay ? [{
                   key: 'display',
                   label: t('tooltips.projectDisplay', { defaultValue: 'Sidebar display' }),
@@ -654,7 +642,6 @@ function SidebarProjectItem({
             ) : (
               <>
                 {reorderGrip}
-                <MailboxProjectButton projectPath={project.fullPath} remote={Boolean(project.computerName)} />
                 {showArchiveButton && (
                   <div
                     className="touch:opacity-100 flex h-6 w-6 cursor-pointer items-center justify-center rounded opacity-0 transition-all duration-200 hover:bg-accent group-hover:opacity-100"

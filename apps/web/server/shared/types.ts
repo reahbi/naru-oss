@@ -769,13 +769,13 @@ export type ProviderRuntimeContext = {
   };
 };
 
-/** naru-kit (provider-parity 단계 3): what an adapter attaches to its AI for one run. */
+/** naru-kit (provider-parity step 3): what an adapter attaches to its AI for one run. */
 export type NaruKitBag = {
   /** naru's instructions for this run, one block. */
   instructions: string;
   /** The stdio MCP server the AI starts as `naru`, and the environment that points it at this run. */
   bridge: { command: string; args: string[]; env: Record<string, string> };
-  /** Aside's MCP server (`aside mcp`) when Aside is on this computer (provider-parity 단계 4). */
+  /** Aside's MCP server (`aside mcp`) when Aside is on this computer (provider-parity step 4). */
   aside?: { command: string; args: string[] } | null;
 };
 
@@ -1660,6 +1660,8 @@ export type FileTreeServiceDependencies = {
   resolveMimeType(filePath: string): string;
   fileSystemConcurrency: number;
   logger: FileTreeLogger;
+  /** naru: common places (home, desktop, downloads, documents) shown as shortcuts in the folder browser. */
+  listKnownFolders?(): Promise<Array<{ id: 'home' | 'desktop' | 'downloads' | 'documents'; path: string }>>;
 };
 
 /**
@@ -1679,6 +1681,7 @@ export type FileTreeServices = {
       isGitRepo?: boolean;
       isRegistered?: boolean;
     }>;
+    places?: Array<{ id: 'home' | 'desktop' | 'downloads' | 'documents'; path: string }>;
   }>;
   createWorkspaceFolder(folderPath: string): Promise<{ success: true; path: string }>;
   readTextFile(projectId: string, filePath: string): Promise<{ content: string; path: string }>;

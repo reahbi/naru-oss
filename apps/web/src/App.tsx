@@ -6,7 +6,6 @@ import { UiStyleProvider } from '@/shared/context/UiStyleContext';
 import { ThemeProvider } from '@/shared/context/ThemeContext';
 import { UiPreferencesProvider } from '@/shared/context/UiPreferencesContext';
 import { AuthProvider, ProtectedRoute } from '@/modules/auth';
-import { TaskMasterProvider,TasksSettingsProvider } from '@/modules/task-master';
 import { WebSocketProvider } from '@/shared/context/WebSocketContext';
 import { ClientUpdateBanner } from '@/modules/client-update';
 import { PluginsProvider } from '@/modules/plugins';
@@ -123,20 +122,16 @@ export default function App() {
           <WebSocketProvider>
             <ProtectedRoute>
               <PluginsProvider>
-                <TasksSettingsProvider>
-                  <TaskMasterProvider>
-                    {/* naru: an open window learns that its server serves a newer screen. */}
-                    <ClientUpdateBanner />
-                    <Router basename={routerBasename}>
-                      <Routes>
-                        <Route path="/" element={<ProjectWorkspaceRoute />} />
-                        <Route path="/session/:sessionId" element={<ProjectWorkspaceRoute />} />
-                        <Route path="/theme-board/:draftId" element={<ThemeBoardRoute />} />
-                      </Routes>
-                      <ThemeTryBar />
-                    </Router>
-                  </TaskMasterProvider>
-                </TasksSettingsProvider>
+                {/* naru: an open window learns that its server serves a newer screen. */}
+                <ClientUpdateBanner />
+                <Router basename={routerBasename}>
+                  <Routes>
+                    <Route path="/" element={<ProjectWorkspaceRoute />} />
+                    <Route path="/session/:sessionId" element={<ProjectWorkspaceRoute />} />
+                    <Route path="/theme-board/:draftId" element={<ThemeBoardRoute />} />
+                  </Routes>
+                  <ThemeTryBar />
+                </Router>
               </PluginsProvider>
             </ProtectedRoute>
           </WebSocketProvider>

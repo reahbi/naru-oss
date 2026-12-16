@@ -40,7 +40,7 @@ const PHOTO_RATIO = 16 / 9;
 /** §2.3: pictures stay under 400 KB. */
 const LANDSCAPE_MAX_BYTES = 400 * 1024;
 
-export type PictureSlot = 'landscape' | 'character' | 'boat' | 'icon' | 'any';
+export type PictureSlot = 'landscape' | 'character' | 'boat' | 'icon' | 'runner' | 'any';
 
 export type PictureCheck = {
   width: number;
@@ -584,6 +584,114 @@ export async function makeBoat(src: Buffer, options: { background?: CutBackgroun
   return { file, check: await checkPicture(file, 'boat') };
 }
 
+export const RUNNER_FRAMES = 6;
+export const RUNNER_FRAME_W = 180;
+export const RUNNER_FRAME_H = 132;
+
+/**
+ * Slices a 3×2 (6-frame) running sprite sheet into a single transparent 1080×132
+ * horizontal WebP strip with consistent cross-frame scaling and locked ground baseline.
+ * Accepts either chroma-green/white colour sheets (`mode: 'colour'`) or ink-on-paper
+ * sheets (`mode: 'mask'`).
+ */
+export async function makeRunnerStrip(
+  src: Buffer,
+  mode: 'mask' | 'colour' = 'colour',
+  options: { background?: CutBackground } = {},
+): Promise<{ file: Buffer; frames: number; frameWidth: number; frameHeight: number; width: number; height: number; inkMask: boolean; check: PictureCheck }> {
+  const oriented = await open(src).rotate().ensureAlpha().png().toBuffer();
+  const meta = await sharp(oriented).metadata();
+  const totalW = meta.width ?? fail('runner sheet has no width');
+  const totalH = meta.height ?? fail('runner sheet has no height');
+  const cols = totalW / totalH >= 4 ? RUNNER_FRAMES : 3;
+  const rows = cols === RUNNER_FRAMES ? 1 : 2;
+  const cellW = Math.floor(totalW / cols);
+  const cellH = Math.floor(totalH / rows);
+  if (cellW < 32 || cellH < 32) fail(`runner sheet cells are too small (${cellW}×${cellH})`);
+  const insetX = Math.max(0, Math.round(cellW * 0.02));
+  const insetY = Math.max(0, Math.round(cellH * 0.02));
+
+  const extracted: (Raw | null)[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const left = c * cellW + insetX;
+      const top = r * cellH + insetY;
+      const width = Math.max(16, cellW - insetX * 2);
+      const height = Math.max(16, cellH - insetY * 2);
+      const cellBuf = await sharp(oriented).extract({ left, top, width, height }).png().toBuffer();
+      try {
+        const cut = await cutRaw(cellBuf, options.background);
+        const raw = cut.raw;
+        if (mode === 'mask') toInkMask(raw);
+        const trimmed = alphaBox(raw);
+        extracted.push(trimmed ? crop(raw, trimmed) : null);
+      } catch {
+        extracted.push(null);
+      }
+    }
+  }
+
+  const valid = extracted.filter((frame): frame is Raw => frame !== null);
+  if (valid.length < 2) fail('nothing is left of the runner sprite sheet after removing the background');
+
+  // Fill any rare blank cell from the nearest valid frame so the loop never blinks empty.
+  const filled: Raw[] = extracted.map((frame, index) => {
+    if (frame) return frame;
+    for (let dist = 1; dist < extracted.length; dist++) {
+      if (index - dist >= 0 && extracted[index - dist]) return extracted[index - dist]!;
+      if (index + dist < extracted.length && extracted[index + dist]) return extracted[index + dist]!;
+    }
+    return valid[0];
+  });
+
+  const maxW = Math.max(...valid.map((f) => f.width));
+  const maxH = Math.max(...valid.map((f) => f.height));
+  const padX = 8;
+  const padBottom = 8;
+  const padTop = 8;
+  const scale = Math.min((RUNNER_FRAME_W - padX * 2) / maxW, (RUNNER_FRAME_H - padTop - padBottom) / maxH);
+
+  const composites: sharp.OverlayOptions[] = [];
+  for (let i = 0; i < filled.length; i++) {
+    const f = filled[i];
+    const targetW = Math.max(1, Math.min(RUNNER_FRAME_W - padX * 2, Math.round(f.width * scale)));
+    const targetH = Math.max(1, Math.min(RUNNER_FRAME_H - padTop - padBottom, Math.round(f.height * scale)));
+    const resized = await fromRaw(f).resize(targetW, targetH, { fit: 'inside', kernel: 'lanczos3' }).png().toBuffer();
+    const rMeta = await sharp(resized).metadata();
+    const rw = rMeta.width ?? targetW;
+    const rh = rMeta.height ?? targetH;
+    const x = i * RUNNER_FRAME_W + Math.round((RUNNER_FRAME_W - rw) / 2);
+    const y = Math.max(padTop, RUNNER_FRAME_H - padBottom - rh);
+    composites.push({ input: resized, left: x, top: y });
+  }
+
+  const stripWidth = RUNNER_FRAME_W * filled.length;
+  const stripHeight = RUNNER_FRAME_H;
+  const file = await sharp({
+    create: { width: stripWidth, height: stripHeight, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  })
+    .composite(composites)
+    .webp({ quality: 84, alphaQuality: 92 })
+    .toBuffer();
+
+  const check: PictureCheck = {
+    width: stripWidth,
+    height: stripHeight,
+    bytes: file.length,
+    warnings: valid.length < filled.length ? [`${filled.length - valid.length} of ${filled.length} runner frames were empty and filled from a neighbour`] : [],
+  };
+  return {
+    file,
+    frames: filled.length,
+    frameWidth: RUNNER_FRAME_W,
+    frameHeight: RUNNER_FRAME_H,
+    width: stripWidth,
+    height: stripHeight,
+    inkMask: mode === 'mask',
+    check,
+  };
+}
+
 /**
  * The bold version of a mark for tiny sizes (§5.7-3): edge colours bled outward
  * first, then the alpha grown by half a pixel of the display size on each side (and
@@ -604,7 +712,7 @@ export async function boldSmall(mark: Buffer, size: number, options: { forSize?:
 }
 
 // ---------------------------------------------------------------------------
-// Seal (글자 도장)
+// Seal (a stamp of letters)
 // ---------------------------------------------------------------------------
 
 const FONT_FILES = { gungseo: 'ChosunGs.subset.woff2', pretendard: 'PretendardVariable.woff2' } as const;
@@ -991,13 +1099,14 @@ export async function checkPicture(buf: Buffer, slot: PictureSlot): Promise<Pict
 // ---------------------------------------------------------------------------
 
 /** The size an AI-drawn SVG is rendered at, by what it is for. */
-const SVG_TARGET: Record<'landscape-photo' | 'landscape-mask' | 'chat-photo' | 'character' | 'boat' | 'mark', [number, number]> = {
+const SVG_TARGET: Record<'landscape-photo' | 'landscape-mask' | 'chat-photo' | 'character' | 'boat' | 'mark' | 'runner-sheet', [number, number]> = {
   'landscape-photo': [2400, 1350],
   'landscape-mask': [2400, 1350],
   'chat-photo': [1920, 1080],
   character: [1024, 1024],
   boat: [1024, 1024],
   mark: [1024, 1024],
+  'runner-sheet': [1080, 720],
 };
 export const SVG_MAX_BYTES = 200 * 1024;
 

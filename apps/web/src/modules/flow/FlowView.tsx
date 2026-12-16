@@ -39,8 +39,8 @@ function sessionSelection(session: FlowDaySession): FlowSelection {
 /**
  * naru (M10, docs/specs/flow.md §8): the flow tab.
  *
- * 2026-11-10 (흐름 강 지도, user: "흐름 탭 구조를 최적화할 수 있다면 변화를 주어도
- * 괜찮아… 중요한 건 중간 내용의 가독성"): one header line — the day, its counts
+ * 2026-11-10 (flow river map; the tab's structure may change as long as the content in the
+ * middle stays readable): one header line — the day, its counts
  * (each one picks out its rows on the map), the views — over the map and the
  * panel. The old strip (a cut-off summary sentence) and the "오늘 전체" / "내 차례"
  * buttons are gone: the panel's "‹ 오늘 한눈에" brings the whole day back from
@@ -94,7 +94,7 @@ function CountButton({ kind, count, label, active, compact, onClick }: { kind: E
 }
 
 /**
- * 2026-11-10 (user: "화면 크기가 좁아져서 가독성이 떨어지지는 않을까?"): the panel gives
+ * 2026-11-10 (concern: a narrower screen must not make it harder to read): the panel gives
  * way before the map does. Measured on the flow view itself (the sidebar's width
  * varies): wide enough for a 600 px map beside a 360 px panel → side by side, the panel
  * between 360 and 460; narrower → the panel becomes a drawer over the map's right side.
@@ -102,7 +102,7 @@ function CountButton({ kind, count, label, active, compact, onClick }: { kind: E
 const PANEL_MIN = 360;
 const PANEL_MAX = 460;
 /**
- * A full window (user: "완전 full 창일 때는 적절하게 배치된 거야?"): the map's text column
+ * A full window (it has to be laid out well too): the map's text column
  * stops near 900 px — longer lines read worse — so the room past that goes to the panel,
  * up to this width, instead of empty paper between the two.
  */

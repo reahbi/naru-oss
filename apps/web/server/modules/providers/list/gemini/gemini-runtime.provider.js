@@ -38,7 +38,7 @@ import { readFile } from 'node:fs/promises';
 
 /**
  * Gemini runs through agy's own ACP server (`agy acp`), the way ACP clients such
- * as Zed and T3 Code drive it (docs/specs/native-commands.md 단계 C, 2026-12-01).
+ * as Zed and T3 Code drive it (docs/specs/native-commands.md step C, 2026-12-01).
  * naru adds only what it shows and its own features: the chat rows, naru's
  * approval card, naru's tools (as this conversation's MCP servers, not agy's
  * global config), naru's instructions (in agy's system-prompt slot), the `/`
@@ -127,7 +127,7 @@ export function buildAcpMcpServers(kit, localNaru = resolveAgySendFileCommand())
 }
 
 /**
- * naru (native-commands.md 단계 A): agy's own `/schedule` runs a timer inside the
+ * naru (native-commands.md step A): agy's own `/schedule` runs a timer inside the
  * agy process, which ends with the run — naru's schedule survives restarts. The
  * user's text is kept; naru's note in front also stops agy expanding the command
  * (agy only takes a prompt that starts with `/` as a command, measured).
@@ -666,10 +666,12 @@ async function runGemini(command, options = {}, ws, context) {
             limitWindow: null,
           }).catch(() => null);
           if (rotation?.rotated && rotation.toAlias) {
-            const fromLabel = rotation.fromAlias ? `${rotation.fromAlias} 계정` : '이전 계정';
+            const noticeLang = resolveUserLanguage(typeof ws?.userId === 'number' ? ws.userId : null);
             send(createNormalizedMessage({
               kind: 'status',
-              text: `${fromLabel} 한도 도달 → ${rotation.toAlias} 계정으로 자동 전환해 이어서 진행합니다.`,
+              text: rotation.fromAlias
+                ? tr(noticeLang, 'accounts.switched.limit', { from: rotation.fromAlias, to: rotation.toAlias })
+                : tr(noticeLang, 'accounts.switched.limitUnknown', { to: rotation.toAlias }),
               sessionId: socketSessionId(),
               provider: 'gemini',
             }));

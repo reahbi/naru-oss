@@ -23,7 +23,7 @@ import { answerDecision, pendingViews, type Decision, type PendingEntry } from '
  *                                    `links` (deploy/preview addresses, at most 3) and `outcome` (stopped included)
  * POST /sessions/:sessionId/retitle  [제목 다시 짓기]: summarize now and take the new title;
  *                                    { reset: true } first drops a name the user set (자동 제목으로 되돌리기)
- * GET  /settings | PUT /settings     the summarizer: { enabled, quietMinutes, route }
+ * GET  /settings | PUT /settings     the summarizer: { enabled, quietMinutes, route } (+ gateway when this computer has one)
  * POST /sessions/:sessionId/done     { done } — the user marked the session done (it leaves the flow
  *                                    until a newer turn arrives); the client also archives it
  * GET  /digest?date=&scope=project&projectId= | scope=computer | scope=overall   a day's digest (§7, §9); made again in the
@@ -65,13 +65,15 @@ export type FlowRouteDependencies = {
   /** Day digests (absent in tests that only read). */
   digests?: DayDigests;
   /**
-   * 2026-11-29 (흐름에서 바로 답하기): what the runtime holds for a session, how to answer
+   * 2026-11-29 (answering from the flow): what the runtime holds for a session, how to answer
    * it, and how to send a short reply as a new turn. Absent in tests that only read.
    */
   pendingApprovals?: (sessionId: string) => unknown[];
   resolveApproval?: (requestId: string, decision: Decision) => void;
   sendReply?: (input: { sessionId: string; userId: number | null; content: string }) => Promise<{ started: boolean; error: string | null }>;
   now?: () => number;
+  /** A model gateway this computer can route summaries through (name for the screen, stored route value), or null. */
+  gateway?: () => { name: string; route: string } | null;
 };
 
 type RequestWithUser = express.Request & { user?: { id?: number | string; userId?: number | string } };
@@ -202,8 +204,10 @@ export function presentTurn(row: WorkLogRow) {
 }
 
 /**
- * 턴의 출처(sec-presets, “비서가 보낸 일 = 내가 보낸 일”): 비서가 보낸 글로 시작한 턴이면 `relay`에 출처 · 전하는 방식 · 받아쓴 원문을 싣는다.
- * 세션에 간 글에는 꼬리가 없다 — 세션 화면은 이 칸으로 “비서가 전함” 작은 표시를 그린다. 아니면 null.
+ * A turn's source (sec-presets: work the secretary sent counts as work the user sent). For a turn that began with a message the secretary sent,
+ * `relay` carries the source, how it was passed on and the transcribed original.
+ * The message that went to the session has nothing appended, so the session screen draws its small “비서가 전함” ("passed on by the secretary") mark from
+ * this field. Otherwise null.
  */
 function withRelays(sessionId: string, turns: WorkLogRow[]) {
   return attachSecretaryRelays(sessionId, turns);
@@ -282,7 +286,7 @@ export function createFlowRouter(dependencies: FlowRouteDependencies): express.R
         turnCount: span.turn_count,
         firstStartedAt: span.first_started_at,
         lastEndedAt: span.last_ended_at,
-        // `ask` (2026-11-10, 흐름 강 지도): a running row says what it was asked, not the reply's first words.
+        // `ask` (2026-11-10, flow river map): a running row says what it was asked, not the reply's first words.
         latest: last ? { index: last.turn_index, head: last.head, preview: last.preview, ask: askLine(last.ask), endedAt: last.ended_at, outcome: last.outcome } : null,
         next: digest?.next ?? null,
         waitingFor: digest?.waiting ?? null,
@@ -333,7 +337,7 @@ export function createFlowRouter(dependencies: FlowRouteDependencies): express.R
       response.status(503).json({ error: 'The summarizer is not running' });
       return;
     }
-    // 자동 제목으로 되돌리기: the user's own name gives way to the summarizer's.
+    // 자동 제목으로 되돌리기 ("back to the automatic title"): the user's own name gives way to the summarizer's.
     if (request.body?.reset === true && session.name_source === 'manual') {
       sessionsDb.updateSessionCustomName(sessionId, session.custom_name ?? '', 'auto');
     }
@@ -392,7 +396,7 @@ export function createFlowRouter(dependencies: FlowRouteDependencies): express.R
     response.json({ sessionId, done });
   });
 
-  // 흐름에서 바로 답하기: the question / approval a session waits on, shaped for the flow.
+  // Answering from the flow: the question / approval a session waits on, shaped for the flow.
   router.get('/sessions/:sessionId/pending', (request, response) => {
     const sessionId = String(request.params.sessionId);
     if (!sessionsDb.getSessionById(sessionId)) {
@@ -446,12 +450,18 @@ export function createFlowRouter(dependencies: FlowRouteDependencies): express.R
     }
   });
 
+  // The settings screen offers the gateway route only on a computer that has one.
+  const withGateway = <T extends object>(settings: T): T & { gateway?: { name: string; route: string } } => {
+    const gateway = dependencies.gateway?.() ?? null;
+    return gateway ? { ...settings, gateway } : settings;
+  };
+
   router.get('/settings', (_request, response) => {
-    response.json(readSummarizerSettings());
+    response.json(withGateway(readSummarizerSettings()));
   });
 
   router.put('/settings', express.json(), (request, response) => {
-    response.json(writeSummarizerSettings(request.body ?? {}));
+    response.json(withGateway(writeSummarizerSettings(request.body ?? {})));
   });
 
   return router;

@@ -1,6 +1,6 @@
 import { authenticatedFetch } from '@/shared/api';
 import { BUILTIN_SCENES, SCENE_NAMES, resolveScenes, sceneAttribute } from '@shared/themeSlots';
-import type { ArtSlot, PackArtInfo, PackWords, Scenes, WordLanguage } from '@shared/themeSlots';
+import type { ArtSlot, PackArtInfo, PackWords, Scenes, ThemeRunner, WordLanguage } from '@shared/themeSlots';
 import { readUserPreference, writeUserPreferences } from '@/shared/userSettings';
 
 /**
@@ -96,6 +96,8 @@ export type PackStyle = {
   /** Catalog fonts the pack names (loaded by the page, shared/fontCatalog.ts). */
   fonts?: { heading?: string; brush?: string; body?: string };
   art?: PackArtInfo;
+  /** Optional animated token-velocity runner sprites carried by the pack. */
+  runner?: ThemeRunner | null;
   /** True when the pack carries its own app icon tile (served at /icon). */
   icon?: boolean;
   /**
@@ -123,7 +125,7 @@ export type PackSummary = {
 };
 
 /**
- * naru (2026-12-01, the user: "원한다면 채팅창 배경도 연하게"): the theme's first-screen
+ * naru (2026-12-01; requirement: optionally a faint picture behind the chat too): the theme's first-screen
  * picture behind the chat, very faint. Off unless the user picks it; text keeps its
  * contrast because the picture stays far below it.
  */
@@ -138,6 +140,142 @@ export const readChatBackdrop = (): ChatBackdrop => readChatBackdropChoice() ?? 
 export const writeChatBackdrop = (value: ChatBackdrop): void => {
   writeUserPreferences({ chatBackdrop: value });
 };
+
+/** naru (2026-12-16): animated token-velocity runner above the composer (default on). */
+export const readTokenRunnerEnabled = (): boolean =>
+  readUserPreference<unknown>('tokenRunnerEnabled', true) !== false;
+export const writeTokenRunnerEnabled = (enabled: boolean): void => {
+  // Master toggle in Settings also clears per-scope overrides so it takes effect cleanly everywhere.
+  writeUserPreferences({ tokenRunnerEnabled: enabled, tokenRunnerByScope: {} });
+};
+
+export const NEW_SESSION_RUNNER_SCOPE = '__new__';
+
+/**
+ * naru (token-runner): per-session (and independent new-session) runner visibility.
+ * Falls back to the master `tokenRunnerEnabled` preference until toggled in that scope.
+ */
+export const readSessionRunnerEnabled = (scopeKey: string | null | undefined): boolean => {
+  const key = scopeKey || NEW_SESSION_RUNNER_SCOPE;
+  const map = readUserPreference<unknown>('tokenRunnerByScope', null);
+  if (map && typeof map === 'object' && !Array.isArray(map)) {
+    const val = (map as Record<string, unknown>)[key];
+    if (typeof val === 'boolean') return val;
+  }
+  return readTokenRunnerEnabled();
+};
+
+export const writeSessionRunnerEnabled = (scopeKey: string | null | undefined, enabled: boolean): void => {
+  const key = scopeKey || NEW_SESSION_RUNNER_SCOPE;
+  const prev = readUserPreference<unknown>('tokenRunnerByScope', null);
+  const base = prev && typeof prev === 'object' && !Array.isArray(prev)
+    ? { ...(prev as Record<string, unknown>) }
+    : {};
+  base[key] = enabled;
+  // Cap stored per-session overrides to the 60 most recently updated keys so preferences stay compact.
+  const keys = Object.keys(base);
+  if (keys.length > 60) {
+    for (const oldKey of keys.slice(0, keys.length - 60)) {
+      if (oldKey !== NEW_SESSION_RUNNER_SCOPE) delete base[oldKey];
+    }
+  }
+  writeUserPreferences({ tokenRunnerByScope: base });
+};
+
+export const readTokenRunnerVariant = (packId: string): string | null => {
+  const map = readUserPreference<unknown>('tokenRunnerVariants', null);
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return null;
+  const val = (map as Record<string, unknown>)[packId];
+  return typeof val === 'string' && val.length > 0 ? val : null;
+};
+
+export const writeTokenRunnerVariant = (packId: string, variantId: string): void => {
+  const prev = readUserPreference<unknown>('tokenRunnerVariants', null);
+  const next = prev && typeof prev === 'object' && !Array.isArray(prev)
+    ? { ...(prev as Record<string, unknown>), [packId]: variantId }
+    : { [packId]: variantId };
+  writeUserPreferences({ tokenRunnerVariants: next });
+};
+
+const blobToDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result));
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
+
+const decodeImageUrl = (url: string): Promise<boolean> => {
+  if (typeof window === 'undefined' || typeof Image !== 'function') return Promise.resolve(true);
+  if (/jsdom/i.test(window.navigator?.userAgent ?? '')) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const img = new Image();
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = window.setTimeout(() => done(false), 12_000);
+    img.decoding = 'async';
+    img.onload = () => {
+      const finish = () => done(img.naturalWidth > 0 && img.naturalHeight > 0);
+      if (typeof img.decode === 'function') {
+        img.decode().then(finish, finish);
+      } else {
+        finish();
+      }
+    };
+    img.onerror = () => done(false);
+    img.src = url;
+  });
+};
+
+const runnerAssetCache = new Map<string, Promise<string | null>>();
+
+/**
+ * Fetches and pre-decodes one runner sprite file (static `/...` public URL or
+ * authenticated pack asset) and caches its ready-to-paint URL in memory.
+ * Resolves to null if fetch or image decoding fails so the UI never paints an empty box.
+ */
+export function loadRunnerAssetUrl(packId: string, file: string): Promise<string | null> {
+  if (file.startsWith('/')) {
+    const key = `static|${file}`;
+    const hit = runnerAssetCache.get(key);
+    if (hit) return hit;
+    const pending = decodeImageUrl(file).then((ok) => {
+      if (!ok) {
+        runnerAssetCache.delete(key);
+        return null;
+      }
+      return file;
+    });
+    runnerAssetCache.set(key, pending);
+    return pending;
+  }
+  if (!PACK_ID.test(packId)) return Promise.resolve(null);
+  const key = `${packBase(packId)}|${file}`;
+  const hit = runnerAssetCache.get(key);
+  if (hit) return hit;
+  const pending = (async () => {
+    try {
+      const response = await authenticatedFetch(`${packBase(packId)}/runner-asset?path=${encodeURIComponent(file)}`);
+      if (!response.ok) return null;
+      const blob = await response.blob();
+      if (!/^image\/(png|webp)$/.test(blob.type)) return null;
+      const dataUrl = await blobToDataUrl(blob);
+      const ok = await decodeImageUrl(dataUrl);
+      return ok ? dataUrl : null;
+    } catch {
+      return null;
+    }
+  })().then((url) => {
+    if (!url) runnerAssetCache.delete(key);
+    return url;
+  });
+  runnerAssetCache.set(key, pending);
+  return pending;
+}
 
 /** A look worn before (newest first), for the history list and undo. */
 export type ThemeHistoryEntry = { id: string; at: string };
@@ -180,7 +318,7 @@ export const framePreviewId = (): string | null => {
 };
 
 /**
- * "입어 보고 일하기" (2026-12-01): the whole app wears a board's draft while the user goes on
+ * "입어 보고 일하기" ("try it on while you work"; 2026-12-01): the whole app wears a board's draft while the user goes on
  * working and the board's AI keeps filling it. Per window (sessionStorage), so a restart
  * or another window is back on the user's own look; nothing is written meanwhile.
  */
@@ -220,13 +358,6 @@ export async function fetchPackStyle(id: string): Promise<PackStyle | null> {
     return null;
   }
 }
-
-const blobToDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result));
-  reader.onerror = () => reject(reader.error);
-  reader.readAsDataURL(blob);
-});
 
 /** Variable each picture slot is painted through (index.css falls back to the built-in art). */
 const ART_VARIABLES: Record<ArtSlot, string> = {

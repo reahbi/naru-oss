@@ -90,11 +90,11 @@ function summarize(item: MailboxItemView) {
 
 /** The format every channel sends (channels.md §2.2), handed to Claude with a new channel. */
 const FORMAT = {
-  kind: 'review.decision',
-  label: '✕ 판정',
+  kind: 'review.created',
+  label: 'New review',
   todo: true,
-  title: '[HOMR·2차] 쇼팽 녹턴 · p3 마디 12–16',
-  body: '셋째 박 붙임줄이 빠졌어요.',
+  title: 'Checkout page · 2 stars',
+  body: 'I could not find where to enter a coupon until after I had paid.',
   link: 'https://…/card/123',
   group: 't_ab12',
   dedupe: 'evt_123',
@@ -206,7 +206,7 @@ export function createMailboxTools(context: { cwd: string | null | undefined }) 
               'Send after the app has saved the thing, without making the app wait (Workers: ctx.waitUntil; servers: do not await, or await with a 3 s timeout and ignore failures).',
               'todo:false for plain notices (a purchase, an approval); true for what needs work.',
               'title is the app\'s own words; body is what the outside person wrote; no names, emails or phone numbers.',
-              'Do not send test or QA data, or send it with label "시험", todo:false and a "[시험]" title prefix.',
+              'Do not send test or QA data, or send it with label "Test" (or that word in the user\'s language, e.g. "시험"), todo:false and a "[Test] " title prefix ("[시험] ").',
             ],
           });
         } catch (error) {
@@ -216,7 +216,7 @@ export function createMailboxTools(context: { cwd: string | null | undefined }) 
     ),
     tool(
       'mailbox_rule_set',
-      'Make or change an automatic-work rule: when news of `kind` arrives through the channel, a new conversation starts in its project with `instruction` (the news is attached as outside material). The rule is saved SWITCHED OFF; only the user turns it on, in the 우체통 tab\'s 통로 칸. Automatic conversations run in "files yes, commands ask" mode, at most 5 a day per rule.',
+      'Make or change an automatic-work rule: when news of `kind` arrives through the channel, a new conversation starts in its project with `instruction` (the news is attached as outside material). The rule is saved SWITCHED OFF; only the user turns it on, in the Mailbox tab (우체통), under Channels (통로). Automatic conversations run in "files yes, commands ask" mode, at most 5 a day per rule.',
       {
         channel: z.string().min(1).describe('Channel id or name (see mailbox_channel_list)'),
         kind: z.string().min(1).describe('The news kind, e.g. "score.request" (see kinds_seen in mailbox_channel_list), or "*" for any'),
@@ -229,7 +229,7 @@ export function createMailboxTools(context: { cwd: string | null | undefined }) 
         if (!channel) return fail('No such channel (see mailbox_channel_list).');
         try {
           const rule = mailbox.putRule({ id: args.id, channelId: channel.id, kind: args.kind, instruction: args.instruction });
-          return ok({ rule: { id: rule.id, channel: channel.name, kind: rule.kind, instruction: rule.instruction, enabled: false }, next: 'Tell the user it is saved switched off, and that they turn it on in the 우체통 tab → 통로 → the rule\'s switch.' });
+          return ok({ rule: { id: rule.id, channel: channel.name, kind: rule.kind, instruction: rule.instruction, enabled: false }, next: 'Tell the user it is saved switched off, and that they turn it on in the Mailbox tab (우체통) → Channels (통로) → the rule\'s switch.' });
         } catch (error) {
           return fail(`Could not save the rule: ${errorText(error)}`);
         }
