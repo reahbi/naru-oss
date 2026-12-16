@@ -647,6 +647,16 @@ async function getGeminiJsonlSessionMessages(
         continue;
       }
 
+      // naru (2026-12-16): a tool call's results are the GENERIC steps right
+      // after its PLANNER_RESPONSE, matched in order (the transcript carries no
+      // call ids). A call left without one (stopped by the user, or lost to a
+      // restart) must not hold its place: drop it when the next response or
+      // message starts, or every later card shows its neighbour's result.
+      if (entry.type === 'USER_INPUT' || entry.type === 'PLANNER_RESPONSE') {
+        pendingToolCallIds.length = 0;
+        pendingToolNames.length = 0;
+      }
+
       // Antigravity CLI (`agy`) transcript.jsonl format
       if (entry.type === 'USER_INPUT') {
         if (entry.source && entry.source !== 'USER_EXPLICIT') {

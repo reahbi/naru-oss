@@ -184,7 +184,6 @@ function TokenRunnerTrack({
     : null;
 
   const spriteRef = useRef<HTMLDivElement | null>(null);
-  const roadRef = useRef<HTMLDivElement | null>(null);
   const speedRef = useRef(effectiveSpeed);
   speedRef.current = effectiveSpeed;
 
@@ -192,7 +191,7 @@ function TokenRunnerTrack({
   const isTurboStrip = Boolean(activeVariant?.turbo && activeStrip === activeVariant.turbo);
   const useInkMask = Boolean(activeVariant?.inkMask);
 
-  // Smooth 60fps requestAnimationFrame loop updating sprite frame + scrolling road directly on DOM.
+  // Smooth 60fps requestAnimationFrame loop updating sprite frame directly on DOM.
   useEffect(() => {
     if (!enabled || !isRunning || !activeStripFrames || !activeStripUrl) return undefined;
     if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -202,7 +201,6 @@ function TokenRunnerTrack({
     let rafId = 0;
     let last = performance.now();
     let phase = 0;
-    let roadOffset = 0;
     let lastDrawnFrame = -1;
     const frameCount = activeStripFrames;
 
@@ -225,11 +223,6 @@ function TokenRunnerTrack({
           } else {
             spriteEl.style.backgroundPosition = pos;
           }
-        }
-        const roadEl = roadRef.current;
-        if (roadEl && spd > 0) {
-          roadOffset = (roadOffset + dt * (34 + spd * 2.4)) % 20;
-          roadEl.style.backgroundPosition = `${-roadOffset.toFixed(1)}px 0px`;
         }
       }
       rafId = window.requestAnimationFrame(step);
@@ -314,15 +307,15 @@ function TokenRunnerTrack({
     })
     : variantName;
 
-  // Active running compact stage: 88px running character + short scrolling road + clean speed pill (no ↻ or × clutter).
+  // Active running compact stage: 88px running character flush against the composer's top edge + clean speed pill.
   return (
     <div
       data-naru="token-runner"
       data-state={liveSpeed > 0 ? (isTurbo ? 'turbo' : 'running') : 'preview'}
       data-variant={activeVariant.id}
       className={cn(
-        'pointer-events-none flex items-end justify-end pr-2',
-        hasActivityBar ? 'mb-0.5' : 'mb-1',
+        'pointer-events-none relative z-20 flex items-end justify-end pr-2',
+        hasActivityBar ? 'mb-0' : '-mb-1',
       )}
     >
       <div className="pointer-events-auto inline-flex items-end gap-2">
@@ -332,7 +325,7 @@ function TokenRunnerTrack({
           title={tooltip}
           aria-label={tooltip}
           className={cn(
-            'group relative flex w-[136px] flex-col items-center justify-end pb-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'group relative flex items-end justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             variants.length > 1 ? 'cursor-pointer' : 'cursor-default',
           )}
         >
@@ -367,22 +360,11 @@ function TokenRunnerTrack({
               imageRendering: activeVariant.pixelated ? 'pixelated' : 'auto',
             }}
           />
-          <div
-            ref={roadRef}
-            aria-hidden
-            className="h-[3px] w-full rounded-full text-primary/60"
-            style={{
-              backgroundImage: 'repeating-linear-gradient(90deg, currentColor 0 10px, transparent 10px 20px)',
-              backgroundSize: '20px 3px',
-              WebkitMaskImage: 'linear-gradient(90deg, transparent, black 16%, black 84%, transparent)',
-              maskImage: 'linear-gradient(90deg, transparent, black 16%, black 84%, transparent)',
-            }}
-          />
         </button>
 
         <div
           className={cn(
-            'mb-1.5 inline-flex items-center gap-1.5 rounded-full border bg-card/95 px-2.5 py-1 text-[11.5px] font-semibold tabular-nums shadow-sm backdrop-blur-sm',
+            'mb-2 inline-flex items-center gap-1.5 rounded-full border bg-card/95 px-2.5 py-1 text-[11.5px] font-semibold tabular-nums shadow-sm backdrop-blur-sm',
             liveSpeed > 0 && isTurbo
               ? 'border-primary/45 text-primary'
               : 'border-border/70 text-foreground/85',

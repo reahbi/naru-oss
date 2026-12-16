@@ -422,6 +422,44 @@ test('readAgyTranscriptMessages prefers sibling transcript_full.jsonl over trunc
   }
 });
 
+test('readAgyTranscriptMessages drops a stopped tool call instead of shifting every later result onto its neighbour', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'agy-pairing-'));
+  try {
+    const logsDir = path.join(root, 'brain', 'conv-pair-1', '.system_generated', 'logs');
+    await mkdir(logsDir, { recursive: true });
+    const lines = [
+      // A command the user stopped: CANCELED, and no result step follows.
+      { step_index: 1, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'CANCELED', tool_calls: [{ name: 'run_command', args: { CommandLine: '"sleep 99"' } }] },
+      { step_index: 2, type: 'USER_INPUT', source: 'USER_EXPLICIT', status: 'DONE', content: '<USER_REQUEST>next</USER_REQUEST>' },
+      // Three calls at once, each answered in order.
+      { step_index: 3, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', tool_calls: [
+        { name: 'update_steps', args: { steps: '[]' } },
+        { name: 'call_mcp_tool', args: { ServerName: '"naru"', ToolName: '"send_file"', Arguments: '{"path":"/tmp/a.png"}' } },
+        { name: 'run_command', args: { CommandLine: '"echo hi"' } },
+      ] },
+      { step_index: 4, type: 'GENERIC', source: 'MODEL', status: 'DONE', content: 'OK' },
+      { step_index: 5, type: 'GENERIC', source: 'MODEL', status: 'DONE', content: '{"sent":true,"name":"a.png","asset":"x-a.png","size":1,"mimeType":"image/png"}' },
+      { step_index: 6, type: 'GENERIC', source: 'MODEL', status: 'DONE', content: 'Command exited with code 0.\n\nCommand output:\nhi' },
+    ];
+    await writeFile(path.join(logsDir, 'transcript.jsonl'), lines.map((line) => JSON.stringify(line)).join('\n'), 'utf8');
+
+    const result = await readAgyTranscriptMessages(path.join(logsDir, 'transcript.jsonl'));
+    const uses = result.messages.filter((m) => m.type === 'tool_use');
+    const results = result.messages.filter((m) => m.type === 'tool_result');
+    const resultFor = (toolName: string) => {
+      const use = [...uses].reverse().find((m) => m.toolName === toolName);
+      return results.find((m) => m.toolCallId === use?.toolCallId)?.output;
+    };
+    assert.equal(results.length, 3);
+    assert.match(String(resultFor('mcp__naru__send_file')), /"sent":true/);
+    assert.match(String(resultFor('Bash')), /hi/);
+    // The stopped call keeps no result rather than taking the next one's.
+    assert.equal(results.some((m) => m.toolCallId === uses[0]?.toolCallId), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('resolveGeminiCliPath discovers Windows %LOCALAPPDATA%\\agy\\bin\\agy.exe when omitted from PATH', () => {
   const expected = 'C:\\Users\\user.DESKTOP-XYZ5678\\AppData\\Local\\agy\\bin\\agy.exe';
   const resolved = resolveGeminiCliPath(undefined, {

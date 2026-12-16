@@ -77,7 +77,6 @@ function RunnerOptionPreview({
   inkMask,
   background,
   foreground,
-  primary,
 }: {
   draftId: string;
   file?: string;
@@ -87,15 +86,13 @@ function RunnerOptionPreview({
   inkMask?: boolean;
   background?: string;
   foreground?: string;
-  primary?: string;
 }) {
   const url = useObjectUrl(draftId, file);
   const spriteRef = useRef<HTMLDivElement | null>(null);
-  const roadRef = useRef<HTMLDivElement | null>(null);
   const fastRef = useRef(false);
   const [fast, setFast] = useState(false);
 
-  const displayH = 48;
+  const displayH = 52;
   const displayW = Math.round(displayH * (frameWidth / Math.max(1, frameHeight)));
 
   useEffect(() => {
@@ -110,7 +107,6 @@ function RunnerOptionPreview({
     let rafId = 0;
     let last = performance.now();
     let phase = 0;
-    let roadOffset = 0;
     let lastDrawn = -1;
     const step = (now: number) => {
       const dt = Math.min(0.08, Math.max(0, (now - last) / 1000));
@@ -130,11 +126,6 @@ function RunnerOptionPreview({
             spriteEl.style.backgroundPosition = pos;
           }
         }
-        const roadEl = roadRef.current;
-        if (roadEl) {
-          roadOffset = (roadOffset + dt * (fastRef.current ? 160 : 72)) % 16;
-          roadEl.style.backgroundPosition = `${-roadOffset.toFixed(1)}px 0px`;
-        }
       }
       rafId = window.requestAnimationFrame(step);
     };
@@ -149,7 +140,7 @@ function RunnerOptionPreview({
       data-naru="board-runner-preview"
       onMouseEnter={() => setFast(true)}
       onMouseLeave={() => setFast(false)}
-      className="relative flex h-16 w-full flex-col items-center justify-end overflow-hidden rounded-md border border-border pb-1.5"
+      className="relative flex h-16 w-full items-center justify-center overflow-hidden rounded-md border border-border"
       style={{ background }}
     >
       <div
@@ -175,18 +166,6 @@ function RunnerOptionPreview({
           backgroundImage: `url("${url}")`,
           backgroundSize: `${frames * displayW}px ${displayH}px`,
           backgroundPosition: '0px 0px',
-        }}
-      />
-      <div
-        ref={roadRef}
-        aria-hidden
-        className="h-[2px] w-24 rounded-full opacity-70"
-        style={{
-          color: primary ?? foreground ?? '#666666',
-          backgroundImage: 'repeating-linear-gradient(90deg, currentColor 0 8px, transparent 8px 16px)',
-          backgroundSize: '16px 2px',
-          WebkitMaskImage: 'linear-gradient(90deg, transparent, black 16%, black 84%, transparent)',
-          maskImage: 'linear-gradient(90deg, transparent, black 16%, black 84%, transparent)',
         }}
       />
     </div>
@@ -259,7 +238,6 @@ function OptionFace({ view, slot, option }: { view: DraftView; slot: SlotName; o
           inkMask={value.inkMask === true}
           background={pickedConcept?.background}
           foreground={pickedConcept?.foreground}
-          primary={pickedConcept?.primary}
         />
       );
     }
