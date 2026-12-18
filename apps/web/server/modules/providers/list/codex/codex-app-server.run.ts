@@ -45,7 +45,7 @@ export type CodexApprovalRequest = {
 export type CodexApprovalAnswer = 'accept' | 'acceptForSession' | 'decline';
 
 export type CodexAppServerAction =
-  | { type: 'turn'; input: AnyRecord[]; model?: string; effort?: string }
+  | { type: 'turn'; input: AnyRecord[]; model?: string; effort?: string; plan?: boolean }
   | { type: 'goal'; objective: string }
   | { type: 'compact' }
   | { type: 'review'; target: AnyRecord };
@@ -64,6 +64,10 @@ export type CodexAppServerRunOptions = {
   };
   action: CodexAppServerAction;
   onApproval(request: CodexApprovalRequest): Promise<CodexApprovalAnswer>;
+  /** codex-parity G5: Codex's own question (`item/tool/requestUserInput`); the answer as Codex wants it. */
+  onUserInput?(params: AnyRecord): Promise<AnyRecord>;
+  /** codex-parity G7: an MCP server's form or sign-in page (`mcpServer/elicitation/request`). */
+  onMcpElicitation?(params: AnyRecord): Promise<AnyRecord>;
   /** Spawns the app-server; tests pass a fake. */
   spawnServer?: () => ChildProcess;
 };
@@ -129,6 +133,8 @@ export function toExecItem(item: AnyRecord | null | undefined): AnyRecord | null
         changes: (Array.isArray(item.changes) ? item.changes : []).map((change: AnyRecord) => ({
           path: String(change?.path ?? ''),
           kind: String(change?.kind?.type ?? change?.kind ?? 'update'),
+          // codex-parity G21: what changed, shown as the same diff an Edit row shows.
+          ...(typeof change?.diff === 'string' && change.diff ? { diff: change.diff } : {}),
         })),
         status,
       };
@@ -303,6 +309,12 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
         if (item) push({ type: method === 'item/started' ? 'item.started' : 'item.completed', item });
         return;
       }
+      case 'item/agentMessage/delta':
+        // codex-parity G8: the answer as it is written; the runtime gates and streams it.
+        if (typeof params?.delta === 'string' && params.delta) {
+          push({ type: 'agent.delta', itemId: String(params?.itemId ?? ''), delta: params.delta });
+        }
+        return;
       case 'turn/plan/updated': {
         const plan = Array.isArray(params?.plan) ? params.plan : [];
         if (plan.length) {
@@ -311,7 +323,12 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
             item: {
               id: `plan_${params?.turnId ?? 'turn'}`,
               type: 'todo_list',
-              items: plan.map((step: AnyRecord) => ({ text: String(step?.step ?? ''), completed: step?.status === 'completed' })),
+              // codex-parity G13: keep the step in flight (`inProgress`), not only done / not done.
+              items: plan.map((step: AnyRecord) => ({
+                text: String(step?.step ?? ''),
+                completed: step?.status === 'completed',
+                status: step?.status === 'completed' ? 'completed' : step?.status === 'inProgress' ? 'in_progress' : 'pending',
+              })),
             },
           });
         }
@@ -319,6 +336,8 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
       }
       case 'thread/tokenUsage/updated':
         lastUsage = params?.tokenUsage ?? lastUsage;
+        // codex-parity G12: the context meter moves during the turn, not only at its end.
+        if (lastUsage) push({ type: 'token.usage', usage: usageEvent() });
         return;
       case 'thread/goal/updated':
         goalActive = params?.goal?.status === 'active';
@@ -367,8 +386,12 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
         respond({ decision });
         return;
       }
+      if (method === 'item/tool/requestUserInput') {
+        respond(options.onUserInput ? await options.onUserInput(params) : { answers: {} });
+        return;
+      }
       if (method === 'mcpServer/elicitation/request') {
-        respond({ action: 'decline', content: null });
+        respond(options.onMcpElicitation ? await options.onMcpElicitation(params) : { action: 'decline', content: null });
         return;
       }
       // Anything else naru cannot answer here is refused rather than left hanging.
@@ -428,7 +451,9 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
   };
 
   try {
-    await call('initialize', { clientInfo: { name: 'naru', title: 'naru', version: '1' }, capabilities: {} });
+    // codex-parity step 2: the experimental API carries plan mode (`collaborationMode`) and
+    // the question tool. The bundled Codex is pinned, so these do not shift under naru.
+    await call('initialize', { clientInfo: { name: 'naru', title: 'naru', version: '1' }, capabilities: { experimentalApi: true } });
     write({ method: 'initialized', params: {} });
 
     const threadParams: AnyRecord = {
@@ -453,6 +478,11 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
         input: action.input,
         ...(action.model ? { model: action.model } : {}),
         ...(action.effort ? { effort: action.effort } : {}),
+        // codex-parity G6: Codex's own plan mode. `developer_instructions: null` keeps the
+        // thread's (naru's kit) instructions — measured 2026-12-17; the model is required.
+        ...(action.plan && action.model
+          ? { collaborationMode: { mode: 'plan', settings: { model: action.model, reasoning_effort: action.effort ?? null, developer_instructions: null } } }
+          : {}),
       });
       turnId = started?.turn?.id ?? turnId;
     } else if (action.type === 'goal') {
@@ -512,7 +542,9 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
 export async function withCodexAppServer<T>(
   env: NodeJS.ProcessEnv,
   run: (call: (method: string, params: unknown) => Promise<AnyRecord>) => Promise<T>,
+  options: { timeoutMs?: number } = {},
 ): Promise<T> {
+  const timeoutMs = options.timeoutMs ?? 30_000;
   const child = spawn(process.execPath, [resolveCodexAppServerLauncher(), 'app-server'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   child.stderr?.on('data', () => {});
   child.stderr?.on('error', () => {});
@@ -553,7 +585,7 @@ export async function withCodexAppServer<T>(
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(`"${method}" timed out`));
-    }, 30_000);
+    }, timeoutMs);
     timer.unref?.();
     pending.set(id, (message) => {
       clearTimeout(timer);

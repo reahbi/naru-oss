@@ -2,8 +2,9 @@
 # Install naru on this Mac, start to finish (the README's quick start, INSTALL.md).
 #
 #   scripts/install-mac.sh --check-only        only report what is there / missing
-#   scripts/install-mac.sh                     install naru (needs git, Node 22, and at least one AI CLI: claude, codex, or agy)
-#   scripts/install-mac.sh --install-missing   first install missing Node 22 (and Claude Code if no AI CLI is present) with Homebrew
+#   scripts/install-mac.sh                     install naru (needs git and Node 22; brings the AI CLIs it finds up to date)
+#   scripts/install-mac.sh --install-missing   first install missing Node 22 with Homebrew, and Claude Code with its official installer if no AI CLI is present
+#   ... --skip-ai-update                       leave the installed Claude Code / agy versions as they are
 #   ... --language en|ko                       default server language (auto-detected from macOS when omitted)
 #   ... --skip-aside --skip-desktop            leave out Aside / the desktop app
 #
@@ -21,13 +22,14 @@ done
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 WEB="$REPO/apps/web"
-CHECK_ONLY=0; INSTALL_MISSING=0; SKIP_ASIDE=0; SKIP_DESKTOP=0; REQ_LANG=""
+CHECK_ONLY=0; INSTALL_MISSING=0; SKIP_ASIDE=0; SKIP_DESKTOP=0; SKIP_AI_UPDATE=0; REQ_LANG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --check-only) CHECK_ONLY=1 ;;
     --install-missing) INSTALL_MISSING=1 ;;
     --skip-aside) SKIP_ASIDE=1 ;;
     --skip-desktop) SKIP_DESKTOP=1 ;;
+    --skip-ai-update) SKIP_AI_UPDATE=1 ;;
     --language) shift; REQ_LANG="${1:-}" ;;
     --language=*) REQ_LANG="${1#*=}" ;;
   esac
@@ -64,7 +66,7 @@ echo "  claude:     ${CLAUDE_BIN:-not installed  (optional if using Codex or Gem
 echo "  codex:      ${CODEX_BIN:-not installed  (optional)}"
 echo "  gemini agy: ${GEMINI_BIN:-not installed  (optional)}"
 if [ "$HAS_ANY_AI" = 0 ]; then
-  echo "  AI CLI:     MISSING — install at least one: Claude Code (brew install --cask claude-code), Codex, or Gemini (agy)"
+  echo "  AI CLI:     none yet — naru's first screen installs one with a button (or run with --install-missing for Claude Code)"
 fi
 echo "  homebrew:   $(command -v brew || echo no)"
 echo "  tailscale:  $(command -v tailscale || { [ -d /Applications/Tailscale.app ] && echo /Applications/Tailscale.app; } || echo 'no (only needed to reach naru from other devices)')"
@@ -81,18 +83,33 @@ lsof -nP -iTCP:3001 -sTCP:LISTEN 2>/dev/null | tail -n +2 | head -1 | sed 's/^/ 
 [ "$CHECK_ONLY" = 1 ] && exit 0
 
 if [ "$INSTALL_MISSING" = 1 ]; then
-  command -v brew >/dev/null || { echo "Homebrew is needed for --install-missing (https://brew.sh)" >&2; exit 1; }
-  [ -n "$NODE" ] || { say "brew install node@22"; brew install node@22; NODE="$(node22 || true)"; }
+  if [ -z "$NODE" ]; then
+    command -v brew >/dev/null || { echo "Homebrew is needed to install Node 22 (https://brew.sh)" >&2; exit 1; }
+    say "brew install node@22"; brew install node@22; NODE="$(node22 || true)"
+  fi
   if [ "$HAS_ANY_AI" = 0 ]; then
-    say "brew install --cask claude-code"
-    brew install --cask claude-code
+    # The official per-user installer (ai-cli-install): no Homebrew, no password.
+    say "install Claude Code (official installer)"
+    curl -fsSL https://claude.ai/install.sh | bash || echo "  Claude Code did not install; naru's first screen can try again"
+    case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
     CLAUDE_BIN="$(command -v claude || true)"
     [ -n "$CLAUDE_BIN" ] && HAS_ANY_AI=1
   fi
 fi
+# Bring the AI CLIs that are here up to date. Never fatal: naru installs either way.
+if [ "$SKIP_AI_UPDATE" = 0 ]; then
+  if [ -n "$CLAUDE_BIN" ]; then
+    case "$CLAUDE_BIN" in
+      */homebrew/*|/usr/local/*) say "brew upgrade --cask claude-code"; brew upgrade --cask claude-code 2>/dev/null || true ;;
+      *) say "claude update"; "$CLAUDE_BIN" update || echo "  claude update did not finish; it updates itself later" ;;
+    esac
+  fi
+  [ -z "$GEMINI_BIN" ] || { say "agy update"; "$GEMINI_BIN" update || echo "  agy update did not finish; it updates itself later"; }
+fi
 command -v git >/dev/null || { echo "git is missing: xcode-select --install" >&2; exit 1; }
 [ -n "$NODE" ] || { echo "naru needs Node 22: brew install node@22 (or set NARU_NODE_BIN)" >&2; exit 1; }
-[ "$HAS_ANY_AI" = 1 ] || { echo "No supported AI CLI found (install Claude Code, Codex, or Gemini agy — e.g. brew install --cask claude-code)" >&2; exit 1; }
+# No AI CLI is not a stop: naru carries Codex, and its first screen installs Claude Code or agy with a button.
+[ "$HAS_ANY_AI" = 1 ] || echo "  no AI CLI yet — naru's first screen will offer to install one"
 export PATH="$(dirname "$NODE"):$PATH"
 export NARU_NODE_BIN="$(dirname "$NODE")"
 

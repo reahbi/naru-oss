@@ -41,11 +41,29 @@ export type SessionHandoffRow = {
   turn_count: number;
   delivered_at: string | null;
   created_at: string;
+  /**
+   * naru (docs/specs/handoff-summary.md): 'none' (old rows, mechanical brief only), 'pending' (the
+   * target AI is writing the brief), 'ready' (context_text is the written brief), 'fallback' (it
+   * failed or ran late; context_text is the mechanical brief).
+   */
+  summary_status: SessionHandoffSummaryStatus;
+  summary_text: string | null;
+  summary_error: string | null;
+  /** The whole source conversation as text, for the new AI to search when the brief lacks something. */
+  transcript_path: string | null;
+  summary_done_at: string | null;
 };
 
-export type CreateSessionHandoffInput = Omit<SessionHandoffRow, 'delivered_at' | 'created_at'> & {
+export type SessionHandoffSummaryStatus = 'none' | 'pending' | 'ready' | 'fallback';
+
+export type CreateSessionHandoffInput = Omit<
+  SessionHandoffRow,
+  'delivered_at' | 'created_at' | 'summary_status' | 'summary_text' | 'summary_error' | 'transcript_path' | 'summary_done_at'
+> & {
   delivered_at?: string | null;
   created_at?: string;
+  summary_status?: SessionHandoffSummaryStatus;
+  transcript_path?: string | null;
 };
 
 export const sessionHandoffsDb = {
@@ -70,8 +88,8 @@ export const sessionHandoffsDb = {
         `INSERT INTO naru_session_handoffs (
           session_id, source_session_id, source_provider, source_model, source_title,
           target_provider, target_model, context_text, preview_text, turn_count,
-          delivered_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          delivered_at, created_at, summary_status, transcript_path
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.session_id,
@@ -86,8 +104,37 @@ export const sessionHandoffsDb = {
         input.turn_count,
         input.delivered_at ?? null,
         createdAt,
+        input.summary_status ?? 'none',
+        input.transcript_path ?? null,
       );
     return this.getBySessionId(input.session_id)!;
+  },
+
+  /** The written brief replaces the mechanical one, unless the first turn already took the mechanical one. */
+  markSummaryReady(sessionId: string, input: { contextText: string; summaryText: string; doneAt?: string }): boolean {
+    const result = getConnection()
+      .prepare(
+        `UPDATE naru_session_handoffs
+            SET summary_status = 'ready', summary_text = ?, context_text = CASE WHEN delivered_at IS NULL THEN ? ELSE context_text END,
+                summary_error = NULL, summary_done_at = ?
+          WHERE session_id = ? AND summary_status = 'pending'`,
+      )
+      .run(input.summaryText, input.contextText, input.doneAt ?? new Date().toISOString(), sessionId);
+    return result.changes > 0;
+  },
+
+  /** The brief could not be written in time; the mechanical brief (already in context_text) stays. */
+  markSummaryFallback(sessionId: string, input: { error: string; contextText?: string | null; doneAt?: string }): boolean {
+    const result = getConnection()
+      .prepare(
+        `UPDATE naru_session_handoffs
+            SET summary_status = 'fallback', summary_error = ?,
+                context_text = CASE WHEN delivered_at IS NULL AND ? IS NOT NULL THEN ? ELSE context_text END,
+                summary_done_at = ?
+          WHERE session_id = ? AND summary_status = 'pending'`,
+      )
+      .run(input.error.slice(0, 1_000), input.contextText ?? null, input.contextText ?? null, input.doneAt ?? new Date().toISOString(), sessionId);
+    return result.changes > 0;
   },
 
   markDelivered(sessionId: string, deliveredAt: string = new Date().toISOString()): boolean {

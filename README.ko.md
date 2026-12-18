@@ -75,25 +75,45 @@ AI 코딩 도구 하나하나는 강력하지만, 여러 AI와 여러 계정을 
 
 ## 가장 쉬운 설치: AI에게 한 줄
 
-컴퓨터에 **Claude Code**, **Codex**, **Gemini** 중 하나가 있다면 아래 한 줄을 그대로 보내면 됩니다. AI가 [INSTALL.ko.md](INSTALL.ko.md)를 읽고 설치합니다.
+컴퓨터에 **Claude Code**, **Codex**, **Gemini** 중 하나가 있다면 아래 한 줄을 그대로 보내면 됩니다. AI가 [INSTALL.ko.md](INSTALL.ko.md)를 읽고 설치합니다. 하나도 없다면 아래 'AI 없이' 설치 스크립트로 나루를 깔고, 나루 첫 화면의 **[설치하기]** 단추로 AI를 넣으면 됩니다. AI 설치에는 명령을 칠 필요가 없습니다.
 
 ```text
-https://github.com/reahbi/naru-oss 를 내 홈 폴더의 naru 폴더에 받고, 그 안의 INSTALL.ko.md대로 이 컴퓨터에 나루를 설치해 줘.
+https://github.com/reahbi/naru-oss/blob/main/INSTALL.ko.md 대로 이 컴퓨터에 나루를 설치해 줘.
 ```
 
 > **그다음 일어나는 일:**
-> 1. AI가 빠진 프로그램(git · Node 22 · Claude Code)을 설치하고, 나루를 빌드해 백그라운드 서비스로 등록합니다.
-> 2. 사람의 클릭이나 로그인이 필요할 때만 멈춥니다(AI 로그인, 설치 확인 창, 원하면 Tailscale).
-> 3. 나루가 **AI 연결 확인** 화면으로 열립니다. 내 컴퓨터에서는 기본으로 아이디 · 비밀번호가 없고, 필요하면 **설정 › 보안**에서 비밀번호 잠금을 켤 수 있습니다.
+> 1. AI가 나루 출시판(미리 빌드해 Node까지 함께 든 것 — git · Node · 빌드 도구가 필요 없습니다)을 받아 백그라운드 서비스와 데스크톱 앱으로 설치합니다.
+> 2. 사람의 클릭이나 로그인이 필요할 때만 멈춥니다(AI 로그인, 원하면 Tailscale).
+> 3. 나루가 **AI 연결 확인** 화면으로 열립니다. 아직 없는 AI는 **[설치하기]**를 누르면 나루가 공식 설치 프로그램으로 깔고 로그인까지 이어서 합니다. 내 컴퓨터에서는 기본으로 아이디 · 비밀번호가 없고, 필요하면 **설정 › 보안**에서 비밀번호 잠금을 켤 수 있습니다.
 >
-> 같은 한 줄을 다시 보내도 괜찮습니다. 이미 설치된 것은 건너뜁니다.
+> 그 뒤에는 **설정 › 업데이트**가 새 판을 통째로 갈아 끼우고, 새 판이 뜨지 않으면 저절로 이전 판으로 돌아옵니다.
 
 <details>
-<summary><strong>AI 없이: 설치 스크립트 (Mac · Windows)</strong></summary>
+<summary><strong>AI 없이: 설치 프로그램 (Mac · Windows · Linux)</strong></summary>
 
 <br />
 
-저장소를 받은 뒤 운영체제에 맞는 설치 스크립트를 실행합니다:
+**macOS / Linux**
+```bash
+curl -fsSL -o "${TMPDIR:-/tmp}/naru-install.sh" https://github.com/reahbi/naru-oss/releases/latest/download/install.sh && bash "${TMPDIR:-/tmp}/naru-install.sh"
+```
+
+**Windows (PowerShell)**
+```powershell
+Invoke-WebRequest -UseBasicParsing -OutFile "$env:TEMP\naru-install.ps1" https://github.com/reahbi/naru-oss/releases/latest/download/install.ps1
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\naru-install.ps1"
+```
+
+약 450MB를 받아 서명된 출시 목록과 대조하고, 백그라운드 서비스를 등록하고, 데스크톱 앱을 깝니다. 데스크톱 앱은 코드 서명을 하지 않았습니다. 백신이 물으면 허용해 주세요.
+
+</details>
+
+<details>
+<summary><strong>소스에서: 설치 스크립트 (개발자용)</strong></summary>
+
+<br />
+
+저장소를 받은 뒤 운영체제에 맞는 설치 스크립트를 실행합니다(git과 Node 22가 필요하고, 이 컴퓨터에서 빌드합니다):
 
 **macOS**
 ```bash
@@ -165,7 +185,7 @@ npm run build:client
 
 <br />
 
-나루는 macOS와 Windows에서 개발하고 시험합니다. Linux에는 설치 스크립트와 서비스 스크립트가 없고, 데스크톱 앱 · 음성 설치 · 컴퓨터 화면 공유도 쓸 수 없습니다.
+나루는 macOS와 Windows에서 개발하고 시험합니다. Linux(x64)에서는 출시판 설치 프로그램이 되고 `systemd --user`가 있으면 서비스로 등록하지만, 시험하는 대상은 아니고 데스크톱 앱 · 음성 설치 · 컴퓨터 화면 공유도 쓸 수 없습니다.
 
 있는 것은 이렇습니다. 서버와 웹 화면은 일반 Node 프로그램이라 위의 수동 설치대로 빌드한 뒤 `apps/web`에서 `npm run server:dev`로 직접 띄울 수 있습니다(Mac 서비스가 돌리는 것과 같은 명령입니다). `naru`라는 이름의 systemd 유닛으로 돌리면(다른 이름이면 `NARU_SYSTEMD_UNIT`에 적습니다) **설정 › 업데이트**와 `scripts/naru-restart.mjs`가 `systemctl`로 다시 켭니다. `scripts/naru-doctor.mjs`는 열린 주소와 서비스를 macOS · Windows에서만 확인하므로 Linux에서는 그 두 줄이 실패로 나옵니다.
 
@@ -245,8 +265,8 @@ npm run build:client
 
 ## 필요한 것
 
-- **git**과 **Node 22** (`apps/web/.nvmrc`)
-- **설치하고 로그인한 AI CLI 하나 이상:** Claude Code(`claude`), OpenAI Codex(`codex`), Gemini(`agy`), OpenCode(`opencode`). 나루는 그 CLI에 이미 있는 로그인이나 API 키를 그대로 씁니다. 설치 스크립트는 앞의 셋을 찾고, 하나도 없으면 `--install-missing`이 Claude Code를 설치합니다.
+- **출시판 설치는 그 밖에 필요한 것이 없습니다**(Node를 함께 싣습니다). 소스에서 설치할 때: **git**과 **Node 22** (`apps/web/.nvmrc`)
+- **로그인한 AI 하나 이상:** Claude Code(`claude`), OpenAI Codex(`codex`), Gemini(`agy`), OpenCode(`opencode`). 나루는 그 CLI에 이미 있는 로그인이나 API 키를 그대로 씁니다. Codex는 나루에 들어 있고, Claude Code · Gemini는 나루 첫 화면이나 **설정 › 모델·에이전트**의 [설치하기]로 깔 수 있습니다. 설치 스크립트는 이미 있는 Claude Code · `agy`를 최신으로 올립니다.
 - **Tailscale** *(선택 — 다른 기기에서 나루를 쓸 때만)*
 - **Windows만:** 네이티브 모듈을 빌드해야 할 때 Python과 Visual Studio Build Tools
 
@@ -322,7 +342,7 @@ Elgato Stream Deck 앱(과 OpenDeck)용 플러그인이 대화 상태를 키에 
 
 - **데이터:** `~/.cloudcli`(데이터베이스 `auth.db`, 올린 파일, 보관한 AI 계정)와 `~/.naru`(테마, 글꼴, 프로젝트 기억, 음성 설정). 대화는 복사해 두지 않고 각 AI CLI의 기록을 그대로 읽습니다. `~/.cloudcli`, `~/.claude-code-ui/plugins`, `CLOUDCLI_*` 환경 변수, macOS 서비스 이름 `com.claude.naru`는 원본 프로젝트에서 물려받은 이름이며, 이미 설치된 나루가 계속 돌도록 그대로 둡니다.
 - **백업:** `node scripts/naru-backup.mjs install`이 데이터베이스를 매일 백업합니다.
-- **업데이트:** 사이드바의 **naru 업데이트**, **설정 › 업데이트**, 또는 `node scripts/naru-update.mjs --ref origin/main --fetch`.
+- **업데이트:** 사이드바의 **naru 업데이트** 또는 **설정 › 업데이트**. 출시판 설치(`~/Library/Application Support/naru/app`, `%LOCALAPPDATA%\naru\app`, `~/.local/share/naru/app`)는 판마다 폴더를 따로 두고, 진행 중인 대화가 없을 때 바꾸고, 새 판이 안 뜨면 저절로 이전 판으로 돌아옵니다. 설정은 그 안의 `naru.env`에 있습니다. 이 저장소를 받은 설치는 다음 업데이트에서 출시판 설치로 옮겨 갑니다. 손으로, 소스 설치: `node scripts/naru-update.mjs --ref origin/main --fetch`.
 - **서비스 제거:** Mac `scripts/naru-server-launchd.sh uninstall` · Windows `scripts\naru-server-windows.ps1 uninstall`
 
 </details>

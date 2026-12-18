@@ -593,13 +593,22 @@
       "button": "Login",
       "reLoginButton": "Re-login"
     },
-    "error": "Error: {{error}}"
+    "error": "Error: {{error}}",
+    "setup": {
+      "notInstalled": "Not on this computer yet",
+      "installTitle": "Install",
+      "installDescription": "naru installs {{agent}} with its official installer and signs you in right after. No commands to type.",
+      "installButton": "Install",
+      "updateTitle": "Update to the latest",
+      "updateDescription": "{{agent}} usually keeps itself up to date. Press this if it acts up.",
+      "updateButton": "Update"
+    }
   },
   "permissions": {
     "title": "Permission Settings",
     "skipPermissions": {
       "label": "Skip permission prompts (use with caution)",
-      "claudeDescription": "Equivalent to --dangerously-skip-permissions flag",
+      "claudeDescription": "Applies to Claude, Codex and Gemini conversations. Plan mode still asks.",
       "cursorDescription": "Equivalent to -f flag in Cursor CLI"
     },
     "allowedTools": {
@@ -1319,7 +1328,7 @@
     },
     "update": {
       "title": "naru update",
-      "description": "Gets the latest naru from GitHub and updates this computer. When multiple computers are linked, the hub sends each one only the commits it is missing.",
+      "description": "Gets the new naru and updates this computer. When multiple computers are linked, the hub sends each of them the same version.",
       "latest": "Latest:",
       "noTarget": "No origin/main in this clone yet.",
       "oldServer": "This server runs a naru from before this page. Update it once by hand.",
@@ -1355,10 +1364,50 @@
         "waiting": "restarts when the running turns end",
         "restart": "restarting",
         "desktop": "updating desktop app",
-        "done": "done"
+        "done": "done",
+        "check": "Checking",
+        "download": "Downloading",
+        "backup": "Copying the data"
       },
       "gitError": "Can't read its git clone",
-      "unsupportedHint": "It runs a naru from before Settings > Update. Bring it to the latest commit once by hand (git bundle from the hub); after that this button works."
+      "unsupportedHint": "It runs a naru from before Settings > Update. Bring it to the latest commit once by hand (git bundle from the hub); after that this button works.",
+      "newRelease": "New: {{version}}",
+      "releaseLabel": "naru {{version}}",
+      "channelRelease": "Release install · a new version is downloaded and swapped in whole. If it does not start within 3 minutes, the previous version comes back by itself.",
+      "channelDev": "Development · the computers linked to this Mac follow the main it has committed (pushed to GitHub or not). Uncommitted files are not sent.",
+      "channelMigrate": "The next update moves this naru to a release install. Settings and chat history stay; the current folder is kept as it is.",
+      "notes": "What's new",
+      "downloading": "Downloading {{percent}}%",
+      "errorDetail": "Details",
+      "errors": {
+        "manual": "naru is running, and an update started by hand cannot see chats in progress. Use Settings › Update, or add --now to restart right away.",
+        "no-service": "naru on this computer is not run by a service and was started some other way, so it could not be started again after the update. Install the service (see INSTALL.md) and try again. Nothing was changed.",
+        "own-commits": "The naru folder on this computer has commits of its own, so it cannot be updated automatically. Sort it out in that folder.",
+        "dirty": "Files changed in this computer's naru folder overlap the new version. Undo or commit them and try again.",
+        "git": "git failed while getting the new code.",
+        "deps": "The packages could not be installed again. Check the internet connection and try again.",
+        "build": "The screen could not be built. The current screen still works.",
+        "restart": "The server could not be restarted.",
+        "no-restart": "The new naru did not start within 3 minutes. See the log.",
+        "wait-timeout": "A chat has been running for over 24 hours, so the restart stopped. Try again when it is done.",
+        "stopped": "The update stopped before it finished. Try again.",
+        "download": "The new version could not be downloaded. Check the internet connection and try again. The current version is unchanged.",
+        "checksum": "The downloaded file does not match the release list, so it was not used. Try again. The current version is unchanged.",
+        "bad-signature": "The release list is not signed by naru, so it was not used. The current version is unchanged.",
+        "bad-manifest": "The release list could not be read. The current version is unchanged.",
+        "bad-bundle": "The bundle received is not for this computer, so it was not used. The current version is unchanged.",
+        "no-build": "There is no new version for this kind of computer yet.",
+        "extract": "The new version could not be unpacked. Check the free disk space. The current version is unchanged.",
+        "backup": "The database could not be copied before the switch, so the update stopped. The current version is unchanged.",
+        "rolled-back": "The new version did not start, so the previous one is back. naru keeps working.",
+        "migrate-failed": "The move to a release install did not work, so the previous naru was put back.",
+        "already-migrated": "A release install is already there.",
+        "git-under-release-hub": "This computer runs naru from its own git folder. Update it on that computer.",
+        "old-naru": "This naru is from before release updates. Update it once on that computer.",
+        "feed": "The release list could not be read. Check the internet connection.",
+        "unexpected": "The update stopped because of an unexpected problem."
+      },
+      "howItWorksRelease": "An update downloads the new version, checks its signature and files, and unpacks it next to the current one. Once no chat is running and nothing waits for approval, it copies the database, switches to the new version and restarts (chats are never cut off; it waits for them). If the new version does not start within 3 minutes, the previous one comes back by itself. The desktop app is updated too. Updating this computer reloads this page."
     },
     "deck": {
       "title": "Deck",

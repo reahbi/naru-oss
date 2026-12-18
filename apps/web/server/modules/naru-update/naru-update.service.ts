@@ -2,7 +2,10 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+
+import { createReleaseSource, readReleaseInfo, type ReleaseSource } from './naru-update.release.js';
 
 /**
  * naru: which naru commit runs on this computer, and updating it (Settings >
@@ -30,7 +33,23 @@ export type UpdateRun = {
   log?: string[];
   /** The desktop app step (scripts/naru-desktop-update.mjs); missing when an older update script ran. */
   desktop?: { state: string; error?: string; app?: string | null; at?: string } | null;
+  /** Why it failed, as a word the screen turns into a sentence (naru.update.errors.<code>). */
+  errorCode?: string | null;
+  /** 'release' (scripts/naru-release.mjs), 'migrate' (git clone → release install) or a git update. */
+  kind?: string;
+  /** Download progress of a release update. */
+  progress?: { done: number; total: number | null } | null;
 };
+
+/**
+ * How this computer gets new versions:
+ * - release: a release install (versions/<v>/), updated from the signed release feed
+ * - dev:     a git clone that follows the hub's committed main (the maintainer's own computers,
+ *            NARU_UPDATE_CHANNEL=dev on the hub; the computers under it get its commits as bundles)
+ * - git:     a git clone that follows its origin/main (open-source installs from before releases;
+ *            one cloned from the public repository moves to a release install on its next update)
+ */
+export type UpdateChannel = 'release' | 'dev' | 'git';
 export type NaruVersion = CommitInfo & {
   /** The commit this server process started from; differs from `commit` until it restarts. */
   runningCommit: string | null;
@@ -38,11 +57,26 @@ export type NaruVersion = CommitInfo & {
   /** Tracked files changed in the clone (an update may not fast-forward). */
   dirty: boolean;
   update: UpdateRun | null;
+  kind?: 'git' | 'release';
+  channel?: UpdateChannel;
+  /** e.g. darwin-arm64: the hub picks the release bundle for this computer. */
+  platform?: string;
+  /** A release install: its version. */
+  release?: { version: string; running: string | null } | null;
+  /** A git install from the public repository that its next update moves to a release install. */
+  migratable?: boolean;
 };
 
 export const TARGET_REF = 'refs/remotes/origin/main';
 /** Where scripts/naru-update.mjs puts the tip of a bundle the hub sent (computers that cannot reach GitHub). */
 export const RECEIVED_REF = 'refs/naru/update';
+
+function readJsonFile(file: string): Record<string, unknown> | null {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>; } catch { return null; }
+}
+function readTextFile(file: string): string | null {
+  try { return fs.readFileSync(file, 'utf8').trim() || null; } catch { return null; }
+}
 
 const isAlive = (pid: number | undefined) => {
   if (!pid) return false;
@@ -89,17 +123,54 @@ export type NaruUpdateOptions = {
   repo: string;
   dataDir?: string;
   port?: string | number;
+  env?: NodeJS.ProcessEnv;
+  /** scripts/naru-release-lib.mjs of the running naru (default: the one in `repo`). */
+  releaseLibPath?: string;
 };
 
-export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.cloudcli'), port = process.env.SERVER_PORT || 3001 }: NaruUpdateOptions) {
+const PUBLIC_REPOSITORY = /github\.com[/:]reahbi\/naru-oss(\.git)?\/?$/i;
+
+export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.cloudcli'), port = process.env.SERVER_PORT || 3001, env = process.env, releaseLibPath = path.join(repo, 'scripts', 'naru-release-lib.mjs') }: NaruUpdateOptions) {
   const gitRepo = createGit(repo);
   const stateFile = path.join(dataDir, 'naru-update.json');
   const script = path.join(repo, 'scripts', 'naru-update.mjs');
+  const releaseScript = path.join(repo, 'scripts', 'naru-release.mjs');
+  const release = readReleaseInfo(repo);
+  const channel: UpdateChannel = release ? 'release' : env.NARU_UPDATE_CHANNEL === 'dev' ? 'dev' : 'git';
+  /** The ref that stands for "the latest" in a git install: the hub's own main on the dev channel. */
+  const latestRef = channel === 'dev' ? 'refs/heads/main' : TARGET_REF;
+  const releaseRoot = release?.root ?? null;
+  const releaseSource: ReleaseSource = createReleaseSource({
+    libPath: releaseLibPath,
+    cacheDir: path.join(releaseRoot ?? dataDir, 'cache'),
+    feed: async () => {
+      if (env.NARU_RELEASE_FEED) return env.NARU_RELEASE_FEED;
+      const saved = releaseRoot ? readJsonFile(path.join(releaseRoot, 'install.json')) : null;
+      return (saved?.feed as string | undefined) ?? (await import(pathToFileURL(releaseLibPath).href)).DEFAULT_FEED;
+    },
+  });
   let runningCommit: string | null = null;
+  const runningVersion = release?.info.version ?? null;
   let inFlightFetch: Promise<string | null> | null = null;
-  const started = gitRepo.tryGit('rev-parse', 'HEAD').then((commit) => {
+  let migratable: boolean | null = null;
+  const started = (release ? Promise.resolve(release.info.commit ?? null) : gitRepo.tryGit('rev-parse', 'HEAD')).then((commit) => {
     runningCommit = commit;
   });
+  const platform = `${process.platform}-${process.arch}`;
+
+  /** A git clone of the public repository (not the maintainer's private one): it moves to releases. */
+  async function isMigratable(): Promise<boolean> {
+    if (channel !== 'git') return false;
+    if (migratable === null) {
+      // The URL as configured (not after url.<x>.insteadOf rewriting).
+      const url = await gitRepo.tryGit('config', '--get', 'remote.origin.url');
+      migratable = Boolean(url && PUBLIC_REPOSITORY.test(url.trim()) && fs.existsSync(releaseScript));
+    }
+    return migratable;
+  }
+
+  /** The version a release install runs now on disk (`current`) — differs from the running one until it restarts. */
+  const currentRelease = () => (releaseRoot ? readTextFile(path.join(releaseRoot, 'current')) : null);
 
   /** The last run, with a run whose process is gone and never finished shown as failed. */
   function readRun(): UpdateRun | null {
@@ -110,23 +181,47 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
       return null;
     }
     if ((run.state === 'running' || run.state === 'restarting') && !isAlive(run.pid)) {
-      return run.state === 'restarting' && run.to && run.to === runningCommit
+      return run.state === 'restarting' && run.to && (run.to === runningCommit || run.to === runningVersion)
         ? { ...run, state: 'done', step: 'done' }
-        : { ...run, state: 'failed', error: run.error || 'the update stopped before it finished' };
+        : { ...run, state: 'failed', errorCode: run.errorCode || 'stopped', error: run.error || 'the update stopped before it finished' };
     }
     return run;
   }
 
   async function version(): Promise<NaruVersion> {
     await started;
+    if (release) {
+      const onDisk = currentRelease() ?? runningVersion;
+      return {
+        commit: release.info.commit ?? '',
+        date: release.info.date ?? '',
+        subject: `naru ${runningVersion}`,
+        runningCommit,
+        restartNeeded: Boolean(onDisk && onDisk !== runningVersion),
+        dirty: false,
+        update: readRun(),
+        kind: 'release',
+        channel,
+        platform,
+        release: { version: onDisk ?? (runningVersion as string), running: runningVersion },
+      };
+    }
     const head = (await gitRepo.commitInfo('HEAD')) ?? { commit: '', date: '', subject: '' };
     const dirty = Boolean(await gitRepo.tryGit('status', '--porcelain', '--untracked-files=no'));
-    return { ...head, runningCommit, restartNeeded: Boolean(runningCommit && head.commit && runningCommit !== head.commit), dirty, update: readRun() };
+    return { ...head, runningCommit, restartNeeded: Boolean(runningCommit && head.commit && runningCommit !== head.commit), dirty, update: readRun(), kind: 'git', channel, platform, migratable: await isMigratable() };
   }
 
   /** origin/main as this clone knows it, after a fetch when asked (the hub; the others cannot reach GitHub). */
-  async function target({ fetch = false } = {}): Promise<{ target: CommitInfo | null; fetchError: string | null }> {
+  async function target({ fetch = false } = {}): Promise<{ target: (CommitInfo & { version?: string; notes?: string }) | null; fetchError: string | null }> {
+    // A release install, or a public git install that moves to one: the latest release is the target.
+    if (release || (await isMigratable())) {
+      const { manifest, error } = await releaseSource.latest({ force: fetch });
+      if (manifest) return { target: { commit: '', date: manifest.date, subject: `naru ${manifest.version}`, version: manifest.version, notes: manifest.notes ?? '' }, fetchError: fetch ? error : null };
+      if (release) return { target: null, fetchError: error };
+      // No release reachable yet: a public git install keeps following its origin/main.
+    }
     let fetchError: string | null = null;
+    if (channel === 'dev') fetch = false; // the hub's own main is the latest: nothing to fetch
     if (fetch) {
       if (!inFlightFetch) {
         inFlightFetch = gitRepo.git('fetch', '--quiet', 'origin')
@@ -146,6 +241,7 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
    * date. The tip of the last bundle the hub sent is the newer truth whenever it is ahead.
    */
   async function targetRef(): Promise<string> {
+    if (channel === 'dev') return latestRef;
     if (!(await gitRepo.commitInfo(RECEIVED_REF))) return TARGET_REF;
     if (!(await gitRepo.commitInfo(TARGET_REF))) return RECEIVED_REF;
     const behindReceived = await gitRepo.count(`${RECEIVED_REF}..${TARGET_REF}`);
@@ -155,6 +251,15 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
 
   /** How far a commit is from the latest (see targetRef), when this clone has it. */
   async function compare(commit: string): Promise<{ behind: number | null; ahead: number | null }> {
+    if (release || (await isMigratable())) {
+      const { manifest } = await releaseSource.latest();
+      if (manifest) {
+        if (!release) return { behind: 1, ahead: 0 }; // a git install: the move is the update
+        const order = await releaseSource.compare(manifest.version, currentRelease() ?? (runningVersion as string));
+        return { behind: order > 0 ? 1 : 0, ahead: order < 0 ? 1 : 0 };
+      }
+      if (release) return { behind: null, ahead: null };
+    }
     const ref = await targetRef();
     if (!commit || !(await gitRepo.has(commit)) || !(await gitRepo.commitInfo(ref))) return { behind: null, ahead: null };
     return { behind: await gitRepo.count(`${commit}..${ref}`), ahead: await gitRepo.count(`${ref}..${commit}`) };
@@ -168,10 +273,26 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
 
   /** The commits another computer is missing, as a bundle file (null when it has them all). */
   async function bundleSince(commit: string): Promise<string | null> {
-    if (!(await gitRepo.count(`${commit}..${TARGET_REF}`))) return null;
+    const ref = await targetRef();
+    if (!(await gitRepo.count(`${commit}..${ref}`))) return null;
     const file = path.join(os.tmpdir(), `naru-update-${process.pid}-${Date.now()}.bundle`);
-    await gitRepo.git('bundle', 'create', file, `${commit}..${TARGET_REF}`);
-    return file;
+    if (ref === TARGET_REF) {
+      await gitRepo.git('bundle', 'create', file, `${commit}..${TARGET_REF}`);
+      return file;
+    }
+    // The dev channel sends the hub's main. A receiving computer takes the bundle's
+    // refs/remotes/origin/main (every naru-update.mjs so far does), so the bundle is made in a
+    // throwaway shared copy where that ref points at main — the hub's own origin/main is not moved.
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-dev-bundle-'));
+    try {
+      const sha = await gitRepo.git('rev-parse', ref);
+      await exec('git', ['clone', '--quiet', '--bare', '--shared', repo, temp], { env: GIT_ENV, timeout: 60_000, windowsHide: true });
+      await exec('git', ['-C', temp, 'update-ref', TARGET_REF, sha], { env: GIT_ENV, timeout: 60_000, windowsHide: true });
+      await exec('git', ['-C', temp, 'bundle', 'create', file, `${commit}..${TARGET_REF}`], { env: GIT_ENV, timeout: 120_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+      return file;
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
   }
 
   /**
@@ -184,7 +305,7 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
   }
 
   /** Starts scripts/naru-update.mjs detached, so it outlives the server it restarts. */
-  function start({ ref, bundle, fetch = false, token }: { ref?: string; bundle?: string; fetch?: boolean; token: string }) {
+  function start({ ref, bundle, fetch = false, token, releaseFiles, migrate = false }: { ref?: string; bundle?: string; fetch?: boolean; token: string; releaseFiles?: { asset: string; manifest: string; signature: string }; migrate?: boolean }) {
     if (isBusy()) throw Object.assign(new Error('An update is already running on this computer.'), { status: 409 });
     const waiting = readRun();
     if (waiting?.state === 'running' && waiting.step === 'waiting' && isAlive(waiting.pid)) {
@@ -194,14 +315,28 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
         /* it just finished */
       }
     }
-    const scriptArgs = bundle ? ['--bundle', bundle] : ['--ref', ref || 'HEAD', ...(fetch ? ['--fetch'] : [])];
-    const child = spawn(process.execPath, [script, ...scriptArgs], {
+    const fromFiles = releaseFiles ? ['--asset-file', releaseFiles.asset, '--manifest-file', releaseFiles.manifest, '--sig-file', releaseFiles.signature] : [];
+    const [entry, scriptArgs] = release
+      ? [releaseScript, ['update', '--root', releaseRoot as string, ...fromFiles]]
+      : migrate
+        ? [releaseScript, ['migrate', '--repo', repo, ...fromFiles]]
+        : [script, bundle ? ['--bundle', bundle] : ['--ref', ref || 'HEAD', ...(fetch ? ['--fetch'] : [])]];
+    const child = spawn(process.execPath, [entry, ...scriptArgs], {
       cwd: repo,
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
       // NARU_SERVER_PID: on Windows the script stops this very process; netstat does not always list its port.
-      env: { ...GIT_ENV, NARU_UPDATE_TOKEN: token, SERVER_PORT: String(port), NARU_SERVER_PID: String(process.pid) },
+      // NARU_SERVER_ARGV/CWD: a server with no service manager is started again the same way.
+      env: {
+        ...GIT_ENV,
+        NARU_UPDATE_TOKEN: token,
+        SERVER_PORT: String(port),
+        NARU_SERVER_PID: String(process.pid),
+        NARU_SERVER_ARGV: JSON.stringify([process.execPath, ...process.execArgv, ...process.argv.slice(1)]),
+        NARU_SERVER_CWD: process.cwd(),
+        NARU_UPDATE_DATA_DIR: dataDir,
+      },
     });
     child.unref();
     // The script writes its own state; this only covers the moment before it does.
@@ -217,6 +352,7 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
    */
   async function finishDesktop() {
     await started;
+    if (release) return false; // release updates bring the app along themselves
     let run: UpdateRun;
     try {
       run = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as UpdateRun;
@@ -242,7 +378,10 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
     return true;
   }
 
-  return { version, target, compare, between, bundleSince, start, isBusy, readRun, finishDesktop };
+  /** Whether this install is release-based (it then takes release bundles from the hub, not git bundles). */
+  const kind = () => (release ? 'release' : 'git') as 'release' | 'git';
+
+  return { version, target, compare, between, bundleSince, start, isBusy, readRun, finishDesktop, channel, kind, releaseSource, isMigratable, platform };
 }
 
 export type NaruUpdate = ReturnType<typeof createNaruUpdate>;

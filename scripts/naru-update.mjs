@@ -7,6 +7,8 @@
 //   node scripts/naru-update.mjs --ref HEAD                    no new code: rebuild the screen and restart
 //   ... --code-only                                            stop after the fast-forward (tests)
 //   ... --wait-only                                            then only wait for running turns (tests)
+//   ... --now                                                  by hand: restart without waiting for running turns
+//                                                              (by hand the script cannot see them; Settings > Update can)
 //
 // Steps: code (fast-forward only) → `npm ci` when package-lock.json changed → wait until no turn
 // is running and nothing waits for approval (NARU_UPDATE_TOKEN, max 24 h) → `npm run build:client`
@@ -16,10 +18,11 @@
 // The screen is built after the wait: building it is what puts it in front of the user, and an
 // old server behind a new screen for the whole wait made computers look half updated (2026-11-22).
 // Progress goes to ~/.cloudcli/naru-update.json (the screen reads it) and ~/.cloudcli/naru-update.log.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const alive = (pid) => {
@@ -31,6 +34,41 @@ const alive = (pid) => {
  * command returns before systemd stops this cgroup), and falls back to SIGTERM
  * on the running server PID when a supervisor (Restart=always) owns it.
  */
+/**
+ * naru (2026-12-18): whether `node_modules` was installed from this very `package-lock.json`.
+ * The update used to install only when the lock changed between the old and new commit, so a
+ * lock that arrived another way (a merge made in the folder before the update — "code: already
+ * at …") left old packages running: the bundled Codex stayed 0.156.1 under a 0.178.0 lock.
+ * After every install the lock's hash is kept beside the packages; a missing or different
+ * stamp means "install". The first update after this change installs once.
+ */
+const DEPS_STAMP = '.naru-deps-lock.sha256';
+export function lockHash(webDir) {
+  try {
+    return createHash('sha256').update(fs.readFileSync(path.join(webDir, 'package-lock.json'))).digest('hex');
+  } catch {
+    return null;
+  }
+}
+export function depsMatchLock(webDir) {
+  const hash = lockHash(webDir);
+  if (!hash) return true; // no lock to compare with: nothing to say
+  try {
+    return fs.readFileSync(path.join(webDir, 'node_modules', DEPS_STAMP), 'utf8').trim() === hash;
+  } catch {
+    return false;
+  }
+}
+export function writeDepsStamp(webDir) {
+  const hash = lockHash(webDir);
+  if (!hash) return;
+  try {
+    fs.writeFileSync(path.join(webDir, 'node_modules', DEPS_STAMP), `${hash}\n`);
+  } catch {
+    /* no node_modules: nothing installed to vouch for */
+  }
+}
+
 export function restartLinux({
   unit = process.env.NARU_SYSTEMD_UNIT || 'naru',
   uid = process.getuid?.(),
@@ -79,6 +117,19 @@ export function restartLinux({
 }
 
 async function main() {
+  // Windows: stopping the server stops its whole process tree (taskkill /T), which reached this script
+  // too (the server started it). Started by the server, start once more and leave: the new copy's
+  // parent no longer exists, so the tree no longer reaches it (2026-12-17).
+  if (process.platform === 'win32' && !process.env.NARU_LEFT_TREE && Number(process.env.NARU_SERVER_PID) === process.ppid) {
+    const child = spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, NARU_LEFT_TREE: '1' } });
+    child.unref();
+    try {
+      const dir = process.env.NARU_UPDATE_DATA_DIR || path.join(os.homedir(), '.cloudcli');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'naru-update.json'), JSON.stringify({ state: 'running', step: 'start', pid: child.pid, startedAt: new Date().toISOString(), log: [] }, null, 2));
+    } catch { /* best effort */ }
+    process.exit(0);
+  }
   const args = process.argv.slice(2);
   const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
   const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -107,10 +158,12 @@ async function main() {
     console.log(stamped);
     save({ log: [...state.log, stamped].slice(-30) });
   };
-  const fail = (message) => {
-    log(`failed: ${message}`);
+  // `code` is a word the screen turns into a sentence (naru.update.errors.<code>); `message` is the detail.
+  const fail = (code, message) => {
+    if (message === undefined) { message = code; code = 'unexpected'; }
+    log(`failed (${code}): ${message}`);
     try { fs.rmSync(pauseFile, { force: true }); } catch { /* best effort */ }
-    save({ state: 'failed', error: message, finishedAt: new Date().toISOString() });
+    save({ state: 'failed', errorCode: code, error: message, finishedAt: new Date().toISOString() });
     process.exit(1);
   };
   // The server starts this script detached, so it has no console: on Windows every child below needs
@@ -125,8 +178,51 @@ async function main() {
     // unquoted path failed with "'C:\Program' is not recognized". The args here have no spaces.
     const result = spawnSync(isWindows ? `"${command}"` : command, commandArgs, { cwd, env, encoding: 'utf8', shell: isWindows, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     const tail = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim().split(/\r?\n/).slice(-8).join(' | ');
-    if (result.status !== 0) fail(`${label} exited ${result.status ?? result.error?.message}: ${tail}`);
+    if (result.status !== 0) fail(label === 'deps' ? 'deps' : label === 'build' ? 'build' : 'unexpected', `${label} exited ${result.status ?? result.error?.message}: ${tail}`);
     log(`${label}: ok`);
+  };
+
+  // Windows: the server and everything it started (terminal-tab consoles, resident AI programs).
+  // Stopping node alone left children holding files in node_modules, so npm ci could not replace them.
+  const killTree = (pid) => {
+    if (!pid || !alive(pid)) return;
+    if (isWindows) spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    else { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } }
+  };
+  const waitGone = async (pid, ms = 20_000) => {
+    const until = Date.now() + ms;
+    while (pid && alive(pid) && Date.now() < until) await sleep(250);
+  };
+
+  /**
+   * Which service manager keeps this server running. The server passes NARU_SUPERVISOR from its run
+   * script (launchd / windows-task); a server started by hand (`npm run server:dev`, a terminal) has none.
+   */
+  const supervisor = () => {
+    const named = process.env.NARU_SUPERVISOR;
+    if (named && named !== 'none') return named;
+    if (named === 'none') return null;
+    if (process.platform === 'darwin') {
+      return spawnSync('launchctl', ['print', `gui/${process.getuid()}/${process.env.NARU_SERVICE_LABEL || 'com.claude.naru'}`], { stdio: 'ignore' }).status === 0 && !process.env.NARU_SERVER_ARGV ? 'launchd' : null;
+    }
+    return process.platform === 'linux' ? 'systemd?' : null;
+  };
+
+  /** No service manager: stop the server and start it again exactly as it was started. */
+  const respawnServer = async () => {
+    let argv;
+    try { argv = JSON.parse(process.env.NARU_SERVER_ARGV || 'null'); } catch { argv = null; }
+    if (!Array.isArray(argv) || argv.length < 2) {
+      fail('no-service', 'this naru was not started by a service, and the way it was started is unknown — start it again by hand');
+    }
+    const pid = Number(process.env.NARU_SERVER_PID);
+    killTree(pid);
+    await waitGone(pid);
+    const out = fs.openSync(path.join(dataDir, 'naru-server.log'), 'a');
+    const childEnv = { ...process.env };
+    for (const name of ['NARU_UPDATE_TOKEN', 'NARU_SERVER_PID', 'NARU_SERVER_ARGV', 'NARU_SERVER_CWD', 'NARU_UPDATE_PARENT']) delete childEnv[name];
+    spawn(argv[0], argv.slice(1), { cwd: process.env.NARU_SERVER_CWD || web, env: childEnv, detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
+    log(`started the server again (no service manager; output in ${path.join(dataDir, 'naru-server.log')})`);
   };
 
   // Windows: stop whatever listens on the port. Get-NetTCPConnection sometimes
@@ -145,31 +241,44 @@ if ($ids.Count -eq 0) { 'nothing listens on port ${listenPort}'; exit 0 }
 $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
 `], { windowsHide: true });
 
-  const stopServer = () => {
+  // `respawn`: when there is no service manager to start it again, this script does (after the build).
+  const stopServer = async ({ respawn = true } = {}) => {
+    const managedBy = supervisor();
     try {
+      if (!managedBy || (managedBy === 'systemd?' && respawn && !restartLinuxPossible())) {
+        if (respawn) await respawnServer();
+        else { killTree(Number(process.env.NARU_SERVER_PID)); await waitGone(Number(process.env.NARU_SERVER_PID)); }
+        return;
+      }
       if (process.platform === 'darwin') {
-        execFileSync('launchctl', ['kickstart', '-k', `gui/${process.getuid()}/com.claude.naru`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+        execFileSync('launchctl', ['kickstart', '-k', `gui/${process.getuid()}/${process.env.NARU_SERVICE_LABEL || 'com.claude.naru'}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
       } else if (isWindows) {
         // The server that started this update passes its own pid. Stopping it directly works even
         // when netstat does not list its port (DESKTOP-ABC1234, 2026-11-15: twice "done" while the
         // old server kept running). Once it is gone (a restart earlier in this run), ask the port.
         const serverPid = Number(process.env.NARU_SERVER_PID);
         if (Number.isInteger(serverPid) && serverPid > 0 && alive(serverPid)) {
-          process.kill(serverPid);
+          killTree(serverPid);
           log(`stopped the server (pid ${serverPid})`);
           return;
         }
         stopWindowsListener(port);
       } else if (process.platform === 'linux') {
-        const outcome = restartLinux({ env, onLog: log, onFail: fail });
+        const outcome = restartLinux({ env, onLog: log, onFail: (message) => fail('restart', message) });
         if (outcome === 'signaled') process.exit(0);
       } else {
-        fail('restart is for macOS, Windows, and Linux');
+        fail('restart', 'restart is for macOS, Windows, and Linux');
       }
     } catch (error) {
       const detail = String(error?.stderr || error?.message || error).trim().split(/\r?\n/).slice(-3).join(' | ');
-      fail(`restart failed: ${detail}`);
+      fail('restart', `restart failed: ${detail}`);
     }
+  };
+  // Linux without an active naru unit and without a supervising process: this script restarts it.
+  const restartLinuxPossible = () => {
+    const unit = process.env.NARU_SYSTEMD_UNIT || 'naru';
+    const active = (scope) => spawnSync('systemctl', [...scope, 'is-active', '--quiet', unit], { stdio: 'ignore' }).status === 0;
+    return active(['--user']) || active([]) || Boolean(process.env.INVOCATION_ID);
   };
 
   // Restarts once the running turns end, however long they take (2026-11-22: a 30 min limit left
@@ -195,7 +304,7 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
       }
       if (status && !status.runningSessions && !status.pendingApprovals) return;
       line ??= `waiting: ${status.runningSessions} running, ${status.pendingApprovals} waiting for approval`;
-      if (Date.now() > until) fail(`a turn is still running or waiting after ${Math.round(WAIT_MIN / 60)} h; the new code is in place — press Update again to restart`);
+      if (Date.now() > until) fail('wait-timeout', `a turn is still running or waiting after ${Math.round(WAIT_MIN / 60)} h; the new code is in place — press Update again to restart`);
       if (line !== said) log(line);
       said = line;
       save({ step: 'waiting' });
@@ -213,10 +322,39 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
     return false;
   };
 
+  /**
+   * The screen from the commit, not from files another session left half edited in this folder
+   * (the hub's folder is shared; 2026-12-12 a stale file nearly dropped a feature from the hub's
+   * screen). A clean folder builds in place; otherwise in a throwaway worktree of HEAD.
+   */
+  const buildScreen = () => {
+    const dirty = git('status', '--porcelain', '--untracked-files=no', '--', 'apps/web');
+    if (!dirty) {
+      run('build', npm, ['run', 'build:client']);
+      return;
+    }
+    log(`build: ${dirty.split(/\r?\n/).length} file(s) changed in this folder are left out; the screen is built from the commit`);
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-build-'));
+    const tree = path.join(temp, 'tree');
+    try {
+      git('worktree', 'add', '--detach', '--quiet', tree, 'HEAD');
+      fs.symlinkSync(path.join(web, 'node_modules'), path.join(tree, 'apps', 'web', 'node_modules'), isWindows ? 'junction' : 'dir');
+      run('build', npm, ['run', 'build:client'], path.join(tree, 'apps', 'web'));
+      // Assets first, index.html last: the server reads index.html per request.
+      const built = path.join(tree, 'apps', 'web', 'dist');
+      for (const name of fs.readdirSync(built)) if (name !== 'index.html') fs.cpSync(path.join(built, name), path.join(web, 'dist', name), { recursive: true, force: true });
+      fs.copyFileSync(path.join(built, 'index.html'), path.join(web, 'dist', 'index.html'));
+    } finally {
+      try { fs.rmSync(path.join(tree, 'apps', 'web', 'node_modules'), { force: true }); } catch { /* best effort */ }
+      try { git('worktree', 'remove', '--force', tree); } catch { /* best effort */ }
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  };
+
   // One update at a time.
   try {
     const previous = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    if (previous.state === 'running' && previous.pid && previous.pid !== process.pid) {
+    if (previous.state === 'running' && previous.pid && previous.pid !== process.pid && previous.pid !== Number(process.env.NARU_UPDATE_PARENT)) {
       try {
         process.kill(previous.pid, 0);
         console.error(`another update is running (pid ${previous.pid})`);
@@ -225,14 +363,35 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
     }
   } catch { /* no earlier update */ }
 
+  const resumeFrom = option('--resume');
+  if (resumeFrom) {
+    // The new copy of this script, started by the old one right after the fast-forward.
+    try { state = { ...JSON.parse(fs.readFileSync(stateFile, 'utf8')), pid: process.pid }; } catch { /* fresh */ }
+  }
   save();
-  log(`naru update on ${os.hostname()} (${process.platform}), node ${process.version}`);
+  if (!resumeFrom) log(`naru update on ${os.hostname()} (${process.platform}), node ${process.version}`);
+
+  // By hand there is no token to see running turns: restarting would cut them off. Say so instead.
+  const finishing = !args.includes('--code-only') && !args.includes('--wait-only');
+  if (finishing && !process.env.NARU_UPDATE_TOKEN && !args.includes('--now')) {
+    let up = false;
+    try { up = (await fetch(`${base}/health`, { signal: AbortSignal.timeout(2000) })).ok; } catch { /* down */ }
+    if (up) fail('manual', 'naru is running and this script cannot see whether a chat is in progress: use Settings › Update, or add --now to restart right away');
+  }
+  // Before touching anything: can this script start the server again afterwards?
+  if (finishing && !resumeFrom) {
+    const managedBy = supervisor();
+    const canRespawn = Boolean(process.env.NARU_SERVER_ARGV);
+    if ((!managedBy || (managedBy === 'systemd?' && !restartLinuxPossible())) && !canRespawn) {
+      fail('no-service', 'naru is not run by a service here and was started some other way, so it could not be started again after the update: install the service (see INSTALL.md) or update from Settings › Update');
+    }
+  }
 
   // 1. code
-  save({ step: 'code' });
-  const from = git('rev-parse', 'HEAD');
+  save({ step: 'code', kind: 'git' });
+  const from = resumeFrom || git('rev-parse', 'HEAD');
   save({ from });
-  try {
+  if (!resumeFrom) try {
     const bundle = option('--bundle');
     let target;
     if (bundle) {
@@ -247,9 +406,18 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
       try {
         git('merge-base', '--is-ancestor', from, target);
       } catch {
-        fail(`this clone has commits that ${target.slice(0, 7)} does not (${from.slice(0, 7)}); update it by hand`);
+        fail('own-commits', `this clone has commits that ${target.slice(0, 7)} does not (${from.slice(0, 7)}); update it by hand`);
       }
-      git('merge', '--ff-only', '--quiet', target);
+      try {
+        git('merge', '--ff-only', '--quiet', target);
+      } catch (error) {
+        const detail = String(error.stderr || error.message).trim();
+        if (/would be overwritten|untracked working tree files/i.test(detail)) {
+          const files = detail.split(/\r?\n/).filter((line) => /^\s+\S/.test(line)).map((line) => line.trim()).slice(0, 5);
+          fail('dirty', `files changed in this folder would be overwritten: ${files.join(', ') || detail.split(/\r?\n/).pop()}`);
+        }
+        throw error;
+      }
       log(`code: ${from.slice(0, 7)} → ${target.slice(0, 7)}`);
       // A computer without GitHub access never fetches origin: what the hub sent is its latest.
       if (bundle) git('update-ref', 'refs/remotes/origin/main', target);
@@ -257,10 +425,20 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
       log(`code: already at ${from.slice(0, 7)}`);
     }
   } catch (error) {
-    fail(`git: ${String(error.stderr || error.message).trim().split(/\r?\n/).slice(-3).join(' | ')}`);
+    fail('git', `git: ${String(error.stderr || error.message).trim().split(/\r?\n/).slice(-3).join(' | ')}`);
   }
   const to = git('rev-parse', 'HEAD');
   save({ to });
+  // The rest is done by the copy of this script that came with the new code, so a fix to it
+  // applies to this very update (2026-12-17: an old script kept repeating its own failure).
+  const selfPath = fileURLToPath(import.meta.url);
+  if (!resumeFrom && from !== to && finishing && git('diff', '--name-only', from, to, '--', 'scripts/naru-update.mjs')) {
+    log('continuing with the updated update script');
+    const result = spawnSync(process.execPath, [selfPath, ...args.filter((arg, i) => !['--bundle', '--ref'].includes(args[i - 1]) && !['--bundle', '--ref', '--fetch'].includes(arg)), '--resume', from], {
+      cwd: repo, env: { ...env, NARU_UPDATE_PARENT: String(process.pid) }, stdio: 'inherit', windowsHide: true,
+    });
+    process.exit(result.status ?? 1);
+  }
   if (args.includes('--code-only') || args.includes('--wait-only')) {
     if (args.includes('--wait-only')) await waitForQuiet();
     save({ state: 'done', step: 'done', finishedAt: new Date().toISOString() });
@@ -269,7 +447,9 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
 
   // 2. dependencies, 3. screen
   const changed = from === to ? [] : git('diff', '--name-only', from, to).split(/\r?\n/);
-  const depsChanged = changed.some((file) => file === 'apps/web/package-lock.json' || file === 'apps/web/package.json');
+  const lockMoved = changed.some((file) => file === 'apps/web/package-lock.json' || file === 'apps/web/package.json');
+  const depsChanged = lockMoved || !depsMatchLock(web);
+  if (depsChanged && !lockMoved) log('deps: the installed packages were not installed from this package-lock.json');
   const npm = path.join(nodeDir, isWindows ? 'npm.cmd' : 'npm');
   if (depsChanged && isWindows) {
     // Native modules are locked while the server runs on Windows: stop it first, after running turns end.
@@ -277,30 +457,35 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
     fs.writeFileSync(pauseFile, String(process.pid));
     save({ step: 'deps' });
     log('deps: stopping the server for npm ci');
-    stopServer();
+    await stopServer({ respawn: false });
     await sleep(2000);
     run('deps', npm, ['ci', '--no-audit', '--no-fund', '--include=dev']);
+    writeDepsStamp(web);
     save({ step: 'build' });
-    run('build', npm, ['run', 'build:client']);
+    buildScreen();
     save({ state: 'restarting', step: 'restart' });
     fs.rmSync(pauseFile, { force: true });
+    // No task loop to start it again: this script does.
+    if (!supervisor()) await respawnServer();
   } else {
+    // 4. once nothing is going on: the packages (they are replaced under the running server), the
+    // screen, then the restart (again if a turn began during the build)
+    await waitForQuiet();
     if (depsChanged) {
       save({ step: 'deps' });
       run('deps', npm, ['ci', '--no-audit', '--no-fund', '--include=dev']);
+      writeDepsStamp(web);
     }
-    // 4. once nothing is going on: the screen, then the restart (again if a turn began during the build)
-    await waitForQuiet();
     save({ step: 'build' });
-    run('build', npm, ['run', 'build:client']);
+    buildScreen();
     await waitForQuiet();
     save({ state: 'restarting', step: 'restart' });
     log('restart');
-    stopServer();
+    await stopServer();
   }
   if (!(await waitForServer(180))) {
     const unit = process.env.NARU_SYSTEMD_UNIT || 'naru';
-    fail(process.platform === 'darwin'
+    fail('no-restart', process.platform === 'darwin'
       ? 'the server did not come back within 3 min — on a Mac a pending privacy prompt can hold it (System Settings > Privacy, or see ~/Library/Logs/naru/err.log)'
       : isWindows
         ? 'the server did not come back within 3 min — see %LOCALAPPDATA%\\naru\\logs\\server.log'

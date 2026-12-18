@@ -28,7 +28,7 @@ const run = (cmd, args, opts = {}) => {
 };
 const powershell = (script) => run('powershell', ['-NoProfile', '-NonInteractive', '-Command', script]);
 const readEnv = () => {
-  const file = path.join(repo, 'apps', 'web', '.env');
+  const file = process.env.NARU_ENV_FILE || path.join(repo, 'apps', 'web', '.env');
   if (!fs.existsSync(file)) return {};
   return Object.fromEntries(fs.readFileSync(file, 'utf8').split(/\r?\n/).filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
 };
@@ -63,7 +63,7 @@ check('.env: HOST=127.0.0.1', (env.HOST ?? '127.0.0.1') === '127.0.0.1', `HOST=$
 
 // 2. service
 if (isMac) {
-  const job = run('launchctl', ['print', `gui/${process.getuid()}/com.claude.naru`]) || '';
+  const job = run('launchctl', ['print', `gui/${process.getuid()}/${process.env.NARU_SERVICE_LABEL || 'com.claude.naru'}`]) || '';
   check('service com.claude.naru (launchd)', /state = running/.test(job), (job.match(/state = \w+/) || ['not loaded'])[0], 'scripts/naru-server-launchd.sh install');
 } else if (isWin) {
   const state = (powershell('(Get-ScheduledTask -TaskName naru -ErrorAction SilentlyContinue).State') || '').trim();

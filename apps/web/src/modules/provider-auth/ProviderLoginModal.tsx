@@ -35,6 +35,8 @@ type ProviderLoginModalProps = {
   confirmLabel?: string;
   onConfirm?: () => void;
   confirmBusy?: boolean;
+  /** naru (ai-cli-install): the terminal's output, for the setup guide in `banner`. */
+  onOutputText?: (text: string) => void;
 };
 
 const getProviderCommand = ({
@@ -94,6 +96,7 @@ export default function ProviderLoginModal({
   confirmLabel,
   onConfirm,
   confirmBusy = false,
+  onOutputText,
 }: ProviderLoginModalProps) {
   const { t } = useTranslation();
   // naru (2026-12-05): the sign-in address the CLI printed. Claude and Codex print it as
@@ -169,7 +172,7 @@ export default function ProviderLoginModal({
         )}
 
         <div className="flex-1 overflow-hidden">
-          <StandaloneShell project={DEFAULT_PROJECT_FOR_EMPTY_SHELL} command={command} onComplete={handleComplete} onAuthUrl={handleAuthUrl} minimal={true} />
+          <StandaloneShell project={DEFAULT_PROJECT_FOR_EMPTY_SHELL} command={command} onComplete={handleComplete} onAuthUrl={handleAuthUrl} onOutputText={onOutputText} minimal={true} />
         </div>
       </div>
     </div>

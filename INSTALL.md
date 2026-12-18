@@ -2,15 +2,34 @@
 
 **English** · [한국어](INSTALL.ko.md)
 
-Follow these steps when the user asks you to install naru according to `INSTALL.md`. Usually they pasted the one-line prompt from `README.md` ("Clone https://github.com/reahbi/naru-oss into ~/naru and install naru on this computer following INSTALL.md inside it."), and you (Claude Code, Codex or another AI) run commands on their computer. Assume the user is not a developer and has handed the whole setup to you: do everything you can without asking, and stop only where a person has to act — then say **in one plain sentence what to click**.
+Follow these steps when the user asks you to install naru according to `INSTALL.md`. Usually they pasted the one-line prompt from `README.md` ("Install naru on this computer following https://github.com/reahbi/naru-oss/blob/main/INSTALL.md"), and you (Claude Code, Codex or another AI) run commands on their computer. Assume the user is not a developer and has handed the whole setup to you: do everything you can without asking, and stop only where a person has to act — then say **in one plain sentence what to click**.
 
-## 0. Clone (if it is not there yet)
+## 1. Install naru (a release — the normal way)
+A release is naru built in advance: it brings its own Node, so this computer needs no git, Node or npm, and **Settings › Update** later swaps in each new version (going back by itself if one does not start).
+- **Mac or Linux:**
+  ```bash
+  curl -fsSL -o "${TMPDIR:-/tmp}/naru-install.sh" https://github.com/reahbi/naru-oss/releases/latest/download/install.sh && bash "${TMPDIR:-/tmp}/naru-install.sh"
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  Invoke-WebRequest -UseBasicParsing -OutFile "$env:TEMP\naru-install.ps1" https://github.com/reahbi/naru-oss/releases/latest/download/install.ps1
+  powershell -ExecutionPolicy Bypass -File "$env:TEMP\naru-install.ps1"
+  ```
+- It downloads naru (about 450 MB), checks it against the signed release list, starts the naru server as a background service (starts at login, restarts if it stops), installs the desktop app and opens on http://localhost:3001. Running it again on a computer that has naru stops and says so: updates go through **Settings › Update**.
+- If no AI CLI is installed it says so: install Claude Code (Windows `winget install --id Anthropic.ClaudeCode -e`, Mac `brew install --cask claude-code`, or the installer from https://code.claude.com) and ask the user to sign in.
+- If the server does not come up, read the `logs` folder next to the install (Mac `~/Library/Application Support/naru/app/logs`, Windows `%LOCALAPPDATA%\naru\app\logs`).
+- Then continue with **First run** below (the last steps of the Windows and Mac sections) and **Other devices**.
+
+## From source (only when the user asks to build naru from source or to develop it)
+Everything below up to "Other devices" is the older way: a git clone that builds on this computer. A clone of the public repository moves itself to a release install on its next **Settings › Update** once a release exists.
+
+### 0. Clone (if it is not there yet)
 - Target folder: `~/naru` on a Mac, `%USERPROFILE%\naru` on Windows. On a Mac, avoid `~/Documents`, `~/Desktop` and `~/Downloads` (macOS privacy prompts can stall the background server). If naru is already in that folder, do not clone again: run `git pull --ff-only`.
 - If `git` is missing, install it first: Windows `winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements` (then reload PATH), Mac `xcode-select --install` (a macOS dialog opens — ask the user to click **Install** and wait until it finishes).
 - `git clone https://github.com/reahbi/naru-oss.git <target>`. If a GitHub sign-in prompt appears, ask the user to sign in.
 - Run every command below inside that folder.
 
-**naru works through an AI CLI on this computer: Claude Code, OpenAI Codex, Gemini (`agy`) or OpenCode.** The installer looks for the first three; if one of them is installed, setup goes ahead with it. If none is, the "install what is missing" step installs Claude Code. If Claude Code is installed but not signed in, ask the user to run `claude` in a new terminal and sign in through the browser. If you are Claude Code running on that computer, it is already signed in.
+**naru works through an AI CLI on this computer: Claude Code, OpenAI Codex, Gemini (`agy`) or OpenCode.** The installer looks for the first three and brings the Claude Code and `agy` it finds up to date (a failed update does not stop the install). Having none of them does not stop it either: naru carries its own Codex, and naru's first screen, **Check your AI**, installs Claude Code or Gemini with one **Install** button and signs in right after. The "install what is missing" step installs Claude Code ahead of time when no AI CLI is found. If Claude Code is installed but not signed in, ask the user to run `claude` in a new terminal and sign in through the browser. If you are Claude Code running on that computer, it is already signed in.
 
 > Theme pictures: the theme board draws with Antigravity (`agy`) when it is installed and signed in, or with Google Vertex through a `gcloud` login. With neither, the board's AI draws simple pictures itself.
 
@@ -32,7 +51,7 @@ Follow these steps when the user asks you to install naru according to `INSTALL.
 - Changing system-wide settings (execution policy, turning antivirus off). Where needed, add `-ExecutionPolicy Bypass` to that one command only.
 - Printing secrets (tokens, passwords, the contents of `.env`)
 
-## Windows
+## From source: Windows
 
 Claude Code on Windows sometimes runs commands in Git Bash, so the commands below write paths with `/` (PowerShell accepts both `/` and `\`).
 
@@ -45,7 +64,7 @@ Claude Code on Windows sometimes runs commands in Git Bash, so the commands belo
    ```powershell
    powershell.exe -ExecutionPolicy Bypass -File scripts/install-windows.ps1 -InstallMissing
    ```
-   - It installs git, Node 22 and (when no AI CLI is found) Claude Code with winget, then goes on to install naru. When the administrator prompt appears, ask the user to click **Yes**.
+   - It installs git, Node 22 and (when no AI CLI is found) Claude Code with winget, brings an installed Claude Code and `agy` up to date, then goes on to install naru. When the administrator prompt appears, ask the user to click **Yes**.
    - **If Node is installed in a version other than 22,** ask the user before switching (another program may need it). With nvm-windows: `nvm install 22`, then `nvm use 22`.
    - **If winget is missing,** ask the user to install "App Installer" from the Microsoft Store, or to download each installer (Git: git-scm.com, Node 22: the v22 MSI from nodejs.org, Claude Code: code.claude.com).
    - If a program installed a moment ago is not found, the script reloads PATH itself. If that is not enough, run it again in a new PowerShell window.
@@ -73,11 +92,11 @@ Claude Code on Windows sometimes runs commands in Git Bash, so the commands belo
 | The server does not come up | Read the last lines of `%LOCALAPPDATA%\naru\logs\server.log` |
 | The screen opens but Claude does not answer | Check that `CLAUDE_CLI_PATH` in `apps\web\.env` is the real `claude.exe` and that `claude auth status` says signed in |
 
-## Mac
+## From source: Mac
 
 1. **Check:** `scripts/install-mac.sh --check-only`
 2. If the clone is under `~/Documents`, `~/Desktop` or `~/Downloads`, macOS privacy prompts can stall the server. Ask the user, then move it to `~/naru`.
-3. **Install what is missing:** `scripts/install-mac.sh --install-missing` (Node 22, and Claude Code when no AI CLI is found, with Homebrew; then naru). If Homebrew is missing, ask the user to paste the install command from https://brew.sh into their terminal **themselves** (it asks for the administrator password). If git is missing: `xcode-select --install`. Pass `--language en` or `--language ko` when the user wants a specific language; otherwise the script follows the macOS language.
+3. **Install what is missing:** `scripts/install-mac.sh --install-missing` (Node 22 with Homebrew, and Claude Code with its official installer when no AI CLI is found, which needs neither Homebrew nor a password; then naru). If Node 22 and Homebrew are both missing, ask the user to paste the install command from https://brew.sh into their terminal **themselves** (it asks for the administrator password). If git is missing: `xcode-select --install`. Pass `--language en` or `--language ko` when the user wants a specific language; otherwise the script follows the macOS language.
 4. **Install** (when nothing was missing): `scripts/install-mac.sh` → the LaunchAgent `com.claude.naru` (starts at login, restarts if it stops) → Aside (as on Windows) → the desktop app into `~/Applications` → naru opens. A desktop app that is already installed is not replaced.
 5. First run and confirming are the same as on Windows.
 6. If the server does not come up, read `~/Library/Logs/naru/err.log`. If it was up and then stops answering, a hidden permission prompt is waiting: ask the user to look in **System Settings › Privacy & Security**.
@@ -96,5 +115,5 @@ When the first-run steps are done, ask: "Right now naru only works on this compu
 
 ## Later (when the user asks)
 - The desktop app and the optional add-ons (voice, deck, mailbox): see each section of the README. Do not ask about a Stream Deck or Mirabox during setup unless the user brings it up; someone who has one can connect it any time in **Settings › Computers › Deck**, by saying `"Set up my deck"` in naru, or with `scripts/install-deck-mac.sh` / `scripts/install-deck-windows.ps1`.
-- Update: **Settings › Update** in naru, or `node scripts/naru-update.mjs --ref origin/main --fetch`
-- Turn the service off: Windows `scripts\naru-server-windows.ps1 uninstall`, Mac `scripts/naru-server-launchd.sh uninstall`
+- Update: **Settings › Update** in naru (or the **naru update** banner in the sidebar). A release install downloads the new version, waits until no chat is running, switches and goes back by itself if the new version does not start. By hand: `node scripts/naru-release.mjs update` with the Node inside the install (from source: `node scripts/naru-update.mjs --ref origin/main --fetch`, which refuses to restart while naru runs unless `--now` is added).
+- Turn the service off: a release install `node scripts/naru-release.mjs service uninstall` (with the Node inside the install); from source Windows `scripts\naru-server-windows.ps1 uninstall`, Mac `scripts/naru-server-launchd.sh uninstall`

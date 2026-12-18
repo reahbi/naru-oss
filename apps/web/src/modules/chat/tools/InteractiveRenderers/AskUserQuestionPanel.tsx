@@ -302,7 +302,9 @@ export const AskUserQuestionPanel: React.FC<PermissionPanelProps> = ({
                 <div className="relative">
                   <input
                     ref={otherInputRef}
-                    type="text"
+                    // codex-parity G5: a secret answer (a key, a password) is typed hidden.
+                    type={q.secret ? 'password' : 'text'}
+                    autoComplete={q.secret ? 'off' : undefined}
                     value={otherTexts.get(currentStep) || ''}
                     onChange={(e) => setOtherText(currentStep, e.target.value)}
                     onKeyDown={(e) => {

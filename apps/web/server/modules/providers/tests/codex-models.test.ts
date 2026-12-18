@@ -78,14 +78,14 @@ test('narrows the fixed catalog to the account, keeps curated entries, adds unkn
     label: 'GPT-7 Nova',
     effort: { default: 'high', values: [{ value: 'low' }, { value: 'high' }] },
   });
-  // The curated default gpt-5.6-sol is not on this account.
+  // The curated default gpt-6.1-sol is not on this account.
   assert.equal(catalog.DEFAULT, 'gpt-6-luna');
 });
 
 test('keeps the fixed catalog when the account list is unknown or shares nothing usable', () => {
   assert.equal(catalogForAccount(CODEX_PREDEFINED_MODELS, null), CODEX_PREDEFINED_MODELS);
-  const withSol = catalogForAccount(CODEX_PREDEFINED_MODELS, [{ slug: 'gpt-5.6-sol', displayName: null, efforts: [], defaultEffort: null }]);
-  assert.equal(withSol.DEFAULT, 'gpt-5.6-sol');
+  const withSol = catalogForAccount(CODEX_PREDEFINED_MODELS, [{ slug: 'gpt-6.1-sol', displayName: null, efforts: [], defaultEffort: null }]);
+  assert.equal(withSol.DEFAULT, 'gpt-6.1-sol');
 });
 
 test('reads the account list from a cache file, and null without one', async () => {

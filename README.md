@@ -75,25 +75,45 @@ naru works with four AI CLIs: **Claude Code**, **OpenAI Codex**, **Gemini** (thr
 
 ## Quick start: one line to your AI
 
-Already have **Claude Code**, **Codex** or **Gemini** on your computer? Paste this line into it. Your AI reads [INSTALL.md](INSTALL.md) and does the setup:
+Already have **Claude Code**, **Codex** or **Gemini** on your computer? Paste this line into it. Your AI reads [INSTALL.md](INSTALL.md) and does the setup. Have none of them? Install naru with the script under "Without an AI", then add an AI from naru's first screen with its **Install** button: no commands to type for that part.
 
 ```text
-Clone https://github.com/reahbi/naru-oss into ~/naru and install naru on this computer following INSTALL.md inside it.
+Install naru on this computer following https://github.com/reahbi/naru-oss/blob/main/INSTALL.md
 ```
 
 > **What happens next:**
-> 1. Your AI installs what is missing (git, Node 22, Claude Code), builds naru and registers it as a background service.
-> 2. It stops only when your own click or sign-in is needed (an AI login, an installer prompt, optionally Tailscale).
-> 3. naru opens on **Check your AI**. On your own computer there is no username or password by default; you can turn on a password lock in **Settings › Security**.
+> 1. Your AI downloads a naru release (built in advance, with its own Node: no git, Node or build tools needed) and starts it as a background service with the desktop app.
+> 2. It stops only when your own click or sign-in is needed (an AI login, optionally Tailscale).
+> 3. naru opens on **Check your AI**. For an AI that is not there yet, press **Install**: naru runs its official installer and signs you in right after. On your own computer there is no username or password by default; you can turn on a password lock in **Settings › Security**.
 >
-> Sending the same line again is fine: what is already installed is skipped.
+> Later, **Settings › Update** swaps in each new version whole, and goes back to the previous one by itself if a new one does not start.
 
 <details>
-<summary><strong>Without an AI: the installer script (Mac and Windows)</strong></summary>
+<summary><strong>Without an AI: the installer (Mac, Windows, Linux)</strong></summary>
 
 <br />
 
-Clone the repository, then run the installer for your OS:
+**macOS / Linux**
+```bash
+curl -fsSL -o "${TMPDIR:-/tmp}/naru-install.sh" https://github.com/reahbi/naru-oss/releases/latest/download/install.sh && bash "${TMPDIR:-/tmp}/naru-install.sh"
+```
+
+**Windows (PowerShell)**
+```powershell
+Invoke-WebRequest -UseBasicParsing -OutFile "$env:TEMP\naru-install.ps1" https://github.com/reahbi/naru-oss/releases/latest/download/install.ps1
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\naru-install.ps1"
+```
+
+It downloads about 450 MB, checks it against the signed release list, registers the background service and installs the desktop app. The desktop app is not code-signed; if your antivirus asks, allow it.
+
+</details>
+
+<details>
+<summary><strong>From source: the installer scripts (developers)</strong></summary>
+
+<br />
+
+Clone the repository, then run the installer for your OS (it needs git and Node 22 and builds naru on this computer):
 
 **macOS**
 ```bash
@@ -165,7 +185,7 @@ No `.env` file is needed: naru listens on `127.0.0.1:3001` only. Copy `apps/web/
 
 <br />
 
-naru is developed and tested on macOS and Windows. On Linux there is no installer and no service script, and the desktop app, the voice installers and computer screen sharing are not available.
+naru is developed and tested on macOS and Windows. On Linux (x64) the release installer works and registers a `systemd --user` service when one is available, but Linux is not a tested target, and the desktop app, the voice installers and computer screen sharing are not available.
 
 What does exist: the server and the web UI are plain Node, so you can build them as in the manual install above and start the server yourself from `apps/web` with `npm run server:dev` (the same command the Mac service runs). If you run it as a systemd unit named `naru` (or name your unit in `NARU_SYSTEMD_UNIT`), **Settings › Update** and `scripts/naru-restart.mjs` restart it through `systemctl`. `scripts/naru-doctor.mjs` checks the listening address and the service on macOS and Windows only, so expect it to report those two lines as failed.
 
@@ -245,8 +265,8 @@ On a phone, open naru's Tailscale address in the browser. The phone app and the 
 
 ## Requirements
 
-- **git** and **Node 22** (`apps/web/.nvmrc`)
-- **At least one AI CLI, installed and signed in:** Claude Code (`claude`), OpenAI Codex (`codex`), Gemini (`agy`) or OpenCode (`opencode`). naru uses the login or API key the CLI already has. The installers look for the first three, and `--install-missing` installs Claude Code when none of them is found.
+- **Nothing else for a release install** (it carries its own Node). From source: **git** and **Node 22** (`apps/web/.nvmrc`)
+- **At least one AI, signed in:** Claude Code (`claude`), OpenAI Codex (`codex`), Gemini (`agy`) or OpenCode (`opencode`). naru uses the login or API key the CLI already has. Codex comes with naru; Claude Code and Gemini install from naru's first screen or from the AI tab in **Settings** with **Install**. The installer scripts bring an installed Claude Code and `agy` up to date.
 - **Tailscale** *(optional — only to reach naru from other devices)*
 - **Windows only:** Python and Visual Studio Build Tools, if a native module has to be compiled
 
@@ -322,7 +342,7 @@ A plugin for the Elgato Stream Deck app (and OpenDeck) puts your sessions on the
 
 - **Data:** `~/.cloudcli` (the database `auth.db`, uploaded files, saved AI accounts) and `~/.naru` (themes, fonts, project memory, voice settings). Conversations are not copied: naru reads each AI CLI's own history. The names `~/.cloudcli`, `~/.claude-code-ui/plugins`, the `CLOUDCLI_*` environment variables and the macOS service label `com.claude.naru` are inherited from the upstream project and kept so that existing installs keep working.
 - **Backup:** `node scripts/naru-backup.mjs install` backs the database up every day.
-- **Update:** **naru update** in the sidebar, **Settings › Update**, or `node scripts/naru-update.mjs --ref origin/main --fetch`.
+- **Update:** **naru update** in the sidebar or **Settings › Update**. A release install (in `~/Library/Application Support/naru/app`, `%LOCALAPPDATA%\naru\app` or `~/.local/share/naru/app`) keeps each version in its own folder, switches once no chat is running, and goes back by itself if the new one does not start; settings live in `naru.env` there. A clone of this repository moves to a release install on its next update; by hand, from source: `node scripts/naru-update.mjs --ref origin/main --fetch`.
 - **Remove the service:** Mac `scripts/naru-server-launchd.sh uninstall` · Windows `scripts\naru-server-windows.ps1 uninstall`
 
 </details>

@@ -166,7 +166,7 @@ export function decideKey(event: Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey
 /** Which control line to show (spec §7); the viewer translates the key. */
 export function controlLabel(control: ControlState | null, you: string | null): { key: 'mine' | 'watching' | 'agent' | 'other'; text: string; mine: boolean } {
   if (!control || control.holder === 'none') return { key: 'watching', text: 'Viewing only', mine: false };
-  if (control.holder === 'agent') return { key: 'agent', text: 'Viewing only — Claude is working', mine: false };
+  if (control.holder === 'agent') return { key: 'agent', text: 'Viewing only — the AI is working', mine: false };
   if (control.by && control.by === you) return { key: 'mine', text: 'You are in control', mine: true };
   return { key: 'other', text: 'Open on another device — viewing only here', mine: false };
 }

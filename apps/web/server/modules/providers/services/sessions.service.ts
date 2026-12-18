@@ -10,6 +10,7 @@ import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { listBusyClaudeCliSessions } from '@/modules/providers/services/claude-cli-liveness.service.js';
 import { sessionHistoryCache } from '@/modules/providers/services/session-history-cache.service.js';
 import { resolveReadableClaudePath } from '@/shared/claude-transcript-backup.js';
+import { workTasks } from '@/shared/watch-tasks.js';
 import type {
   BackgroundTaskSummary,
   FetchHistoryOptions,
@@ -203,6 +204,11 @@ export const sessionsService = {
           running.tasks = tasks;
           continue;
         }
+        // naru (2026-12-16): only watches left (a Monitor, the artifact comment
+        // watch) — the work is done. Listed by listWatchingSessions instead.
+        if (workTasks(tasks).length === 0) {
+          continue;
+        }
         const entry: RunningSessionEntry = {
           sessionId,
           provider: provider.id,
@@ -289,6 +295,26 @@ export const sessionsService = {
       runningById.set(parentId, entry);
     }
     return entries.filter((entry) => !sessionsDb.isSubagentChild(entry.sessionId));
+  },
+
+  /**
+   * naru (2026-12-16): sessions whose turn has ended and that only keep a
+   * watch going (a Monitor, the artifact comment watch armed on publish). They
+   * are finished, not working: the screens show them under "Recently
+   * finished" with a small watching mark, and the chat shows the watch so it
+   * can be stopped. A session also in listRunningSessions is not listed here.
+   */
+  async listWatchingSessions(running?: ReadonlyArray<{ sessionId: string }>): Promise<Array<{ sessionId: string; provider: LLMProvider; tasks: BackgroundTaskSummary[] }>> {
+    const busy = new Set((running ?? await sessionsService.listRunningSessions()).map((entry) => entry.sessionId));
+    const watching = new Map<string, { sessionId: string; provider: LLMProvider; tasks: BackgroundTaskSummary[] }>();
+    for (const provider of providerRegistry.listProviders()) {
+      for (const { sessionId, tasks } of provider.runtime.listBackgroundWork?.() ?? []) {
+        if (busy.has(sessionId) || watching.has(sessionId) || tasks.length === 0 || workTasks(tasks).length > 0) continue;
+        if (sessionsDb.isSubagentChild(sessionId)) continue;
+        watching.set(sessionId, { sessionId, provider: provider.id, tasks });
+      }
+    }
+    return [...watching.values()];
   },
 
   /**

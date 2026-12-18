@@ -14,7 +14,7 @@ const day = (iso: string | undefined, locale: string) =>
   (iso ? new Date(iso).toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
 /** The badge next to a computer: what its naru is doing or needs. */
-function UpdateBadge({ computer }: { computer: NaruComputerVersion }) {
+function UpdateBadge({ computer, releaseTarget }: { computer: NaruComputerVersion; releaseTarget?: string }) {
   const { t } = useTranslation('settings');
   const run = computer.version?.update;
   const [label, tone] = computer.pending
@@ -27,14 +27,14 @@ function UpdateBadge({ computer }: { computer: NaruComputerVersion }) {
           ? [t('naru.update.gitError'), 'red']
         : isUpdating(computer)
           ? [t('naru.update.updating', { step: t(`naru.update.steps.${run?.step ?? 'start'}`, { defaultValue: run?.step ?? '' }) }), 'blue']
-          : run?.state === 'failed' && (computer.behind || computer.version?.restartNeeded)
+          : run?.state === 'failed' && (computer.behind || computer.version?.restartNeeded || run.errorCode === 'rolled-back')
             ? [t('naru.update.failed'), 'red']
             : computer.ahead
               ? (computer.version?.restartNeeded
                 ? [`${t('naru.update.ahead', { count: computer.ahead })} · ${t('naru.update.restartNeeded')}`, 'amber']
                 : [t('naru.update.ahead', { count: computer.ahead }), 'muted'])
               : (computer.behind ?? 0) > 0
-                ? [t('naru.update.behind', { count: computer.behind ?? 0 }), 'amber']
+                ? [releaseTarget ? t('naru.update.newRelease', { version: releaseTarget }) : t('naru.update.behind', { count: computer.behind ?? 0 }), 'amber']
                 : computer.version?.restartNeeded
                   ? [t('naru.update.restartNeeded'), 'amber']
                   : [t('naru.update.upToDate'), 'green'];
@@ -56,7 +56,7 @@ function UpdateBadge({ computer }: { computer: NaruComputerVersion }) {
 }
 
 /**
- * naru: Settings > Update. naru's version is the git commit each computer runs.
+ * naru: Settings > Update. A release install shows its version (naru 0.4.2); a git install the commit it runs.
  * The hub (the computer that shows the others) compares them with origin/main
  * and updates any of them with one button: the computer fast-forwards, rebuilds
  * the screen, waits for running turns, and restarts.
@@ -72,6 +72,14 @@ export default function UpdateSettingsTab() {
     setRunErrors((previous) => ({ ...previous, [computerId]: message ?? '' }));
   };
   const pending = status?.computers.filter(needsUpdate) ?? [];
+  const local = status?.computers.find((computer) => computer.isLocal)?.version;
+  const channelNote = status?.channel === 'release'
+    ? t('naru.update.channelRelease')
+    : status?.channel === 'dev' && status.isHub
+      ? t('naru.update.channelDev')
+      : local?.migratable && status?.target?.version
+        ? t('naru.update.channelMigrate')
+        : null;
   // The hub last: updating it restarts the server this page talks to.
   const updateAll = async () => {
     for (const computer of [...pending.filter((item) => !item.isLocal), ...pending.filter((item) => item.isLocal)]) {
@@ -84,7 +92,13 @@ export default function UpdateSettingsTab() {
       <SettingsSection title={t('naru.update.title')} description={t('naru.update.description')}>
         <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-0 flex-1 text-sm text-muted-foreground">
-            {status?.target ? (
+            {status?.target?.version ? (
+              <span>
+                {t('naru.update.latest')}{' '}
+                <span className="font-medium text-foreground">{t('naru.update.releaseLabel', { version: status.target.version })}</span>{' '}
+                <span className="whitespace-nowrap">· {day(status.target.date, locale)}</span>
+              </span>
+            ) : status?.target ? (
               <span>
                 {t('naru.update.latest')}{' '}
                 <code className="text-foreground">{short(status.target.commit)}</code>{' '}
@@ -106,6 +120,13 @@ export default function UpdateSettingsTab() {
           </Button>
         </div>
         {status?.fetchError && <p className="text-xs text-destructive">{t('naru.update.fetchFailed', { error: status.fetchError })}</p>}
+        {channelNote && <p className="text-xs text-muted-foreground" data-naru="update-channel">{channelNote}</p>}
+        {status?.target?.notes && (
+          <details className="text-xs text-muted-foreground" data-naru="update-notes">
+            <summary className="cursor-pointer">{t('naru.update.notes')}</summary>
+            <p className="mt-1 whitespace-pre-wrap">{status.target.notes}</p>
+          </details>
+        )}
         {status && !(status.checksOrigin ?? status.isHub) && <p className="text-xs text-muted-foreground">{t('naru.update.notHub')}</p>}
 
         <SettingsCard divided>
@@ -113,7 +134,10 @@ export default function UpdateSettingsTab() {
             const version = computer.version;
             const run = version?.update;
             const lastLine = run?.log?.[run.log.length - 1];
-            const runError = runErrors[computer.id] || (run?.state === 'failed' && (computer.behind || version?.restartNeeded) ? run.error : '');
+            const failedRun = run?.state === 'failed' && (computer.behind || version?.restartNeeded || run.errorCode === 'rolled-back') ? run : null;
+            const runError = runErrors[computer.id] || (failedRun && failedRun.errorCode ? t(`naru.update.errors.${failedRun.errorCode}`, { defaultValue: failedRun.error ?? '' }) : failedRun?.error ?? '');
+            const runDetail = !runErrors[computer.id] && failedRun?.errorCode && failedRun.error ? failedRun.error : '';
+            const percent = run?.progress?.total ? Math.floor((run.progress.done / run.progress.total) * 100) : null;
             const rowRefreshing = Boolean(computer.pending || refreshingIds[computer.id]);
             return (
               <div key={computer.id} className="flex items-start gap-3 px-4 py-3" data-naru="update-computer" data-naru-computer={computer.name}>
@@ -124,9 +148,13 @@ export default function UpdateSettingsTab() {
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="truncate text-sm font-medium text-foreground">{computer.name}</span>
                     {computer.isLocal && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t('naru.update.thisComputer')}</span>}
-                    <UpdateBadge computer={computer} />
+                    <UpdateBadge computer={computer} releaseTarget={status?.target?.version} />
                   </div>
-                  {version ? (
+                  {version?.release ? (
+                    <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                      {t('naru.update.releaseLabel', { version: version.release.running ?? version.release.version })} · {day(version.date, locale)}
+                    </div>
+                  ) : version ? (
                     <div className="mt-0.5 truncate text-xs text-muted-foreground" title={version.subject}>
                       <code>{short(version.commit)}</code> {version.subject} · {day(version.date, locale)}
                     </div>
@@ -141,8 +169,17 @@ export default function UpdateSettingsTab() {
                             : computer.error}
                     </div>
                   )}
+                  {isUpdating(computer) && percent !== null && run?.step === 'download' && (
+                    <div className="mt-1 text-xs text-muted-foreground" data-naru="update-progress">{t('naru.update.downloading', { percent })}</div>
+                  )}
                   {isUpdating(computer) && lastLine && <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">{lastLine}</div>}
-                  {runError && <div className="mt-1 break-words text-xs text-destructive">{runError}</div>}
+                  {runError && <div className="mt-1 break-words text-xs text-destructive" data-naru="update-error">{runError}</div>}
+                  {runDetail && (
+                    <details className="mt-0.5 text-[11px] text-muted-foreground">
+                      <summary className="cursor-pointer">{t('naru.update.errorDetail')}</summary>
+                      <p className="mt-0.5 break-words font-mono">{runDetail}</p>
+                    </details>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   {needsUpdate(computer) && (
@@ -168,7 +205,7 @@ export default function UpdateSettingsTab() {
           })}
           {!status && <div className="px-4 py-4 text-sm text-muted-foreground">…</div>}
         </SettingsCard>
-        <p className="text-xs text-muted-foreground">{t('naru.update.howItWorks')}</p>
+        <p className="text-xs text-muted-foreground">{t(status?.channel === 'release' ? 'naru.update.howItWorksRelease' : 'naru.update.howItWorks')}</p>
       </SettingsSection>
     </div>
   );

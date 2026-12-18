@@ -27,7 +27,7 @@ const KEEP = 14;
 const backupDir = process.env.NARU_BACKUP_DIR || (isMac
   ? path.join(os.homedir(), 'Library', 'Application Support', 'naru', 'backups')
   : path.join(process.env.LOCALAPPDATA || os.homedir(), 'naru', 'backups'));
-const envPath = path.join(web, '.env');
+const envPath = process.env.NARU_ENV_FILE || path.join(web, '.env');
 const envDb = fs.existsSync(envPath) ? (fs.readFileSync(envPath, 'utf8').match(/^DATABASE_PATH=(.+)$/m) || [])[1] : null;
 const dbPath = process.env.DATABASE_PATH || envDb || path.join(os.homedir(), '.cloudcli', 'auth.db');
 const claudeProjects = path.join(os.homedir(), '.claude', 'projects');

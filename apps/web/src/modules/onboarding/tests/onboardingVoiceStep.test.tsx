@@ -41,6 +41,7 @@ vi.mock('@/shared/api', async (importOriginal) => ({
 
 vi.mock('@/modules/provider-auth', async () => ({
   ProviderLoginModal: () => null,
+  CliSetupModal: () => null,
   useProviderAuthStatus: () => providerAuth,
   useLoginWindowRecheck: () => {},
 }));

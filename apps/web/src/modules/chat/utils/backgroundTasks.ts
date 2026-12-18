@@ -63,7 +63,7 @@ export function listRunningBackgroundLaunches(messages: ChatMessage[]): Backgrou
 }
 
 /** The SDK's task type for what a tool launched, when no live event has said. */
-const TASK_TYPE_BY_TOOL: Record<string, string> = { Workflow: 'local_workflow', Bash: 'local_bash' };
+const TASK_TYPE_BY_TOOL: Record<string, string> = { Workflow: 'local_workflow', Bash: 'local_bash', Monitor: 'monitor' };
 
 /**
  * The background tasks a transcript still has running, in the shape the

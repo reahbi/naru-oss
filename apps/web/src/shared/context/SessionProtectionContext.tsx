@@ -27,6 +27,8 @@ type RunningSessionApiItem = {
 type RunningSessionsApiPayload = {
   data?: {
     sessions?: RunningSessionApiItem[];
+    /** naru (2026-12-16): finished sessions that only keep a watch armed. */
+    watching?: Array<{ sessionId?: unknown; tasks?: unknown }>;
   };
 };
 
@@ -44,6 +46,7 @@ const SessionProtectionActionsContext = createContext<SessionProtectionActions |
 const BusySessionIdsContext = createContext<ReadonlySet<string> | null>(null);
 const BackgroundSessionIdsContext = createContext<ReadonlySet<string> | null>(null);
 const SubagentWorkContext = createContext<ReadonlyMap<string, SubagentWorkSummary>>(new Map());
+const WatchingSessionsContext = createContext<ReadonlyMap<string, BackgroundTaskSummary[]>>(new Map());
 
 /** The poll's sub-agent summary, kept only in the shape the sidebar reads. */
 export const parseSubagentWork = (value: unknown): SubagentWorkSummary | null => {
@@ -154,6 +157,9 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
   // naru (cross-model-subagents): held apart from the activity map, which status frames rewrite
   // many times a second; this changes only with the poll, and keeps its identity while it says the same.
   const [subagentWork, setSubagentWork] = useState<ReadonlyMap<string, SubagentWorkSummary>>(() => new Map());
+  // naru (2026-12-16): finished sessions that only keep a watch armed (a Monitor, the artifact
+  // comment watch). Not busy: they get a small watching mark and a stoppable chip in the chat.
+  const [watchingSessions, setWatchingSessions] = useState<ReadonlyMap<string, BackgroundTaskSummary[]>>(() => new Map());
 
   const refreshRunningSessions = useCallback(async () => {
     try {
@@ -170,6 +176,14 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
         if (summary) work.set(session.sessionId as string, summary);
       }
       setSubagentWork((prev) => (JSON.stringify([...prev]) === JSON.stringify([...work]) ? prev : work));
+      const watching = new Map<string, BackgroundTaskSummary[]>();
+      for (const entry of Array.isArray(payload.data?.watching) ? payload.data.watching : []) {
+        const tasks = parseBackgroundTasks(entry?.tasks);
+        if (typeof entry?.sessionId === 'string' && entry.sessionId && tasks && tasks.length > 0) {
+          watching.set(entry.sessionId, tasks);
+        }
+      }
+      setWatchingSessions((prev) => (JSON.stringify([...prev]) === JSON.stringify([...watching]) ? prev : watching));
 
       syncProcessingSessions(
         sessions
@@ -246,7 +260,9 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
         <BackgroundSessionIdsContext.Provider value={backgroundSessionIds}>
           <SessionProtectionStateContext.Provider value={processingSessions}>
             <SubagentWorkContext.Provider value={subagentWork}>
-              {children}
+              <WatchingSessionsContext.Provider value={watchingSessions}>
+                {children}
+              </WatchingSessionsContext.Provider>
             </SubagentWorkContext.Provider>
           </SessionProtectionStateContext.Provider>
         </BackgroundSessionIdsContext.Provider>
@@ -301,4 +317,12 @@ export function useSessionProtectionActions(): SessionProtectionActions {
 export function useSubagentWork(sessionId: string | null | undefined): SubagentWorkSummary | null {
   const work = useContext(SubagentWorkContext);
   return sessionId ? work.get(sessionId) ?? null : null;
+}
+
+/**
+ * naru (2026-12-16): finished sessions that only keep a watch armed, with those watches —
+ * from the running-sessions poll. Empty outside the provider.
+ */
+export function useWatchingSessions(): ReadonlyMap<string, BackgroundTaskSummary[]> {
+  return useContext(WatchingSessionsContext);
 }

@@ -14,6 +14,7 @@ import path from 'node:path';
 
 import TOML from '@iarna/toml';
 
+import { codexHome } from '@/modules/providers/list/codex/codex-home.js';
 import type { AnyRecord } from '@/shared/types.js';
 
 /**
@@ -85,10 +86,6 @@ function readCached<T>(filePath: string, parse: (text: string) => T): T | null {
   } catch {
     return null;
   }
-}
-
-function codexHome(env: NodeJS.ProcessEnv): string {
-  return env.CODEX_HOME || path.join(os.homedir(), '.codex');
 }
 
 /** `config.toml`, with the active `profile`'s values laid over the top level, as Codex reads it. */

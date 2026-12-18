@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { ProviderLoginModal } from '@/modules/provider-auth';
+import { CliSetupModal, ProviderLoginModal } from '@/modules/provider-auth';
 import { Button } from '@/shared/ui';
 import SettingsSidebar from '@/modules/settings/SettingsSidebar';
 import AgentsSettingsTab from '@/modules/settings/tabs/agents-settings/AgentsSettingsTab';
@@ -78,6 +78,9 @@ function Settings({ isOpen, onClose, projects = [], initialTab = '' }: SettingsP
     loginProvider,
     closeLoginModal,
     handleLoginComplete,
+    setupTarget,
+    openSetupForProvider,
+    closeSetupModal,
   } = useSettingsController({
     isOpen,
     initialTab
@@ -269,6 +272,7 @@ function Settings({ isOpen, onClose, projects = [], initialTab = '' }: SettingsP
                 <AgentsSettingsTab
                   providerAuthStatus={providerAuthStatus}
                   onProviderLogin={openLoginForProvider}
+                  onProviderSetup={openSetupForProvider}
                   claudePermissions={claudePermissions}
                   onClaudePermissionsChange={setClaudePermissions}
                   cursorPermissions={cursorPermissions}
@@ -352,6 +356,13 @@ function Settings({ isOpen, onClose, projects = [], initialTab = '' }: SettingsP
         provider={loginProvider || 'claude'}
         onComplete={handleLoginComplete}
         isAuthenticated={isAuthenticated}
+      />
+
+      <CliSetupModal
+        provider={setupTarget?.provider ?? null}
+        mode={setupTarget?.mode ?? 'install'}
+        connected={Boolean(setupTarget && providerAuthStatus[setupTarget.provider]?.authenticated)}
+        onClose={closeSetupModal}
       />
 
     </div>

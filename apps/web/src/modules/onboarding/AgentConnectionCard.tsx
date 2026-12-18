@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { Check, Download } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { LLMProviderLogo } from '@/shared/ui';
@@ -12,10 +12,18 @@ type AgentConnectionCardProps = {
   iconContainerClassName: string;
   loginButtonClassName: string;
   onLogin: () => void;
+  /** naru (ai-cli-install): offered on a card whose AI is missing, when naru can install it. */
+  onInstall?: () => void;
+  /** Draws the Install button as the suggested first step. */
+  recommended?: boolean;
 };
 
-const NOT_INSTALLED = /not installed|not found|not configured|ENOENT/i;
-const SIGNED_OUT = /not (authenticated|logged in|signed in)|no valid tokens/i;
+// naru (ai-cli-install): "not configured" was here too, but Codex and OpenCode say
+// that when they are installed and only signed out — the card then hid the very
+// Sign in button that would have fixed it. Either the server's `installed: false`
+// or the error text says missing (Cursor reports `installed: true` regardless).
+const NOT_INSTALLED = /not installed|not found|ENOENT/i;
+const SIGNED_OUT = /not (authenticated|logged in|signed in|configured)|no valid tokens/i;
 
 /** Rendered by onboarding's AgentConnectionsStep to show one CLI provider's connection state. */
 export default function AgentConnectionCard({
@@ -26,6 +34,8 @@ export default function AgentConnectionCard({
   iconContainerClassName,
   loginButtonClassName,
   onLogin,
+  onInstall,
+  recommended = false,
 }: AgentConnectionCardProps) {
   const { t } = useTranslation('auth');
   const containerClassName = status.authenticated ? connectedClassName : 'border-border bg-card';
@@ -33,7 +43,7 @@ export default function AgentConnectionCard({
   // naru (2026-11-28, landing journey): the providers report raw English CLI errors
   // ("Cursor CLI not found or not installed"). A first-time user only needs to know
   // whether the AI is missing or just signed out; the raw text stays in the tooltip.
-  const missing = !status.authenticated && NOT_INSTALLED.test(status.error ?? '');
+  const missing = !status.authenticated && (status.installed === false || NOT_INSTALLED.test(status.error ?? ''));
   const statusText = status.loading
     ? t('onboarding.checking')
     : status.authenticated
@@ -60,6 +70,19 @@ export default function AgentConnectionCard({
             <div className="truncate text-xs text-muted-foreground" title={status.error || statusText}>{statusText}</div>
           </div>
         </div>
+
+        {missing && !status.loading && onInstall && (
+          <button
+            type="button"
+            data-naru="onboarding-install"
+            data-provider={provider}
+            onClick={onInstall}
+            className={`${recommended ? loginButtonClassName + ' text-white' : 'border border-border bg-background text-foreground hover:bg-muted'} inline-flex flex-shrink-0 items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-medium transition-colors`}
+          >
+            <Download className="h-3.5 w-3.5" />
+            {t('onboarding.install')}
+          </button>
+        )}
 
         {!status.authenticated && !status.loading && !missing && (
           <button

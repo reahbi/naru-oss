@@ -5,6 +5,7 @@ import type { TFunction } from 'i18next';
 import { Shimmer } from '@/shared/ui';
 import type { BackgroundTaskSummary, SessionActivity } from '@/shared/types';
 import { describeBackgroundTask, ownBackgroundTasks } from '@/modules/chat/utils/backgroundTasks';
+import { workTasks } from '@/shared/watchTasks';
 import { CrossAgentsContext, providerName } from '@/modules/chat/transcript/CrossAgents';
 
 type ActivityIndicatorProps = {
@@ -26,7 +27,8 @@ const EXIT_ANIMATION_MS = 220;
 
 /** What the background work is: the one task by kind and name, or how many when there are several. */
 function describeBackgroundTasks(allTasks: BackgroundTaskSummary[], t: TFunction): string {
-  const tasks = ownBackgroundTasks(allTasks);
+  // naru (2026-12-16): a watch armed beside the work is not what the session is doing.
+  const tasks = ownBackgroundTasks(workTasks(allTasks));
   return tasks.length === 1
     ? describeBackgroundTask(tasks[0], t)
     : t('claudeStatus.backgroundTask.count', { count: tasks.length, defaultValue: '{{count}} tasks' });

@@ -63,7 +63,8 @@ test('gemini: new chats start in edition default permission mode and expose 1M t
 test('codex: new chats start in edition default permission mode, every mode stays selectable', () => {
   const codex = providerCapabilitiesService.getProviderCapabilities('codex');
   assert.equal(codex.defaultPermissionMode, EDITION_DEFAULT_PERMISSION_MODE);
-  assert.deepEqual(codex.permissionModes, ['default', 'acceptEdits', 'bypassPermissions']);
+  // codex-parity G6: plan = Codex's own plan mode in a read-only sandbox.
+  assert.deepEqual(codex.permissionModes, ['default', 'acceptEdits', 'bypassPermissions', 'plan']);
 });
 
 test('resolveDefaultPermissionMode honors NARU_DEFAULT_PERMISSION_MODE and falls back safely', () => {

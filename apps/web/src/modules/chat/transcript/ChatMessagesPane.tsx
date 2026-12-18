@@ -40,6 +40,9 @@ import { useShortcut, useShortcutLabel } from '@/shared/shortcuts';
  */
 const INITIAL_MOUNTED_TAIL_ROWS = 30;
 
+/** The AIs whose turns the server writes into the work log (flow). */
+const WORK_LOG_PROVIDERS: ReadonlySet<string> = new Set(['claude', 'gemini', 'codex']);
+
 /** One line of an opened turn (TurnStepRow), before it has been measured. */
 const TURN_STEP_ESTIMATED_HEIGHT_PX = 28;
 
@@ -231,9 +234,10 @@ function ChatMessagesPane({
 
   // naru M11 §5.7–5.8 & specs/gemini-agy.md P4: the work log's view of the
   // same turns — the summary's title, a stop the transcript cannot show,
-  // preview links. Both Claude and Gemini sessions have a work log.
+  // preview links. Claude, Gemini and Codex sessions have a work log (the
+  // server's LOGGABLE_PROVIDERS; Codex joined in provider-parity step 2).
   const viewedSessionId = selectedSession?.id || currentSessionId;
-  const hasWorkLog = (provider === 'claude' || provider === 'gemini') && Boolean(viewedSessionId);
+  const hasWorkLog = WORK_LOG_PROVIDERS.has(provider) && Boolean(viewedSessionId);
   const { detail: flowDetail } = useChatFlowTurns(hasWorkLog ? viewedSessionId : null);
   const flowByAnchor = useMemo(() => indexFlowTurns(flowDetail?.turns), [flowDetail]);
   const showInFlow = useCallback((turn: TurnInfo, flow: FlowTurn | null) => {

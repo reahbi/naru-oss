@@ -87,6 +87,8 @@ export function collectAttachmentDirs(images, files, cwd) {
  * whose questions come to naru's approval card.
  */
 export function acpModeFor(permissionMode, bypassing) {
+  // Plan mode stays plan even with "skip permissions" on, as Claude's does (codex-parity G23).
+  if (permissionMode === 'plan') return 'plan';
   if (bypassing || permissionMode === 'bypassPermissions') return 'auto';
   if (permissionMode === 'acceptEdits') return 'accept-edits';
   if (permissionMode === 'plan') return 'plan';
@@ -525,7 +527,9 @@ async function runGemini(command, options = {}, ws, context) {
   // servers it starts, so a `naru` entry still in agy's config (an older naru put one
   // there) also reaches this run's tools rather than its file tool alone.
   if (kit) Object.assign(env, kit.bridge.env);
-  const bypassing = Boolean(skipPermissions || toolsSettings?.skipPermissions || permissionMode === 'bypassPermissions');
+  // Plan mode never auto-allows: "skip permissions" does not reach it (codex-parity G23).
+  const bypassing = permissionMode !== 'plan'
+    && Boolean(skipPermissions || toolsSettings?.skipPermissions || permissionMode === 'bypassPermissions');
   // naru-turn (T4): notes left while this conversation rested go in front of the prompt,
   // tagged so history hides them; a turn that is one of agy's `/` commands goes bare.
   const scheduleCommand = Boolean(kit) && isAgyScheduleCommand(command);
@@ -795,6 +799,9 @@ export const geminiRuntime = {
       return [...pendingGeminiApprovals.entries()]
         .filter(([, approval]) => approval.sessionId === sessionId || approval.appSessionId === sessionId)
         .map(([requestId, approval]) => ({ requestId, toolName: approval.toolName, input: approval.input, sessionId, receivedAt: approval.receivedAt }));
+    },
+    listSessions() {
+      return [...new Set([...pendingGeminiApprovals.values()].map((approval) => approval.appSessionId || approval.sessionId).filter(Boolean))];
     },
   },
   stopAllForShutdown() {

@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import Database from 'better-sqlite3';
 
+import { codexHome } from '@/modules/providers/list/codex/codex-home.js';
 import { sessionsDb } from '@/modules/database/index.js';
 import type { AnyRecord } from '@/shared/types.js';
 import { AppError, getOpenCodeDatabasePath } from '@/shared/utils.js';
@@ -27,6 +28,8 @@ type FileTail = {
 type ProviderTokenUsageServiceDependencies = {
   getSessionById: (sessionId: string) => SessionRow | null | undefined;
   getHomeDirectory: () => string;
+  /** naru (codex-parity G29): Codex's `$CODEX_HOME`; when absent, derived from `getHomeDirectory` and the environment. */
+  getCodexHome?: () => string;
   getOpenCodeDatabasePath: () => string;
   fileExists: (filePath: string) => boolean;
   readDirectory: (directoryPath: string) => Promise<Dirent[]>;
@@ -812,11 +815,14 @@ export function createProviderTokenUsageService(
       }
 
       if (session.provider === 'codex') {
+        // The same Codex home the rollout is found under holds its config.
+        const codexHomeDirectory = dependencies.getCodexHome?.()
+          ?? codexHome(process.env, dependencies.getHomeDirectory());
         const indexedFilePath = session.jsonl_path && dependencies.fileExists(session.jsonl_path)
           ? session.jsonl_path
           : null;
         const sessionFilePath = indexedFilePath ?? await findCodexSessionFile(
-          path.join(dependencies.getHomeDirectory(), '.codex', 'sessions'),
+          path.join(codexHomeDirectory, 'sessions'),
           providerSessionId,
           dependencies,
         );
@@ -829,16 +835,14 @@ export function createProviderTokenUsageService(
         }
 
         const tail = await dependencies.readTextFileTail(sessionFilePath, TOKEN_USAGE_TAIL_BYTES);
-        // The same Codex home the rollout was found under holds its config.
-        const codexHome = path.join(dependencies.getHomeDirectory(), '.codex');
-        const tailUsage = findCodexTokenUsage(tail.content, codexHome);
+        const tailUsage = findCodexTokenUsage(tail.content, codexHomeDirectory);
         if (tailUsage || tail.isComplete) {
           return tailUsage ?? emptyCodexTokenUsage();
         }
 
         // A tail this large with no token_count row is pathological, but the
         // whole file is still authoritative when it happens.
-        return findCodexTokenUsage(await dependencies.readTextFile(sessionFilePath), codexHome)
+        return findCodexTokenUsage(await dependencies.readTextFile(sessionFilePath), codexHomeDirectory)
           ?? emptyCodexTokenUsage();
       }
 

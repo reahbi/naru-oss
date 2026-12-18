@@ -452,4 +452,31 @@ describe('visibleCountToReveal', () => {
     // Row 106 of 942 needs 836 rows shown; a page more gives it some context above.
     expect(visibleCountToReveal(942, 106, 100)).toBe(836 + SESSION_MESSAGES_PAGE_SIZE);
   });
+
+  it('shows a watch left armed as a quiet "watching" chip that can still be stopped', () => {
+    const sendMessage = vi.fn();
+    render(
+      <BackgroundTasksStrip
+        sessionId="session-1"
+        sendMessage={sendMessage}
+        onReveal={() => {}}
+        onLoadAll={() => {}}
+        messages={[]}
+        tasks={[{
+          taskId: 'watch-1',
+          toolUseId: 'toolu_publish',
+          taskType: 'monitor',
+          description: 'live updates for artifact https://claude.ai/artifact/x (auto-armed on publish)',
+          startedAt: 1,
+        }]}
+      />,
+    );
+
+    expect(screen.getByText('Watching')).toBeTruthy();
+    expect(screen.getByText('Artifact comments')).toBeTruthy();
+    expect(screen.queryByText('Agent')).toBeNull();
+    expect(document.querySelector('.animate-pulse')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop watching' }));
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'chat.stop-task', sessionId: 'session-1', taskId: 'watch-1' });
+  });
 });

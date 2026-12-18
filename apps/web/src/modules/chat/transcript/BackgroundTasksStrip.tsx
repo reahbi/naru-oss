@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { X } from 'lucide-react';
+import { Eye, X } from 'lucide-react';
 
 import type { BackgroundTaskSummary, ChatMessage } from '@/shared/types';
 import {
@@ -13,6 +13,7 @@ import {
   readBackgroundTaskStatus,
 } from '@/modules/chat/utils/backgroundTasks';
 import { parseToolPayload } from '@/modules/chat/utils/messageTransforms';
+import { isArtifactCommentWatch, isWatchTask } from '@/shared/watchTasks';
 import { parseWorkflowMeta } from '@/modules/chat/utils/workflowScriptMeta';
 
 type BackgroundTasksStripProps = {
@@ -137,8 +138,11 @@ export const BackgroundTasksStrip = memo(({ messages, tasks, sessionId, sendMess
     messages.filter((message) => readBackgroundTaskStatus(message) !== undefined).map((message) => message.toolId),
   );
   const fromMap = ownBackgroundTasks(tasks ?? [])
-    .filter((task) => !settledToolIds.has(task.toolUseId))
-    .filter((task) => !commandsOnly || task.taskType === 'local_bash');
+    // naru (2026-12-16): a Monitor's call returns at once while its watch keeps going, so
+    // for a watch the server's word is the one that counts.
+    .filter((task) => isWatchTask(task) || !settledToolIds.has(task.toolUseId))
+    // A watch is not in the agent panel, so it stays here beside it.
+    .filter((task) => !commandsOnly || task.taskType === 'local_bash' || isWatchTask(task));
 
   if (running.length === 0 && fromMap.length === 0) {
     return null;
@@ -182,6 +186,34 @@ export const BackgroundTasksStrip = memo(({ messages, tasks, sessionId, sendMess
         );
       })}
       {fromMap.map((task) => {
+        // naru (2026-12-16): a watch (the artifact comment watch armed on publish, a Monitor)
+        // waits for something to happen; the work is done. Quiet: an eye, no pulse.
+        if (isWatchTask(task)) {
+          const watchName = isArtifactCommentWatch(task)
+            ? t('workflow.artifactCommentWatch', 'Artifact comments')
+            : task.description;
+          const watchTitle = `${t('workflow.watching', 'Watching')} · ${task.description}`;
+          return (
+            <span key={task.taskId} className="flex min-w-0 max-w-full items-center" data-naru="watch-chip">
+              <span title={watchTitle} className="flex min-w-0 max-w-xs items-center gap-1.5 rounded px-1.5 py-0.5">
+                <Eye className="h-3 w-3 flex-shrink-0 text-muted-foreground/70" aria-hidden />
+                <span className="flex-shrink-0">{t('workflow.watching', 'Watching')}</span>
+                {watchName && <span className="min-w-0 truncate text-muted-foreground/70">{watchName}</span>}
+              </span>
+              {sessionId && (
+                <button
+                  type="button"
+                  onClick={() => sendMessage({ type: 'chat.stop-task', sessionId, taskId: task.taskId })}
+                  aria-label={t('workflow.stopWatching', 'Stop watching')}
+                  title={t('workflow.stopWatching', 'Stop watching')}
+                  className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-muted-foreground/60 hover:bg-muted hover:text-destructive"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </span>
+          );
+        }
         const kind = task.taskType === 'local_workflow'
           ? t('workflow.title', 'Workflow')
           : task.taskType === 'local_bash'

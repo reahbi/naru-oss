@@ -1,5 +1,6 @@
 import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import type { LLMProvider, ProviderAuthStatus } from '@/shared/types.js';
+import { ensureUserCliDirsOnPath } from '@/shared/user-cli-dirs.js';
 
 export const providerAuthService = {
   /**
@@ -7,6 +8,9 @@ export const providerAuthService = {
    */
   async getProviderAuthStatus(providerName: string): Promise<ProviderAuthStatus> {
     const provider = providerRegistry.resolveProvider(providerName);
+    // naru (ai-cli-install): an AI installed from the first screen lands in a
+    // per-user folder this server's PATH did not have when it started.
+    ensureUserCliDirsOnPath();
     return provider.auth.getStatus();
   },
 

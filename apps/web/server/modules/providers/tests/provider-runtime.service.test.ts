@@ -166,3 +166,15 @@ test('routes permission decisions through provider-owned runtime capabilities', 
     { requestId: 'request-1', sessionId: 'session-1' },
   ]);
 });
+
+// codex-parity G4: "내 차례", the secretary and the morning brief count every AI's waiting card.
+test('conversations waiting on the user come from every AI, once each', () => {
+  const gate = (ids: string[]) => ({ resolve() {}, listPending: () => [], listSessions: () => ids });
+  const service = createService([
+    createProvider('claude', createRuntime({ permissions: gate(['c1', 'shared']) } as never)),
+    createProvider('codex', createRuntime({ permissions: gate(['x1', 'shared']) } as never)),
+    createProvider('gemini', createRuntime({ permissions: gate(['g1']) } as never)),
+    createProvider('cursor', createRuntime()),
+  ]);
+  assert.deepEqual(service.listSessionsAwaitingApproval().sort(), ['c1', 'g1', 'shared', 'x1']);
+});

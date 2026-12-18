@@ -49,7 +49,7 @@ if (drain) {
 }
 
 if (process.platform === 'darwin') {
-  execFileSync('launchctl', ['kickstart', '-k', `gui/${process.getuid()}/com.claude.naru`]);
+  execFileSync('launchctl', ['kickstart', '-k', `gui/${process.getuid()}/${process.env.NARU_SERVICE_LABEL || 'com.claude.naru'}`]);
 } else if (process.platform === 'win32') {
   stopWindowsListener(process.env.SERVER_PORT || 3001);
 } else if (process.platform === 'linux') {

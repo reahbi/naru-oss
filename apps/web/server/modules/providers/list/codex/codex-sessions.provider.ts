@@ -2175,7 +2175,10 @@ export class CodexSessionsProvider implements IProviderSessions {
       return [];
     }
 
-    if (raw.message?.role) {
+    // codex-parity: a live agent message carries `message.role` too, so live items are
+    // read first — before this, a live proposed plan stayed prose with its tag showing
+    // and a live memory-citation block stayed in the reply.
+    if (raw.message?.role && raw.type !== 'item') {
       return this.normalizeHistoryEntry(raw, sessionId);
     }
 
@@ -2261,17 +2264,28 @@ export class CodexSessionsProvider implements IProviderSessions {
         case 'file_change': {
           // One row per file so each change gets the same diff view as an Edit.
           const changes = Array.isArray(raw.changes) ? raw.changes : [];
-          return changes.map((change: AnyRecord, index: number) => createNormalizedMessage({
+          return changes.map((change: AnyRecord, index: number) => {
+            // codex-parity G21: the live change carries its diff; show it as history does.
+            const texts = typeof change?.diff === 'string' && change.diff ? unifiedDiffToTexts(change.diff) : { oldText: '', newText: '' };
+            const isAdd = change?.kind === 'add';
+            return createNormalizedMessage({
             id: `${itemId}_${index}`,
             sessionId,
             timestamp: ts,
             provider: PROVIDER,
             kind: 'tool_use',
-            toolName: change?.kind === 'add' ? 'Write' : 'Edit',
-            toolInput: { file_path: change?.path, old_string: '', new_string: '' },
+            toolName: isAdd ? 'Write' : 'Edit',
+            // Same shape as history's file-change rows (fileChangeToToolMessage).
+            toolInput: {
+              file_path: change?.path,
+              old_string: isAdd ? '' : texts.oldText,
+              new_string: change?.kind === 'delete' ? '' : texts.newText,
+              ...(change?.kind === 'delete' ? { deleted: true } : {}),
+            },
             toolId: `${itemId}_${index}`,
             status: raw.status,
-          }));
+          });
+          });
         }
         case 'mcp_tool_call': {
           const toolName = raw.server ? `mcp__${String(raw.server)}__${String(raw.tool ?? 'tool')}` : String(raw.tool || 'MCP');
@@ -2326,7 +2340,9 @@ export class CodexSessionsProvider implements IProviderSessions {
             toolInput: {
               todos: (Array.isArray(raw.items) ? raw.items : []).map((item: AnyRecord) => ({
                 content: String(item?.text ?? ''),
-                status: item?.completed ? 'completed' : 'pending',
+                status: item?.status === 'in_progress' || item?.status === 'completed' || item?.status === 'pending'
+                  ? item.status
+                  : item?.completed ? 'completed' : 'pending',
               })),
             },
             toolId: itemId,

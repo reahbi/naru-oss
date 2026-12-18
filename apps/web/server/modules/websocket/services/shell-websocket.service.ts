@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import pty, { type IPty } from 'node-pty';
 import { WebSocket, type RawData } from 'ws';
 
 import { parseIncomingJsonObject, stripAnsiSequences } from '@/shared/utils.js';
+import { resolveCodexAppServerLauncher } from '@/modules/providers/list/codex/codex-app-server.run.js';
 
 type ShellIncomingMessage = {
   type?: string;
@@ -440,6 +442,32 @@ function ensureClaudeThemeSettingsFile(theme: string): string | null {
 }
 
 /**
+ * naru (ai-cli-install): naru carries its own Codex (codex-parity G24), so a
+ * computer with no Codex of its own can still run `codex login` in the sign-in
+ * window. Its folder and naru's Node go last on the terminal's PATH: a Codex the
+ * person installed themselves still wins.
+ */
+function bundledCliDirs(): string[] {
+  try {
+    const launcher = resolveCodexAppServerLauncher(); // …/node_modules/@openai/codex/bin/codex.js
+    return [path.resolve(path.dirname(launcher), '..', '..', '..', '.bin'), path.dirname(process.execPath)];
+  } catch {
+    return [];
+  }
+}
+
+function withBundledCliFallback(entry: { key: string; value: string | undefined }): { key: string; value: string | undefined } {
+  const extra = bundledCliDirs().filter((dir) => fs.existsSync(dir));
+  if (extra.length === 0) return entry;
+  const isWin32 = os.platform() === 'win32';
+  const normalize = (dir: string) => (isWin32 ? dir.toLowerCase() : dir);
+  const current = (entry.value ?? '').split(path.delimiter).filter(Boolean);
+  const seen = new Set(current.map(normalize));
+  const missing = extra.filter((dir) => !seen.has(normalize(dir)));
+  return { key: entry.key, value: [...current, ...missing].join(path.delimiter) };
+}
+
+/**
  * Quotes one argument for the shell that runs the launch command. bash takes
  * everything between single quotes literally, so a `'` closes the quote, adds
  * an escaped one and reopens it. PowerShell (win32) single quotes are literal
@@ -608,7 +636,10 @@ export function handleShellConnection(
 
         const commandSuffix =
           isPlainShell && initialCommand
-            ? `_cmd_${Buffer.from(initialCommand).toString('base64').slice(0, 16)}`
+            // naru (ai-cli-install): the whole command, not its first 12 characters —
+            // the Claude and Antigravity install commands start alike and would
+            // otherwise join each other's terminal.
+            ? `_cmd_${createHash('sha1').update(initialCommand).digest('base64url').slice(0, 16)}`
             : '';
         ptySessionKey = `${projectPath}_${sessionId ?? 'default'}${commandSuffix}`;
 
@@ -697,7 +728,7 @@ export function handleShellConnection(
           os.platform() === 'win32' ? ['-Command', shellCommand] : ['-c', shellCommand];
         const termCols = readNumber(data.cols, 80);
         const termRows = readNumber(data.rows, 24);
-        const prioritizedPath = prioritizeUserNpmGlobalBin(process.env);
+        const prioritizedPath = withBundledCliFallback(prioritizeUserNpmGlobalBin(process.env));
 
         shellProcess = (dependencies.spawnPty ?? pty.spawn)(shell, shellArgs, {
           name: 'xterm-256color',

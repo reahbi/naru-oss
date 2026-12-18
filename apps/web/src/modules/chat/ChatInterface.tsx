@@ -38,7 +38,9 @@ import { useSessionStore } from '@/modules/chat/hooks/useSessionStore';
 import {
   useProcessingSessions,
   useSessionProtectionActions,
+  useWatchingSessions,
 } from '@/shared/context/SessionProtectionContext';
+import { workTasks } from '@/shared/watchTasks';
 import ChatMessagesPane from '@/modules/chat/transcript/ChatMessagesPane';
 import { ChatBackdropLayer } from '@/shared/ui';
 import { AgentRail } from '@/modules/chat/transcript/AgentRail';
@@ -738,6 +740,11 @@ function ChatInterface({
   // reserve enough bottom space to keep the floating status tab from
   // overlapping the last message.
   const hasActivityIndicator = Boolean(sessionActivity && pendingPermissionRequests.length === 0);
+  // naru (2026-12-16): a finished session that only keeps a watch armed (the artifact comment
+  // watch, a Monitor) is not busy; its watches are listed for the strip's quiet chip and its stop.
+  const watchingSessions = useWatchingSessions();
+  const viewedSessionId = selectedSession?.id || currentSessionId || null;
+  const watchingTasks = viewedSessionId ? watchingSessions.get(viewedSessionId) : undefined;
 
   const selectedProviderLabel =
     provider === 'cursor'
@@ -920,7 +927,7 @@ function ChatInterface({
               visibleMessages={visibleMessages}
               loadEarlierMessages={loadEarlierMessages}
               revealMessage={revealMessage}
-              backgroundTasks={sessionActivity?.tasks}
+              backgroundTasks={sessionActivity?.tasks ?? watchingTasks}
               sendMessage={sendMessage}
               agentRailBeside={showAgentRail}
               loadAllMessages={loadAllMessages}
@@ -1107,7 +1114,7 @@ function ChatInterface({
           <AgentRail
             key={currentSessionId || selectedSession?.id || 'new'}
             messages={chatMessages}
-            tasks={sessionActivity?.tasks}
+            tasks={sessionActivity?.tasks ? workTasks(sessionActivity.tasks) : undefined}
             isProcessing={isProcessing}
             sessionId={selectedSession?.id || currentSessionId || null}
             sendMessage={sendMessage}

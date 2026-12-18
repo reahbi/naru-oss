@@ -86,7 +86,8 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
   },
   codex: {
     provider: 'codex',
-    permissionModes: ['default', 'acceptEdits', 'bypassPermissions'],
+    // codex-parity G6: plan = Codex's own plan mode in a read-only sandbox.
+    permissionModes: ['default', 'acceptEdits', 'bypassPermissions', 'plan'],
     // naru (provider-parity §6-1, 2026-11-30): like Claude and Gemini (PLAN D18).
     // `default` here is a workspace-write sandbox with no network that cannot
     // ask either (exec has no approval channel), so the same request failed

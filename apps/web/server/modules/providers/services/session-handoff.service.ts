@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import { sessionHandoffsDb, sessionsDb, type SessionHandoffRow } from '@/modules/database/index.js';
+import type { SessionHandoffSummaryStatus } from '@/modules/database/repositories/session-handoffs.db.js';
 import { isProviderReady } from '@/modules/providers/services/new-chat-provider.service.js';
+import { runOneShot, type OneShotRunner } from '@/modules/providers/services/one-shot.service.js';
 import { sessionsService } from '@/modules/providers/services/sessions.service.js';
 import { broadcastSessionUpserted } from '@/modules/websocket/index.js';
 import { stripNaruContext } from '@/shared/naru-context.js';
@@ -14,7 +19,26 @@ const MAX_INITIAL_GOAL_CHARS = 1_800;
 const MAX_MIDDLE_SUMMARY_CHARS = 3_400;
 const MAX_SINGLE_MESSAGE_CHARS = 4_200;
 const MAX_PREVIEW_CHARS = 1_400;
-const HISTORY_FETCH_LIMIT = 250;
+/**
+ * naru (docs/specs/handoff-summary.md): the whole conversation is read (it used to be the newest 250
+ * messages, so a long tool-heavy conversation lost its real beginning).
+ */
+const HISTORY_FETCH_LIMIT: number | null = null;
+/** AIs that can write the brief (one tool-free question each, one-shot.service). */
+const SUMMARY_PROVIDERS = new Set<string>(['claude', 'gemini', 'codex']);
+/** How long the brief may take before the mechanical one is used. */
+const SUMMARY_TIMEOUT_MS = 180_000;
+/** How long a first turn waits for a brief still being written. */
+const FIRST_TURN_WAIT_MS = 60_000;
+/** Most of the conversation the brief's writer reads. */
+const MAX_SUMMARY_INPUT_CHARS = 150_000;
+/** Most of the written brief that is carried. */
+const MAX_SUMMARY_CHARS = 9_000;
+/** The newest turns carried word for word beside the brief. */
+const RECENT_TURNS_VERBATIM = 3;
+const RECENT_TURN_CHARS = 4_000;
+/** One tool result in the saved transcript (head and tail kept). */
+const TRANSCRIPT_TOOL_RESULT_CHARS = 1_500;
 
 const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   claude: 'Claude',
@@ -38,6 +62,12 @@ export type SessionHandoffInfo = {
   previewText: string;
   deliveredAt: string | null;
   createdAt: string;
+  /** 'pending' while the target AI writes the brief, 'ready' when it did, 'fallback' when the mechanical brief is used, 'none' for old handoffs. */
+  summaryStatus: SessionHandoffSummaryStatus;
+  /** The written brief, for the banner's [brief] view. */
+  summaryText: string | null;
+  summaryError: string | null;
+  transcriptPath: string | null;
 };
 
 export type HandoffSessionInput = {
@@ -369,6 +399,142 @@ export function buildHandoffContext(input: {
   };
 }
 
+// ── naru (docs/specs/handoff-summary.md): the brief the target AI writes ──
+
+/** Where the whole source conversation is saved as text (`NARU_HANDOFFS_DIR` for test servers). */
+export function handoffsDir(env: NodeJS.ProcessEnv = process.env): string {
+  return env.NARU_HANDOFFS_DIR ? path.resolve(env.NARU_HANDOFFS_DIR) : path.join(os.homedir(), '.naru', 'handoffs');
+}
+
+function toolResultText(message: NormalizedMessage): string {
+  const result = (message as { toolResult?: { content?: unknown; isError?: boolean } }).toolResult;
+  const raw = result?.content ?? (message.kind === 'tool_result' ? (message as { content?: unknown }).content : null);
+  if (typeof raw === 'string') return raw.trim();
+  if (Array.isArray(raw)) return readMessageContent({ ...message, content: raw } as unknown as NormalizedMessage).trim();
+  return '';
+}
+
+/**
+ * The whole conversation as plain text one AI can read and search: every user message, every answer,
+ * every tool with its result (a long result keeps its head and tail). Compaction summaries the source
+ * AI wrote are kept and marked.
+ */
+export function buildHandoffTranscript(messages: NormalizedMessage[], meta: { sourceLabel: string; title: string | null; projectPath: string }): string {
+  const lines: string[] = [
+    `# Conversation transcript — ${meta.title ?? 'untitled'}`,
+    `AI: ${meta.sourceLabel} · Workspace: ${meta.projectPath}`,
+    'Search this file for words (grep / Select-String) and read only the part you need.',
+    '',
+  ];
+  let turn = 0;
+  for (const message of messages) {
+    if (!message || typeof message !== 'object') continue;
+    const role = (message as { role?: unknown }).role;
+    if (message.kind === 'text' && role === 'user') {
+      const text = cleanUserText(readMessageContent(message));
+      if (!text) continue;
+      turn += 1;
+      lines.push(`## Turn ${turn}`, `User: ${text}`, '');
+    } else if (message.kind === 'text' && role === 'assistant') {
+      const text = cleanAssistantText(readMessageContent(message));
+      if (!text) continue;
+      lines.push(message.isCompactSummary ? `[Earlier conversation compacted by the AI]\n${text}` : `Assistant: ${text}`, '');
+    } else if (message.kind === 'tool_use') {
+      const action = summarizeToolAction(message);
+      if (!action) continue;
+      const result = toolResultText(message);
+      lines.push(`Tool: ${action}`);
+      if (result) lines.push(`Result: ${clipText(result, TRANSCRIPT_TOOL_RESULT_CHARS)}`);
+      lines.push('');
+    } else if (message.kind === 'tool_result') {
+      const result = toolResultText(message);
+      if (result) lines.push(`Result: ${clipText(result, TRANSCRIPT_TOOL_RESULT_CHARS)}`, '');
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * What the brief's writer reads: the earlier handoff brief (a chain A→B→C), then the conversation
+ * from its last compaction summary on (pi's way: what was compacted is already in that summary).
+ * Still too long: the opening (the goal) and the newest part, the middle left to the transcript file.
+ */
+export function buildSummaryInput(input: {
+  messages: NormalizedMessage[];
+  priorBrief: string | null;
+  sourceLabel: string;
+  title: string | null;
+  projectPath: string;
+  maxChars?: number;
+}): string {
+  const maxChars = input.maxChars ?? MAX_SUMMARY_INPUT_CHARS;
+  let from = 0;
+  for (let index = input.messages.length - 1; index >= 0; index -= 1) {
+    if (input.messages[index]?.isCompactSummary) {
+      from = index;
+      break;
+    }
+  }
+  let body = buildHandoffTranscript(input.messages.slice(from), { sourceLabel: input.sourceLabel, title: input.title, projectPath: input.projectPath });
+  if (body.length > maxChars) {
+    const head = Math.floor(maxChars * 0.2);
+    const tail = maxChars - head - 120;
+    body = `${body.slice(0, head)}\n\n…(the middle of the conversation is omitted here; it is in the saved transcript)…\n\n${body.slice(body.length - tail)}`;
+  }
+  const prior = input.priorBrief?.trim()
+    ? `# Brief this conversation itself started from (an earlier handoff)\n${clipText(stripOuterHandoffHeader(input.priorBrief), MAX_PRIOR_CHAIN_CHARS)}\n\n`
+    : '';
+  return `${prior}${body}`;
+}
+
+export const HANDOFF_SUMMARY_SYSTEM = [
+  'You write a handoff brief. Another AI will continue this exact work from your brief alone, so it must not need to ask the user what was already settled.',
+  'Read the conversation below and write the brief in the language the user writes in, with these sections (omit one only when it has nothing):',
+  '## Goal — what the user ultimately wants, in their terms, including any change of direction.',
+  '## Decisions — what was decided and why (the user\'s own choices and corrections first).',
+  '## Current state — what is done and verified, what is in progress, where things stand right now.',
+  '## Files and commands — files changed or important, commands, branches, paths, IDs, URLs needed to continue.',
+  '## Open tasks — what remains, in order, and anything waiting for the user.',
+  '## Tried and failed — approaches that did not work and why, so they are not retried.',
+  'Be specific (names, numbers, paths). No preamble, no closing remarks, no advice to the user. Do not use tools. At most about 1,500 words.',
+].join('\n');
+
+/** The context the new AI's first turn receives: header, the written brief, the newest turns word for word, the transcript's place. */
+export function composeBriefContext(input: {
+  sourceLabel: string;
+  title: string | null;
+  projectPath: string;
+  turnCount: number;
+  brief: string;
+  messages: NormalizedMessage[];
+  transcriptPath: string | null;
+}): string {
+  const turns = extractConversationTurns(input.messages);
+  const recent = turns.slice(-RECENT_TURNS_VERBATIM).map((turn) => formatDetailedTurn(turn, RECENT_TURN_CHARS));
+  const header = [
+    '[Session Handoff from Another AI]',
+    `Previous AI: ${input.sourceLabel}`,
+    input.title ? `Conversation title: ${input.title}` : null,
+    input.projectPath ? `Workspace: ${input.projectPath}` : null,
+    `Transferred turns: ${input.turnCount}`,
+    'Instructions: You are continuing this exact work from the previous AI session. The brief below was written from the whole conversation; treat it and the recent turns as your own history and answer the user\'s next message directly, without re-summarizing unless asked.',
+    input.transcriptPath
+      ? `Full conversation: ${input.transcriptPath} — when the user refers to something earlier, or you need a detail the brief lacks (an exact error, a command, a number), search that file for words and read only the matching part. Do not read it whole.`
+      : null,
+  ].filter(Boolean).join('\n');
+  return [
+    header,
+    `## Brief\n${clipText(input.brief.trim(), MAX_SUMMARY_CHARS)}`,
+    recent.length ? `## Recent Conversation (word for word)\n${recent.join('\n\n')}` : null,
+  ].filter(Boolean).join('\n\n');
+}
+
+/** The mechanical brief plus the transcript's place (what a failed or late brief falls back to). */
+function withTranscriptPointer(contextText: string, transcriptPath: string | null): string {
+  if (!transcriptPath) return contextText;
+  return `${contextText}\n\n## Full Conversation\nThe whole conversation is saved at ${transcriptPath}. When you need a detail that is not above, search that file for words and read only the matching part.`;
+}
+
 function toHandoffInfo(row: SessionHandoffRow): SessionHandoffInfo {
   return {
     sessionId: row.session_id,
@@ -382,6 +548,10 @@ function toHandoffInfo(row: SessionHandoffRow): SessionHandoffInfo {
     previewText: row.preview_text,
     deliveredAt: row.delivered_at,
     createdAt: row.created_at,
+    summaryStatus: (row.summary_status ?? 'none') as SessionHandoffSummaryStatus,
+    summaryText: row.summary_text ?? null,
+    summaryError: row.summary_error ?? null,
+    transcriptPath: row.transcript_path ?? null,
   };
 }
 
@@ -393,6 +563,14 @@ export type SessionHandoffDependencies = {
   handoffsDb: typeof sessionHandoffsDb;
   broadcastSessionUpserted: typeof broadcastSessionUpserted;
   generateId: () => string;
+  /** Asks the target AI one question (writes the brief). */
+  runOneShot: OneShotRunner;
+  /** The model a provider's new sessions start on (when the handoff named none). */
+  defaultModel: (provider: LLMProvider) => Promise<string | null>;
+  /** Saves the transcript; returns its path or null when it could not be written. */
+  saveTranscript: (sessionId: string, text: string) => string | null;
+  /** Tests shorten these. */
+  timing?: { summaryTimeoutMs?: number; firstTurnWaitMs?: number; pollMs?: number };
 };
 
 const defaultDependencies: SessionHandoffDependencies = {
@@ -403,10 +581,66 @@ const defaultDependencies: SessionHandoffDependencies = {
   handoffsDb: sessionHandoffsDb,
   broadcastSessionUpserted: (id) => broadcastSessionUpserted(id),
   generateId: () => randomUUID(),
+  runOneShot: (input) => runOneShot(input),
+  defaultModel: async (provider) => {
+    try {
+      const { providerModelsService } = await import('@/modules/providers/services/provider-models.service.js');
+      const catalog = await providerModelsService.getProviderModels(provider);
+      return catalog.DEFAULT ?? null;
+    } catch {
+      return null;
+    }
+  },
+  saveTranscript: (sessionId, text) => {
+    try {
+      const dir = handoffsDir();
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, `${sessionId}.md`);
+      fs.writeFileSync(file, text, 'utf8');
+      return file;
+    } catch (error) {
+      console.warn('[session-handoff] transcript not saved:', error instanceof Error ? error.message : error);
+      return null;
+    }
+  },
 };
 
 export function createSessionHandoffService(overrides: Partial<SessionHandoffDependencies> = {}) {
   const deps = { ...defaultDependencies, ...overrides };
+  const summaryTimeoutMs = deps.timing?.summaryTimeoutMs ?? SUMMARY_TIMEOUT_MS;
+  const firstTurnWaitMs = deps.timing?.firstTurnWaitMs ?? FIRST_TURN_WAIT_MS;
+  const pollMs = deps.timing?.pollMs ?? 500;
+  /** Briefs being written, by the new session's id. */
+  const summaryJobs = new Map<string, Promise<void>>();
+
+  const writeBrief = async (job: {
+    sessionId: string;
+    provider: LLMProvider;
+    model: string | null;
+    effort: string | null;
+    summaryInput: string;
+    compose: (brief: string) => string;
+    fallbackContext: string;
+  }): Promise<void> => {
+    try {
+      const model = job.model ?? (await deps.defaultModel(job.provider));
+      const answer = await deps.runOneShot({
+        provider: job.provider,
+        model,
+        effort: job.effort,
+        system: HANDOFF_SUMMARY_SYSTEM,
+        prompt: job.summaryInput,
+        timeoutMs: summaryTimeoutMs,
+      });
+      if (!deps.handoffsDb.markSummaryReady(job.sessionId, { contextText: job.compose(answer.text), summaryText: answer.text })) return;
+      console.log(`[session-handoff] brief written by ${job.provider}${model ? ` (${model})` : ''} in ${answer.ms}ms, ${answer.text.length} chars`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`[session-handoff] brief failed (${job.provider}), using the mechanical one:`, message);
+      if (!deps.handoffsDb.markSummaryFallback(job.sessionId, { error: message, contextText: job.fallbackContext })) return;
+    }
+    await Promise.resolve(deps.broadcastSessionUpserted(job.sessionId)).catch(() => {});
+  };
 
   return {
     async handoffSessionById(
@@ -462,6 +696,7 @@ export function createSessionHandoffService(overrides: Partial<SessionHandoffDep
         messages: history.messages,
         priorHandoffContext: priorHandoff?.context_text ?? null,
       });
+      const sourceLabel = source.model ? `${providerLabel(sourceProvider)} (${source.model})` : providerLabel(sourceProvider);
 
       const targetModel = typeof input.model === 'string' && input.model.trim() ? input.model.trim() : null;
       const targetEffort = typeof input.effort === 'string' && input.effort.trim() && input.effort !== 'default'
@@ -481,6 +716,13 @@ export function createSessionHandoffService(overrides: Partial<SessionHandoffDep
         effort: targetEffort,
       });
 
+      // The whole conversation as text, for the new AI to search (handoff-summary.md §1.3).
+      const transcriptPath = history.messages.length
+        ? deps.saveTranscript(newSessionId, buildHandoffTranscript(history.messages, { sourceLabel, title: sourceTitle, projectPath }))
+        : null;
+      const fallbackContext = withTranscriptPointer(built.contextText, transcriptPath);
+      const writesBrief = SUMMARY_PROVIDERS.has(targetProvider) && built.turnCount > 0;
+
       const row = deps.handoffsDb.create({
         session_id: newSessionId,
         source_session_id: sourceSessionId,
@@ -489,12 +731,42 @@ export function createSessionHandoffService(overrides: Partial<SessionHandoffDep
         source_title: sourceTitle,
         target_provider: targetProvider,
         target_model: targetModel,
-        context_text: built.contextText,
+        context_text: fallbackContext,
         preview_text: built.previewText,
         turn_count: built.turnCount,
+        summary_status: writesBrief ? 'pending' : 'none',
+        transcript_path: transcriptPath,
       });
 
       await deps.broadcastSessionUpserted(newSessionId);
+
+      if (writesBrief) {
+        const summaryInput = buildSummaryInput({
+          messages: history.messages,
+          priorBrief: priorHandoff ? (priorHandoff.summary_text ?? priorHandoff.context_text) : null,
+          sourceLabel,
+          title: sourceTitle,
+          projectPath,
+        });
+        const job = writeBrief({
+          sessionId: newSessionId,
+          provider: targetProvider,
+          model: targetModel,
+          effort: targetEffort,
+          summaryInput,
+          fallbackContext,
+          compose: (brief) => composeBriefContext({
+            sourceLabel,
+            title: sourceTitle,
+            projectPath,
+            turnCount: built.turnCount,
+            brief,
+            messages: history.messages,
+            transcriptPath,
+          }),
+        }).finally(() => summaryJobs.delete(newSessionId));
+        summaryJobs.set(newSessionId, job);
+      }
 
       return {
         sessionId: newSessionId,
@@ -523,6 +795,10 @@ export function createSessionHandoffService(overrides: Partial<SessionHandoffDep
           text: pending.context_text,
           delivered: () => {
             try {
+              // A brief still being written arrives too late for this turn: say so, so the banner does not promise it.
+              if (pending.summary_status === 'pending') {
+                deps.handoffsDb.markSummaryFallback(appSessionId, { error: 'the first turn started before the brief was written' });
+              }
               deps.handoffsDb.markDelivered(appSessionId);
             } catch (error) {
               console.warn('[session-handoff] markDelivered failed:', error instanceof Error ? error.message : error);
@@ -534,14 +810,38 @@ export function createSessionHandoffService(overrides: Partial<SessionHandoffDep
         return null;
       }
     },
+
+    /**
+     * The first turn's handoff, after waiting (up to FIRST_TURN_WAIT_MS) for a brief still being
+     * written. Claude's hook and the Codex/Gemini turn preface use this; Cursor/OpenCode take it at once.
+     */
+    async awaitPendingHandoff(appSessionId: string | null): Promise<{ text: string; delivered: () => void } | null> {
+      if (!appSessionId) return null;
+      const deadline = Date.now() + firstTurnWaitMs;
+      try {
+        while (deps.handoffsDb.getPendingBySessionId(appSessionId)?.summary_status === 'pending' && Date.now() < deadline) {
+          const job = summaryJobs.get(appSessionId);
+          const wait = new Promise((resolve) => setTimeout(resolve, Math.min(pollMs, Math.max(0, deadline - Date.now()))));
+          await (job ? Promise.race([job, wait]) : wait);
+        }
+      } catch (error) {
+        console.warn('[session-handoff] waiting for the brief failed:', error instanceof Error ? error.message : error);
+      }
+      return this.takePendingHandoff(appSessionId);
+    },
+
+    /** Tests: settles when the brief for this session is written or given up. */
+    async waitForBrief(sessionId: string): Promise<void> {
+      await summaryJobs.get(sessionId);
+    },
   };
 }
 
 export const sessionHandoffService = createSessionHandoffService();
 
 /** Claude's UserPromptSubmit hook body: injects the handoff brief once on the first turn. */
-export function sessionHandoffHook(appSessionId: string | null) {
-  const handoff = sessionHandoffService.takePendingHandoff(appSessionId);
+export async function sessionHandoffHook(appSessionId: string | null) {
+  const handoff = await sessionHandoffService.awaitPendingHandoff(appSessionId);
   if (!handoff) return {};
   handoff.delivered();
   return {

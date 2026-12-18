@@ -178,7 +178,7 @@ async function waitGone(pids, ms) {
 }
 
 /** Quits the running app (Mac: the main process; Windows: every naru.exe of that folder). */
-async function stopApp(app, log) {
+export async function stopApp(app, log) {
   if (!app.pids.length) return;
   log(`desktop: closing the app (pid ${app.pids.join(', ')})`);
   if (isWindows) {
@@ -192,7 +192,7 @@ async function stopApp(app, log) {
   }
 }
 
-function openApp(app, log) {
+export function openApp(app, log) {
   const child = isWindows
     // explorer.exe makes Explorer the parent, so no console window stays attached (seen on a Windows desktop).
     ? spawn('explorer.exe', [app.exe], { detached: true, stdio: 'ignore', windowsHide: true })
@@ -203,7 +203,7 @@ function openApp(app, log) {
 }
 
 /** Renames `from` over `to`, retrying while Windows still holds the file. */
-async function replaceFile(from, to) {
+export async function replaceFile(from, to) {
   for (let attempt = 0; ; attempt += 1) {
     try {
       fs.renameSync(from, to);

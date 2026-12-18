@@ -219,3 +219,24 @@ test('messages that are not task events leave the set untouched', () => {
 
   assert.equal(tracker.has('s1', 't1'), true);
 });
+
+test('naru: a Monitor on a shell command is recorded as a watch, not a command', () => {
+  // Measured on a real run (2026-12-16): the CLI reports a Monitor's task as
+  // `local_bash`; only the call's tool name says it is a watch.
+  const tracker = createBackgroundWorkTracker();
+  tracker.apply('s1', {
+    type: 'assistant',
+    parent_tool_use_id: null,
+    message: { role: 'assistant', content: [
+      { type: 'tool_use', id: 'toolu_w1', name: 'Monitor', input: {} },
+      { type: 'tool_use', id: 'toolu_b1', name: 'Bash', input: {} },
+    ] },
+  });
+  tracker.apply('s1', started('w1', { task_type: 'local_bash' }));
+  tracker.apply('s1', started('b1', { task_type: 'local_bash' }));
+
+  assert.deepEqual(tracker.outstanding('s1').map((task) => [task.taskId, task.taskType]), [
+    ['w1', 'monitor'],
+    ['b1', 'local_bash'],
+  ]);
+});

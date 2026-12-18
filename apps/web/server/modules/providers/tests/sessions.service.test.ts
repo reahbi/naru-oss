@@ -319,6 +319,41 @@ test('running sessions carry their tasks on a chat run that is still going', { c
   });
 });
 
+test('naru: a session only keeping a watch is finished, listed as watching instead', { concurrency: false }, async () => {
+  await withIsolatedDatabase(async () => {
+    sessionsDb.createAppSession('watch-session', 'claude', '/tmp/running-project');
+    sessionsDb.createAppSession('mixed-session', 'claude', '/tmp/running-project');
+    const watch: BackgroundTaskSummary = {
+      taskId: 'watch',
+      toolUseId: 'toolu_publish',
+      taskType: 'monitor_mcp',
+      description: 'live updates for artifact https://claude.ai/artifact/x (auto-armed on publish)',
+      startedAt: 1_000,
+    };
+    const agent = task('agent', 2_000);
+    await withClaudeCliRegistry([], async () => await withProviders(
+      {
+        claude: {
+          run: async () => undefined,
+          abort: () => false,
+          listBackgroundWork: () => [
+            { sessionId: 'watch-session', tasks: [watch] },
+            { sessionId: 'mixed-session', tasks: [watch, agent] },
+          ],
+        },
+      },
+      async () => {
+        const running = await sessionsService.listRunningSessions();
+        assert.deepEqual(running.map((entry) => entry.sessionId), ['mixed-session'], 'a watch beside real work still counts as working');
+        assert.deepEqual(running[0].tasks, [watch, agent]);
+        assert.deepEqual(await sessionsService.listWatchingSessions(running), [
+          { sessionId: 'watch-session', provider: 'claude', tasks: [watch] },
+        ]);
+      },
+    ));
+  });
+});
+
 test('running sessions with no background work are the chat runs alone', { concurrency: false }, async () => {
   await withIsolatedDatabase(async () => {
     sessionsDb.createAppSession('plain-session', 'codex', '/tmp/running-project');

@@ -137,7 +137,7 @@ test('a turn line takes its title, its stop and its chips from the work-log turn
 
 test('a provider without a work log reads nothing and offers no flow button', { timeout: 30_000 }, () => {
   const read = vi.spyOn(flowApi, 'sessionTurns');
-  const view = render(pane(transcript.map((message) => ({ ...message, id: `${String(message.id ?? message.toolId)}-codex`, toolId: message.toolId ? `${message.toolId}-codex` : undefined })), 'codex'));
+  const view = render(pane(transcript.map((message) => ({ ...message, id: `${String(message.id ?? message.toolId)}-cursor`, toolId: message.toolId ? `${message.toolId}-cursor` : undefined })), 'cursor'));
   assert.equal(read.mock.calls.length, 0);
   assert.equal(view.container.querySelectorAll('[data-naru="turn-show-in-flow"]').length, 0);
 });

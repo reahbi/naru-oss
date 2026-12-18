@@ -83,6 +83,12 @@ export type DraftDeckConfig = {
   nightDark?: boolean;
 };
 
+/** The AIs that can run a board chat (theming §3.6; codex-parity G9): anything else is Claude. */
+export type MakerProvider = 'claude' | 'gemini' | 'codex';
+export function makerProvider(value: unknown): MakerProvider {
+  return value === 'gemini' || value === 'codex' ? value : 'claude';
+}
+
 export type Draft = {
   id: string;
   name: { ko: string; en: string };
@@ -95,7 +101,7 @@ export type Draft = {
   materials: { concept: string; photo: string | null; photoForPictures?: boolean };
   model: string | null;
   /** Which AI the board chat runs on (the model is that provider's). */
-  provider?: 'claude' | 'gemini';
+  provider?: MakerProvider;
   /** Whose look theme_apply changes when the tool runs without a user (the Gemini path). */
   userId?: number | null;
   slots: Record<Slot, DraftSlot>;
@@ -109,7 +115,7 @@ export type Draft = {
   /** The theme in use when a new one was started (2026-12-02): its pieces came in as "쓰던 테마의 …". */
   startedFrom?: { id: string; name: { ko: string; en: string } } | null;
   /** The provider the chat was started on; another one starts a new chat (it reads the board first). */
-  chatProvider?: 'claude' | 'gemini';
+  chatProvider?: MakerProvider;
   /**
    * Put on as a pack and kept as that pack's board (2026-12-02, the user: what was made while
    * creating it — the photo, the other options — should still be there when editing it later).
@@ -470,7 +476,7 @@ export function updateDraftInfo(id: string, input: { name?: { ko?: string; en?: 
   if (input.name?.en) draft.name.en = input.name.en.trim().slice(0, 40);
   if (typeof input.concept === 'string') draft.materials.concept = input.concept.trim().slice(0, 600);
   if (input.model !== undefined) draft.model = input.model ? String(input.model).slice(0, 80) : null;
-  if (input.provider !== undefined) draft.provider = input.provider === 'gemini' ? 'gemini' : 'claude';
+  if (input.provider !== undefined) draft.provider = makerProvider(input.provider);
   if (input.fonts && typeof input.fonts === 'object') {
     const next = { ...(draft.fonts ?? {}) } as Record<string, string>;
     for (const role of ['body', 'heading', 'brush'] as const) {
@@ -847,7 +853,7 @@ export async function createDraft(
   const draft: Draft = {
     id, name, packId: based ? based.id : newPackId(name.en === 'New theme' ? `my-theme` : name.en, dir), basedOn: based?.id ?? null, from,
     createdAt: now(), updatedAt: now(), materials: { concept, photo: null }, model: input.model ?? null,
-    provider: input.provider === 'gemini' ? 'gemini' : 'claude', userId: input.userId ?? null,
+    provider: makerProvider(input.provider), userId: input.userId ?? null,
     slots: { concept: empty(), landscape: empty(), chat: empty(), character: empty(), runner: empty(), icon: empty(), words: empty() }, notes: [], chatSessionId: null,
     ...(started ? { startedFrom: { id: started.id, name: started.name } } : shippedCopy ? { startedFrom: { id: shippedCopy.id, name: shippedCopy.name } } : {}),
   };

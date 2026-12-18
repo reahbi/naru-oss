@@ -3,30 +3,34 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { ClaudeProviderAuth } from '@/modules/providers/list/claude/claude-auth.provider.js';
+import { CodexProviderAuth } from '@/modules/providers/list/codex/codex-auth.provider.js';
 import { startAcpRun } from '@/modules/providers/list/gemini/gemini-acp.run.js';
 import { GeminiProviderAuth } from '@/modules/providers/list/gemini/gemini-auth.provider.js';
+import { isAuxBenched, orderAuxProviders, readPreferredAuxAi } from '@/modules/providers/services/aux-health.js';
 import { resolveGeminiCliPath } from '@/shared/gemini-cli-path.js';
 
-export type AuxProviderMode = 'auto' | 'claude' | 'gemini';
-export type EffectiveAuxProvider = 'claude' | 'gemini';
+export type AuxProviderMode = 'auto' | 'claude' | 'gemini' | 'codex';
+export type EffectiveAuxProvider = 'claude' | 'gemini' | 'codex';
 
 const READY_TTL_MS = 5 * 60_000;
-let readyCache: { at: number; claude: boolean; gemini: boolean } = { at: 0, claude: true, gemini: false };
+let readyCache: { at: number; claude: boolean; gemini: boolean; codex: boolean } = { at: 0, claude: true, gemini: false, codex: false };
 let readyInFlight: Promise<void> | null = null;
 
 function refreshReadyProviders(): Promise<void> {
   if (readyInFlight) return readyInFlight;
   const claudeAuth = new ClaudeProviderAuth();
   const geminiAuth = new GeminiProviderAuth();
+  const codexAuth = new CodexProviderAuth();
   // Defer past the caller's turn so synchronous CLI probes inside getStatus() do not block the hot call stack.
   readyInFlight = new Promise<void>((resolve) => {
     setImmediate(() => {
       void Promise.all([
         claudeAuth.getStatus().then((s) => Boolean(s.authenticated)).catch(() => false),
         geminiAuth.getStatus().then((s) => Boolean(s.authenticated)).catch(() => false),
+        codexAuth.getStatus().then((s) => Boolean(s.installed && s.authenticated)).catch(() => false),
       ])
-        .then(([claude, gemini]) => {
-          readyCache = { at: Date.now(), claude, gemini };
+        .then(([claude, gemini, codex]) => {
+          readyCache = { at: Date.now(), claude, gemini, codex };
         })
         .finally(() => {
           readyInFlight = null;
@@ -44,16 +48,17 @@ export async function ensurePublicReadyProviders(): Promise<void> {
 }
 
 /**
- * Shared public auxiliary AI selector (Claude first; falls back to Gemini when
- * Claude is not signed in and Gemini is ready). Used by OSS builds where the
- * proprietary secretary module is replaced by a lightweight stub.
+ * Shared public auxiliary AI selector, used by OSS builds where the proprietary
+ * secretary module is replaced by a lightweight stub: the new-chat default AI
+ * first, then Claude → Gemini → Codex, skipping one that has just been failing
+ * (aux-health — a lapsed plan keeps its login but every call fails).
  */
 export function effectivePublicAuxProvider(): EffectiveAuxProvider {
   if (Date.now() - readyCache.at > READY_TTL_MS) {
     void refreshReadyProviders();
   }
-  if (!readyCache.claude && readyCache.gemini) return 'gemini';
-  return 'claude';
+  const ready = new Set<string>((['claude', 'gemini', 'codex'] as const).filter((id) => readyCache[id]));
+  return orderAuxProviders({ mode: 'auto', ready, preferred: readPreferredAuxAi(), benched: (p) => isAuxBenched(p) })[0];
 }
 
 /**

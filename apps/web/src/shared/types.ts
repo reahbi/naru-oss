@@ -579,6 +579,8 @@ export type Question = {
   header?: string;
   options: QuestionOption[];
   multiSelect?: boolean;
+  /** codex-parity G5: typed hidden, and not shown back on the answered card. */
+  secret?: boolean;
 };
 
 /** Options for a programmatic session navigation, currently only whether the route change should replace the current history entry instead of pushing a new one. */
@@ -1537,6 +1539,8 @@ export type ProviderAuthSubscriptionOverride = {
 
 /** Sign-in state of one LLM provider CLI - whether it is authenticated, the account email and method, plus in-flight loading and error state - polled by the provider-auth module and rendered by the settings and onboarding account views. `subscriptionOverride` is only present when an API key is bypassing a valid subscription login. */
 export type ProviderAuthStatus = {
+  /** naru (ai-cli-install): false when the CLI is not on this computer; absent while unknown. */
+  installed?: boolean;
   authenticated: boolean;
   email: string | null;
   method: string | null;
@@ -1579,6 +1583,8 @@ export type AgentContextByProvider = Record<AgentProvider, AgentContext>;
 export type AgentContext = {
   authStatus: ProviderAuthStatus;
   onLogin: () => void;
+  /** naru (ai-cli-install): install or update this AI in the in-app terminal. */
+  onSetup?: (mode: 'install' | 'update') => void;
 };
 
 /** Identifier of a top-level section in the settings dialog; use it whenever a tab is stored, compared or requested so deep links, the sidebar and the command palette all agree on the same set of names. */
@@ -2150,4 +2156,9 @@ export type SessionHandoffInfo = {
   previewText: string;
   deliveredAt: string | null;
   createdAt: string;
+  /** naru (handoff-summary.md): 'pending' while the target AI writes the brief; absent on old servers. */
+  summaryStatus?: 'none' | 'pending' | 'ready' | 'fallback';
+  summaryText?: string | null;
+  summaryError?: string | null;
+  transcriptPath?: string | null;
 };

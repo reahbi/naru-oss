@@ -54,6 +54,27 @@ test('notification payload uses the app session id for a provider session id', a
   });
 });
 
+// codex-parity G14: naru's own notices say `claude`; a Codex conversation's carries Codex.
+test('a naru notice about a Codex conversation names Codex and keeps the app session id', async () => {
+  await withIsolatedDatabase(() => {
+    sessionsDb.createAppSession('app-codex-1', 'codex', '/workspace/demo');
+    sessionsDb.assignProviderSessionId('app-codex-1', 'codex-thread-1');
+
+    for (const sessionId of ['app-codex-1', 'codex-thread-1']) {
+      const payload = buildNotificationPayload({
+        provider: 'claude',
+        sessionId,
+        kind: 'resume_failed',
+        code: 'resume.failed',
+        meta: { reason: 'x' },
+      });
+      assert.equal(payload.data.sessionId, 'app-codex-1');
+      assert.equal(payload.data.provider, 'codex');
+      assert.doesNotMatch(String(payload.body ?? ''), /^Claude:/);
+    }
+  });
+});
+
 // naru (2026-11-25): the hub sends another computer's notifications on to the
 // phone app (desktop channel, android only); desktop apps get them directly.
 test('a relayed notification reaches android devices only, and a second finished turn is not swallowed', async () => {

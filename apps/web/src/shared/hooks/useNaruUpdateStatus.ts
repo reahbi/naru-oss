@@ -7,6 +7,10 @@ export type NaruUpdateRun = {
   state: 'running' | 'restarting' | 'done' | 'failed';
   step?: string;
   error?: string | null;
+  /** Why it failed, as a key of naru.update.errors. */
+  errorCode?: string | null;
+  /** Download progress of a release update. */
+  progress?: { done: number; total: number | null } | null;
   from?: string | null;
   to?: string | null;
   finishedAt?: string;
@@ -31,13 +35,22 @@ export type NaruComputerVersion = {
     restartNeeded: boolean;
     dirty: boolean;
     update: NaruUpdateRun | null;
+    kind?: 'git' | 'release';
+    channel?: NaruUpdateChannel;
+    platform?: string;
+    release?: { version: string; running: string | null } | null;
+    migratable?: boolean;
   } | null;
 };
+/** release: a release install; dev: follows the hub Mac's main; git: follows its origin/main. */
+export type NaruUpdateChannel = 'release' | 'dev' | 'git';
 export type NaruUpdateStatus = {
   isHub: boolean;
   /** This computer fetches its own origin (the hub, or one on its own). Older servers leave it out: then isHub. */
   checksOrigin?: boolean;
-  target: { commit: string; date: string; subject: string } | null;
+  target: { commit: string; date: string; subject: string; version?: string; notes?: string } | null;
+  channel?: NaruUpdateChannel;
+  kind?: 'git' | 'release';
   fetchError: string | null;
   /** The hub: the commit the user last updated to; computers that are off follow when they answer. */
   follow?: string | null;

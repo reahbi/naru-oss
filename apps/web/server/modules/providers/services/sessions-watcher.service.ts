@@ -4,6 +4,7 @@ import { promises as fsPromises } from 'node:fs';
 
 import chokidar, { type FSWatcher } from 'chokidar';
 
+import { codexHome } from '@/modules/providers/list/codex/codex-home.js';
 import { projectsDb, readProjectDiscovery } from '@/modules/database/index.js';
 import { ingestTranscriptSafely } from '@/modules/flow/index.js';
 
@@ -25,7 +26,7 @@ const PROVIDER_WATCH_PATHS: Array<{ provider: LLMProvider; rootPath: string }> =
   },
   {
     provider: 'codex',
-    rootPath: path.join(os.homedir(), '.codex', 'sessions'),
+    rootPath: path.join(codexHome(), 'sessions'),
   },
   {
     provider: 'opencode',

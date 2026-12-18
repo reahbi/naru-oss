@@ -5,6 +5,15 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { providerSkillsService } from '@/modules/providers/services/skills.service.js';
+import { setCodexSkillsListerForTests } from '@/modules/providers/list/codex/codex-skills.provider.js';
+
+// These tests cover the folder scan. Codex's own `skills/list` (codex-parity G20) is
+// stubbed to fail so the scan is what answers, and CODEX_HOME is cleared so the
+// patched home's `.codex` is the Codex home.
+setCodexSkillsListerForTests(async () => {
+  throw new Error('Codex is not asked in these tests');
+});
+delete process.env.CODEX_HOME;
 
 const patchHomeDir = (nextHomeDir: string) => {
   const original = os.homedir;

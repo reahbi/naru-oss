@@ -6,12 +6,14 @@ const SRC_ROOT = path.resolve(__dirname, '../../..');
 
 // Explicit allowlist of frontend files where Korean characters are intentional:
 // locale-specific brand wordmarks, Korean locale verses, Hangul language-detection regexes,
-// bilingual language selector label, Korean search keywords, and legacy Korean seals.
+// bilingual language selector label, Korean search keywords, and legacy Korean seals,
+// and the patterns that read a Korean Windows / macOS terminal's prompts and errors.
 const ALLOWED_HANGUL_FILES = new Set([
   'modules/auth/AuthLanguagePicker.tsx',
   'modules/auth/AuthScreenLayout.tsx',
   'modules/flow/YesterdayBriefing.tsx',
   'modules/mailbox/MailboxView.tsx',
+  'modules/provider-auth/cliSetupGuide.ts',
   'modules/memory/memoryTags.ts',
   'modules/sidebar/SidebarHeader.tsx',
   'modules/sidebar/utils/projectRail.ts',

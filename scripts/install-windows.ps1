@@ -1,8 +1,9 @@
 # Install naru on this Windows PC, start to finish (README "Install with Claude", INSTALL.md).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -CheckOnly        only report what is there / missing
-#   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1                   install naru (needs git, Node 22, and at least one AI CLI: claude, codex, or agy)
+#   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1                   install naru (needs git and Node 22; brings the AI CLIs it finds up to date)
 #   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -InstallMissing   first install missing git / Node 22 (and Claude Code if no AI CLI is present) with winget
+#   ... -SkipAiUpdate                                                                        leave the installed Claude Code / agy versions as they are
 #   ... -Language en|ko                                                                      default language (auto-detected from Windows when omitted)
 #   ... -SkipAside -SkipDesktop                                                              leave out Aside / the desktop app
 #   ... -WithVoice                                                                           also install dictation now (otherwise naru's first-run screen offers it)
@@ -12,7 +13,7 @@
 # -> desktop app installer -> naru-doctor -> open naru.
 # Safe to run again. It never opens naru to the network (HOST=127.0.0.1) and never pipes a download into iex.
 # -SkipVoice is kept so older instructions still run; dictation is opt-in now.
-param([switch]$CheckOnly, [switch]$InstallMissing, [switch]$SkipAside, [switch]$SkipDesktop, [switch]$WithVoice, [switch]$SkipVoice, [string]$Language = '')
+param([switch]$CheckOnly, [switch]$InstallMissing, [switch]$SkipAside, [switch]$SkipDesktop, [switch]$WithVoice, [switch]$SkipVoice, [switch]$SkipAiUpdate, [string]$Language = '')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -94,7 +95,7 @@ Write-Output ("  node:        " + $(if ($major -eq 22) { "v22 ($($nodeInfo.Sourc
 Write-Output ("  claude:      " + $(if ($claude) { $claude.Source } else { 'not installed (optional if using Codex or Gemini)' }))
 Write-Output ("  codex:       " + $(if ($codex) { $codex.Source } else { 'not installed (optional)' }))
 Write-Output ("  gemini agy:  " + $(if ($gemini) { $gemini.Source } else { 'not installed (optional)' }))
-if (-not $hasAnyAi) { Write-Output '  AI CLI:      MISSING - install at least one: Claude Code (winget install --id Anthropic.ClaudeCode -e), Codex, or Gemini (agy)' }
+if (-not $hasAnyAi) { Write-Output "  AI CLI:      none yet - naru's first screen installs one with a button (or run with -InstallMissing for Claude Code)" }
 Write-Output ("  winget:      " + $(if ($winget) { 'yes' } else { 'no' }))
 Write-Output ("  tailscale:   " + $(if (Find 'tailscale.exe') { 'yes' } else { 'no (only needed to reach naru from other devices)' }))
 $asideCmd = Find 'aside.exe'; if (-not $asideCmd) { $asideCmd = Find 'aside' }
@@ -119,7 +120,16 @@ if ($InstallMissing) {
 }
 if (-not $git) { throw 'git is missing (winget install --id Git.Git -e), then open a new PowerShell and run this again.' }
 if ($major -ne 22) { throw "naru needs Node 22 (found: $(if ($major) { "v$major" } else { 'none' })). Install it (winget install --id OpenJS.NodeJS.22 -e) or set NARU_NODE_DIR, open a new PowerShell, and run this again." }
-if (-not $hasAnyAi) { throw 'No supported AI CLI found (install Claude Code, Codex, or Gemini agy - e.g. winget install --id Anthropic.ClaudeCode -e), then open a new PowerShell and run this again.' }
+# Bring the AI CLIs that are here up to date (ai-cli-install). Never fatal: naru installs either way.
+if (-not $SkipAiUpdate) {
+  foreach ($cli in @($claude, $gemini)) {
+    if (-not $cli) { continue }
+    Say "$($cli.Name) update"
+    try { & $cli.Source update } catch { Write-Output "  $($cli.Name) update did not finish; it updates itself later" }
+  }
+}
+# No AI CLI is not a stop: naru carries Codex, and its first screen installs Claude Code or agy with a button.
+if (-not $hasAnyAi) { Write-Output "  no AI CLI yet - naru's first screen will offer to install one" }
 $nodeDir = Split-Path -Parent $nodeInfo.Source
 $env:Path = "$nodeDir;" + $env:Path
 

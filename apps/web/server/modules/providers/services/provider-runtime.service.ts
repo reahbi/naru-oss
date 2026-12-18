@@ -8,6 +8,7 @@ import { resolveOwnerLanguage } from '@/modules/user/user-language.js';
 import { tr } from '@/shared/i18n/index.js';
 import type { IProvider } from '@/shared/interfaces.js';
 import { createNormalizedMessage } from '@/shared/utils.js';
+import { workTasks } from '@/shared/watch-tasks.js';
 import type {
   AnyRecord,
   BackgroundTaskSummary,
@@ -330,7 +331,8 @@ export function createProviderRuntimeService(
       const ids = new Set<string>();
       for (const provider of dependencies.listProviders()) {
         for (const entry of provider.runtime.listBackgroundWork?.() ?? []) {
-          if (entry.tasks.length > 0) ids.add(entry.sessionId);
+          // naru (2026-12-16): a session only keeping a watch is finished.
+          if (workTasks(entry.tasks).length > 0) ids.add(entry.sessionId);
         }
       }
       return [...ids];
@@ -351,6 +353,17 @@ export function createProviderRuntimeService(
       }
       // naru-kit: a naru tool a Codex or Gemini run called is waiting on the same card.
       naruKitBridge.permissions.resolve(requestId, decision);
+    },
+
+    /**
+     * codex-parity G4: every conversation waiting on the user — any AI's own approval or
+     * question card, and a naru tool's. "내 차례", the secretary and the morning brief read this.
+     */
+    listSessionsAwaitingApproval(): string[] {
+      return [...new Set([
+        ...dependencies.listProviders().flatMap((provider) => provider.runtime.permissions?.listSessions?.() ?? []),
+        ...naruKitBridge.permissions.listSessions(),
+      ])];
     },
 
     getPendingApprovalsForSession(sessionId: string): unknown[] {

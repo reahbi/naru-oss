@@ -336,6 +336,7 @@
     "resizeHint": "Drag to resize · double-click to reset"
   },
   "recentDone": {
+    "watching": "Still watching",
     "title": "Recently finished",
     "new": "{{count}} new"
   },

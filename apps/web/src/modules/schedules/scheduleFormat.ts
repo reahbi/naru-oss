@@ -77,6 +77,13 @@ export function formatRepeatLabel(message: Pick<ScheduledMessage, 'repeat' | 're
 export const WEEKDAY_DEFAULTS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** Who set it, for the small mark on the row. naru's own resumes never reach the list. */
+const AI_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', cursor: 'Cursor', opencode: 'OpenCode' };
+
+/** The name of the AI that set a schedule: the AI of the conversation it goes to (Claude when unknown). */
+export function scheduleCreatorAiName(provider: string | null | undefined): string {
+  return (provider && AI_NAMES[provider]) || 'Claude';
+}
+
 export function scheduleCreator(message: Pick<ScheduledMessage, 'createdBy'>): 'claude' | 'user' {
   return message.createdBy === 'claude' ? 'claude' : 'user';
 }

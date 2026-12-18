@@ -15,6 +15,7 @@ import {
   formatScheduleWhen,
   groupSchedules,
   scheduleCreator,
+  scheduleCreatorAiName,
   scheduleTitle,
 } from '@/modules/schedules/scheduleFormat';
 import { announceSchedulesChanged, refreshAllSchedules } from '@/modules/schedules/schedulesStore';
@@ -27,12 +28,15 @@ type SchedulesPanelProps = {
   onOpenChange: (open: boolean) => void;
 };
 
-/** "나" or "Claude": who set it, as a small mark on the row. */
-export function ScheduleCreatorMark({ message, className }: { message: Pick<ScheduledMessage, 'createdBy'>; className?: string }) {
+/** "나" or the AI that set it ("Claude", "Codex", "Gemini"), as a small mark on the row. */
+export function ScheduleCreatorMark({ message, className }: { message: Pick<ScheduledMessage, 'createdBy' | 'provider'>; className?: string }) {
   const { t } = useTranslation('chat');
   const creator = scheduleCreator(message);
+  // codex-parity G14: `createdBy: 'claude'` means "an AI" — naru's schedule tool is the same for
+  // all three; the AI is the one of the conversation the schedule goes to.
+  const ai = scheduleCreatorAiName(message.provider);
   const label = creator === 'claude'
-    ? t('schedule.by.claude', { defaultValue: 'Claude' })
+    ? ai
     : t('schedule.by.user', { defaultValue: 'Me' });
   const Icon = creator === 'claude' ? Bot : User;
   return (
@@ -40,7 +44,7 @@ export function ScheduleCreatorMark({ message, className }: { message: Pick<Sche
       data-naru="schedule-creator"
       data-creator={creator}
       title={creator === 'claude'
-        ? t('schedule.by.claudeTitle', { defaultValue: 'Set by Claude' })
+        ? t('schedule.by.aiTitle', { ai, defaultValue: 'Set by {{ai}}' })
         : t('schedule.by.userTitle', { defaultValue: 'Set by you' })}
       className={cn(
         'inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-px text-[10px] leading-none',

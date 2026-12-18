@@ -265,8 +265,10 @@ export const scheduledMessagesService = {
     readTiming(input);
   },
 
-  listForSession(userId: number, sessionId: string): ScheduledMessage[] {
-    return scheduledMessagesDb.listForSession(userId, sessionId).map(toScheduledMessage);
+  listForSession(userId: number, sessionId: string): Array<ScheduledMessage & { provider: string | null }> {
+    // codex-parity G14: the conversation's AI, which the row's "set by" mark names.
+    const provider = sessionsDb.getSessionById(sessionId)?.provider ?? null;
+    return scheduledMessagesDb.listForSession(userId, sessionId).map(toScheduledMessage).map((message) => ({ ...message, provider }));
   },
 
   listPending(userId: number): ScheduledMessage[] {

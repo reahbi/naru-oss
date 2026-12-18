@@ -126,3 +126,30 @@ test('a Codex approval request becomes naru\'s card and the answer goes back', a
   await running;
   assert.equal((codexRuntime.permissions.listPending('card-session') as unknown[]).length, 0);
 });
+
+// codex-parity G16: "allow for this conversation" outlives the per-message app-server.
+test('Codex: a command allowed for the conversation is not asked again', async (t) => {
+  const answers: string[] = [];
+  const messages: any[] = [];
+  const starter = async (options: CodexAppServerRunOptions): Promise<CodexAppServerRun> => ({
+    events: (async function* () {
+      yield { type: 'thread.started', thread_id: 'native-thread' } as never;
+      answers.push(await options.onApproval({ kind: 'command', itemId: 'c1', command: 'npm test' }));
+      answers.push(await options.onApproval({ kind: 'command', itemId: 'c2', command: 'npm test' }));
+      answers.push(await options.onApproval({ kind: 'fileChange', itemId: 'f1', changes: [{ path: 'a.txt', kind: 'update' }] }).catch(() => 'x'));
+      yield { type: 'turn.completed', usage: {} } as never;
+    })(),
+    threadId: 'native-thread', turnId: null, steer: async () => false, interrupt: async () => {}, close: () => {},
+  });
+  t.after(setCodexRunStarterForTests(starter));
+  const send = (message: any) => {
+    messages.push(message);
+    if (message.kind !== 'permission_request') return;
+    // Allow the command for the conversation; answer the file edit once only.
+    const remember = message.toolName === 'Bash';
+    setImmediate(() => codexRuntime.permissions?.resolve(message.requestId, { allow: true, ...(remember ? { rememberEntry: { toolName: 'Bash' } } : {}) } as never));
+  };
+  await codexRuntime.run('go', { sessionId: 'allow-session', permissionMode: 'default', cwd: process.cwd() }, { isWebSocketWriter: true, send }, baseContext(true));
+  assert.deepEqual(answers, ['acceptForSession', 'acceptForSession', 'accept']);
+  assert.equal(messages.filter((m) => m.kind === 'permission_request').length, 2, 'the second npm test was not asked');
+});

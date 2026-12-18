@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { GithubAccountInfo, GithubConnectionStatus, LLMProvider } from '@/shared/types';
 import { api, readApiErrorMessage } from '@/shared/api';
-import { ProviderLoginModal, useLoginWindowRecheck, useProviderAuthStatus } from '@/modules/provider-auth';
+import { CliSetupModal, ProviderLoginModal, useLoginWindowRecheck, useProviderAuthStatus } from '@/modules/provider-auth';
 import AgentConnectionsStep from '@/modules/onboarding/AgentConnectionsStep';
 import GitConfigurationStep from '@/modules/onboarding/GitConfigurationStep';
 import OnboardingStepProgress, { type OnboardingStepKey } from '@/modules/onboarding/OnboardingStepProgress';
@@ -42,6 +42,8 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [activeLoginProvider, setActiveLoginProvider] = useState<LLMProvider | null>(null);
+  // naru (ai-cli-install): the AI whose installer is running in the setup window.
+  const [installProvider, setInstallProvider] = useState<LLMProvider | null>(null);
   const {
     providerAuthStatus,
     checkProviderAuthStatus,
@@ -67,7 +69,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
 
   const previousActiveLoginProviderRef = useRef<LLMProvider | null | undefined>(undefined);
   // A finished login shows up while the window is still open (naru 2026-12-08).
-  useLoginWindowRecheck(activeLoginProvider, checkProviderAuthStatus);
+  useLoginWindowRecheck(activeLoginProvider ?? installProvider, checkProviderAuthStatus);
 
   const loadGitConfig = useCallback(async () => {
     try {
@@ -132,6 +134,11 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
 
   const handleProviderLoginOpen = (provider: LLMProvider) => {
     setActiveLoginProvider(provider);
+  };
+
+  const closeInstall = () => {
+    setInstallProvider(null);
+    void refreshProviderAuthStatuses();
   };
 
   const handleLoginComplete = (exitCode: number) => {
@@ -240,6 +247,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
               <AgentConnectionsStep
                 providerStatuses={providerAuthStatus}
                 onOpenProviderLogin={handleProviderLoginOpen}
+                onOpenProviderInstall={setInstallProvider}
               />
             ) : stepKey === 'voice' ? (
               <VoiceSetupStep />
@@ -334,6 +342,13 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
           onComplete={handleLoginComplete}
         />
       )}
+
+      <CliSetupModal
+        provider={installProvider}
+        mode="install"
+        connected={Boolean(installProvider && providerAuthStatus[installProvider]?.authenticated)}
+        onClose={closeInstall}
+      />
     </>
   );
 }

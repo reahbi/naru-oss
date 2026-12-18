@@ -1,9 +1,8 @@
 import { readFile, stat } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 
 import TOML from '@iarna/toml';
 
+import { codexHomePath } from '@/modules/providers/list/codex/codex-home.js';
 import type { IProviderModels } from '@/shared/interfaces.js';
 import type {
   ProviderCurrentActiveModel,
@@ -19,6 +18,22 @@ import {
 /** Curated Codex catalog shipped as immutable CloudCLI defaults. */
 export const CODEX_PREDEFINED_MODELS: ProviderModelsDefinition = {
   OPTIONS: [
+    {
+      value: 'gpt-6.1-sol',
+      label: 'GPT-6.1 Sol',
+      description: 'Latest workhorse model for coding and everyday work.',
+      effort: {
+        default: 'medium',
+        values: [
+          { value: 'low' },
+          { value: 'medium' },
+          { value: 'high' },
+          { value: 'xhigh' },
+          { value: 'max' },
+          { value: 'ultra' },
+        ],
+      },
+    },
     {
       value: 'gpt-6-astra',
       label: 'GPT-6 Astra',
@@ -141,11 +156,12 @@ export const CODEX_PREDEFINED_MODELS: ProviderModelsDefinition = {
       },
     },
   ],
-  DEFAULT: 'gpt-5.6-sol',
+  DEFAULT: 'gpt-6.1-sol',
 };
 
-const CODEX_CONFIG_PATH = path.join(os.homedir(), '.codex', 'config.toml');
-const CODEX_MODELS_CACHE_PATH = path.join(os.homedir(), '.codex', 'models_cache.json');
+/** Codex's own config and model list, inside `$CODEX_HOME` (default `~/.codex`), resolved per call. */
+export const codexConfigPath = (): string => codexHomePath('config.toml');
+export const codexModelsCachePath = (): string => codexHomePath('models_cache.json');
 
 /** Effort levels naru can pass to Codex (the capability matrix's list). */
 const CODEX_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
@@ -202,18 +218,16 @@ export function parseCodexAccountModels(raw: string): CodexAccountModel[] | null
   return listed.length > 0 ? listed : null;
 }
 
-let accountModelsMemo: { mtimeMs: number; models: CodexAccountModel[] | null } | null = null;
+let accountModelsMemo: { path: string; mtimeMs: number; models: CodexAccountModel[] | null } | null = null;
 
-export async function readCodexAccountModels(cachePath: string = CODEX_MODELS_CACHE_PATH): Promise<CodexAccountModel[] | null> {
+export async function readCodexAccountModels(cachePath: string = codexModelsCachePath()): Promise<CodexAccountModel[] | null> {
   try {
     const { mtimeMs } = await stat(cachePath);
-    if (cachePath === CODEX_MODELS_CACHE_PATH && accountModelsMemo?.mtimeMs === mtimeMs) {
+    if (accountModelsMemo?.path === cachePath && accountModelsMemo.mtimeMs === mtimeMs) {
       return accountModelsMemo.models;
     }
     const models = parseCodexAccountModels(await readFile(cachePath, 'utf8'));
-    if (cachePath === CODEX_MODELS_CACHE_PATH) {
-      accountModelsMemo = { mtimeMs, models };
-    }
+    accountModelsMemo = { path: cachePath, mtimeMs, models };
     return models;
   } catch {
     return null;
@@ -273,7 +287,7 @@ export class CodexProviderModels implements IProviderModels {
     const account = await readCodexAccountModels();
     const supported = catalogForAccount(CODEX_PREDEFINED_MODELS, account);
     try {
-      const raw = await readFile(CODEX_CONFIG_PATH, 'utf8');
+      const raw = await readFile(codexConfigPath(), 'utf8');
       const parsed = readObjectRecord(TOML.parse(raw));
       const model = readOptionalString(parsed?.model);
       // naru: a config.toml model the account is known not to have (gpt-6.1-sol

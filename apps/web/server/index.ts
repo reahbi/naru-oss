@@ -55,7 +55,6 @@ import { claimDueSnoozes, createNotificationSnoozeRouter } from '@/modules/notif
 import { closeBrowserLive, createBrowserLoginRouter, setHandoffQueueKick, startHandoffExpiry, stopHandoffExpiry } from '@/modules/browser-live/index.js';
 import { createSideViewRouter, setSideViewSender, stopSideView } from '@/modules/side-view/index.js';
 import { createNotificationEvent, notifyUserIfEnabled, resendNotificationPayload } from '@/modules/notifications/index.js';
-import { listSessionsAwaitingApproval } from '@/modules/providers/list/claude/claude-runtime.provider.js';
 
 import { getConnectableHost } from '../shared/networkHosts.js';
 
@@ -98,6 +97,8 @@ import { worktreesRoutes } from './modules/worktrees/index.js';
 import { createNaruKitRouter } from './modules/naru-kit/naru-kit.routes.js';
 import { browserUseService } from './modules/browser-use/browser-use.service.js';
 import { createDeviceConnectRouter, createTailscaleCli, detectSupervisor, readEnvFile, restartThroughSupervisor, setDeviceToolDependencies, windowsNaruTaskRunning } from '@/modules/device-connect/index.js';
+import { noteAuxFailure, noteAuxSuccess, setAuxPreferenceReader } from '@/modules/providers/services/aux-health.js';
+import { runOneShot } from '@/modules/providers/services/one-shot.service.js';
 import { appConfigDb, initializeDatabase, sessionDraftsDb, sessionsDb, userDb, userPreferencesDb, workLogDb } from './modules/database/index.js';
 import { createMailboxRouter, createMailboxService, setMailboxToolService } from '@/modules/mailbox/index.js';
 import { createThemeBoardRouter, createThemeRouter, forwardToHub, themeMirror } from '@/modules/theme/index.js';
@@ -178,9 +179,13 @@ const queryCursor = providerRuntimeService.getRunner('cursor');
 const queryCodex = providerRuntimeService.getRunner('codex');
 const queryOpenCode = providerRuntimeService.getRunner('opencode');
 const queryGemini = providerRuntimeService.getRunner('gemini');
+// codex-parity G3: the Git panel's AI commit message — one-shot answers from Claude, Codex or Gemini.
 const gitRoutes = createGitModule({
-    queryClaude,
-    queryCursor,
+    commitMessage: {
+        runOneShot,
+        auxOrder: () => [effectiveAuxProvider()],
+        health: { failure: noteAuxFailure, success: noteAuxSuccess },
+    },
 });
 const agentRoutes = createAgentModule({
     queryClaude,
@@ -279,7 +284,7 @@ setRemoteComputersListener(({ added }) => {
 });
 // naru (naru-kit §6.5 ⑧): "다른 기기 연결" — Tailscale state here, find naru on the tailnet,
 // and the one button that shares this server with `tailscale serve` (never funnel).
-const deviceConnectEnvFile = path.join(APP_ROOT, '.env');
+const deviceConnectEnvFile = process.env.NARU_ENV_FILE || path.join(APP_ROOT, '.env');
 const deviceConnectDependencies = {
     tailscale: createTailscaleCli(),
     port: SERVER_PORT,
@@ -353,6 +358,14 @@ const flowModel = createSummaryModel({
     provider: effectiveAuxProvider,
     auxMode: secretaryAuxMode,
     geminiRun: runFlowSummaryWithGemini,
+    // handoff-summary.md §5: Codex as a third summary AI (a one-off `codex exec`), and each AI's failures recorded.
+    codexRun: (input) => runOneShot({ provider: 'codex', model: input.model, system: input.system, prompt: input.prompt, timeoutMs: input.timeoutMs }).then((answer) => ({ text: answer.text, usage: null })),
+    health: { failure: noteAuxFailure, success: noteAuxSuccess },
+});
+// Background work follows Settings › 새 대화 기본 AI (aux-health): the owner's choice, read when asked.
+setAuxPreferenceReader(() => {
+    const ownerId = Number(userDb.getFirstUser()?.id) || null;
+    return ownerId === null ? null : userPreferencesDb.getPreferences(ownerId)?.newChatProvider;
 });
 const broadcastFlowUpdated = (detail: Record<string, unknown>) => {
     const payload = JSON.stringify({ kind: 'flow_updated', ...detail, timestamp: new Date().toISOString() });
@@ -460,7 +473,7 @@ const morningBriefing = createMorningBriefing({
         return target ? remoteJson(target, remotePath) : Promise.reject(new Error('unknown computer'));
     },
     boardSnapshot: flowBoardSnapshot,
-    awaitingIds: () => listSessionsAwaitingApproval(),
+    awaitingIds: () => providerRuntimeService.listSessionsAwaitingApproval(),
     synthesize: speechBackendConfigured ? synthesizeWithBackend : null,
     assetsDir: getGlobalImageAssetsDir(),
     // `briefing_ready` to every connected client (the phone has no FCM; a closed app hears nothing).
@@ -533,7 +546,7 @@ app.use('/api/secretary', authenticateToken, createSecretaryRouter(secretary, { 
 let secretaryCliBusy: { at: number; ids: string[] } = { at: 0, ids: [] };
 setSecretaryRuntime({
     pendingApprovals: (sessionId) => providerRuntimeService.getPendingApprovalsForSession(sessionId) as unknown[],
-    awaitingIds: () => listSessionsAwaitingApproval(),
+    awaitingIds: () => providerRuntimeService.listSessionsAwaitingApproval(),
     runningIds: () => {
         if (Date.now() - secretaryCliBusy.at > 5_000) {
             secretaryCliBusy = { ...secretaryCliBusy, at: Date.now() };
@@ -618,7 +631,7 @@ setSecretaryDispatchPort(createLoopbackPort({
 }));
 // naru (M3): who this computer is, and what is waiting on it (computer rail).
 const computerStatusDeps: ComputerStatusDependencies = {
-    sessionsAwaitingApproval: () => listSessionsAwaitingApproval(),
+    sessionsAwaitingApproval: () => providerRuntimeService.listSessionsAwaitingApproval(),
     // naru: the list the chat composer and the deck read, minus sessions where
     // only background work runs — so a turn the CLI starts on its own to relay
     // a finished task is "working" here too, not "finished", before its first

@@ -155,12 +155,13 @@ export async function projectCommitTitles(projectPath: string, sinceIso: string)
  * `codex exec` in a read-only sandbox, ephemeral, with the strict answer schema.
  */
 export async function runTidyWithCodex(prompt: string, job: { system: string; schema: Record<string, unknown> }): Promise<{ output: unknown; route: string }> {
-  const [{ spawn }, fsMod, osMod, pathMod, { strictSchema, withoutNulls }] = await Promise.all([
+  const [{ spawn }, fsMod, osMod, pathMod, { strictSchema, withoutNulls }, { resolveCodexAppServerLauncher }] = await Promise.all([
     import('node:child_process'),
     import('node:fs'),
     import('node:os'),
     import('node:path'),
     import('./memory.tidy.js'),
+    import('@/modules/providers/list/codex/codex-app-server.run.js'),
   ]);
   const dir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'naru-memory-tidy-'));
   try {
@@ -170,7 +171,9 @@ export async function runTidyWithCodex(prompt: string, job: { system: string; sc
     const model = process.env.NARU_MEMORY_TIDY_CODEX_MODEL || 'gpt-6-luna';
     // stdin closed: `codex exec` reads a piped stdin as more prompt and then writes no answer.
     await new Promise<void>((resolve, reject) => {
-      const child = spawn('codex', ['exec', '-m', model, '-s', 'read-only', '--skip-git-repo-check', '--ephemeral', '--output-schema', schemaFile, '-o', outFile, `${job.system}\n\n${prompt}`],
+      // codex-parity G25: the Codex bundled with naru, as conversations use — PATH may have
+      // none, and on Windows a bare `codex` (a .cmd shim) does not start without a shell.
+      const child = spawn(process.execPath, [resolveCodexAppServerLauncher(), 'exec', '-m', model, '-s', 'read-only', '--skip-git-repo-check', '--ephemeral', '--output-schema', schemaFile, '-o', outFile, `${job.system}\n\n${prompt}`],
         { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
       let stderr = '';
       child.stderr?.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-2000); });

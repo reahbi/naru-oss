@@ -25,8 +25,7 @@ test('git init does not run when repository validation fails for an execution er
     fileSystem: { access: async () => undefined } as unknown as Parameters<typeof createGitRouter>[0]['fileSystem'],
     spawnProcess,
     resolveProjectPathById: () => '/workspace/repo',
-    queryClaude: unexpectedProvider,
-    queryCursor: unexpectedProvider,
+    commitMessage: { runOneShot: unexpectedProvider, auxOrder: () => ['claude'] },
   });
   const app = express();
   app.use(express.json());
@@ -74,8 +73,7 @@ test('delete branch parses force and uses Git force deletion', async () => {
     fileSystem: { access: async () => undefined } as unknown as Parameters<typeof createGitRouter>[0]['fileSystem'],
     spawnProcess,
     resolveProjectPathById: () => '/workspace/repo',
-    queryClaude: unexpectedProvider,
-    queryCursor: unexpectedProvider,
+    commitMessage: { runOneShot: unexpectedProvider, auxOrder: () => ['claude'] },
   });
   const app = express();
   app.use(express.json());
@@ -110,8 +108,7 @@ test('delete branch rejects a non-boolean force value before running Git', async
     fileSystem: { access: async () => undefined } as unknown as Parameters<typeof createGitRouter>[0]['fileSystem'],
     spawnProcess,
     resolveProjectPathById: () => '/workspace/repo',
-    queryClaude: unexpectedProvider,
-    queryCursor: unexpectedProvider,
+    commitMessage: { runOneShot: unexpectedProvider, auxOrder: () => ['claude'] },
   });
   const app = express();
   app.use(express.json());

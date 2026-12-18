@@ -76,7 +76,7 @@ test('keys: IME composition sends nothing; named keys and shortcuts go as keys; 
 test('the control line', () => {
   assert.deepEqual(controlLabel({ holder: 'user', by: 'me' }, 'me'), { key: 'mine', text: 'You are in control', mine: true });
   assert.deepEqual(controlLabel({ holder: 'user', by: 'other' }, 'me'), { key: 'other', text: 'Open on another device — viewing only here', mine: false });
-  assert.deepEqual(controlLabel({ holder: 'agent', by: null }, 'me'), { key: 'agent', text: 'Viewing only — Claude is working', mine: false });
+  assert.deepEqual(controlLabel({ holder: 'agent', by: null }, 'me'), { key: 'agent', text: 'Viewing only — the AI is working', mine: false });
   assert.equal(controlLabel({ holder: 'none', by: null }, 'me').mine, false);
 });
 

@@ -15,7 +15,7 @@ export type Draft = {
   /** photoForPictures: may the photo go to the picture service as a reference (absent = yes). */
   materials: { concept: string; photo: string | null; photoForPictures?: boolean };
   model: string | null;
-  provider?: 'claude' | 'gemini';
+  provider?: MakerProvider;
   slots: Record<SlotName, DraftSlot>;
   notes: string[];
   chatSessionId: string | null;
@@ -93,28 +93,31 @@ export const boardApi = {
   generation: () => call<{ available: boolean; service: string | null; model?: string; why?: string }>('/generation'),
 };
 
-/** The AIs that can run a board chat, as `provider|model` choices (theming §3.6): Claude, and Gemini through agy. */
-export type MakerChoice = { value: string; label: string; provider: 'claude' | 'gemini'; model: string };
-const MAKER_PROVIDERS = [{ id: 'claude', label: 'Claude' }, { id: 'gemini', label: 'Gemini' }] as const;
+/** The AIs that can run a board chat, as `provider|model` choices (theming §3.6): Claude, Gemini through agy, and Codex (codex-parity G9). */
+export type MakerProvider = 'claude' | 'gemini' | 'codex';
+export type MakerChoice = { value: string; label: string; provider: MakerProvider; model: string };
+export const MAKER_PROVIDERS: readonly { id: MakerProvider; label: string }[] = [{ id: 'claude', label: 'Claude' }, { id: 'gemini', label: 'Gemini' }, { id: 'codex', label: 'Codex' }];
+/** Each AI's models; the default is Claude's, or the first set-up AI's own default when Claude offers none. */
 export async function loadMakerChoices(): Promise<{ choices: MakerChoice[]; defaultValue: string }> {
   const choices: MakerChoice[] = [];
-  let defaultValue = '';
+  const defaults: Partial<Record<MakerProvider, string>> = {};
   for (const provider of MAKER_PROVIDERS) {
     try {
       const response = await authenticatedFetch(`/api/providers/${provider.id}/models`);
       const body = (await response.json()) as { data?: { models?: { OPTIONS?: { value: string; label: string }[]; DEFAULT?: string } } };
       const catalog = body.data?.models;
       for (const option of catalog?.OPTIONS ?? []) choices.push({ value: `${provider.id}|${option.value}`, label: `${provider.label} · ${option.label}`, provider: provider.id, model: option.value });
-      if (!defaultValue && provider.id === 'claude' && catalog?.DEFAULT) defaultValue = `claude|${catalog.DEFAULT}`;
+      if (catalog?.DEFAULT && catalog.OPTIONS?.length) defaults[provider.id] = `${provider.id}|${catalog.DEFAULT}`;
     } catch {
       // A provider that is not set up offers nothing.
     }
   }
+  const defaultValue = defaults.claude ?? MAKER_PROVIDERS.map((provider) => defaults[provider.id]).find(Boolean) ?? '';
   return { choices, defaultValue };
 }
-export const splitMaker = (value: string) => {
+export const splitMaker = (value: string): { provider: MakerProvider | null; model: string | null } => {
   const [provider, ...rest] = value.split('|');
-  return value ? { provider: provider === 'gemini' ? 'gemini' : 'claude', model: rest.join('|') || null } : { provider: null, model: null };
+  return value ? { provider: provider === 'gemini' || provider === 'codex' ? provider : 'claude', model: rest.join('|') || null } : { provider: null, model: null };
 };
 
 /** A picture of the draft, fetched with the login header and shown as an object URL. */

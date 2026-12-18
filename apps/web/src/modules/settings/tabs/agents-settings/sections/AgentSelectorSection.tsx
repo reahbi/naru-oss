@@ -31,6 +31,7 @@ export default function AgentSelectorSection({
             agent === 'claude' ? 'bg-blue-500' :
             agent === 'cursor' ? 'bg-purple-500' :
             agent === 'gemini' ? 'bg-sky-500' :
+            agent === 'codex' ? 'bg-emerald-500' :
             agent === 'opencode' ? 'bg-zinc-500' : 'bg-foreground/60';
 
           return (

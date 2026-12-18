@@ -1,9 +1,8 @@
 import { readFile } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 
-import spawn from 'cross-spawn';
-
+import { codexHomePath } from '@/modules/providers/list/codex/codex-home.js';
+import { resolveCodexAppServerLauncher } from '@/modules/providers/list/codex/codex-app-server.run.js';
 import type { IProviderAuth } from '@/shared/interfaces.js';
 import type { ProviderAuthStatus } from '@/shared/types.js';
 import { readObjectRecord, readOptionalString } from '@/shared/utils.js';
@@ -20,8 +19,12 @@ export class CodexProviderAuth implements IProviderAuth {
    * Checks whether Codex is available to the server runtime.
    */
   private checkInstalled(): boolean {
+    // naru (codex-parity G24): conversations run the Codex bundled with naru,
+    // not the one on PATH, so that is the one to look for. (The old PATH probe
+    // was always true: cross-spawn's sync call reports a missing binary in its
+    // result instead of throwing.)
     try {
-      spawn.sync('codex', ['--version'], { stdio: 'ignore', timeout: 5000 });
+      resolveCodexAppServerLauncher();
       return true;
     } catch {
       return false;
@@ -50,7 +53,7 @@ export class CodexProviderAuth implements IProviderAuth {
    */
   private async checkCredentials(): Promise<CodexCredentialsStatus> {
     try {
-      const authPath = path.join(os.homedir(), '.codex', 'auth.json');
+      const authPath = codexHomePath('auth.json');
       const content = await readFile(authPath, 'utf8');
       const auth = readObjectRecord(JSON.parse(content)) ?? {};
       const tokens = readObjectRecord(auth.tokens) ?? {};

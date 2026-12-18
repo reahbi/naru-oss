@@ -78,7 +78,7 @@ function readEnvValues(file: string): Record<string, string> {
   return values;
 }
 
-export function reloadVoiceBackendFromEnvFile(envFile = path.join(APP_ROOT, '.env')): void {
+export function reloadVoiceBackendFromEnvFile(envFile = process.env.NARU_ENV_FILE || path.join(APP_ROOT, '.env')): void {
   const values = readEnvValues(envFile);
   for (const key of VOICE_ENV_KEYS) {
     if (values[key] !== undefined) process.env[key] = values[key];

@@ -30,6 +30,8 @@ type UseShellConnectionOptions = {
   onOutputRef?: MutableRefObject<(() => void) | null>;
   /** naru: a sign-in address the server found in the terminal's output. */
   onAuthUrlRef?: MutableRefObject<((url: string) => void) | null | undefined>;
+  /** naru (ai-cli-install): each output piece as text, for the AI setup guide. */
+  onOutputTextRef?: MutableRefObject<((text: string) => void) | null | undefined>;
 };
 
 type UseShellConnectionResult = {
@@ -58,6 +60,7 @@ export function useShellConnection({
   clearTerminalScreen,
   onOutputRef,
   onAuthUrlRef,
+  onOutputTextRef,
 }: UseShellConnectionOptions): UseShellConnectionResult {
   const [isConnected, setIsConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
@@ -108,6 +111,7 @@ export function useShellConnection({
         handleProcessCompletion(output);
         terminalRef.current?.write(output);
         onOutputRef?.current?.();
+        onOutputTextRef?.current?.(output);
         return;
       }
 
@@ -134,7 +138,7 @@ export function useShellConnection({
         onAuthUrlRef?.current?.(message.url);
       }
     },
-    [handleProcessCompletion, onAuthUrlRef, onOutputRef, terminalRef],
+    [handleProcessCompletion, onAuthUrlRef, onOutputRef, onOutputTextRef, terminalRef],
   );
 
   const connectWebSocket = useCallback(

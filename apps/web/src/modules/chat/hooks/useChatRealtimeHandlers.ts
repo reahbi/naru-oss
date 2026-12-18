@@ -14,6 +14,7 @@ import {
   recordTokenBudget,
   resetTurnVelocity,
 } from '@/modules/chat/utils/tokenVelocityBus';
+import { workTasks } from '@/shared/watchTasks';
 
 const isActionablePermissionRequest = (request: { toolName?: unknown } | null | undefined): boolean => {
   return request?.toolName !== 'ExitPlanMode' && request?.toolName !== 'exit_plan_mode';
@@ -207,7 +208,8 @@ export function useChatRealtimeHandlers({
     // store's records are what the transcript's cards fold their live status
     // from, so this reads the same answer they draw.
     const reportRemainingBackgroundWork = (sid: string) => {
-      onSessionBackground?.(sid, collectRunningBackgroundTasks(normalizedToChatMessages(sessionStore.getMessages(sid))));
+      // naru (2026-12-16): a watch left armed (a Monitor) does not keep the session working.
+      onSessionBackground?.(sid, workTasks(collectRunningBackgroundTasks(normalizedToChatMessages(sessionStore.getMessages(sid)))));
     };
 
     const handleEvent = (msg: ServerEvent) => {

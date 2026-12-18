@@ -156,3 +156,40 @@ describe('SessionHandoffBanner', () => {
     expect(screen.queryByRole('button', { name: 'sessionHandoff.continueNow' })).toBeNull();
   });
 });
+
+describe('SessionHandoffBanner brief states (handoff-summary.md)', () => {
+  const base: SessionHandoffInfo = {
+    sessionId: 'new-1',
+    sourceSessionId: 'src-1',
+    sourceProvider: 'claude',
+    sourceModel: null,
+    sourceTitle: 'Login',
+    targetProvider: 'gemini',
+    targetModel: 'gemini-4-neon',
+    turnCount: 42,
+    previewText: '- Turn 1: User: ship login',
+    deliveredAt: null,
+    createdAt: '2026-12-17T00:00:00.000Z',
+  };
+
+  it('says the brief is being written, then offers it once written', () => {
+    const { rerender, container } = render(
+      <SessionHandoffBanner handoff={{ ...base, summaryStatus: 'pending' }} isProcessing={false} onOpenSource={vi.fn()} />,
+    );
+    expect(screen.getByText('sessionHandoff.summaryWriting(source=Claude,count=42)')).toBeTruthy();
+    expect(container.querySelector('[data-handoff-summary="pending"]')).toBeTruthy();
+
+    rerender(
+      <SessionHandoffBanner handoff={{ ...base, summaryStatus: 'ready', summaryText: '## Goal\nShip the login page.' }} isProcessing={false} onOpenSource={vi.fn()} />,
+    );
+    expect(screen.getByText('sessionHandoff.summaryReady(source=Claude,count=42)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /sessionHandoff.showBrief/ }));
+    expect(container.querySelector('[data-naru="session-handoff-preview"]')?.textContent).toContain('Ship the login page.');
+  });
+
+  it('says when the brief could not be written', () => {
+    render(<SessionHandoffBanner handoff={{ ...base, summaryStatus: 'fallback' }} isProcessing={false} onOpenSource={vi.fn()} />);
+    expect(screen.getByText('sessionHandoff.summaryFallback(source=Claude)')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /sessionHandoff.showContext/ })).toBeTruthy();
+  });
+});

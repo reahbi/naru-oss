@@ -14,7 +14,12 @@ const INSTALL_GUIDES = [
 type AgentConnectionsStepProps = {
   providerStatuses: ProviderAuthStatusMap;
   onOpenProviderLogin: (provider: LLMProvider) => void;
+  /** naru (ai-cli-install): runs the official installer in the in-app terminal. */
+  onOpenProviderInstall?: (provider: LLMProvider) => void;
 };
+
+/** The AIs naru installs itself (Codex comes with naru; Cursor and OpenCode keep the links). */
+const INSTALLABLE: ReadonlySet<LLMProvider> = new Set<LLMProvider>(['claude', 'gemini']);
 
 const providerCards = [
   {
@@ -66,12 +71,15 @@ const EMPTY_STATUS = {
 export default function AgentConnectionsStep({
   providerStatuses,
   onOpenProviderLogin,
+  onOpenProviderInstall,
 }: AgentConnectionsStepProps) {
   const { t } = useTranslation('auth');
   const isSumuk = useScenes().firstScreen === 'landscape';
   const statusOf = (provider: LLMProvider) => providerStatuses[provider] ?? EMPTY_STATUS;
   const allChecked = providerCards.every((card) => !statusOf(card.provider).loading);
   const hasConnectedAgent = providerCards.some((card) => statusOf(card.provider).authenticated);
+  const claudeMissing = statusOf('claude').installed === false;
+  const suggestClaude = allChecked && !hasConnectedAgent && claudeMissing && Boolean(onOpenProviderInstall);
 
   return (
     <div className="space-y-4">
@@ -84,6 +92,12 @@ export default function AgentConnectionsStep({
         </p>
       </div>
 
+      {suggestClaude && (
+        <p data-naru="onboarding-first-ai-tip" className="rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-xs leading-relaxed text-foreground/90">
+          {t('onboarding.firstAiTip')}
+        </p>
+      )}
+
       <div className="-mr-1 max-h-[38vh] space-y-2 overflow-y-auto pr-1">
         {providerCards.map((providerCard) => (
           <AgentConnectionCard
@@ -95,6 +109,10 @@ export default function AgentConnectionsStep({
             iconContainerClassName={isSumuk ? 'bg-secondary text-foreground' : providerCard.iconContainerClassName}
             loginButtonClassName={isSumuk ? 'bg-primary text-primary-foreground hover:brightness-110' : providerCard.loginButtonClassName}
             onLogin={() => onOpenProviderLogin(providerCard.provider)}
+            onInstall={onOpenProviderInstall && INSTALLABLE.has(providerCard.provider)
+              ? () => onOpenProviderInstall(providerCard.provider)
+              : undefined}
+            recommended={suggestClaude && providerCard.provider === 'claude'}
           />
         ))}
       </div>

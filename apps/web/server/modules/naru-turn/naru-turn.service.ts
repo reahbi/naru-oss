@@ -439,7 +439,7 @@ const notesPreface: NaruTurnPreface = {
     // v2: plus the searched memories that match this turn's user message (memory feature noted it at turn start).
     const memory = takeMemoryChanges(ctx.appSessionId, currentTurnPrompt(ctx.appSessionId));
     // naru (cross-provider session handoff): context carried from another AI on the first turn.
-    const handoff = sessionHandoffService.takePendingHandoff(ctx.appSessionId);
+    const handoff = await sessionHandoffService.awaitPendingHandoff(ctx.appSessionId);
     if (!notes.length && !memory && !handoff) return null;
     return {
       text: [handoff?.text ?? null, notes.length ? renderNotes(notes) : null, memory?.text ?? null].filter(Boolean).join('\n\n'),

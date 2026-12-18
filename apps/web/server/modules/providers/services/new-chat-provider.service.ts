@@ -4,6 +4,7 @@ import type { LLMProvider, ProviderAuthStatus } from '@/shared/types.js';
 
 const KNOWN_PROVIDERS = new Set<LLMProvider>(['claude', 'codex', 'gemini', 'cursor', 'opencode']);
 const STATUS_TIMEOUT_MS = 4_000;
+const FALLBACK_ORDER: LLMProvider[] = ['claude', 'codex', 'gemini'];
 
 type Dependencies = {
   readChoice(userId: number): unknown;
@@ -22,7 +23,8 @@ const defaults: Dependencies = {
  * itself starts on — a secretary task, a mailbox rule, a scheduled new chat, a
  * handoff to a new conversation. They all used Claude; they now follow
  * Settings › "새 대화 기본 AI" like the new-chat screen. When that AI is not
- * installed or not signed in on this computer, or answers too slowly, Claude.
+ * installed or not signed in on this computer, or answers too slowly, the first
+ * ready AI of Claude → Codex → Gemini.
  */
 export async function resolveNewChatProvider(
   userId: number | null | undefined,
@@ -36,14 +38,23 @@ export async function resolveNewChatProvider(
   } catch {
     chosen = null;
   }
-  if (typeof chosen !== 'string' || !KNOWN_PROVIDERS.has(chosen as LLMProvider) || chosen === 'claude') {
-    return 'claude';
+  const preferred: LLMProvider = typeof chosen === 'string' && KNOWN_PROVIDERS.has(chosen as LLMProvider)
+    ? chosen as LLMProvider
+    : 'claude';
+  // naru (codex-parity G11): when the chosen AI is not ready here, the first of
+  // Claude → Codex → Gemini that is — a computer with only Codex signed in still
+  // gets its conversations. Nothing ready: Claude, as before (its run then says why).
+  // Claude is the old default and the usual one: only a clear "not installed /
+  // not signed in" moves off it — a slow answer does not.
+  for (const provider of [preferred, ...FALLBACK_ORDER.filter((p) => p !== preferred)]) {
+    const usable = provider === 'claude'
+      ? !(await isProviderClearlyUnready(provider, deps))
+      : await isProviderReady(provider, deps);
+    if (usable) {
+      if (provider !== preferred) console.warn(`[naru] New conversations are set to ${preferred}, but it is not ready here; starting on ${provider}.`);
+      return provider;
+    }
   }
-  const provider = chosen as LLMProvider;
-  if (await isProviderReady(provider, deps)) {
-    return provider;
-  }
-  console.warn(`[naru] New conversations are set to ${provider}, but it is not ready here; starting on Claude.`);
   return 'claude';
 }
 
@@ -65,6 +76,23 @@ export async function isProviderReady(
     return Boolean(status?.installed && status.authenticated);
   } catch (error) {
     console.warn(`[naru] Could not check ${provider}:`, (error as Error)?.message || error);
+    return false;
+  }
+}
+
+/** Whether the AI's status answered, in time, that it is not installed or not signed in. */
+async function isProviderClearlyUnready(
+  provider: LLMProvider,
+  dependencies: Partial<Pick<Dependencies, 'authStatus'>> = {},
+): Promise<boolean> {
+  const authStatus = dependencies.authStatus ?? defaults.authStatus;
+  try {
+    const status = await Promise.race([
+      authStatus(provider),
+      new Promise<null>((resolve) => { setTimeout(() => resolve(null), STATUS_TIMEOUT_MS).unref?.(); }),
+    ]);
+    return Boolean(status && !(status.installed && status.authenticated));
+  } catch {
     return false;
   }
 }

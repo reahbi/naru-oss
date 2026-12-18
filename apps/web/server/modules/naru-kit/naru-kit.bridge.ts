@@ -181,6 +181,9 @@ export function createKitBridge(options: { now?: () => number; graceMs?: number;
           .filter(([, entry]) => entry.appSessionId === sessionId)
           .map(([requestId, entry]) => ({ requestId, toolName: entry.toolName, input: entry.input, sessionId, receivedAt: entry.receivedAt }));
       },
+      listSessions(): string[] {
+        return [...new Set([...pending.values()].map((entry) => entry.appSessionId).filter((id): id is string => Boolean(id)))];
+      },
     },
   };
 }

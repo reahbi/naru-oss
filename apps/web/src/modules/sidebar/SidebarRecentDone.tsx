@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { TFunction } from 'i18next';
-import { CheckCheck, ChevronDown, ChevronRight, CircleCheck, CircleSlash, CircleX, Flag } from 'lucide-react';
+import { CheckCheck, ChevronDown, ChevronRight, CircleCheck, CircleSlash, CircleX, Eye, Flag } from 'lucide-react';
 
 import type { Project, SessionWithProvider } from '@/shared/types';
 import { useShortcutLabel } from '@/shared/shortcuts';
 import { LLMProviderLogo } from '@/shared/ui';
 import { cn } from '@/shared/utils';
+import { useWatchingSessions } from '@/shared/context/SessionProtectionContext';
 import ComputerChip from '@/modules/hub/ComputerChip';
 import type { FinishedSession } from '@/modules/sidebar/hooks/useComputerStatus';
 import { recentDoneItems } from '@/modules/sidebar/utils/projectRail';
@@ -48,6 +49,8 @@ export default function SidebarRecentDone({
 }: SidebarRecentDoneProps) {
   const [open, setOpen] = useState(() => readFinishedOpen());
   const jumpKeys = useShortcutLabel('nextFinished');
+  // naru (2026-12-16): finished, but a watch is still armed (the artifact comment watch, a Monitor).
+  const watchingSessions = useWatchingSessions();
 
   // Recomputed with the sidebar's clock (once a minute) so the day window moves.
   const items = useMemo(
@@ -153,6 +156,16 @@ export default function SidebarRecentDone({
             <span className={cn('min-w-0 flex-1 truncate text-xs text-foreground', item.unread && 'font-semibold')}>{title}</span>
             <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
               <span className="truncate">{projectName}</span>
+              {watchingSessions.has(item.sessionId) && (
+                <span
+                  className="flex shrink-0 items-center"
+                  data-naru="recent-done-watching"
+                  title={t('recentDone.watching', { defaultValue: 'Still watching' })}
+                  aria-label={t('recentDone.watching', { defaultValue: 'Still watching' })}
+                >
+                  <Eye className="h-3 w-3 text-muted-foreground/70" aria-hidden />
+                </span>
+              )}
               <ComputerChip name={item.computerName} />
               {age && <time className="shrink-0 tabular-nums" dateTime={item.finishedAt}>{age}</time>}
             </span>

@@ -71,6 +71,8 @@ test('a turn: opens a thread, sends the input, yields exec-style events and ends
     ['item.started', 'command_execution'],
     ['item.completed', 'command_execution'],
     ['item.completed', 'agent_message'],
+    // codex-parity G12: each token reading also moves the context meter during the turn.
+    ['token.usage', null],
     ['turn.completed', null],
   ]);
   assert.equal(events[0].thread_id, 'th-1');
@@ -170,4 +172,74 @@ test('Codex native commands: /goal, /compact, /review targets, /status; other sl
   assert.equal(parseCodexNativeCommand('/goals are nice'), null);
   assert.equal(parseCodexNativeCommand('/Users/me/a.txt 읽어 줘'), null);
   assert.equal(parseCodexNativeCommand('please /compact'), null);
+});
+
+// codex-parity step 2: the experimental API, plan mode, Codex's questions and MCP forms.
+test('plan mode: experimental API on, collaborationMode plan with the model, naru instructions kept', async () => {
+  const { spawnServer, written } = fakeServer((message, say) => {
+    if (message.method === 'initialize') say({ id: message.id, result: {} });
+    if (message.method === 'thread/start') say({ id: message.id, result: { thread: { id: 'th-p' } } });
+    if (message.method === 'turn/start') {
+      say({ id: message.id, result: { turn: { id: 'tp' } } });
+      say({ method: 'turn/completed', params: { threadId: 'th-p', turn: { id: 'tp', status: 'completed' } } });
+    }
+  });
+  const run = await startCodexAppServerRun({
+    env: {}, threadId: null, thread, spawnServer,
+    action: { type: 'turn', input: toAppServerInput('plan it'), model: 'gpt-6-luna', effort: 'high', plan: true },
+    onApproval: async () => 'decline',
+  });
+  await collect(run.events);
+  assert.deepEqual(written.find((m) => m.method === 'initialize')?.params?.capabilities, { experimentalApi: true });
+  assert.deepEqual(written.find((m) => m.method === 'turn/start')?.params?.collaborationMode, {
+    mode: 'plan', settings: { model: 'gpt-6-luna', reasoning_effort: 'high', developer_instructions: null },
+  });
+});
+
+test('a normal turn sends no collaborationMode', async () => {
+  const { spawnServer, written } = fakeServer((message, say) => {
+    if (message.method === 'initialize') say({ id: message.id, result: {} });
+    if (message.method === 'thread/start') say({ id: message.id, result: { thread: { id: 'th-n' } } });
+    if (message.method === 'turn/start') {
+      say({ id: message.id, result: { turn: { id: 'tn' } } });
+      say({ method: 'turn/completed', params: { threadId: 'th-n', turn: { id: 'tn', status: 'completed' } } });
+    }
+  });
+  const run = await startCodexAppServerRun({
+    env: {}, threadId: null, thread, spawnServer,
+    action: { type: 'turn', input: toAppServerInput('go'), model: 'gpt-6-luna' },
+    onApproval: async () => 'decline',
+  });
+  await collect(run.events);
+  assert.equal(written.find((m) => m.method === 'turn/start')?.params?.collaborationMode, undefined);
+});
+
+test("Codex's question and an MCP form are answered through naru's handlers", async () => {
+  const asked: any[] = [];
+  const { spawnServer, written } = fakeServer((message, say) => {
+    if (message.method === 'initialize') say({ id: message.id, result: {} });
+    if (message.method === 'thread/start') say({ id: message.id, result: { thread: { id: 'th-q' } } });
+    if (message.method === 'turn/start') {
+      say({ id: message.id, result: { turn: { id: 'tq' } } });
+      say({ id: 900, method: 'item/tool/requestUserInput', params: { threadId: 'th-q', turnId: 'tq', itemId: 'i1', isBlocking: true, questions: [{ id: 'lib', header: 'Library', question: 'Which library?', options: [{ label: 'Tailwind', description: '' }] }] } });
+      say({ id: 901, method: 'mcpServer/elicitation/request', params: { threadId: 'th-q', serverName: 'srv', mode: 'form', message: 'Pick', requestedSchema: { type: 'object', properties: {} } } });
+    }
+    if (message.id === 901 && !message.method) say({ method: 'turn/completed', params: { threadId: 'th-q', turn: { id: 'tq', status: 'completed' } } });
+  });
+  const run = await startCodexAppServerRun({
+    env: {}, threadId: null, thread, spawnServer,
+    action: { type: 'turn', input: toAppServerInput('ask me') },
+    onApproval: async () => 'decline',
+    onUserInput: async (params) => { asked.push(params); return { answers: { lib: { answers: ['Tailwind'] } } }; },
+    onMcpElicitation: async () => ({ action: 'cancel', content: null }),
+  });
+  await collect(run.events);
+  assert.equal(asked[0]?.questions?.[0]?.id, 'lib');
+  assert.deepEqual(written.find((m) => m.id === 900)?.result, { answers: { lib: { answers: ['Tailwind'] } } });
+  assert.deepEqual(written.find((m) => m.id === 901)?.result, { action: 'cancel', content: null });
+});
+
+test('a live file change keeps its diff', () => {
+  const item = toExecItem({ type: 'fileChange', id: 'f1', status: 'completed', changes: [{ path: 'a.txt', kind: { type: 'update' }, diff: '@@ -1 +1 @@\n-old\n+new\n' }] });
+  assert.equal(item?.changes?.[0]?.diff, '@@ -1 +1 @@\n-old\n+new\n');
 });

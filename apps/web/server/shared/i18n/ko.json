@@ -271,5 +271,8 @@
   "accounts.switched.limitUnknown": "이전 계정이 한도에 닿아 {{to}} 계정으로 바꿔서 이어 가요.",
   "testDevice.realSession": "시험 폰은 실사용 세션을 바꾸지 않아요 — 시험 세션에서 해 주세요",
   "testDevice.sharedSetting": "시험 폰은 실사용 설정을 바꾸지 않아요",
-  "schedule.autonomousLoop": "자율 /loop"
+  "schedule.autonomousLoop": "자율 /loop",
+  "codex.mcpPage.question": "{{server}} 서버가 이 페이지를 열어 달라고 해요: {{url}} — 브라우저에서 열어 마친 뒤 여기서 답해 주세요.",
+  "codex.mcpPage.done": "브라우저에서 마쳤어요",
+  "codex.mcpPage.cancel": "취소"
 }

@@ -340,3 +340,26 @@ test('naru update: Linux restart uses user/system systemd and falls back safely'
     assert.match(error, /systemd unit \(naru\)/);
   }
 });
+
+// 2026-12-18: the packages are installed whenever they were not installed from this lock,
+// not only when the lock changed between the old and new commit.
+test('naru update: installed packages are checked against package-lock.json', async () => {
+  const { pathToFileURL } = await import('node:url');
+  const { depsMatchLock, writeDepsStamp } = await import(pathToFileURL(SCRIPT).href) as {
+    depsMatchLock: (webDir: string) => boolean;
+    writeDepsStamp: (webDir: string) => void;
+  };
+  const web = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-deps-'));
+  try {
+    assert.equal(depsMatchLock(web), true, 'no lock: nothing to compare');
+    fs.writeFileSync(path.join(web, 'package-lock.json'), '{"v":1}');
+    fs.mkdirSync(path.join(web, 'node_modules'));
+    assert.equal(depsMatchLock(web), false, 'never stamped: install once');
+    writeDepsStamp(web);
+    assert.equal(depsMatchLock(web), true, 'installed from this lock');
+    fs.writeFileSync(path.join(web, 'package-lock.json'), '{"v":2}');
+    assert.equal(depsMatchLock(web), false, 'the lock moved on (a merge made before the update)');
+  } finally {
+    fs.rmSync(web, { recursive: true, force: true });
+  }
+});

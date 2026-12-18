@@ -68,6 +68,9 @@ export type CodexTurnParserOptions = {
   projectPath: string | null;
   firstIndex: number;
   linkDomains?: readonly string[];
+  /** How much of the ask and the answer a turn keeps (the work log's 300 · 600; the secretary reads them whole — codex-parity G18). */
+  askMax?: number;
+  answerMax?: number;
 };
 
 const asRecord = (value: unknown): Row | null => (value && typeof value === 'object' && !Array.isArray(value) ? value as Row : null);
@@ -121,6 +124,8 @@ export function createCodexTurnParser(options: CodexTurnParserOptions): {
   end: () => ParsedTurn | null;
 } {
   const linkDomains = options.linkDomains ?? DEFAULT_PREVIEW_DOMAINS;
+  const askMax = options.askMax ?? ASK_MAX;
+  const answerMax = options.answerMax ?? ANSWER_MAX;
   let current: OpenTurn | null = null;
   let nextIndex = options.firstIndex;
 
@@ -178,7 +183,7 @@ export function createCodexTurnParser(options: CodexTurnParserOptions): {
       if (!item || itemType === 'Reasoning') return;
       if (itemType === 'UserMessage') {
         // The first prompt of the turn is its ask (a steered message adds no new turn).
-        if (!current.ask) current.ask = clip(readCodexUserRequest(contentText(item.content)), ASK_MAX);
+        if (!current.ask) current.ask = clip(readCodexUserRequest(contentText(item.content)), askMax);
         return;
       }
       if (itemType === 'AgentMessage') {
@@ -187,9 +192,9 @@ export function createCodexTurnParser(options: CodexTurnParserOptions): {
         current.lastText = reply;
         current.linkCollector.add(reply);
         if (item.phase === 'final_answer') {
-          current.finalAnswer = clip(reply, ANSWER_MAX);
+          current.finalAnswer = clip(reply, answerMax);
         } else if (reply.length >= current.answer.length) {
-          current.answer = clip(reply, ANSWER_MAX);
+          current.answer = clip(reply, answerMax);
         }
         return;
       }
@@ -228,7 +233,7 @@ export function createCodexTurnParser(options: CodexTurnParserOptions): {
       if (current.ended === null) current.ended = 'done';
       const last = asText(payload.last_agent_message).trim();
       if (last && !current.finalAnswer) {
-        current.finalAnswer = clip(last, ANSWER_MAX);
+        current.finalAnswer = clip(last, answerMax);
         current.lastText = last;
       }
     }

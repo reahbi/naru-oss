@@ -838,6 +838,15 @@ export const runMigrations = (db: Database) => {
     db.exec(NARU_MEMORY_SNAPSHOTS_SCHEMA_SQL);
     // naru (cross-provider session handoff): context carried when continuing a session on another AI.
     db.exec(NARU_SESSION_HANDOFFS_SCHEMA_SQL);
+    // naru (docs/specs/handoff-summary.md): the brief is written by the target AI in the background.
+    {
+      const handoffCols = (db.prepare('PRAGMA table_info(naru_session_handoffs)').all() as { name: string }[]).map((c) => c.name);
+      addColumnToTableIfNotExists(db, 'naru_session_handoffs', handoffCols, 'summary_status', "TEXT NOT NULL DEFAULT 'none'");
+      addColumnToTableIfNotExists(db, 'naru_session_handoffs', handoffCols, 'summary_text', 'TEXT');
+      addColumnToTableIfNotExists(db, 'naru_session_handoffs', handoffCols, 'summary_error', 'TEXT');
+      addColumnToTableIfNotExists(db, 'naru_session_handoffs', handoffCols, 'transcript_path', 'TEXT');
+      addColumnToTableIfNotExists(db, 'naru_session_handoffs', handoffCols, 'summary_done_at', 'TEXT');
+    }
     // naru (T3c): persistent page comments anchored per project URL.
     db.exec(NARU_PAGE_COMMENTS_SCHEMA_SQL);
     // M16 step 3: automatic work — the global stop switch and which rule started an item.

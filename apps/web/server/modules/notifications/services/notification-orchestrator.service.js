@@ -141,6 +141,15 @@ function normalizeNotificationSession(event) {
   }
 
   const row = resolveSessionRow(event.sessionId, event.provider);
+  // naru (codex-parity G14): naru's own notices (card review, resume failed, voice ready,
+  // browser login) say `claude` for any conversation; a Codex or Gemini one gets its own
+  // AI's name, and its title found under that AI.
+  if (!row && event.provider === 'claude') {
+    const own = resolveSessionRow(event.sessionId, null);
+    if (own?.provider) {
+      return { ...event, provider: own.provider, sessionId: own.session_id };
+    }
+  }
   if (!row || row.session_id === event.sessionId) {
     return event;
   }

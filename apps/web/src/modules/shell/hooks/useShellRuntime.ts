@@ -20,6 +20,7 @@ type UseShellRuntimeOptions = {
   onProcessComplete?: ((exitCode: number) => void) | null;
   onOutputRef?: MutableRefObject<(() => void) | null>;
   onAuthUrl?: ((url: string) => void) | null;
+  onOutputText?: ((text: string) => void) | null;
 };
 
 type UseShellRuntimeResult = {
@@ -48,6 +49,7 @@ export function useShellRuntime({
   onProcessComplete,
   onOutputRef,
   onAuthUrl,
+  onOutputText,
 }: UseShellRuntimeOptions): UseShellRuntimeResult {
   // The terminal's own darkness, not the app's: the header's colour button can
   // pin it dark or light, and the CLI has to be told what it is drawn on.
@@ -65,6 +67,7 @@ export function useShellRuntime({
   const isDarkModeRef = useRef(isTerminalDark);
   const onProcessCompleteRef = useRef(onProcessComplete);
   const onAuthUrlRef = useRef(onAuthUrl);
+  const onOutputTextRef = useRef(onOutputText);
   const lastSessionIdRef = useRef<string | null>(selectedSession?.id ?? null);
 
   // Keep mutable values in refs so websocket handlers always read current data.
@@ -77,7 +80,8 @@ export function useShellRuntime({
     isDarkModeRef.current = isTerminalDark;
     onProcessCompleteRef.current = onProcessComplete;
     onAuthUrlRef.current = onAuthUrl;
-  }, [selectedProject, selectedSession, initialCommand, isPlainShell, bypassPermissions, isTerminalDark, onProcessComplete, onAuthUrl]);
+    onOutputTextRef.current = onOutputText;
+  }, [selectedProject, selectedSession, initialCommand, isPlainShell, bypassPermissions, isTerminalDark, onProcessComplete, onAuthUrl, onOutputText]);
 
   const closeSocket = useCallback(() => {
     const activeSocket = wsRef.current;
@@ -129,6 +133,7 @@ export function useShellRuntime({
     clearTerminalScreen,
     onOutputRef,
     onAuthUrlRef,
+    onOutputTextRef,
   });
 
   const isClaudeThemeOutdated =

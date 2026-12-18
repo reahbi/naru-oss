@@ -263,6 +263,20 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
 
   useLoginWindowRecheck(showLoginModal ? loginProvider : null, checkProviderAuthStatus);
 
+  // naru (ai-cli-install): install or update an AI in the in-app terminal (CliSetupModal).
+  const [setupTarget, setSetupTarget] = useState<{ provider: AgentProvider; mode: 'install' | 'update' } | null>(null);
+  const openSetupForProvider = useCallback((provider: AgentProvider, mode: 'install' | 'update') => {
+    setSetupTarget({ provider, mode });
+  }, []);
+  const closeSetupModal = useCallback(() => {
+    const provider = setupTarget?.provider;
+    setSetupTarget(null);
+    if (provider) {
+      void checkProviderAuthStatus(provider, { quiet: true });
+    }
+  }, [checkProviderAuthStatus, setupTarget]);
+  useLoginWindowRecheck(setupTarget?.provider ?? null, checkProviderAuthStatus);
+
   // A login done elsewhere (the Shell tab, a terminal) shows up when the user
   // comes back to this window.
   useEffect(() => {
@@ -480,5 +494,8 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
     loginProvider,
     closeLoginModal,
     handleLoginComplete,
+    setupTarget,
+    openSetupForProvider,
+    closeSetupModal,
   };
 }

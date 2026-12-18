@@ -20,10 +20,42 @@ export type RemoteUpdateDependencies = {
 
 export type RemoteUpdateResult = { status: number; body: Record<string, unknown> };
 
+/**
+ * A release hub (docs/specs/update-release.md §5): sends another computer this hub's copy of the
+ * release bundle for its platform with the signed manifest; that computer checks both itself.
+ */
+async function sendRelease(dependencies: RemoteUpdateDependencies, computer: Computer, version: NaruVersion): Promise<RemoteUpdateResult> {
+  const { update } = dependencies;
+  const { manifest, error } = await update.releaseSource.latest();
+  if (!manifest) return { status: 503, body: { error: error || 'The release list cannot be read.', errorCode: 'feed' } };
+  if (version.kind !== 'release' && !version.migratable) {
+    return { status: 409, body: { error: `${computer.name} runs naru from its own git folder; update it on that computer.`, errorCode: 'git-under-release-hub' } };
+  }
+  if (!version.platform) return { status: 409, body: { error: `${computer.name} runs a naru from before release updates; update it once on that computer.`, errorCode: 'old-naru' } };
+  const current = version.release?.version;
+  if (current && (await update.releaseSource.compare(manifest.version, current)) <= 0) {
+    return { status: 200, body: { started: false, upToDate: true } };
+  }
+  const asset = await update.releaseSource.assetFor(version.platform);
+  const upstream = await dependencies.remoteRequest(computer, '/api/naru-update/apply-release', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/octet-stream',
+      'x-naru-manifest': asset.manifestBytes.toString('base64'),
+      'x-naru-manifest-sig': asset.signature,
+    },
+    body: fs.readFileSync(asset.file),
+    timeoutMs: 30 * 60_000,
+  });
+  const body = (await upstream.json().catch(() => ({}))) as Record<string, unknown>;
+  return { status: upstream.ok ? 202 : upstream.status, body: upstream.ok ? { started: true, version: asset.version } : body };
+}
+
 /** Sends another computer the commits it misses (or only a restart) and starts its update there. */
 export async function updateRemoteComputer(dependencies: RemoteUpdateDependencies, computer: Computer, known?: NaruVersion): Promise<RemoteUpdateResult> {
   const { update } = dependencies;
   const version = known ?? await dependencies.remoteJson<NaruVersion>(computer, '/api/naru-update/version');
+  if (update.kind?.() === 'release') return sendRelease(dependencies, computer, version);
   const { behind, ahead } = await update.compare(version.commit);
   if (behind === null) {
     return { status: 409, body: { error: `${computer.name} runs a commit this hub does not have (${version.commit.slice(0, 7)}).` } };
@@ -48,6 +80,8 @@ export async function updateRemoteComputer(dependencies: RemoteUpdateDependencie
 }
 
 export const FOLLOW_KEY = 'naru_update_follow';
+/** A release version (0.4.2) rather than a commit. */
+const isVersionGoal = (value: string) => /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(value);
 /** Tries per computer and goal: an update that keeps failing waits for the button. */
 const MAX_TRIES = 3;
 
@@ -66,14 +100,15 @@ export function createUpdateFollower(dependencies: UpdateFollowerDependencies) {
   /** The commit every computer should run, once the user has updated to it. */
   const goal = (): string | null => {
     const value = store.get(FOLLOW_KEY);
-    return typeof value === 'string' && /^[0-9a-f]{40}$/i.test(value) ? value : null;
+    return typeof value === 'string' && (/^[0-9a-f]{40}$/i.test(value) || isVersionGoal(value)) ? value : null;
   };
 
   /** Called when the user presses Update on the hub: the latest becomes the goal. */
   async function remember(): Promise<void> {
     const { target } = await update.target();
-    if (!target?.commit) return;
-    store.set(FOLLOW_KEY, target.commit);
+    const value = update.kind?.() === 'release' ? target?.version : target?.commit;
+    if (!value) return;
+    store.set(FOLLOW_KEY, value);
     tries.clear(); // a press is a fresh go, also for a computer whose catch-up failed before
   }
 
@@ -82,6 +117,10 @@ export function createUpdateFollower(dependencies: UpdateFollowerDependencies) {
     const run = version.update;
     // Its own update is under way (also while it waits for running turns).
     if (run && (run.state === 'running' || run.state === 'restarting')) return false;
+    if (isVersionGoal(target)) {
+      if (version.kind === 'release' && version.release?.version) return (await update.releaseSource.compare(target, version.release.version)) > 0;
+      return Boolean(version.migratable);
+    }
     const { behind, ahead } = await update.between(version.commit, target);
     if (behind === null || ahead) return false;
     if (behind > 0) return true;

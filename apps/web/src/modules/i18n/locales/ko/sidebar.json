@@ -343,6 +343,7 @@
     "resizeHint": "끌어서 크기 바꾸기 · 두 번 누르면 처음대로"
   },
   "recentDone": {
+    "watching": "지켜보는 중",
     "title": "최근 끝남",
     "new": "새 {{count}}"
   },

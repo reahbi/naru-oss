@@ -271,5 +271,8 @@
   "accounts.switched.limitUnknown": "The previous account reached its limit. Continuing on the {{to}} account.",
   "testDevice.realSession": "A test phone does not change a session in real use. Do it in a test session.",
   "testDevice.sharedSetting": "A test phone does not change the settings in real use.",
-  "schedule.autonomousLoop": "Autonomous /loop"
+  "schedule.autonomousLoop": "Autonomous /loop",
+  "codex.mcpPage.question": "The {{server}} server asks you to open this page: {{url}} — open it in your browser, finish there, then answer here.",
+  "codex.mcpPage.done": "Done in the browser",
+  "codex.mcpPage.cancel": "Cancel"
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowRightLeft, ChevronDown, ChevronUp, CornerUpLeft, Play } from 'lucide-react';
+import { ArrowRightLeft, ChevronDown, ChevronUp, CornerUpLeft, Loader2, Play } from 'lucide-react';
 
 import { api } from '@/shared/api';
 import type { LLMProvider, SessionHandoffInfo } from '@/shared/types';
@@ -51,6 +51,13 @@ export function useSessionHandoff(sessionId: string | null, isProcessing: boolea
     void load();
   }, [isProcessing, sessionId, handoff?.deliveredAt, load]);
 
+  // naru (handoff-summary.md §1.4): while the target AI writes the brief, look again every few seconds.
+  useEffect(() => {
+    if (!sessionId || handoff?.summaryStatus !== 'pending') return undefined;
+    const timer = setInterval(() => { void load(); }, 3_000);
+    return () => clearInterval(timer);
+  }, [sessionId, handoff?.summaryStatus, load]);
+
   return { handoff, reloadHandoff: load };
 }
 
@@ -78,16 +85,28 @@ export function SessionHandoffBanner({
 
   const sourceLabel = formatSourceLabel(handoff);
   const isPending = !handoff.deliveredAt;
-  const noticeText = isPending
-    ? handoff.turnCount > 0
-      ? t('sessionHandoff.bannerPending', { source: sourceLabel, count: handoff.turnCount })
-      : t('sessionHandoff.bannerPendingEmpty', { source: sourceLabel })
-    : t('sessionHandoff.bannerDelivered', { source: sourceLabel });
+  const summary = handoff.summaryStatus ?? 'none';
+  const isWriting = summary === 'pending';
+  const brief = summary === 'ready' && handoff.summaryText ? handoff.summaryText : null;
+  const count = handoff.turnCount;
+  const noticeText = !isPending
+    ? t('sessionHandoff.bannerDelivered', { source: sourceLabel })
+    : count === 0
+      ? t('sessionHandoff.bannerPendingEmpty', { source: sourceLabel })
+      : isWriting
+        ? t('sessionHandoff.summaryWriting', { source: sourceLabel, count })
+        : summary === 'ready'
+          ? t('sessionHandoff.summaryReady', { source: sourceLabel, count })
+          : summary === 'fallback'
+            ? t('sessionHandoff.summaryFallback', { source: sourceLabel })
+            : t('sessionHandoff.bannerPending', { source: sourceLabel, count });
+  const shownContext = brief ?? handoff.previewText;
 
   return (
     <div
       data-naru="session-handoff-banner"
       data-handoff-status={isPending ? 'pending' : 'delivered'}
+      data-handoff-summary={summary}
       className="border-b border-border/60 bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -95,6 +114,7 @@ export function SessionHandoffBanner({
           <LLMProviderLogo provider={handoff.sourceProvider as LLMProvider} className="h-3.5 w-3.5 flex-shrink-0" />
           <ArrowRightLeft className="h-3 w-3 flex-shrink-0 opacity-60" aria-hidden />
           <LLMProviderLogo provider={handoff.targetProvider as LLMProvider} className="h-3.5 w-3.5 flex-shrink-0" />
+          {isWriting && isPending && <Loader2 className="h-3 w-3 flex-shrink-0 animate-spin" aria-hidden />}
           <span className="truncate">{noticeText}</span>
         </span>
 
@@ -111,7 +131,7 @@ export function SessionHandoffBanner({
             </button>
           )}
 
-          {handoff.previewText && (
+          {shownContext && (
             <button
               type="button"
               data-naru="session-handoff-toggle-context"
@@ -120,7 +140,7 @@ export function SessionHandoffBanner({
               className="flex items-center gap-1 rounded border border-border/70 bg-background px-2 py-0.5 text-[11px] text-foreground transition-colors hover:bg-muted"
             >
               {expanded ? <ChevronUp className="h-3 w-3" aria-hidden /> : <ChevronDown className="h-3 w-3" aria-hidden />}
-              {expanded ? t('sessionHandoff.hideContext') : t('sessionHandoff.showContext')}
+              {expanded ? t('sessionHandoff.hideContext') : brief ? t('sessionHandoff.showBrief') : t('sessionHandoff.showContext')}
             </button>
           )}
 
@@ -136,12 +156,12 @@ export function SessionHandoffBanner({
         </div>
       </div>
 
-      {expanded && handoff.previewText && (
+      {expanded && shownContext && (
         <pre
           data-naru="session-handoff-preview"
-          className="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border/60 bg-background/80 p-2 font-sans text-[11px] leading-relaxed text-foreground/85"
+          className="mt-1.5 max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border/60 bg-background/80 p-2 font-sans text-[11px] leading-relaxed text-foreground/85"
         >
-          {handoff.previewText}
+          {shownContext}
         </pre>
       )}
     </div>

@@ -576,6 +576,9 @@ export const api = {
     capabilities: () => get('/api/providers/capabilities'),
     authStatus: (provider: string) =>
       get(`/api/providers/${encodeURIComponent(provider)}/auth/status`),
+    /** naru (ai-cli-install): the install / update commands for this computer. */
+    setup: (provider: string) =>
+      get(`/api/providers/${encodeURIComponent(provider)}/setup`),
     claudeSettingsPermissions: () => get('/api/providers/claude/settings-permissions'),
 
     models: (provider: string) => get(`/api/providers/${provider}/models`),

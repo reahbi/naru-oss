@@ -699,6 +699,8 @@ export type ProviderPermissionDecision = {
 export type ProviderRuntimePermissionGateway = {
   resolve(requestId: string, decision: ProviderPermissionDecision): void;
   listPending(sessionId: string): unknown[];
+  /** codex-parity G4: every conversation with a card waiting on the user (approval or question). */
+  listSessions?(): string[];
 };
 
 /**

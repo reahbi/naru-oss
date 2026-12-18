@@ -1,4 +1,4 @@
-import { AlertTriangle, LogIn } from 'lucide-react';
+import { AlertTriangle, Download, LogIn, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import MultiAccountPoolSection from '@/modules/settings/tabs/agents-settings/sections/content/MultiAccountPoolSection';
@@ -9,6 +9,8 @@ type AccountContentProps = {
   agent: AgentProvider;
   authStatus: ProviderAuthStatus;
   onLogin: () => void;
+  /** naru (ai-cli-install): install or update this AI in the in-app terminal. */
+  onSetup?: (mode: 'install' | 'update') => void;
 };
 
 type AgentVisualConfig = {
@@ -105,9 +107,10 @@ function SubscriptionOverrideNotice({ override }: SubscriptionOverrideNoticeProp
 }
 
 /** Rendered by AgentCategoryContentSection for the "account" category to show sign-in state for one provider. */
-export default function AccountContent({ agent, authStatus, onLogin }: AccountContentProps) {
+export default function AccountContent({ agent, authStatus, onLogin, onSetup }: AccountContentProps) {
   const { t } = useTranslation('settings');
   const config = agentConfig[agent];
+  const missing = !authStatus.loading && authStatus.installed === false;
 
   return (
     <div className="space-y-6">
@@ -137,6 +140,8 @@ export default function AccountContent({ agent, authStatus, onLogin }: AccountCo
                   t('agents.authStatus.loggedInAs', {
                     email: authStatus.email || t('agents.authStatus.authenticatedUser'),
                   })
+                ) : missing ? (
+                  t('agents.setup.notInstalled')
                 ) : (
                   t('agents.authStatus.notConnected')
                 )}
@@ -163,7 +168,22 @@ export default function AccountContent({ agent, authStatus, onLogin }: AccountCo
             <SubscriptionOverrideNotice override={authStatus.subscriptionOverride} />
           )}
 
-          {authStatus.method !== 'api_key' && (
+          {missing && onSetup && (
+            <div className="border-t border-border/50 pt-4" data-naru="settings-ai-install">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className={`font-medium ${config.textClass}`}>{t('agents.setup.installTitle')}</div>
+                  <div className={`text-sm ${config.subtextClass}`}>{t('agents.setup.installDescription', { agent: config.name })}</div>
+                </div>
+                <Button onClick={() => onSetup('install')} className={`${config.buttonClass} text-white`} size="sm">
+                  <Download className="mr-2 h-4 w-4" />
+                  {t('agents.setup.installButton')}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {!missing && authStatus.method !== 'api_key' && (
             <div className="border-t border-border/50 pt-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -188,7 +208,22 @@ export default function AccountContent({ agent, authStatus, onLogin }: AccountCo
             </div>
           )}
 
-          {authStatus.error && (
+          {!missing && !authStatus.loading && onSetup && (
+            <div className="border-t border-border/50 pt-4" data-naru="settings-ai-update">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className={`font-medium ${config.textClass}`}>{t('agents.setup.updateTitle')}</div>
+                  <div className={`text-sm ${config.subtextClass}`}>{t('agents.setup.updateDescription', { agent: config.name })}</div>
+                </div>
+                <Button onClick={() => onSetup('update')} variant="outline" size="sm">
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                  {t('agents.setup.updateButton')}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {authStatus.error && !missing && (
             <div className="border-t border-border/50 pt-4">
               <div className="text-sm text-red-600 dark:text-red-400">
                 {t('agents.error', { error: authStatus.error })}

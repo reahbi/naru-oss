@@ -373,3 +373,46 @@ test('Gemini summary model extracts fenced/surrounded JSON, retries once on brok
     else process.env.FLOW_SUMMARY_GEMINI_MODEL = prevEnv;
   }
 });
+
+test('flow summary: Codex as the aux AI, and a failing AI hands the same call to the next one in auto', async () => {
+  const { createSummaryModel, FLOW_SUMMARY_CODEX_MODEL } = await import('@/modules/flow/summarizer.model.js');
+  const json = '{"sentence":"요약 하나"}';
+  const job = { system: '요약', schema: { type: 'object', properties: { sentence: { type: 'string' } } } };
+
+  const codexCalls: string[] = [];
+  const codexOnly = createSummaryModel({
+    provider: () => 'codex',
+    codexRun: async (input) => { codexCalls.push(input.model); return { text: json, usage: null }; },
+  });
+  const r1 = await codexOnly('입력', 'subscription', job);
+  assert.deepEqual(codexCalls, [FLOW_SUMMARY_CODEX_MODEL]);
+  assert.equal(r1.usage.route, 'codex');
+  assert.deepEqual(r1.output, { sentence: '요약 하나' });
+
+  // Gemini fails with a limit; health sets it aside, so the provider choice moves to Codex.
+  const benched = new Set<string>();
+  const notes: string[] = [];
+  const failover = createSummaryModel({
+    provider: () => (benched.has('gemini') ? 'codex' : 'gemini'),
+    auxMode: () => 'auto',
+    geminiRun: async () => { throw new Error('RESOURCE_EXHAUSTED: quota'); },
+    codexRun: async () => ({ text: json, usage: null }),
+    health: {
+      failure: (p) => { notes.push(`fail:${p}`); benched.add(p); },
+      success: (p) => { notes.push(`ok:${p}`); },
+    },
+  });
+  const r2 = await failover('입력', 'subscription', job);
+  assert.equal(r2.usage.route, 'codex');
+  assert.deepEqual(notes, ['fail:gemini', 'ok:codex']);
+
+  // A chosen AI (not auto) is not moved.
+  const pinned = createSummaryModel({
+    provider: () => (benched.has('gemini') ? 'codex' : 'gemini'),
+    auxMode: () => 'gemini',
+    geminiRun: async () => { throw new Error('quota'); },
+    codexRun: async () => ({ text: json, usage: null }),
+  });
+  benched.clear();
+  await assert.rejects(() => pinned('입력', 'subscription', job), /quota/);
+});

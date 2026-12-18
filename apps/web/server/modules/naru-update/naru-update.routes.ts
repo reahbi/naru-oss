@@ -121,7 +121,7 @@ export function createNaruUpdateRouter(dependencies: NaruUpdateRouteDependencies
       } else {
         rows.push(...(await Promise.all(remotes.map(remoteRow))));
       }
-      response.json({ isHub, checksOrigin, target, fetchError, follow: isHub ? dependencies.follower?.goal() ?? null : null, computers: rows });
+      response.json({ isHub, checksOrigin, channel: update.channel ?? 'git', kind: update.kind?.() ?? 'git', target, fetchError, follow: isHub ? dependencies.follower?.goal() ?? null : null, computers: rows });
     } catch (error) {
       send(response, error);
     }
@@ -153,6 +153,19 @@ export function createNaruUpdateRouter(dependencies: NaruUpdateRouteDependencies
       // The hub: whatever was pressed, every computer follows to this version (also the ones off now).
       if (dependencies.remoteComputers().length > 0) await dependencies.follower?.remember().catch(() => undefined);
       if (!computerId || computerId === me.id) {
+        // A release install updates from the release feed.
+        if (update.kind?.() === 'release') {
+          update.start({ token: tokenFor(request) });
+          response.status(202).json({ started: true });
+          return;
+        }
+        // A public git install on its own moves to a release install, when a release is reachable.
+        const checksOrigin = dependencies.checksOrigin ? dependencies.checksOrigin() : dependencies.remoteComputers().length > 0;
+        if (checksOrigin && (await update.isMigratable?.()) && (await update.target()).target?.version) {
+          update.start({ migrate: true, token: tokenFor(request) });
+          response.status(202).json({ started: true, migrate: true });
+          return;
+        }
         // Fast-forward only when origin/main has commits this clone lacks and it has none of its own;
         // otherwise (e.g. the Mac you develop on, ahead of origin) rebuild and restart into what is on disk.
         const local = await update.version();
@@ -188,6 +201,42 @@ export function createNaruUpdateRouter(dependencies: NaruUpdateRouteDependencies
       } else {
         update.start({ ref: 'HEAD', token });
       }
+      response.status(202).json({ started: true });
+    } catch (error) {
+      send(response, error);
+    }
+  });
+
+  /**
+   * (another computer, from a release hub) body = this computer's release bundle,
+   * x-naru-manifest = the signed manifest (base64), x-naru-manifest-sig = its signature.
+   * The updater checks the signature and the bundle's SHA-256 before using either.
+   */
+  router.post('/apply-release', express.raw({ type: 'application/octet-stream', limit: '2gb' }), async (request, response) => {
+    try {
+      const token = tokenFor(request);
+      const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      const manifest = Buffer.from(String(request.headers['x-naru-manifest'] ?? ''), 'base64');
+      const signature = String(request.headers['x-naru-manifest-sig'] ?? '');
+      if (!body.length || !manifest.length || !signature) {
+        response.status(400).json({ error: 'A release bundle and its signed manifest are required.' });
+        return;
+      }
+      if (update.isBusy()) {
+        response.status(409).json({ error: 'An update is already running on this computer.' });
+        return;
+      }
+      const migrate = update.kind?.() !== 'release';
+      if (migrate && !(await update.isMigratable())) {
+        response.status(409).json({ error: 'This computer runs naru from its own git folder; update it here.', errorCode: 'git-under-release-hub' });
+        return;
+      }
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-release-received-'));
+      const files = { asset: path.join(dir, 'bundle.tar.gz'), manifest: path.join(dir, 'manifest.json'), signature: path.join(dir, 'manifest.json.sig') };
+      fs.writeFileSync(files.asset, body);
+      fs.writeFileSync(files.manifest, manifest);
+      fs.writeFileSync(files.signature, signature);
+      update.start({ token, releaseFiles: files, migrate });
       response.status(202).json({ started: true });
     } catch (error) {
       send(response, error);

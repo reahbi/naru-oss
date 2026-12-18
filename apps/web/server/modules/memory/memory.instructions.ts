@@ -6,17 +6,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { codexHome } from '@/modules/providers/list/codex/codex-home.js';
+
 export type InstructionFile = { name: string; text: string };
 
 const FILE_MAX = 16 * 1024;
 const PROJECT_FILES = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'];
 
 /** The global instruction files of Claude, Codex, Gemini (and the shared ~/.agents one) on this computer. */
-function globalFiles(home: string): string[] {
+function globalFiles(home: string, env: NodeJS.ProcessEnv): string[] {
   return [
     path.join(home, '.agents', 'AGENTS.md'),
     path.join(home, '.claude', 'CLAUDE.md'),
-    path.join(home, '.codex', 'AGENTS.md'),
+    // Codex reads its global AGENTS.md from `$CODEX_HOME` (default ~/.codex).
+    path.join(codexHome(env, home), 'AGENTS.md'),
     path.join(home, '.gemini', 'GEMINI.md'),
     path.join(home, '.gemini', 'config', 'AGENTS.md'),
   ];
@@ -42,8 +45,8 @@ function readSmall(file: string): string | null {
 }
 
 /** The project's and the user's instruction files, each once (same text under two names counts once). */
-export function readInstructionFiles(projectPath: string | null, home = os.homedir()): InstructionFile[] {
-  const files = [...(projectPath ? PROJECT_FILES.map((f) => path.join(projectPath, f)) : []), ...globalFiles(home)];
+export function readInstructionFiles(projectPath: string | null, home = os.homedir(), env: NodeJS.ProcessEnv = process.env): InstructionFile[] {
+  const files = [...(projectPath ? PROJECT_FILES.map((f) => path.join(projectPath, f)) : []), ...globalFiles(home, env)];
   const out: InstructionFile[] = [];
   const seenText = new Set<string>();
   for (const file of files) {

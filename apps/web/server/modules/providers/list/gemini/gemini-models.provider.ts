@@ -95,8 +95,8 @@ export function groupAgyModelOptions(options: ProviderModelOption[]): ProviderMo
 
 /**
  * Curated Antigravity CLI catalog used only when `agy models` cannot be reached
- * (offline, not signed in). Mirrors the real list measured on 2026-11-22 (agy
- * 1.5.14) after grouping, so an offline picker is not narrower than the live one.
+ * (offline, not signed in). Mirrors the real list measured on 2026-12-17 (agy
+ * 1.5.32; Argon, 3.8 Flash and GPT-OSS are gone) after grouping, so an offline picker is not narrower than the live one.
  */
 export const GEMINI_PREDEFINED_MODELS: ProviderModelsDefinition = {
   OPTIONS: [
@@ -109,9 +109,6 @@ export const GEMINI_PREDEFINED_MODELS: ProviderModelsDefinition = {
       { value: 'gemini-4-carbon-medium', label: 'Gemini 4 Carbon (Medium)' },
       { value: 'gemini-4-carbon-high', label: 'Gemini 4 Carbon (High)' },
       { value: 'gemini-4-carbon-low', label: 'Gemini 4 Carbon (Low)' },
-      { value: 'gemini-4-argon-medium', label: 'Gemini 4 Argon (Medium)' },
-      { value: 'gemini-4-argon-high', label: 'Gemini 4 Argon (High)' },
-      { value: 'gemini-4-argon-low', label: 'Gemini 4 Argon (Low)' },
       { value: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)' },
       { value: 'gemini-4-hydrogen-xhigh', label: 'Gemini 4 Hydrogen (XHigh)' },
       { value: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen (Medium)' },
@@ -119,17 +116,12 @@ export const GEMINI_PREDEFINED_MODELS: ProviderModelsDefinition = {
       { value: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' },
       { value: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)' },
       { value: 'gemini-pro-orchestrator-argon', label: 'Orchestrator (Argon)' },
-      { value: 'gemini-pro-orchestrator-g1-pro', label: 'Orchestrator (Argon)' },
-      { value: 'gemini-3.8-flash-high', label: 'Gemini 3.8 Flash (High)' },
-      { value: 'gemini-3.8-flash-medium', label: 'Gemini 3.8 Flash (Medium)' },
-      { value: 'gemini-3.8-flash-low', label: 'Gemini 3.8 Flash (Low)' },
       { value: 'claude-opus-5-5-low', label: 'Claude Opus 5.5 (Low)' },
       { value: 'claude-opus-5-5-medium', label: 'Claude Opus 5.5 (Medium)' },
       { value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
       { value: 'claude-sonnet-5-5-low', label: 'Claude Sonnet 5.5 (Low)' },
       { value: 'claude-sonnet-5-5-medium', label: 'Claude Sonnet 5.5 (Medium)' },
       { value: 'claude-sonnet-5-5-high', label: 'Claude Sonnet 5.5 (High)' },
-      { value: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)' },
     ]),
   ],
   DEFAULT: 'auto',

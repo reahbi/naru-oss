@@ -46,6 +46,7 @@ import {
 } from '@/modules/providers/services/provider-token-usage.service.js';
 import { applyClaudeAutoCompactOverride, claudeAutoCompactThreshold, claudeContextWindowFromModel } from '@/modules/providers/services/auto-compact-limit.js';
 import { createCompleteMessage, createNormalizedMessage } from '@/shared/utils.js';
+import { isWatchTask, workTasks } from '@/shared/watch-tasks.js';
 import { startCardTurn } from '@/modules/board/board.claude.js';
 import { modelWindowFromRateLimitEvent, planUsage } from '@/modules/plan-usage/index.js';
 import { isAsideAvailable } from '@/modules/browser-live/index.js';
@@ -1065,6 +1066,14 @@ export function createBackgroundWorkTracker() {
    * @type {Map<string, Set<string>>}
    */
   const ownToolUseIds = new Map();
+  /**
+   * naru (2026-12-16): tool-use ids of `Monitor` calls. A Monitor on a shell
+   * command is reported as `local_bash`, like any backgrounded command, but it
+   * only watches; its task is recorded as `monitor` so lists of what a session
+   * is still doing leave it out (server/shared/watch-tasks.ts).
+   * @type {Set<string>}
+   */
+  const monitorToolUseIds = new Set();
 
   const remove = (sessionKey, taskId) => {
     const tasks = sessions.get(sessionKey);
@@ -1084,6 +1093,9 @@ export function createBackgroundWorkTracker() {
         if (Array.isArray(content)) {
           for (const block of content) {
             if (block?.type === 'tool_use' && typeof block.id === 'string') {
+              if (block.name === 'Monitor') {
+                monitorToolUseIds.add(block.id);
+              }
               let ids = ownToolUseIds.get(sessionKey);
               if (!ids) {
                 ids = new Set();
@@ -1106,7 +1118,7 @@ export function createBackgroundWorkTracker() {
           const task = {
             taskId: message.task_id,
             toolUseId: message.tool_use_id,
-            taskType: message.task_type,
+            taskType: monitorToolUseIds.has(message.tool_use_id) ? 'monitor' : message.task_type,
             description: message.description,
             startedAt: Date.now()
           };
@@ -1150,6 +1162,9 @@ export function createBackgroundWorkTracker() {
 
     clear(sessionKey) {
       sessions.delete(sessionKey);
+      for (const id of ownToolUseIds.get(sessionKey) ?? []) {
+        monitorToolUseIds.delete(id);
+      }
       ownToolUseIds.delete(sessionKey);
     },
 
@@ -1385,6 +1400,8 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
   // Once a process has held open for background work (agents/workflows/monitors),
   // release it cleanly once that work settles rather than keeping it in idle warm hold.
   let hadBackgroundWork = false;
+  // naru (2026-12-16): a task that is real work (not a watch) settled since the last `result`.
+  let workSettledSinceResult = false;
   // naru (perf-lightweight stage 3): telemetry + warm-hold bookkeeping for this process.
   let currentTurnStartedAt = Date.now();
   let currentTurnWasWarm = false;
@@ -1649,7 +1666,8 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       // naru (docs/specs/memory.md §4.2): memories another conversation saved or forgot since this one began.
       sdkOptions.hooks.UserPromptSubmit.push({ hooks: [async (input) => memoryChangesHook(appSessionId(), input?.prompt ?? null)] });
       // naru (cross-provider session handoff): context carried from another AI on the first turn.
-      sdkOptions.hooks.UserPromptSubmit.push({ hooks: [async () => sessionHandoffHook(appSessionId())] });
+      // A brief still being written may hold the first turn up to a minute (handoff-summary.md §1.4).
+      sdkOptions.hooks.UserPromptSubmit.push({ timeout: 90, hooks: [async () => sessionHandoffHook(appSessionId())] });
     }
     // naru (M16, specs/channels.md §5): the 통로 붙이기 skill as a local plugin, on the hub only.
     if (naruKit.mailboxPluginDir) {
@@ -2000,7 +2018,16 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       // and the CLI-version note above `STEER_FOLD_MARKER`.
       steersRead.push(...settlePendingSteerByMarker(ownedSteerSession, message));
       announceSteersRead(steersRead);
+      // naru (2026-12-16): remember a real task (not a watch) settling, so the
+      // follow-up turn that relays it can say the work is done even while a
+      // watch stays armed.
+      const settlingTask = message?.type === 'system' && typeof message.task_id === 'string'
+        ? backgroundWork.outstanding(sessionKey()).find((task) => task.taskId === message.task_id)
+        : undefined;
       backgroundWork.apply(sessionKey(), message);
+      if (settlingTask && !isWatchTask(settlingTask) && !backgroundWork.has(sessionKey(), settlingTask.taskId)) {
+        workSettledSinceResult = true;
+      }
       // naru (M12): kept on disk so a server stop can say what it cut off.
       if (message?.type === 'system' && typeof message.task_id === 'string') {
         saveOutstandingWork(backgroundWork.list());
@@ -2148,7 +2175,14 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
           if (session && session.instance === queryInstance) {
             session.turnCompleted = true;
           }
-        } else if (heldForBackgroundWork && !abortPending && !stillOutstanding) {
+        } else if (
+          heldForBackgroundWork
+          && !abortPending
+          // naru (2026-12-16): a watch still armed (a Monitor, the artifact
+          // comment watch) is not work — the last real task reporting in is
+          // the end. A turn a watch alone pushed (its expiry, a comment) is not.
+          && (!stillOutstanding || (workSettledSinceResult && workTasks(backgroundWork.outstanding(sessionKey())).length === 0))
+        ) {
           // A result after the turn already reported complete means the work we
           // held the process open for has finished and pushed a follow-up turn
           // — the last of it, when nothing else is still running.
@@ -2179,6 +2213,7 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
           || (sawTaskEventThisTurn ? stillOutstanding : backgroundWorkPending || stillOutstanding);
         backgroundWorkPending = false;
         sawTaskEventThisTurn = false;
+        workSettledSinceResult = false;
         if (holdForTurn) {
           heldForBackgroundWork = true;
           hadBackgroundWork = true;
@@ -2787,6 +2822,7 @@ export const claudeRuntime = {
   permissions: {
     resolve: resolveToolApproval,
     listPending: getPendingApprovalsForSession,
+    listSessions: listSessionsAwaitingApproval,
   },
   listBackgroundWork: listClaudeSDKBackgroundWork,
   hasWarmHold: (sessionId) => claudeWarmHold.isWarmHeld(sessionId),

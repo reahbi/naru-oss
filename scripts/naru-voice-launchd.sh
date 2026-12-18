@@ -28,7 +28,7 @@ SUPPORT="${NARU_VOICE_HOME:-$HOME/Library/Application Support/naru}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 VENV="${NARU_VOICE_VENV:-$HOME/.local/share/naru/venvs/voice}"
 PY="${NARU_VOICE_PYTHON:-$(command -v python3.11 2>/dev/null || echo /opt/homebrew/bin/python3.11)}"
-ENV_FILE="$REPO/apps/web/.env"
+ENV_FILE="${NARU_ENV_FILE:-$REPO/apps/web/.env}"
 ENV_MARK="# naru-voice-launchd (dictation engine on this Mac)"
 ENV_LINES=("VOICE_API_BASE_URL=http://127.0.0.1:$PORT/v1" "VOICE_TTS=off")
 DICTATION=0
@@ -40,7 +40,7 @@ RUN="$SUPPORT/run-voice.sh"
 APP="$SUPPORT/voice"
 LOGS="${NARU_VOICE_HOME:+$NARU_VOICE_HOME/logs}"; LOGS="${LOGS:-$HOME/Library/Logs/naru}"
 DOMAIN="gui/$(id -u)"
-OWNERS="$(grep -E '^NARU_OWNER_LOGINS=' "$REPO/apps/web/.env" 2>/dev/null | cut -d= -f2- || true)"
+OWNERS="$(grep -E '^NARU_OWNER_LOGINS=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
 
 # naru's server reads `== step <name>` lines to show where an install is (voice-setup.ts).
 step() { echo "== step $1"; }

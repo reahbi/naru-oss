@@ -10,7 +10,7 @@ import { authenticatedFetch } from '@/shared/api';
 import { cn } from '@/shared/utils';
 import { MarkdownContent } from '@/modules/chat/tools/ContentRenderers/MarkdownContent';
 import { SlotHandTools } from '@/modules/theme-board/SlotHandTools';
-import { SLOT_ORDER, assetUrl, boardAiWorking, boardApi, fileToBase64, loadMakerChoices, splitMaker } from '@/modules/theme-board/themeBoardApi';
+import { MAKER_PROVIDERS, SLOT_ORDER, assetUrl, boardAiWorking, boardApi, fileToBase64, loadMakerChoices, splitMaker } from '@/modules/theme-board/themeBoardApi';
 import type { BoardChat, DeckPreview as DeckPreviewData, DraftOption, DraftSummary, DraftView, MakerChoice, PreviewDeviceId, PreviewState, SlotName } from '@/modules/theme-board/themeBoardApi';
 import { FONT_ROLES, FONT_ROLE_KEYS, fetchFontStatus, installCatalogFont, loadCatalogFont, readFontOverride } from '@/shared/fontChoice';
 import { FontPicker } from '@/modules/theme-board/FontPicker';
@@ -845,7 +845,7 @@ export function ThemeBoardRoute() {
   const picturesRunning = view.pictures?.running ?? 0;
   const applyLocked = aiWorking || picturesRunning > 0;
   const pictureLabel = view.pictures?.service?.label ?? null;
-  const makerName = draft.provider === 'gemini' ? 'Gemini' : 'Claude';
+  const makerName = MAKER_PROVIDERS.find((provider) => provider.id === draft.provider)?.label ?? 'Claude';
   const failedPictures = view.pictures?.failed ?? [];
 
   const apply = async () => {

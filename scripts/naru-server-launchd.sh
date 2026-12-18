@@ -12,7 +12,7 @@
 # Label com.claude.naru is naru's LaunchAgent identifier. macOS only.
 set -euo pipefail
 
-LABEL=com.claude.naru
+LABEL="${NARU_SERVICE_LABEL:-com.claude.naru}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 WEB="$REPO/apps/web"
 SUPPORT="$HOME/Library/Application Support/naru"

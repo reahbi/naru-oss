@@ -839,7 +839,17 @@ export function useChatComposerState({
       },
     );
 
-    const toolsSettings = getToolsSettings();
+    // A copy: the preference object is the stored one.
+    const toolsSettings = { ...getToolsSettings() };
+    // naru (codex-parity G15): the "skip permission prompts" switch lives on
+    // the Claude tab and is shared by the three chat AIs.
+    if (provider === 'codex' || provider === 'gemini') {
+      const shared = readUserPreference<{ skipPermissions?: boolean }>(
+        PROVIDER_PERMISSION_PREFERENCE_KEYS.claude,
+        {},
+      );
+      toolsSettings.skipPermissions = Boolean(shared?.skipPermissions);
+    }
 
     return {
       model: currentProviderModel,

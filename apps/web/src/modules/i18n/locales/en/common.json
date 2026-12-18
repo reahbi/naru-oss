@@ -535,6 +535,9 @@
     "result": "Result",
     "script": "Script",
     "backgroundTasks": "Background tasks",
+    "watching": "Watching",
+    "artifactCommentWatch": "Artifact comments",
+    "stopWatching": "Stop watching",
     "backgroundAgent": "Agent",
     "backgroundCommand": "Command",
     "stopTask": "Stop",
@@ -966,5 +969,32 @@
   },
   "terminalShortcuts": {
     "paste": "Paste"
+  },
+  "cliSetup": {
+    "installTitle": "Install {{name}}",
+    "updateTitle": "Update {{name}}",
+    "close": "Close",
+    "retry": "Try again",
+    "done": "Done",
+    "loadFailed": "Could not load how to install on this computer. Check that naru is running and press the button again.",
+    "notOffered": "{{name}} cannot be installed from here.",
+    "stage": {
+      "installing": "Installing {{name}}. It takes a minute or two. Keep this window open.",
+      "updating": "Updating {{name}}. Keep this window open.",
+      "password": "Type the password you use to sign in to this computer in the window below, then press Enter. Nothing shows while you type. That is normal.",
+      "approval": "If a window asks \"Do you want to allow this app to make changes to your device?\", press Yes. If there is none, wait a little longer.",
+      "signin": "Installed. Signing in next: when a browser opens, sign in to your account. If the window below asks you to pick something, press Enter.",
+      "installedOnly": "Installed. If you did not finish signing in, close this window and press Sign in.",
+      "updated": "Up to date.",
+      "connected": "Connected. {{name}} is ready to work.",
+      "failed": "It did not finish: {{reason}}"
+    },
+    "reason": {
+      "offline": "Check that this computer is online, then try again.",
+      "disk": "This computer is out of space. Free some up, then try again.",
+      "policy": "This computer's security settings blocked the install. On a work computer, ask your administrator.",
+      "notFound": "The installer ran but the program was not found. Try again.",
+      "unknown": "Check the last lines in the window below, then try again."
+    }
   }
 }

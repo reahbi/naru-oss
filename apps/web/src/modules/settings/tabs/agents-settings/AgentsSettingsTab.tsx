@@ -12,6 +12,7 @@ type ProviderAuthStatusByProvider = Record<AgentProvider, ProviderAuthStatus>;
 type AgentsSettingsTabProps = {
   providerAuthStatus: ProviderAuthStatusByProvider;
   onProviderLogin: (provider: AgentProvider) => void;
+  onProviderSetup?: (provider: AgentProvider, mode: 'install' | 'update') => void;
   claudePermissions: ClaudePermissionsState;
   onClaudePermissionsChange: (value: ClaudePermissionsState) => void;
   cursorPermissions: CursorPermissionsState;
@@ -25,6 +26,7 @@ type AgentsSettingsTabProps = {
 export default function AgentsSettingsTab({
   providerAuthStatus,
   onProviderLogin,
+  onProviderSetup,
   claudePermissions,
   onClaudePermissionsChange,
   cursorPermissions,
@@ -38,7 +40,10 @@ export default function AgentsSettingsTab({
   const visibleCategories = useMemo<AgentCategory[]>(() => (
     selectedAgent === 'opencode'
       ? ['account', 'permissions', 'mcp']
-      : selectedAgent === 'gemini'
+      // naru (codex-parity G15): "skip permission prompts" on the Claude tab is
+      // shared by Claude, Codex and Gemini; Codex's own mode picker was saved
+      // where no send read it, so neither AI has a permissions page.
+      : selectedAgent === 'gemini' || selectedAgent === 'codex'
         ? ['account', 'mcp', 'skills']
         : ['account', 'permissions', 'mcp', 'skills']
   ), [selectedAgent]);
@@ -51,6 +56,7 @@ export default function AgentsSettingsTab({
     claude: {
       authStatus: providerAuthStatus.claude,
       onLogin: () => onProviderLogin('claude'),
+      onSetup: onProviderSetup ? (mode) => onProviderSetup('claude', mode) : undefined,
     },
     cursor: {
       authStatus: providerAuthStatus.cursor,
@@ -67,9 +73,11 @@ export default function AgentsSettingsTab({
     gemini: {
       authStatus: providerAuthStatus.gemini,
       onLogin: () => onProviderLogin('gemini'),
+      onSetup: onProviderSetup ? (mode) => onProviderSetup('gemini', mode) : undefined,
     },
   }), [
     onProviderLogin,
+    onProviderSetup,
     providerAuthStatus.claude,
     providerAuthStatus.codex,
     providerAuthStatus.cursor,

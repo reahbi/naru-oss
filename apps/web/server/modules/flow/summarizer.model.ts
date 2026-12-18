@@ -28,9 +28,12 @@ import { SUMMARY_SCHEMA, summarySystemPrompt } from './summarizer.prompt.js';
 
 export const SUMMARY_MODEL = 'claude-haiku-5-5';
 export const FLOW_SUMMARY_GEMINI_MODEL = 'gemini-4-neon-low';
+/** Codex for summaries (handoff-summary.md §5): the light model every plan has. `FLOW_SUMMARY_CODEX_MODEL` overrides. */
+export const FLOW_SUMMARY_CODEX_MODEL = 'gpt-6-luna';
 const TIMEOUT_MS = 120_000;
 
-export type SummaryRoute = 'subscription' | typeof GATEWAY_ROUTE | 'gemini';
+/** `subscription` · gateway are Claude; `gemini` · `codex` the other AIs. Only the first three are a setting; `codex` is a run's route. */
+export type SummaryRoute = 'subscription' | typeof GATEWAY_ROUTE | 'gemini' | 'codex';
 
 export type SummaryUsage = {
   ms: number;
@@ -61,12 +64,16 @@ export type GeminiSummaryRunner = (input: {
 export type SummaryModelOptions = {
   /** The run env for the gateway route, or null when this computer has no gateway. */
   gatewayEnv?: () => NodeJS.ProcessEnv | null;
-  /** Effective auxiliary provider ('claude' | 'gemini'). Defaults to 'claude'. */
-  provider?: () => 'claude' | 'gemini';
-  /** Raw auxProvider mode ('auto' | 'claude' | 'gemini'). Defaults to 'auto'. */
-  auxMode?: () => 'auto' | 'claude' | 'gemini';
+  /** Effective auxiliary provider. Defaults to 'claude'. Asked again after a failure (the failed AI may be set aside). */
+  provider?: () => 'claude' | 'gemini' | 'codex';
+  /** Raw auxProvider mode. Defaults to 'auto'. */
+  auxMode?: () => 'auto' | 'claude' | 'gemini' | 'codex';
   /** Gemini runner (shared background resident brain or test stub). */
   geminiRun?: GeminiSummaryRunner;
+  /** Codex runner (a one-off `codex exec`, or test stub). Same shape as the Gemini one. */
+  codexRun?: GeminiSummaryRunner;
+  /** Records how each AI did (aux-health); tests leave it out. */
+  health?: { failure(provider: string, error: unknown): void; success(provider: string): void };
   /** The language the default prompt and the format reminders are written in. Defaults to the owner's. */
   language?: () => unknown;
 };
@@ -149,8 +156,11 @@ async function runGeminiSummary(
   job: ModelJob | undefined,
   startedAt: number,
   lang: unknown,
+  ai: 'gemini' | 'codex' = 'gemini',
 ): Promise<SummaryModelResult> {
-  const model = process.env.FLOW_SUMMARY_GEMINI_MODEL?.trim() || FLOW_SUMMARY_GEMINI_MODEL;
+  const model = ai === 'codex'
+    ? process.env.FLOW_SUMMARY_CODEX_MODEL?.trim() || FLOW_SUMMARY_CODEX_MODEL
+    : process.env.FLOW_SUMMARY_GEMINI_MODEL?.trim() || FLOW_SUMMARY_GEMINI_MODEL;
   const baseSystem = job?.system ?? summarySystemPrompt(lang);
   const schema = job?.schema ?? (SUMMARY_SCHEMA as unknown as Record<string, unknown>);
   const system = buildGeminiSummarySystem(baseSystem, schema, lang);
@@ -164,7 +174,7 @@ async function runGeminiSummary(
     parsed = extractJsonFromModelText(lastRes.text);
   }
   if (!parsed) {
-    throw new Error('gemini summary returned unparseable JSON');
+    throw new Error(`${ai} summary returned unparseable JSON`);
   }
   return {
     output: parsed,
@@ -174,7 +184,7 @@ async function runGeminiSummary(
       outputTokens: lastRes.usage?.output ?? 0,
       cacheReadTokens: lastRes.usage?.cacheRead ?? 0,
       costUsd: 0,
-      route: 'gemini',
+      route: ai,
     },
   };
 }
@@ -192,18 +202,48 @@ export function createSummaryModel(
   const gatewayEnv = opts.gatewayEnv ?? (() => null);
   const language = opts.language ?? (() => resolveOwnerLanguage());
 
-  return async (prompt, route, job) => {
-    const startedAt = Date.now();
-    const effectiveProvider = opts.provider?.() ?? 'claude';
+  /** Which AI runs this call: a route naming Gemini wins, a working gateway stays Claude in auto, otherwise the aux AI. */
+  const pick = (route: SummaryRoute): 'claude' | 'gemini' | 'codex' => {
+    if (route === 'gemini' || route === 'codex') return route;
     const auxMode = opts.auxMode?.() ?? 'auto';
-    const keepGatewayInAuto = route === GATEWAY_ROUTE && auxMode === 'auto' && gatewayEnv() !== null;
-    const useGemini = route === 'gemini' || (effectiveProvider === 'gemini' && !keepGatewayInAuto);
+    if (route === GATEWAY_ROUTE && auxMode === 'auto' && gatewayEnv() !== null) return 'claude';
+    return opts.provider?.() ?? 'claude';
+  };
 
-    if (useGemini) {
+  const runWith = async (ai: 'claude' | 'gemini' | 'codex', prompt: string, route: SummaryRoute, job: ModelJob | undefined): Promise<SummaryModelResult> => {
+    const startedAt = Date.now();
+    if (ai === 'gemini') {
       if (!opts.geminiRun) throw new Error('Gemini summary runner is not configured');
-      return runGeminiSummary(opts.geminiRun, prompt, job, startedAt, language());
+      return runGeminiSummary(opts.geminiRun, prompt, job, startedAt, language(), 'gemini');
     }
+    if (ai === 'codex') {
+      if (!opts.codexRun) throw new Error('Codex summary runner is not configured');
+      return runGeminiSummary(opts.codexRun, prompt, job, startedAt, language(), 'codex');
+    }
+    return runClaude(prompt, route === 'gemini' || route === 'codex' ? 'subscription' : route, job, startedAt);
+  };
 
+  // handoff-summary.md §5: a failure is recorded (a plan or limit error sets that AI aside); in auto,
+  // when that moves the choice to another AI, the same call runs there once.
+  return async (prompt, route, job) => {
+    const ai = pick(route);
+    try {
+      const result = await runWith(ai, prompt, route, job);
+      opts.health?.success(ai);
+      return result;
+    } catch (error) {
+      opts.health?.failure(ai, error);
+      if (route === 'gemini' || route === 'codex' || (opts.auxMode?.() ?? 'auto') !== 'auto') throw error;
+      const next = pick(route === GATEWAY_ROUTE ? 'subscription' : route);
+      if (next === ai) throw error;
+      console.warn(`[flow] summary on ${ai} failed, trying ${next}:`, error instanceof Error ? error.message : error);
+      const result = await runWith(next, prompt, route, job);
+      opts.health?.success(next);
+      return result;
+    }
+  };
+
+  async function runClaude(prompt: string, route: SummaryRoute, job: ModelJob | undefined, startedAt: number): Promise<SummaryModelResult> {
     const env = route === GATEWAY_ROUTE ? gatewayEnv() : { ...process.env };
     if (!env) throw new Error('the gateway is not configured');
     const executable = resolveClaudeCodeExecutablePath(process.env.CLAUDE_CLI_PATH);
@@ -232,6 +272,8 @@ export function createSummaryModel(
         if (message.type !== 'result') continue;
         const result = message as unknown as {
           subtype: string;
+          is_error?: boolean;
+          result?: string;
           structured_output?: unknown;
           total_cost_usd?: number;
           modelUsage?: Record<string, { inputTokens?: number; outputTokens?: number; cacheReadInputTokens?: number }>;
@@ -239,6 +281,10 @@ export function createSummaryModel(
         };
         if (result.subtype !== 'success') {
           throw new Error(`summary call ended with ${result.subtype}${result.errors?.length ? `: ${result.errors.join('; ')}` : ''}`);
+        }
+        // A sign-in or plan failure is "success" with is_error and the notice as its result (measured 2026-12-17).
+        if (result.is_error === true || result.structured_output === undefined || result.structured_output === null) {
+          throw new Error(`summary call failed: ${String(result.result ?? 'no structured output').slice(0, 300)}`);
         }
         const totals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
         for (const model of Object.values(result.modelUsage ?? {})) {
@@ -255,5 +301,5 @@ export function createSummaryModel(
     } finally {
       clearTimeout(timer);
     }
-  };
+  }
 }

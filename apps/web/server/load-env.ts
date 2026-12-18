@@ -23,7 +23,8 @@ function getBootstrapApplicationRoot(importMetaUrl: string) {
 const APP_ROOT = getBootstrapApplicationRoot(import.meta.url);
 
 try {
-  const envPath = path.join(APP_ROOT, '.env');
+  // naru: a release install keeps its settings outside the version folder (scripts/naru-release.mjs sets NARU_ENV_FILE).
+  const envPath = process.env.NARU_ENV_FILE || path.join(APP_ROOT, '.env');
   const envFile = fs.readFileSync(envPath, 'utf8');
   envFile.split('\n').forEach(line => {
     const trimmedLine = line.trim();

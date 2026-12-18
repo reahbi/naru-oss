@@ -34,6 +34,8 @@ type ShellProps = {
   onProcessComplete?: ((exitCode: number) => void) | null;
   /** naru: called with each sign-in address the server finds in the output (CLI logins). */
   onAuthUrl?: ((url: string) => void) | null;
+  /** naru (ai-cli-install): every piece of output, for the AI setup guide. */
+  onOutputText?: ((text: string) => void) | null;
   minimal?: boolean;
   autoConnect?: boolean;
   isActive?: boolean;
@@ -47,6 +49,7 @@ export default function Shell({
   isPlainShell = false,
   onProcessComplete = null,
   onAuthUrl = null,
+  onOutputText = null,
   minimal = false,
   autoConnect = false,
   isActive = true,
@@ -89,6 +92,7 @@ export default function Shell({
     onProcessComplete,
     onOutputRef,
     onAuthUrl,
+    onOutputText,
   });
 
   // Check xterm.js buffer for CLI prompt patterns (❯ N. label)

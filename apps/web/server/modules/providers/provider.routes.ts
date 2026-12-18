@@ -1,6 +1,7 @@
 import express, { type Request, type Response } from 'express';
 
 import { providerAuthService } from '@/modules/providers/services/provider-auth.service.js';
+import { cliSetupService } from '@/modules/providers/services/cli-setup.service.js';
 import { claudeSettingsPermissionsService } from '@/modules/providers/services/claude-settings-permissions.service.js';
 import { providerCapabilitiesService } from '@/modules/providers/services/provider-capabilities.service.js';
 import { providerMcpService } from '@/modules/providers/services/mcp.service.js';
@@ -660,6 +661,15 @@ router.get(
   }),
 );
 
+/** naru (ai-cli-install): how to install or update this AI on this computer, for the in-app terminal. */
+router.get(
+  '/:provider/setup',
+  asyncHandler(async (req: Request, res: Response) => {
+    const provider = parseProvider(req.params.provider);
+    res.json(createApiSuccessResponse(await cliSetupService.getPlan(provider)));
+  }),
+);
+
 router.get(
   '/:provider/models',
   asyncHandler(async (req: Request, res: Response) => {
@@ -947,7 +957,9 @@ router.get(
   '/sessions/running',
   asyncHandler(async (_req: Request, res: Response) => {
     const sessions = await sessionsService.listRunningSessions();
-    res.json(createApiSuccessResponse({ sessions }));
+    // naru (2026-12-16): sessions only keeping a watch — finished, but marked.
+    const watching = await sessionsService.listWatchingSessions(sessions);
+    res.json(createApiSuccessResponse({ sessions, watching }));
   }),
 );
 

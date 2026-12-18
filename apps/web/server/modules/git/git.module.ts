@@ -8,10 +8,10 @@ import { createGitRouter } from './git.routes.js';
 
 type GitExternalDependencies = Pick<
   Parameters<typeof createGitRouter>[0],
-  'queryClaude' | 'queryCursor'
+  'commitMessage'
 >;
 
-/** Assembles the Git router with runners from the centralized provider runtime service. */
+/** Assembles the Git router; the AI commit message uses the background AI's one-shot path. */
 export function createGitModule(externalDependencies: GitExternalDependencies) {
   return createGitRouter({
     fileSystem: fs,

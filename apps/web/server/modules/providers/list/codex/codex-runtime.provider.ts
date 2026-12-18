@@ -13,8 +13,6 @@
 
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 
 import TOML from '@iarna/toml';
 
@@ -27,6 +25,7 @@ import {
 } from '@/shared/index.js';
 import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index.js';
 import { codexPlanUsage } from '@/modules/plan-usage/index.js';
+import { codexHomePath } from '@/modules/providers/list/codex/codex-home.js';
 import { catalogForAccount, CODEX_PREDEFINED_MODELS, CodexProviderModels, readCodexAccountModels } from '@/modules/providers/list/codex/codex-models.provider.js';
 import type { AnyRecord, ProviderRuntimeContext, ProviderRuntimeWriter } from '@/shared/index.js';
 import type { NaruKitBag, ProviderPermissionDecision } from '@/shared/types.js';
@@ -41,6 +40,13 @@ import {
   withCodexAppServer,
 } from '@/modules/providers/list/codex/codex-app-server.run.js';
 import type { CodexAppServerAction, CodexAppServerRun, CodexApprovalAnswer, CodexApprovalRequest } from '@/modules/providers/list/codex/codex-app-server.run.js';
+import { createCodexStreamGate } from '@/modules/providers/list/codex/codex-stream-gate.js';
+import {
+  buildCodexMcpFormResponse,
+  buildCodexUserInputResponse,
+  parseCodexMcpElicitation,
+  parseCodexUserInput,
+} from '@/modules/providers/list/codex/codex-user-input.js';
 
 type ActiveCodexSession = {
   run: CodexAppServerRun | null;
@@ -269,7 +275,7 @@ function transformCodexEvent(event: AnyRecord): AnyRecord {
  * @param {string} permissionMode - 'default', 'acceptEdits', or 'bypassPermissions'
  * @returns {object} - { sandboxMode, approvalPolicy }
  */
-function mapPermissionModeToCodexOptions(permissionMode: string): { sandboxMode: string; approvalPolicy: string } {
+export function mapPermissionModeToCodexOptions(permissionMode: string): { sandboxMode: string; approvalPolicy: string } {
   switch (permissionMode) {
     case 'acceptEdits':
       return {
@@ -279,6 +285,14 @@ function mapPermissionModeToCodexOptions(permissionMode: string): { sandboxMode:
     case 'bypassPermissions':
       return {
         sandboxMode: 'danger-full-access',
+        approvalPolicy: 'never'
+      };
+    // naru (codex-parity G2): plan mode — the quick-ask side chat runs in it —
+    // must not write. Until Codex's own plan collaboration mode is wired
+    // (step 2), a read-only sandbox that never stops to ask.
+    case 'plan':
+      return {
+        sandboxMode: 'read-only',
         approvalPolicy: 'never'
       };
     case 'default':
@@ -317,8 +331,10 @@ async function queryCodex(
     toolsSettings,
   } = options;
   // naru (provider-parity step 0): the global "skip permissions" switch applies
-  // to Codex too, as it does to Claude and Gemini.
+  // to Codex too, as it does to Claude and Gemini — except plan mode, which
+  // stays read-only as Claude's does (codex-parity G23).
   const permissionMode = (toolsSettings as { skipPermissions?: boolean } | undefined)?.skipPermissions
+    && requestedPermissionMode !== 'plan'
     ? 'bypassPermissions'
     : requestedPermissionMode;
 
@@ -352,6 +368,8 @@ async function queryCodex(
   // Codex surfaces API failures as streamed error items/turn.failed events;
   // a failure the stream already showed is not shown a second time.
   let errorSurfaced = false;
+  // codex-parity G8: what of each answer has been streamed so far.
+  const streamGate = createCodexStreamGate();
   // naru (naru-turn T2): this turn stopped on the plan's usage limit.
   let usageLimitStopped = false;
   let failureNotified = false;
@@ -424,6 +442,8 @@ async function queryCodex(
         input: toAppServerInput(turnInput as string | AnyRecord[]),
         ...(resolvedModel ? { model: resolvedModel } : {}),
         ...(resolvedEffort ? { effort: resolvedEffort } : {}),
+        // codex-parity G6: Codex's own plan mode on top of the read-only sandbox.
+        ...(permissionMode === 'plan' ? { plan: true } : {}),
       };
     }
 
@@ -446,6 +466,8 @@ async function queryCodex(
       },
       action,
       onApproval: (request) => askCodexApproval(request, ws, appSessionId()),
+      onUserInput: (params) => answerCodexUserInput(params, ws, appSessionId()),
+      onMcpElicitation: (params) => answerCodexMcpElicitation(params, ws, appSessionId(), userLang),
     });
     registerSession(sessionKey());
     if (abortController.signal.aborted) {
@@ -480,6 +502,28 @@ async function queryCodex(
         if (session?.status === 'aborted') {
           break;
         }
+      }
+
+      // codex-parity G8: stream the answer as it is written. The finished answer
+      // still comes as its own message; the chat folds the streamed row into it.
+      if (event.type === 'agent.delta') {
+        const text = streamGate.push(String(event.itemId), String(event.delta ?? ''));
+        if (text) {
+          sendMessage(ws, createNormalizedMessage({ kind: 'stream_delta', content: text, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
+        }
+        continue;
+      }
+      if (event.type === 'item.completed' && event.item?.type === 'agent_message' && streamGate.end(String(event.item.id))) {
+        sendMessage(ws, createNormalizedMessage({ kind: 'stream_end', sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
+      }
+
+      // codex-parity G12: a token reading mid-turn only moves the context meter.
+      if (event.type === 'token.usage') {
+        const tokenBudget = extractCodexTokenBudget(event, resolvedModel ?? null);
+        if (tokenBudget) {
+          sendMessage(ws, createNormalizedMessage({ kind: 'status', text: 'token_budget', tokenBudget, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
+        }
+        continue;
       }
 
       // Progress events of a command, an MCP call and the running plan are
@@ -674,12 +718,11 @@ async function steerCodexSession(
 }
 
 /** Asks the user on the approval card; Codex waits for the answer. */
-function askCodexApproval(
+async function askCodexApproval(
   request: CodexApprovalRequest,
   ws: ProviderRuntimeWriter,
   sessionId: string | null,
 ): Promise<CodexApprovalAnswer> {
-  const requestId = randomUUID();
   const toolName = request.kind === 'command' ? 'Bash' : 'Edit';
   const input = request.kind === 'command'
     ? { command: request.command ?? '', description: request.reason ?? '' }
@@ -688,12 +731,81 @@ function askCodexApproval(
       files: (request.changes ?? []).map((change) => `${change.kind} ${change.path}`),
       description: request.reason ?? '',
     };
+  const remembered = sessionId ? codexSessionAllows.get(sessionId) : null;
+  const key = codexAllowKey(request);
+  if (remembered?.has(key)) return 'acceptForSession';
+  const decision = await askCodexCard(toolName, input, ws, sessionId);
+  if (decision?.allow && decision.rememberEntry && sessionId) {
+    const allows = codexSessionAllows.get(sessionId) ?? new Set<string>();
+    allows.add(key);
+    codexSessionAllows.set(sessionId, allows);
+  }
+  return !decision?.allow ? 'decline' : decision.rememberEntry ? 'acceptForSession' : 'accept';
+}
+
+/**
+ * codex-parity G16: "allow for this conversation" — Codex keeps it only inside its app-server
+ * process, and naru starts one per message, so naru keeps it: the same command, or any file
+ * edit, is allowed again without a card for the rest of this conversation (until naru restarts).
+ */
+const codexSessionAllows = new Map<string, Set<string>>();
+export function codexAllowKey(request: Pick<CodexApprovalRequest, 'kind' | 'command'>): string {
+  return request.kind === 'command' ? `command:${String(request.command ?? '').trim()}` : 'fileChange';
+}
+/** Tests: what a conversation was allowed for the rest of it. */
+export function rememberCodexSessionAllowForTests(sessionId: string, key: string | null): void {
+  if (key === null) codexSessionAllows.delete(sessionId);
+  else codexSessionAllows.set(sessionId, new Set([...(codexSessionAllows.get(sessionId) ?? []), key]));
+}
+
+/** codex-parity G5: Codex's own question on the choice card; the answered card stays in the chat. */
+async function answerCodexUserInput(params: AnyRecord, ws: ProviderRuntimeWriter, sessionId: string | null): Promise<AnyRecord> {
+  const parsed = parseCodexUserInput(params);
+  if (!parsed) return { answers: {} };
+  const decision = await askCodexCard('AskUserQuestion', parsed.toolInput, ws, sessionId);
+  const { response, shown } = buildCodexUserInputResponse(parsed, decision);
+  const itemId = typeof params?.itemId === 'string' ? params.itemId : '';
+  if (itemId && Object.keys(shown).length > 0) {
+    sendMessage(ws, createNormalizedMessage({ id: itemId, kind: 'tool_use', toolName: 'AskUserQuestion', toolInput: { ...parsed.toolInput, answers: shown }, toolId: itemId, sessionId, provider: 'codex' }));
+  }
+  return response;
+}
+
+/**
+ * codex-parity G7: an MCP server's form on the choice card; a sign-in page (`url`) as a
+ * card that names the page, answered once the user has opened it. Anything else: declined.
+ */
+async function answerCodexMcpElicitation(params: AnyRecord, ws: ProviderRuntimeWriter, sessionId: string | null, lang: string): Promise<AnyRecord> {
+  const parsed = parseCodexMcpElicitation(params);
+  if (!parsed) return { action: 'decline', content: null };
+  if (parsed.kind === 'form') {
+    const decision = await askCodexCard('AskUserQuestion', parsed.form.toolInput, ws, sessionId);
+    return buildCodexMcpFormResponse(parsed.form, decision).response;
+  }
+  const done = tr(lang, 'codex.mcpPage.done');
+  const question = tr(lang, 'codex.mcpPage.question', { server: parsed.serverName || 'MCP', url: parsed.url })
+    + (parsed.message ? `\n${parsed.message}` : '');
+  const decision = await askCodexCard('AskUserQuestion', {
+    questions: [{ question, options: [{ label: done }, { label: tr(lang, 'codex.mcpPage.cancel') }] }],
+  }, ws, sessionId);
+  const answer = (decision?.updatedInput as AnyRecord | undefined)?.answers?.[question];
+  return { action: decision?.allow && answer === done ? 'accept' : 'cancel', content: null };
+}
+
+/** One card (approval or question) for this Codex run; null when it timed out or the run stopped. */
+function askCodexCard(
+  toolName: string,
+  input: unknown,
+  ws: ProviderRuntimeWriter,
+  sessionId: string | null,
+): Promise<ProviderPermissionDecision | null> {
+  const requestId = randomUUID();
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       if (!pendingCodexApprovals.has(requestId)) return;
       pendingCodexApprovals.delete(requestId);
       sendMessage(ws, createNormalizedMessage({ kind: 'permission_cancelled', requestId, reason: 'timeout', sessionId, provider: 'codex' } as never));
-      resolve('decline');
+      resolve(null);
     }, CODEX_APPROVAL_TIMEOUT_MS);
     timer.unref?.();
     pendingCodexApprovals.set(requestId, {
@@ -706,7 +818,7 @@ function askCodexApproval(
         if (!pendingCodexApprovals.delete(requestId)) return;
         if (decision) sendMessage(ws, createNormalizedMessage({ kind: 'permission_resolved', requestId, sessionId, provider: 'codex' } as never));
         else sendMessage(ws, createNormalizedMessage({ kind: 'permission_cancelled', requestId, reason: 'stopped', sessionId, provider: 'codex' } as never));
-        resolve(!decision?.allow ? 'decline' : decision.rememberEntry ? 'acceptForSession' : 'accept');
+        resolve(decision ?? null);
       },
     });
     sendMessage(ws, createNormalizedMessage({ kind: 'permission_request', requestId, toolName, input, sessionId, provider: 'codex' } as never));
@@ -825,8 +937,6 @@ async function answerCodexInfoCommand(
  * and the values ride in the CLI's environment. Codex approves naru's tools
  * itself; naru's own approval card asks where a tool needs it.
  */
-const CODEX_CONFIG_PATH = path.join(os.homedir(), '.codex', 'config.toml');
-
 /**
  * naru (docs/specs/memory.md §4.2): naru conversations use naru's project memory, shared with
  * Claude and Gemini; Codex's own memories (read and written) stay off here. Dotted keys, so
@@ -838,7 +948,7 @@ export const CODEX_NATIVE_MEMORY_OFF = {
   'memories.generate_memories': false,
 } as const;
 
-export async function codexOptionsForKit(kit: NaruKitBag | null, configPath: string = CODEX_CONFIG_PATH) {
+export async function codexOptionsForKit(kit: NaruKitBag | null, configPath: string = codexHomePath('config.toml')) {
   if (!kit) return undefined;
   let userInstructions = '';
   let userHasAside = false;
@@ -888,6 +998,9 @@ export const codexRuntime = {
       return [...pendingCodexApprovals.entries()]
         .filter(([, entry]) => entry.sessionId === sessionId)
         .map(([requestId, entry]) => ({ requestId, toolName: entry.toolName, input: entry.input, sessionId, receivedAt: entry.receivedAt }));
+    },
+    listSessions(): string[] {
+      return [...new Set([...pendingCodexApprovals.values()].map((entry) => entry.sessionId).filter((id): id is string => Boolean(id)))];
     },
   },
   stopAllForShutdown(): void {

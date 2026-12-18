@@ -15,8 +15,8 @@ import { fileURLToPath } from 'node:url';
 
 import { resolveUserLanguage } from '@/modules/user/user-language.js';
 import { tr } from '@/shared/i18n/index.js';
-import { draftsDir, readDraft, saveDraft } from './theme.drafts.js';
-import type { Draft, Slot } from './theme.drafts.js';
+import { draftsDir, makerProvider, readDraft, saveDraft } from './theme.drafts.js';
+import type { Draft, MakerProvider, Slot } from './theme.drafts.js';
 import { themesDir } from './theme.packs.js';
 
 export const SLOT_WORDS: Record<Slot, string> = { concept: '컨셉', landscape: '첫 화면 그림', chat: '대화 배경', character: '캐릭터', runner: '토큰 러너', icon: '앱 아이콘', words: '말투' };
@@ -64,7 +64,7 @@ export function skillText(): string {
 }
 
 /**
- * agy reads skills from its working folder's `.agents/skills/` (measured 2026-12-01: it
+ * agy and Codex read skills from their working folder's `.agents/skills/` (agy measured 2026-12-01: it
  * picks the skill by its description and reads a reference only when a step needs it; a
  * parent folder's `.agents` is not read). The draft folder gets a copy — Windows makes
  * symlinks only with extra rights — refreshed on every message, so an update reaches it.
@@ -90,7 +90,7 @@ const SWITCH_NOTE = '(만드는 AI가 바뀌었어요. theme_board_read로 보�
 const GEMINI_SKILL_LINE = 'Follow the naru-theme skill in this folder (.agents/skills/naru-theme/SKILL.md): read it now, and its references when a step needs them.';
 
 type Deps = {
-  createSession: (projectPath: string, title: string, provider: 'claude' | 'gemini') => string;
+  createSession: (projectPath: string, title: string, provider: MakerProvider) => string;
   schedule: (input: { userId: number; sessionId: string; content: string; options: Record<string, unknown> }) => void;
   isRunning: (sessionId: string) => boolean;
   history: (sessionId: string) => Promise<{ role: 'user' | 'assistant'; kind: string; text: string; at: string }[]>;
@@ -131,7 +131,9 @@ export function setThemeChatDepsForTest(next: Deps | null) { override = next; }
 export async function sendBoardMessage(draftId: string, userId: number, message: BoardMessage, dir = themesDir()): Promise<Draft> {
   const d = await deps();
   const draft = readDraft(draftId, dir);
-  const provider = draft.provider === 'gemini' ? 'gemini' : 'claude';
+  // Gemini (agy) and Codex (app-server) get the theme tools from naru's MCP bridge in the draft
+  // folder (naru-kit) and the skill as a copy there; Claude loads the theme plugin (codex-parity G9).
+  const provider = makerProvider(draft.provider);
   let preface = '';
   if (draft.chatSessionId && (draft.chatProvider ?? 'claude') !== provider) {
     // Another AI takes over: a chat of its own, which starts from the board (§3.6).

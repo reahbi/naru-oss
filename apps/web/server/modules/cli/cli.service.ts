@@ -63,7 +63,7 @@ function showStatus(dependencies: CliServiceDependencies): void {
   const databasePath = environment.DATABASE_PATH || dependencies.defaultDatabasePath;
   const databaseExists = fileSystem.pathExists(databasePath);
   const claudeProjectsPath = path.join(dependencies.homeDirectory, '.claude', 'projects');
-  const environmentFilePath = path.join(dependencies.applicationRoot, '.env');
+  const environmentFilePath = process.env.NARU_ENV_FILE || path.join(dependencies.applicationRoot, '.env');
 
   output.log(`\n${terminalTextStyles.bright('naru - Status')}\n`);
   output.log(terminalTextStyles.dim('═'.repeat(60)));

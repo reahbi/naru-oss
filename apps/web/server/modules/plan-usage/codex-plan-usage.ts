@@ -6,6 +6,7 @@ import {
   codexAppServer,
   type CodexAccountAndRateLimits,
 } from '@/modules/providers/list/codex/codex-app-server.client.js';
+import { codexHome } from '@/modules/providers/list/codex/codex-home.js';
 import type { ProviderAuthStatus } from '@/shared/types.js';
 import { readObjectRecord, readOptionalString } from '@/shared/utils.js';
 
@@ -48,6 +49,13 @@ const PAID_CODEX_PLANS = new Set([
   'enterprise',
   'edu',
   'go',
+  // Codex 0.178 PlanType values the pattern below does not catch (work and
+  // field-specific seats, all paid).
+  'ent26',
+  'hc_consumption',
+  'law',
+  'finserv',
+  'sci',
 ]);
 
 export function isCodexPaidPlan(planType: string | null | undefined): boolean | null {
@@ -78,12 +86,12 @@ export function formatCodexPlanLabel(planType: string | null | undefined): strin
 }
 
 /**
- * Reads `~/.codex/auth.json` locally (offline, no subprocess) to extract the
+ * Reads `$CODEX_HOME/auth.json` (default `~/.codex`) locally (offline, no subprocess) to extract the
  * ChatGPT subscription plan type from the OAuth ID token when available.
  */
 export async function readCodexLocalPlanMeta(homedir: () => string = os.homedir): Promise<CodexLocalPlanMeta> {
   try {
-    const authPath = path.join(homedir(), '.codex', 'auth.json');
+    const authPath = path.join(codexHome(process.env, homedir()), 'auth.json');
     const content = await readFile(authPath, 'utf8');
     const auth = readObjectRecord(JSON.parse(content)) ?? {};
     const tokens = readObjectRecord(auth.tokens) ?? {};

@@ -20,6 +20,8 @@ type StandaloneShellProps = {
   compact?: boolean;
   minimal?: boolean;
   onAuthUrl?: ((url: string) => void) | null;
+  /** naru (ai-cli-install): every piece of terminal output, as the server sent it. */
+  onOutputText?: ((text: string) => void) | null;
 };
 
 /** This module's only public export: used by the project-workspace module for its shell tab and by provider-auth to run an interactive login command. */
@@ -38,6 +40,7 @@ export default function StandaloneShell({
   compact = false,
   minimal = false,
   onAuthUrl = null,
+  onOutputText = null,
 }: StandaloneShellProps) {
   const [isCompleted, setIsCompleted] = useState(false);
 
@@ -73,6 +76,7 @@ export default function StandaloneShell({
           isActive={isActive}
           onProcessComplete={handleProcessComplete}
           onAuthUrl={onAuthUrl}
+          onOutputText={onOutputText}
           minimal={minimal}
           autoConnect={minimal ? true : autoConnect}
         />
