@@ -1,3 +1,5 @@
+import { Ghost } from 'lucide-react';
+
 import { LLMProviderLogo, PillBar, Pill } from '@/shared/ui';
 import type { AgentContextByProvider, AgentProvider } from '@/shared/types';
 
@@ -6,6 +8,8 @@ type AgentSelectorSectionProps = {
   selectedAgent: AgentProvider;
   onSelectAgent: (agent: AgentProvider) => void;
   agentContextById: AgentContextByProvider;
+  /** naru: the model gateway's tab, shown after the AIs when this computer has one. */
+  gateway?: { name: string; connected: boolean; selected: boolean; onSelect: () => void } | null;
 };
 
 const AGENT_NAMES: Record<AgentProvider, string> = {
@@ -22,6 +26,7 @@ export default function AgentSelectorSection({
   selectedAgent,
   onSelectAgent,
   agentContextById,
+  gateway,
 }: AgentSelectorSectionProps) {
   return (
     <div className="flex-shrink-0 border-b border-border px-3 py-2 md:px-4 md:py-3">
@@ -37,7 +42,7 @@ export default function AgentSelectorSection({
           return (
             <Pill
               key={agent}
-              isActive={selectedAgent === agent}
+              isActive={!gateway?.selected && selectedAgent === agent}
               onClick={() => onSelectAgent(agent)}
               className="min-w-0 flex-1 justify-center md:flex-initial"
             >
@@ -49,6 +54,18 @@ export default function AgentSelectorSection({
             </Pill>
           );
         })}
+        {gateway && (
+          <Pill
+            isActive={gateway.selected}
+            onClick={gateway.onSelect}
+            className="min-w-0 flex-1 justify-center md:flex-initial"
+            data-naru="agents-gateway-pill"
+          >
+            <Ghost className="h-4 w-4 flex-shrink-0 text-violet-600 dark:text-violet-400" />
+            <span className="truncate">{gateway.name}</span>
+            {gateway.connected && <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-violet-500" />}
+          </Pill>
+        )}
       </PillBar>
     </div>
   );

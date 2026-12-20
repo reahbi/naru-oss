@@ -115,6 +115,7 @@ function runBuildIfNeeded(dir, packageJsonPath, onSuccess, onError) {
   const buildProcess = spawn('npm', ['run', 'build'], {
     cwd: dir,
     stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
   });
 
   let stderr = '';
@@ -301,6 +302,7 @@ export function installPluginFromGit(url) {
 
     const gitProcess = spawn('git', ['clone', '--depth', '1', '--', url, tempDir], {
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
       ...getPluginGitSpawnOptions(),
     });
     stopPluginGitOnServerExit(gitProcess);
@@ -354,6 +356,7 @@ export function installPluginFromGit(url) {
         const npmProcess = spawn('npm', ['install', '--ignore-scripts'], {
           cwd: tempDir,
           stdio: ['ignore', 'pipe', 'pipe'],
+          windowsHide: true,
         });
 
         npmProcess.on('close', (npmCode) => {
@@ -393,6 +396,7 @@ export function updatePluginFromGit(name) {
     const gitProcess = spawn('git', ['pull', '--ff-only', '--'], {
       cwd: pluginDir,
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
       ...getPluginGitSpawnOptions(),
     });
     stopPluginGitOnServerExit(gitProcess);
@@ -430,6 +434,7 @@ export function updatePluginFromGit(name) {
         const npmProcess = spawn('npm', ['install', '--ignore-scripts'], {
           cwd: pluginDir,
           stdio: ['ignore', 'pipe', 'pipe'],
+          windowsHide: true,
         });
         npmProcess.on('close', (npmCode) => {
           if (npmCode !== 0) {

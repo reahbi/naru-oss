@@ -636,13 +636,13 @@ function sampleRows(now: number, lang: string) {
   const ko = lang !== 'en';
   const at = (minutes: number) => new Date(now - minutes * MIN).toISOString();
   const rows: Array<Record<string, unknown> | null> = [
-    { state: 'new', seal: ko ? '맥' : 'M', isHub: true, title: ko ? '설정 화면 다듬기' : 'Tidy the settings', since: at(1) },
-    { state: 'wait', waiting: 'question', seal: ko ? '집' : 'H', title: ko ? '로그인 방식 정하기' : 'Pick a sign-in', since: at(4), waitingDetail: ko ? 'Google 로그인과 이메일 중 무엇으로 할까요?' : 'Google sign-in or email?' },
-    { state: 'seen', seal: ko ? '일' : 'W', title: ko ? '작업실 창 키 확인' : 'Check the studio key', since: at(25) },
-    { state: 'new', seal: ko ? '집' : 'H', title: ko ? '설치 문서 고치기' : 'Fix the install notes', since: at(40) },
-    { state: 'stop', seal: ko ? '솔' : 'S', title: ko ? '안드로이드 빌드' : 'Android build', since: at(55) },
-    { state: 'limit', seal: ko ? '맥' : 'M', isHub: true, title: ko ? '아침 정리 보내기' : 'Send the morning notes', since: at(70), schedule: ko ? '내일 09:00' : 'Tomorrow 09:00' },
-    { state: 'run', seal: ko ? '맥' : 'M', isHub: true, title: ko ? '사이드바 정렬 고치기' : 'Fix the sidebar order', since: at(6) },
+    { state: 'new', seal: ko ? '맥' : 'M', isHub: true, projectName: ko ? '나루' : 'naru', title: ko ? '설정 화면 다듬기' : 'Tidy the settings', since: at(1) },
+    { state: 'wait', waiting: 'question', seal: ko ? '집' : 'H', projectName: ko ? '모바일 앱' : 'mobile-app', title: ko ? '로그인 방식 정하기' : 'Pick a sign-in', since: at(4), waitingDetail: ko ? 'Google 로그인과 이메일 중 무엇으로 할까요?' : 'Google sign-in or email?' },
+    { state: 'seen', seal: ko ? '일' : 'W', projectName: ko ? '진료 도우미' : 'studio-app', title: ko ? '작업실 창 키 확인' : 'Check the studio key', since: at(25) },
+    { state: 'new', seal: ko ? '집' : 'H', projectName: ko ? '설치 안내' : 'docs', title: ko ? '설치 문서 고치기' : 'Fix the install notes', since: at(40) },
+    { state: 'stop', seal: ko ? '솔' : 'S', projectName: ko ? '안드로이드' : 'android', title: ko ? '안드로이드 빌드' : 'Android build', since: at(55) },
+    { state: 'limit', seal: ko ? '맥' : 'M', isHub: true, projectName: ko ? '아침 정리' : 'briefing', title: ko ? '아침 정리 보내기' : 'Send the morning notes', since: at(70), schedule: ko ? '내일 09:00' : 'Tomorrow 09:00' },
+    { state: 'run', seal: ko ? '맥' : 'M', isHub: true, projectName: ko ? '나루' : 'naru', title: ko ? '사이드바 정렬 고치기' : 'Fix the sidebar order', since: at(6) },
     null,
   ];
   const computer: Record<string, string> = { 맥: 'Mac', M: 'Mac', 집: 'PC', H: 'PC', 일: 'Work', W: 'Work', 솔: 'Studio', S: 'Studio' };

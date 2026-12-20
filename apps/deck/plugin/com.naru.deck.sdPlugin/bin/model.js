@@ -33,13 +33,14 @@ class DeckModel {
    * @param {number} [o.visibleTitleLines] how many lines fit on a key before scrolling (default 3, compact = 2)
    * @param {string} [o.summaryMode] 'physical-strip' | 'virtual-strip' | 'infobar-overlay' | 'full-overlay'
    */
-  constructor({ now = () => Date.now(), onOpen = () => {}, onSelect = () => {}, onHide = () => {}, onArchive = () => {}, linesOf = () => 0, seatCount = KEYS, allowFlow = true, visibleTitleLines = 3, summaryMode = 'physical-strip' } = {}) {
+  constructor({ now = () => Date.now(), onOpen = () => {}, onSelect = () => {}, onHide = () => {}, onArchive = () => {}, linesOf = () => 0, visibleLinesOf = null, seatCount = KEYS, allowFlow = true, visibleTitleLines = 3, summaryMode = 'physical-strip' } = {}) {
     this.now = now;
     this.onOpen = onOpen;
     this.onSelect = onSelect;
     this.onHide = onHide;
     this.onArchive = onArchive;
     this.linesOf = linesOf;
+    this.visibleLinesOf = typeof visibleLinesOf === 'function' ? visibleLinesOf : null;
     this.seatCount = Math.max(1, Math.floor(Number(seatCount) || KEYS));
     this.allowFlow = allowFlow !== false;
     this.visibleTitleLines = Math.max(1, Math.floor(Number(visibleTitleLines) || 3));
@@ -422,7 +423,8 @@ class DeckModel {
     for (const key of this.seats) {
       if (!key) continue;
       const row = this.byKey(key);
-      const extra = row ? this.linesOf(row) - this.visibleTitleLines : 0;
+      const visible = row && this.visibleLinesOf ? this.visibleLinesOf(row) : this.visibleTitleLines;
+      const extra = row ? this.linesOf(row) - visible : 0;
       if (extra <= 0) { this.flow.delete(key); continue; }
       const f = this.flow.get(key) || { offset: 0, at: 0 };
       if (t - f.at < FLOW_KEY_MS) continue;

@@ -97,7 +97,8 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
     return new Promise((resolve, reject) => {
       const gitProcess = spawn('git', ['config', '--get', 'remote.origin.url'], {
         cwd: repoPath,
-        stdio: ['pipe', 'pipe', 'pipe']
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
       });
 
       let stdout = '';
@@ -255,7 +256,8 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
     return new Promise((resolve, reject) => {
       const gitProcess = spawn('git', ['log', `-${limit}`, '--pretty=format:%s'], {
         cwd: projectPath,
-        stdio: ['pipe', 'pipe', 'pipe']
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
       });
 
       let stdout = '';
@@ -395,7 +397,8 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
         } : process.env;
         const gitProcess = spawn('git', ['clone', '--depth', '1', '--', cloneUrl, cloneDir], {
           stdio: ['pipe', 'pipe', 'pipe'],
-          env: gitEnvironment
+          env: gitEnvironment,
+          windowsHide: true,
         });
 
         let stdout = '';
@@ -1139,7 +1142,8 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
             console.log('🔄 Creating local branch...');
             const checkoutProcess = spawn('git', ['checkout', '-b', finalBranchName], {
               cwd: finalProjectPath,
-              stdio: 'pipe'
+              stdio: 'pipe',
+              windowsHide: true,
             });
 
             await new Promise((resolve, reject) => {
@@ -1155,7 +1159,8 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
                     console.log(`ℹ️ Branch '${finalBranchName}' already exists locally, checking out...`);
                     const checkoutExisting = spawn('git', ['checkout', finalBranchName], {
                       cwd: finalProjectPath,
-                      stdio: 'pipe'
+                      stdio: 'pipe',
+                      windowsHide: true,
                     });
                     checkoutExisting.on('close', (checkoutCode) => {
                       if (checkoutCode === 0) {
@@ -1176,7 +1181,8 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
             console.log('🔄 Pushing branch to remote...');
             const pushProcess = spawn('git', ['push', '-u', 'origin', finalBranchName], {
               cwd: finalProjectPath,
-              stdio: 'pipe'
+              stdio: 'pipe',
+              windowsHide: true,
             });
 
             await new Promise((resolve, reject) => {

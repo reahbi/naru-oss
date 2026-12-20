@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, ChevronDown, Clock, RefreshCw } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, Clock, Ghost, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -14,7 +14,9 @@ import {
   toneFor,
 } from '@/modules/chat/composer/planUsageFormat';
 import type {
+  GatewayPlanUsage,
   OverviewProviderId,
+  OverviewRefreshTarget,
   ProviderPlanOverviewItem,
 } from '@/modules/chat/hooks/usePlanUsage';
 import { formatTokenCount } from '@/modules/chat/composer/TokenUsageSummary';
@@ -31,12 +33,14 @@ export type AccountSwitchFeedback = {
 
 type PlanUsageOverviewStripProps = {
   providers: ProviderPlanOverviewItem[];
+  gatewayUsage?: GatewayPlanUsage | null;
   activeProvider: LLMProvider;
+  activeModel?: string | null;
   fetchedAt?: string | null;
-  refreshingProvider?: 'all' | OverviewProviderId | null;
+  refreshingProvider?: 'all' | OverviewRefreshTarget | null;
   switchingProvider?: OverviewProviderId | null;
   accountFeedback?: AccountSwitchFeedback | null;
-  onRefresh?: (provider?: OverviewProviderId) => void;
+  onRefresh?: (provider?: OverviewRefreshTarget) => void;
   onSelectAccount?: (provider: OverviewProviderId, accountId: string) => void;
 };
 
@@ -496,9 +500,95 @@ function ProviderQuotaCard({
  * naru: rendered below the composer on the new-session screen ("이 물길에 무엇을 띄울까요")
  * so all connected paid AIs and their remaining quotas are visible at a glance.
  */
+function formatCredits(value: number, locale: string | undefined): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: value >= 100 ? 0 : 1 }).format(value);
+}
+
+function GatewayQuotaCard({
+  gateway,
+  isSelected,
+  now,
+  locale,
+}: {
+  gateway: GatewayPlanUsage;
+  isSelected: boolean;
+  now: number;
+  locale: string | undefined;
+}) {
+  const { t } = useTranslation('chat');
+  const bounded = gateway.limit !== null && gateway.remaining !== null && gateway.leftPct !== null;
+  const tone = bounded ? toneFor(gateway.leftPct as number) : toneFor(100);
+  const usedText = formatCredits(gateway.used, locale);
+  const remainingText = bounded ? formatCredits(gateway.remaining as number, locale) : '';
+  const limitText = bounded ? formatCredits(gateway.limit as number, locale) : '';
+  const resetText = formatResetText({ usedPct: bounded ? 100 - (gateway.leftPct as number) : 0, resetsAt: gateway.resetsAt }, now, t, locale);
+
+  return (
+    <div
+      data-naru="usage-overview-gateway"
+      className={cn(
+        'flex flex-col rounded-xl border bg-card/85 p-3 shadow-sm transition-colors',
+        isSelected ? 'border-primary/45 ring-1 ring-primary/20' : 'border-border/70',
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Ghost className="h-4 w-4 shrink-0 text-violet-600 dark:text-violet-400" aria-hidden />
+          <span className="truncate text-xs font-semibold text-foreground">{gateway.name}</span>
+          {gateway.planLabel && (
+            <span className="shrink-0 rounded-full border border-border/60 bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground">
+              {gateway.planLabel}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {isSelected && (
+            <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+              {t('planUsage.currentAi', { defaultValue: 'Current AI' })}
+            </span>
+          )}
+          {bounded && <MiniRing pct={gateway.leftPct as number} />}
+        </div>
+      </div>
+
+      <div className="mt-2.5 space-y-2">
+        <div>
+          {bounded ? (
+            <>
+              <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                <span className="font-medium tabular-nums text-foreground">
+                  {t('planUsage.creditsLeft', { remaining: remainingText, limit: limitText, defaultValue: '{{remaining}} / {{limit}} credits left' })}
+                </span>
+                <span className={cn('font-semibold tabular-nums', tone.text)}>
+                  {t('planUsage.left', { pct: gateway.leftPct })}
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
+                <div className={cn('h-full rounded-full transition-[width] duration-500', tone.bar)} style={{ width: `${gateway.leftPct}%` }} />
+              </div>
+            </>
+          ) : (
+            <div className="text-[11px] font-medium tabular-nums text-foreground">
+              {t('planUsage.creditsUsedThisMonth', { used: usedText, defaultValue: '{{used}} credits used this month' })}
+            </div>
+          )}
+          {resetText && (
+            <p className="mt-1 flex items-center gap-1 text-[10.5px] text-muted-foreground">
+              <Clock className="h-3 w-3 shrink-0" aria-hidden />
+              <span className="truncate">{resetText}</span>
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PlanUsageOverviewStrip({
   providers,
+  gatewayUsage = null,
   activeProvider,
+  activeModel = null,
   fetchedAt = null,
   refreshingProvider = null,
   switchingProvider = null,
@@ -519,18 +609,26 @@ function PlanUsageOverviewStrip({
     () => providers.filter((item) => item.activePaid).slice(0, 3),
     [providers],
   );
+  const isGatewaySelected = Boolean(
+    gatewayUsage
+    && activeProvider === 'claude'
+    && activeModel
+    && activeModel.startsWith(gatewayUsage.modelPrefix),
+  );
 
   const latestFetchedAt = useMemo(() => {
-    const timestamps = paidProviders
-      .map((item) => item.usage?.fetchedAt)
-      .filter((value): value is string => Boolean(value));
+    const timestamps = [
+      ...paidProviders.map((item) => item.usage?.fetchedAt),
+      gatewayUsage?.fetchedAt,
+    ].filter((value): value is string => Boolean(value));
     if (timestamps.length === 0) return fetchedAt;
     return timestamps.reduce((latest, current) =>
       (Date.parse(current) > Date.parse(latest) ? current : latest),
     timestamps[0]);
-  }, [paidProviders, fetchedAt]);
+  }, [paidProviders, gatewayUsage, fetchedAt]);
 
-  if (paidProviders.length === 0) {
+  const totalCards = paidProviders.length + (gatewayUsage ? 1 : 0);
+  if (totalCards === 0) {
     return null;
   }
 
@@ -541,11 +639,13 @@ function PlanUsageOverviewStrip({
     : '';
 
   const isRefreshingAll = refreshingProvider === 'all';
-  const gridColsClass = paidProviders.length === 1
+  const gridColsClass = totalCards === 1
     ? 'grid-cols-1 sm:max-w-sm'
-    : paidProviders.length === 2
+    : totalCards === 2
       ? 'grid-cols-1 sm:grid-cols-2'
-      : 'grid-cols-1 sm:grid-cols-3';
+      : totalCards === 3
+        ? 'grid-cols-1 sm:grid-cols-3'
+        : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
 
   return (
     <section
@@ -560,7 +660,7 @@ function PlanUsageOverviewStrip({
           </h3>
           <span className="rounded-full bg-muted/70 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
             {t('planUsage.activeCount', {
-              count: paidProviders.length,
+              count: totalCards,
               defaultValue: '{{count}} active',
             })}
           </span>
@@ -614,7 +714,7 @@ function PlanUsageOverviewStrip({
             key={item.provider}
             item={item}
             tokenStats={tokenMeter.byProvider[item.provider]}
-            isSelected={activeProvider === item.provider}
+            isSelected={activeProvider === item.provider && !isGatewaySelected}
             isRefreshing={refreshingProvider === 'all' || refreshingProvider === item.provider}
             isSwitching={switchingProvider === item.provider}
             feedback={accountFeedback?.provider === item.provider ? accountFeedback : null}
@@ -624,6 +724,14 @@ function PlanUsageOverviewStrip({
             onSelectAccount={onSelectAccount}
           />
         ))}
+        {gatewayUsage && (
+          <GatewayQuotaCard
+            gateway={gatewayUsage}
+            isSelected={isGatewaySelected}
+            now={now}
+            locale={locale}
+          />
+        )}
       </div>
     </section>
   );

@@ -341,6 +341,7 @@ const readInstalledOpenCodeModels = async (): Promise<string[]> => new Promise((
   const child = spawn('opencode', ['models'], {
     stdio: ['ignore', 'pipe', 'ignore'],
     shell: false,
+    windowsHide: true,
   });
   timeout = setTimeout(() => {
     // A truncated listing must not be cached as a complete one; an empty

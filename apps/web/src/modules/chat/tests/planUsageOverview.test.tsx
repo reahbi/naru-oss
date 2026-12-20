@@ -374,3 +374,44 @@ test('PlanUsageChip multi-AI popover displays active AI details and expandable o
   fireEvent.click(getByRole('button', { name: 'Switch' }));
   assert.deepEqual(selected, ['gemini']);
 });
+
+test('PlanUsageOverviewStrip shows monthly credits used for unbounded credit-pool gateways', () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  const { container, getByText } = render(
+    <PlanUsageOverviewStrip
+      providers={sampleProviders}
+      gatewayUsage={{
+        name: 'Gate',
+        modelPrefix: 'gw-claude/',
+        planLabel: 'Credit Pooling',
+        used: 18.6,
+        limit: null,
+        remaining: null,
+        leftPct: null,
+        resetsAt: '2026-12-01T00:00:00Z',
+        accounts: [
+          {
+            id: 'pool1',
+            email: 'pool@example.com',
+            plan: 'Credit Pooling',
+            used: 18.6,
+            limit: null,
+            remaining: null,
+            leftPct: null,
+            resetsAt: '2026-12-01T00:00:00Z',
+            state: 'ok',
+            detail: null,
+          },
+        ],
+        fetchedAt: '2026-11-27T00:59:00Z',
+      }}
+      activeProvider="claude"
+      activeModel="gw-claude/claude-sonnet-4-5"
+    />,
+  );
+  const gatewayCard = container.querySelector('[data-naru="usage-overview-gateway"]');
+  assert.ok(gatewayCard);
+  assert.ok(getByText('18.6 credits used this month'));
+  assert.doesNotMatch(gatewayCard.textContent ?? '', /999/);
+  assert.doesNotMatch(gatewayCard.textContent ?? '', /100%/);
+});

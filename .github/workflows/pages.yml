@@ -1,0 +1,46 @@
+# Publishes the landing page (https://reahbi.github.io/naru-oss/) from site/ onto the gh-pages branch.
+# site/ is laid over gh-pages, so files kept only on gh-pages (the demo videos under assets/videos) stay.
+# Runs when site/ changes on main, or by hand: `gh workflow run pages --repo reahbi/naru-oss`.
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: src
+          persist-credentials: false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: gh-pages
+          path: pages
+
+      - name: Lay site/ over gh-pages and push when something changed
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test -f src/site/index.html
+          cp -R src/site/. pages/
+          cd pages
+          git add -A
+          if git diff --cached --quiet; then echo "landing page unchanged"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Publish landing page from main ${SOURCE_SHA::7}"
+          git push origin HEAD:gh-pages

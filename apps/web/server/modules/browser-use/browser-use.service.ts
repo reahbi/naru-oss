@@ -291,6 +291,7 @@ function runCommand(command: string, args: string[]): Promise<void> {
       env: process.env,
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     });
     const output: string[] = [];
     let settled = false;

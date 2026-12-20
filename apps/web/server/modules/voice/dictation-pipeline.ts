@@ -121,27 +121,41 @@ export function writeDictationSettings(next: unknown, file = dictationSettingsPa
   return normalized;
 }
 
+/** Pure filler-only transcript (e.g. "어", "음...", "어, 음") must never be emptied. */
+const ONLY_FILLERS = /^\s*(?:(?:음+|어+|으음+|um+|uh+|erm+)(?:[,.\u2026\s]*))+\s*$/iu;
+
 /**
- * Minimal, conservative filler removal for composer dictation only.
+ * Minimal, conservative filler removal for chat dictation (desktop & phone).
  *
- * Strips standalone leading Korean hesitation fillers ("음", "어", "으음", "어어")
- * ONLY when followed by actual speech, so standalone "어" answers and content
- * words ("그 파일", "저기 버튼", "음악", "어제") are never touched.
+ * Strips standalone Korean hesitation fillers ("음", "어", "으음", "어어") at the
+ * start of a line/sentence OR isolated inside a sentence when followed by actual
+ * speech, including trailing punctuation STT commonly attaches (",", ".", "...", "…").
+ * Preserves standalone answers ("어", "어.", "어, 음"), content words
+ * ("그 파일", "저기 버튼", "음악", "어제", "어라는", "없어"), quoted mentions
+ * ("'어'라는 말"), and exclamations/questions ("어?", "어!").
  * Also strips standalone English fillers ("um", "uh", "erm") when followed by text.
  */
 export function removeMinimalFillers(text: string): string {
   if (!text) return text;
+  if (ONLY_FILLERS.test(text)) return text;
   let out = text;
+
+  const koToken = '(?:음+|어+|으음+)(?:(?:(?:\\.{2,3}|\\u2026)?,|\\.{1,3}|\\u2026)?[ \\t]+)';
 
   // Strip repeated leading Korean hesitation fillers at the start of a line/sentence
   // only when non-empty content remains after them.
-  const koLeading = /(^|(?:[.?!]\s+|\n\s*))(?:(?:음+|어+|으음+)(?:[,\s]+))+(?=\S)/gu;
+  const koLeading = new RegExp(`(^|(?:[.?!\\u2026][ \\t]+|\\r?\\n[ \\t]*))(?:${koToken})+(?=\\S)`, 'gu');
   out = out.replace(koLeading, '$1');
+
+  // Strip standalone Korean hesitation fillers isolated inside a sentence by whitespace or a comma.
+  const koInline = new RegExp(`(,[ \\t]*|[ \\t]+)(?:${koToken})+(?=\\S)`, 'gu');
+  out = out.replace(koInline, (_match, prefix: string) => (prefix.startsWith(',') ? ', ' : prefix));
 
   // Strip standalone English fillers ("um", "uh", "erm") followed by more speech.
   const enFiller = /(^|[\s,(])(?:um+|uh+|erm+)(?:[,.\s]+)(?=\S)/giu;
   out = out.replace(enFiller, '$1');
 
+  if (out === text) return text;
   return out.replace(/[ \t]{2,}/g, ' ').trim();
 }
 
@@ -213,7 +227,7 @@ export function applyDictationTerms(text: string, terms: readonly DictationTerm[
 }
 
 export type DictationPipelineContext = {
-  /** Only `composer` dictation strips fillers (secretary / phone paths stay untouched). */
+  /** Applies to chat dictation (desktop composer and phone); `secretary` stays excluded. */
   source?: string | null;
   projectId?: string | null;
   projectName?: string | null;
@@ -228,7 +242,7 @@ export function applyDictationPipeline(text: string, context: DictationPipelineC
   if (!text) return text;
   const settings = context.settings ?? readDictationSettings();
   let out = text;
-  if (context.source === 'composer' && settings.removeFillerWords) {
+  if (context.source !== 'secretary' && settings.removeFillerWords) {
     out = removeMinimalFillers(out);
   }
   const terms = resolveTermsForContext(settings, context);

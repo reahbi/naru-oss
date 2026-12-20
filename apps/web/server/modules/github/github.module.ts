@@ -17,6 +17,7 @@ const runCommand: RunCommandFn = (command, args, options = {}) => new Promise<Ex
     env: options.env ?? process.env,
     shell: false,
     stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
   });
   let stdout = '';
   let stderr = '';
@@ -92,6 +93,7 @@ export const githubAuthService = createGithubAuthService({
     env: options?.env ?? process.env,
     shell: false,
     stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
   }),
   fetchImpl: (input, init) => fetch(input, init),
   platform: process.platform,

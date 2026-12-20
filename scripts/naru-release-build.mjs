@@ -35,13 +35,13 @@ const npm = (() => {
 })();
 const run = (cmd, cmdArgs, cwd = web, env = {}) => {
   console.log(`$ ${cmd} ${cmdArgs.join(' ')}`);
-  const result = spawnSync(isWindows ? `"${cmd}"` : cmd, cmdArgs, { cwd, stdio: 'inherit', shell: isWindows, env: { ...process.env, ...env } });
+  const result = spawnSync(isWindows ? `"${cmd}"` : cmd, cmdArgs, { cwd, stdio: 'inherit', shell: isWindows, windowsHide: true, env: { ...process.env, ...env } });
   if (result.status !== 0) { console.error(`${cmd} exited ${result.status}`); process.exit(1); }
 };
 if (process.versions.node.split('.')[0] !== '22') { console.error(`build with Node 22 (this is ${process.version}): the bundle ships the same Node`); process.exit(2); }
 
 fs.mkdirSync(out, { recursive: true });
-const commit = opt('--commit', (() => { try { return execFileSync('git', ['-C', src, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return null; } })());
+const commit = opt('--commit', (() => { try { return execFileSync('git', ['-C', src, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).trim(); } catch { return null; } })());
 
 // 1. version stamp: /health reports package.json's version, which the updater checks after a switch.
 const pkgFile = path.join(web, 'package.json');
@@ -133,7 +133,7 @@ if (!fs.existsSync(nodeArchive) || (await sha256File(nodeArchive)) !== wanted) {
 const nodeUnpack = path.join(os.tmpdir(), `naru-node-${process.pid}`);
 fs.rmSync(nodeUnpack, { recursive: true, force: true });
 fs.mkdirSync(nodeUnpack, { recursive: true });
-execFileSync(isWindows ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-xf', nodeArchive, '-C', nodeUnpack]);
+execFileSync(isWindows ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-xf', nodeArchive, '-C', nodeUnpack], { windowsHide: true });
 const nodeSrc = path.join(nodeUnpack, nodeName);
 if (isWindows) {
   fs.copyFileSync(path.join(nodeSrc, 'node.exe'), path.join(nodeDir, 'node.exe'));

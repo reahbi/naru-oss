@@ -671,6 +671,10 @@
     "short5h": "5시간",
     "short7d": "주간",
     "left": "{{pct}}% 남음",
+    "credits": "크레딧",
+    "creditsLeft": "{{remaining}} / {{limit}} 크레딧 남음",
+    "creditsUsedThisMonth": "이번 달 {{used}} 크레딧 사용",
+    "creditsUsedShort": "{{used}} 크레딧",
     "resetsIn": "{{duration}} 후 초기화 · {{at}}",
     "wasReset": "초기화됨 — 다시 가득",
     "duration": {

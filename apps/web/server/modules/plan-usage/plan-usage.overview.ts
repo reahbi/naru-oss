@@ -15,6 +15,35 @@ import { getGeminiPlanUsageAuthStatus } from './gemini-plan-usage.js';
 import type { PlanUsage, PlanUsageService, PlanUsageState } from './plan-usage.service.js';
 
 export type OverviewProviderId = 'claude' | 'gemini' | 'codex';
+export type OverviewRefreshTarget = OverviewProviderId | 'gateway';
+
+export type GatewayPlanUsageAccount = {
+  id: string;
+  email: string | null;
+  plan: string | null;
+  used: number;
+  /** Null when the plan uses a shared credit pool with no per-user limit. */
+  limit: number | null;
+  remaining: number | null;
+  leftPct: number | null;
+  resetsAt: string | null;
+  state: 'ok' | 'resting';
+  detail: string | null;
+};
+
+/** Neutral credit summary for an optional model gateway (supplied only when configured). */
+export type GatewayPlanUsage = {
+  name: string;
+  modelPrefix: string;
+  planLabel: string | null;
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  leftPct: number | null;
+  resetsAt: string | null;
+  accounts: GatewayPlanUsageAccount[];
+  fetchedAt: string;
+};
 
 export type ProviderPlanOverviewItem = {
   provider: OverviewProviderId;
@@ -34,6 +63,7 @@ export type ProviderPlanOverviewItem = {
 
 export type PlanUsageOverviewResponse = {
   providers: ProviderPlanOverviewItem[];
+  gateway?: GatewayPlanUsage | null;
   fetchedAt: string;
 };
 
@@ -43,6 +73,7 @@ export type PlanUsageOverviewDeps = {
   getClaudeMeta?: (opts?: { forceRefresh?: boolean }) => Promise<ClaudePlanMeta>;
   getCodexLocalMeta?: () => Promise<CodexLocalPlanMeta>;
   getAccountPool?: (provider: ManagedProviderId) => ProviderAccountPoolView | null;
+  getGatewayUsage?: (opts?: { refresh?: boolean; afterTurn?: boolean }) => Promise<GatewayPlanUsage | null>;
   now?: () => Date;
 };
 
@@ -80,7 +111,7 @@ export async function buildPlanUsageOverview(
   deps: PlanUsageOverviewDeps,
   options: {
     refresh?: boolean;
-    targetProvider?: OverviewProviderId | null;
+    targetProvider?: OverviewRefreshTarget | null;
     afterTurn?: boolean;
     waitForInFlight?: boolean;
   } = {},
@@ -92,6 +123,9 @@ export async function buildPlanUsageOverview(
 
   const shouldRefresh = (provider: OverviewProviderId) =>
     Boolean(options.refresh && (!options.targetProvider || options.targetProvider === provider));
+  const shouldRefreshGateway = Boolean(
+    options.refresh && (!options.targetProvider || options.targetProvider === 'gateway' || options.targetProvider === 'claude'),
+  );
   const shouldWaitForInFlight = Boolean(options.afterTurn || options.waitForInFlight);
   const readPoolField = (provider: OverviewProviderId) => {
     const accountPool = (provider === 'gemini' || provider === 'claude') && deps.getAccountPool
@@ -99,6 +133,10 @@ export async function buildPlanUsageOverview(
       : null;
     return accountPool && accountPool.accounts.length > 0 ? { accountPool } : {};
   };
+
+  const gatewayPromise = deps.getGatewayUsage
+    ? deps.getGatewayUsage({ refresh: shouldRefreshGateway, afterTurn: Boolean(options.afterTurn) }).catch(() => null)
+    : Promise.resolve(null);
 
   const items = await Promise.all(
     PROVIDER_ORDER.map(async (provider): Promise<ProviderPlanOverviewItem> => {
@@ -262,8 +300,11 @@ export async function buildPlanUsageOverview(
     }),
   );
 
+  const gateway = await gatewayPromise;
+
   return {
     providers: items,
+    ...(gateway ? { gateway } : {}),
     fetchedAt: now().toISOString(),
   };
 }

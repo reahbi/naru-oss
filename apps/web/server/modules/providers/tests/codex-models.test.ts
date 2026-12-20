@@ -9,7 +9,19 @@ const require = createRequire(import.meta.url);
 const findCodexModel = (value: string) =>
   CODEX_PREDEFINED_MODELS.OPTIONS.find((option) => option.value === value);
 
-test('lists GPT-6 Sol and GPT-6 Luna with the effort levels the Codex CLI accepts', () => {
+test('lists GPT-6.3 Astra, GPT-6.2 Sol, GPT-6 Sol and GPT-6 Luna with the effort levels the Codex CLI accepts', () => {
+  const astra = findCodexModel('gpt-6.3-astra');
+  assert.equal(astra?.label, 'GPT-6.3 Astra');
+  assert.equal(astra?.effort?.default, 'medium');
+  assert.deepEqual(
+    astra?.effort?.values.map((effort) => effort.value),
+    ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  );
+
+  const sol62 = findCodexModel('gpt-6.2-sol');
+  assert.equal(sol62?.label, 'GPT-6.2 Sol');
+  assert.equal(sol62?.effort?.default, 'medium');
+
   const sol = findCodexModel('gpt-6-sol');
   assert.equal(sol?.label, 'GPT-6 Sol');
   assert.equal(sol?.effort?.default, 'medium');

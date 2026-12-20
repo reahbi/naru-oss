@@ -236,6 +236,9 @@ test('agy model names group by their effort suffix so Reasoning can be chosen', 
   assert.deepEqual(neon?.effort?.values.map((entry) => entry.value), ['low', 'medium', 'high', 'xhigh']);
   const carbon = predefined.find((option) => option.value === 'gemini-4-carbon');
   assert.deepEqual(carbon?.effort?.values.map((entry) => entry.value), ['low', 'medium', 'high']);
+  const helium = predefined.find((option) => option.value === 'gemini-helium');
+  assert.deepEqual(helium?.effort?.values.map((entry) => entry.value), ['low', 'medium', 'high', 'xhigh']);
+  assert.equal(predefined.some((option) => option.value === 'gemini-pro-orchestrator-argon'), false);
   assert.ok(predefined.some((option) => option.value === 'gemini-pro-orchestrator' && option.label === 'Orchestrator (Carbon)'));
   assert.ok(predefined.some((option) => option.value === 'claude-opus-5-5'));
 });

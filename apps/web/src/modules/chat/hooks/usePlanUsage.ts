@@ -21,6 +21,33 @@ export type PlanUsage = {
 };
 
 export type OverviewProviderId = 'claude' | 'gemini' | 'codex';
+export type OverviewRefreshTarget = OverviewProviderId | 'gateway';
+
+export type GatewayPlanUsageAccount = {
+  id: string;
+  email: string | null;
+  plan: string | null;
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  leftPct: number | null;
+  resetsAt: string | null;
+  state: 'ok' | 'resting';
+  detail: string | null;
+};
+
+export type GatewayPlanUsage = {
+  name: string;
+  modelPrefix: string;
+  planLabel: string | null;
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  leftPct: number | null;
+  resetsAt: string | null;
+  accounts: GatewayPlanUsageAccount[];
+  fetchedAt: string;
+};
 
 export type ProviderPlanOverviewItem = {
   provider: OverviewProviderId;
@@ -38,6 +65,7 @@ export type ProviderPlanOverviewItem = {
 
 export type PlanUsageOverviewResponse = {
   providers: ProviderPlanOverviewItem[];
+  gateway?: GatewayPlanUsage | null;
   fetchedAt: string;
 };
 
@@ -139,10 +167,11 @@ export type PlanUsageOverviewState = {
   providers: ProviderPlanOverviewItem[];
   activePaidProviders: ProviderPlanOverviewItem[];
   currentUsage: PlanUsage | null;
+  gatewayUsage: GatewayPlanUsage | null;
   fetchedAt: string | null;
   isLoading: boolean;
-  refreshingProvider: 'all' | OverviewProviderId | null;
-  refresh: (targetProvider?: OverviewProviderId) => Promise<void>;
+  refreshingProvider: 'all' | OverviewRefreshTarget | null;
+  refresh: (targetProvider?: OverviewRefreshTarget) => Promise<void>;
 };
 
 /**
@@ -165,7 +194,7 @@ export function usePlanUsageOverview({
 }): PlanUsageOverviewState {
   const [data, setData] = useState<PlanUsageOverviewResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [refreshingProvider, setRefreshingProvider] = useState<'all' | OverviewProviderId | null>(null);
+  const [refreshingProvider, setRefreshingProvider] = useState<'all' | OverviewRefreshTarget | null>(null);
   const [turnsDone, setTurnsDone] = useState(0);
   const wasProcessing = useRef(isProcessing);
   const lastFetchedTurn = useRef(0);
@@ -207,7 +236,7 @@ export function usePlanUsageOverview({
     afterTurn?: boolean;
     manualRefresh?: boolean;
     waitForInFlight?: boolean;
-    targetProvider?: OverviewProviderId;
+    targetProvider?: OverviewRefreshTarget;
   } = {}) => {
     const params = new URLSearchParams(baseParams);
     if (afterTurn) {
@@ -229,6 +258,7 @@ export function usePlanUsageOverview({
     if (!Array.isArray(body.providers)) return null;
     return {
       providers: body.providers,
+      gateway: body.gateway ?? null,
       fetchedAt: typeof body.fetchedAt === 'string' ? body.fetchedAt : new Date().toISOString(),
     };
   }, [baseParams]);
@@ -290,7 +320,7 @@ export function usePlanUsageOverview({
     };
   }, [enabled, fetchOverview, turnsDone]);
 
-  const refresh = useCallback(async (targetProvider?: OverviewProviderId) => {
+  const refresh = useCallback(async (targetProvider?: OverviewRefreshTarget) => {
     if (!enabled) return;
     setRefreshingProvider(targetProvider ?? 'all');
     try {
@@ -316,11 +346,13 @@ export function usePlanUsageOverview({
     const match = providers.find((item) => item.provider === activeProvider);
     return match?.available && match.usage ? match.usage : null;
   }, [providers, activeProvider]);
+  const gatewayUsage = useMemo(() => (enabled && data?.gateway ? data.gateway : null), [enabled, data]);
 
   return {
     providers,
     activePaidProviders,
     currentUsage,
+    gatewayUsage,
     fetchedAt: enabled ? data?.fetchedAt ?? null : null,
     isLoading: enabled && isLoading,
     refreshingProvider,

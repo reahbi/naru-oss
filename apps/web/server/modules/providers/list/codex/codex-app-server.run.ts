@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import readline from 'node:readline';
 
 import { resolveOwnerLanguage } from '@/modules/user/user-language.js';
@@ -88,8 +90,91 @@ const REQUEST_TIMEOUT_MS = 60_000;
 /** After a turn ends with a goal still active, how long to wait for Codex to start the next one. */
 const GOAL_NEXT_TURN_WAIT_MS = 15_000;
 
+const CODEX_PLATFORM_PACKAGE_BY_TARGET: Record<string, string> = {
+  'x86_64-unknown-linux-musl': '@openai/codex-linux-x64',
+  'aarch64-unknown-linux-musl': '@openai/codex-linux-arm64',
+  'x86_64-apple-darwin': '@openai/codex-darwin-x64',
+  'aarch64-apple-darwin': '@openai/codex-darwin-arm64',
+  'x86_64-pc-windows-msvc': '@openai/codex-win32-x64',
+  'aarch64-pc-windows-msvc': '@openai/codex-win32-arm64',
+};
+
+function codexTargetTriple(platform: NodeJS.Platform, arch: string): string | null {
+  if (platform === 'linux' || platform === 'android') {
+    if (arch === 'x64') return 'x86_64-unknown-linux-musl';
+    if (arch === 'arm64') return 'aarch64-unknown-linux-musl';
+  } else if (platform === 'darwin') {
+    if (arch === 'x64') return 'x86_64-apple-darwin';
+    if (arch === 'arm64') return 'aarch64-apple-darwin';
+  } else if (platform === 'win32') {
+    if (arch === 'x64') return 'x86_64-pc-windows-msvc';
+    if (arch === 'arm64') return 'aarch64-pc-windows-msvc';
+  }
+  return null;
+}
+
 export function resolveCodexAppServerLauncher(): string {
   return createRequire(import.meta.url).resolve('@openai/codex/bin/codex.js');
+}
+
+export type CodexSpawnSpec = {
+  command: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+};
+
+/**
+ * Resolves the native Codex binary directly so Windows never spawns through
+ * `@openai/codex/bin/codex.js` (which spawns `codex.exe` with `stdio: 'inherit'`
+ * and without `windowsHide: true`, popping up a console window). Falls back to
+ * running the Node launcher when the platform binary cannot be located.
+ */
+export function resolveCodexSpawnSpec(
+  codexArgs: string[],
+  baseEnv: NodeJS.ProcessEnv = process.env,
+  options: {
+    launcherPath?: string;
+    platform?: NodeJS.Platform;
+    arch?: string;
+    existsSync?: (target: string) => boolean;
+    resolvePackageJson?: (specifier: string) => string;
+  } = {},
+): CodexSpawnSpec {
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  const existsSync = options.existsSync ?? fs.existsSync;
+  const launcherPath = options.launcherPath ?? resolveCodexAppServerLauncher();
+  const pathLib = platform === 'win32' ? path.win32 : path;
+  const triple = codexTargetTriple(platform, arch);
+  const platformPackage = triple ? CODEX_PLATFORM_PACKAGE_BY_TARGET[triple] : null;
+  if (triple && platformPackage) {
+    let packageRoot: string;
+    try {
+      packageRoot = options.launcherPath ? pathLib.resolve(pathLib.dirname(launcherPath), '..') : fs.realpathSync(pathLib.join(pathLib.dirname(launcherPath), '..'));
+    } catch {
+      packageRoot = pathLib.resolve(pathLib.dirname(launcherPath), '..');
+    }
+    let vendorRoot: string;
+    try {
+      const resolvePkg = options.resolvePackageJson ?? ((specifier: string) => createRequire(launcherPath).resolve(specifier));
+      vendorRoot = pathLib.join(pathLib.dirname(resolvePkg(`${platformPackage}/package.json`)), 'vendor');
+    } catch {
+      vendorRoot = pathLib.join(packageRoot, 'vendor');
+    }
+    const binaryPath = pathLib.join(vendorRoot, triple, 'bin', platform === 'win32' ? 'codex.exe' : 'codex');
+    if (existsSync(binaryPath)) {
+      const env: NodeJS.ProcessEnv = { ...baseEnv, CODEX_MANAGED_PACKAGE_ROOT: packageRoot };
+      delete env.CODEX_MANAGED_BY_NPM;
+      delete env.CODEX_MANAGED_BY_BUN;
+      delete env.CODEX_MANAGED_BY_PNPM;
+      delete env.CODEX_MANAGED_BY_VITE_PLUS;
+      delete env.OSC7577_TOKEN;
+      delete env.PROGRAM_RESUME_TOKEN;
+      env.CODEX_MANAGED_BY_NPM = '1';
+      return { command: binaryPath, args: codexArgs, env };
+    }
+  }
+  return { command: process.execPath, args: [launcherPath, ...codexArgs], env: baseEnv };
 }
 
 /** The SDK's input items (`{type:'text'}`, `{type:'local_image'}`) as app-server `UserInput`. */
@@ -188,7 +273,10 @@ export function readableCodexError(message: unknown): string {
 export async function startCodexAppServerRun(options: CodexAppServerRunOptions): Promise<CodexAppServerRun> {
   const child = options.spawnServer
     ? options.spawnServer()
-    : spawn(process.execPath, [resolveCodexAppServerLauncher(), 'app-server'], { env: options.env, stdio: ['pipe', 'pipe', 'pipe'] });
+    : (() => {
+      const spec = resolveCodexSpawnSpec(['app-server'], options.env);
+      return spawn(spec.command, spec.args, { env: spec.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    })();
 
   let stderr = '';
   child.stderr?.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-2000); });
@@ -545,7 +633,8 @@ export async function withCodexAppServer<T>(
   options: { timeoutMs?: number } = {},
 ): Promise<T> {
   const timeoutMs = options.timeoutMs ?? 30_000;
-  const child = spawn(process.execPath, [resolveCodexAppServerLauncher(), 'app-server'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const spec = resolveCodexSpawnSpec(['app-server'], env);
+  const child = spawn(spec.command, spec.args, { env: spec.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   child.stderr?.on('data', () => {});
   child.stderr?.on('error', () => {});
   let nextId = 1;

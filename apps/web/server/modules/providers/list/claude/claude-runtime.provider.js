@@ -1854,9 +1854,11 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       }
       // naru: a Fable turn's rate-limit event is where the Fable weekly window
       // shows up when the usage endpoint answers 429; keep it for the usage card.
-      const fableWindow = modelWindowFromRateLimitEvent(message);
-      if (fableWindow) {
-        planUsage.recordModelWindow(fableWindow);
+      if (!isGatewayModel(options.model)) {
+        const fableWindow = modelWindowFromRateLimitEvent(message);
+        if (fableWindow) {
+          planUsage.recordModelWindow(fableWindow);
+        }
       }
 
       // naru (claude-tools.md §2.3): remember the name Claude Code gives this process, so a
@@ -2081,7 +2083,10 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       if (message.type === 'result') {
         // naru: the turn's process is still alive here, so read the plan usage
         // the composer shows from it (in the background, never holding the turn).
-        void planUsage.recordFromQuery(queryInstance);
+        // Gateway turns bill to the gateway rather than the Claude subscription.
+        if (!isGatewayModel(options.model)) {
+          void planUsage.recordFromQuery(queryInstance);
+        }
         // naru: likewise ask where it compacts, and correct the gauge's limit if the estimate was off.
         const thresholdSessionId = message.session_id || capturedSessionId;
         void readAutoCompactThreshold(queryInstance).then((threshold) => {

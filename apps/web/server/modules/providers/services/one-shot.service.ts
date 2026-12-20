@@ -5,7 +5,7 @@ import path from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import crossSpawn from 'cross-spawn';
 
-import { resolveCodexAppServerLauncher } from '@/modules/providers/list/codex/codex-app-server.run.js';
+import { resolveCodexSpawnSpec } from '@/modules/providers/list/codex/codex-app-server.run.js';
 import { startAcpRun } from '@/modules/providers/list/gemini/gemini-acp.run.js';
 import { acpModelIdsFor } from '@/modules/providers/list/gemini/gemini-runtime.provider.js';
 import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
@@ -144,7 +144,8 @@ async function runCodex(input: OneShotInput): Promise<string> {
     await new Promise<void>((resolve, reject) => {
       // The Codex bundled with naru, as conversations run it (PATH may have none; Windows' codex.cmd needs a shell).
       // CODEX_HOME and the rest of the environment pass through.
-      const child = crossSpawn(process.execPath, [resolveCodexAppServerLauncher(), ...args], { cwd: dir, env: process.env, stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
+      const spec = resolveCodexSpawnSpec(args, process.env);
+      const child = crossSpawn(spec.command, spec.args, { cwd: dir, env: spec.env, stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
       let stderr = '';
       child.stderr?.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-2000); });
       const timer = setTimeout(() => child.kill(), input.timeoutMs);

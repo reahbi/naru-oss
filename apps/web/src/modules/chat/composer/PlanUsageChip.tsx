@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, RefreshCw } from 'lucide-react';
+import { ChevronDown, Ghost, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -23,7 +23,9 @@ import {
 import { formatTokenCount, usedTokensOf } from '@/modules/chat/composer/TokenUsageSummary';
 import { useComposerMenuAnchor } from '@/modules/chat/hooks/useComposerMenuAnchor';
 import type {
+  GatewayPlanUsage,
   OverviewProviderId,
+  OverviewRefreshTarget,
   PlanUsage,
   ProviderPlanOverviewItem,
 } from '@/modules/chat/hooks/usePlanUsage';
@@ -222,13 +224,208 @@ function SecondaryProviderRow({
   );
 }
 
+function formatCredits(value: number, locale: string | undefined): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: value >= 100 ? 0 : 1 }).format(value);
+}
+
+function isBoundedGateway(gateway: GatewayPlanUsage): gateway is GatewayPlanUsage & { limit: number; remaining: number; leftPct: number } {
+  return gateway.limit !== null && gateway.remaining !== null && gateway.leftPct !== null;
+}
+
+function GatewayPrimaryBlock({
+  gateway,
+  now,
+  locale,
+  isCurrent,
+  showCurrentBadge,
+}: {
+  gateway: GatewayPlanUsage;
+  now: number;
+  locale: string | undefined;
+  isCurrent: boolean;
+  showCurrentBadge: boolean;
+}) {
+  const { t } = useTranslation('chat');
+  const bounded = isBoundedGateway(gateway);
+  const tone = bounded ? toneFor(gateway.leftPct) : toneFor(100);
+  const usedText = formatCredits(gateway.used, locale);
+  const remainingText = bounded ? formatCredits(gateway.remaining, locale) : '';
+  const limitText = bounded ? formatCredits(gateway.limit, locale) : '';
+  const resetText = formatResetText({ usedPct: bounded ? 100 - gateway.leftPct : 0, resetsAt: gateway.resetsAt }, now, t, locale);
+
+  return (
+    <div data-naru="usage-popover-gateway">
+      <div className="flex items-center justify-between gap-2 px-2.5 pb-1 pt-1">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Ghost className="h-3.5 w-3.5 shrink-0 text-violet-600 dark:text-violet-400" aria-hidden />
+          <span className="truncate text-xs font-semibold text-foreground">{gateway.name}</span>
+          {gateway.planLabel && (
+            <span className="shrink-0 rounded-full border border-border/60 bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground">
+              {gateway.planLabel}
+            </span>
+          )}
+        </div>
+        {isCurrent && showCurrentBadge && (
+          <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+            {t('planUsage.currentBadge', { defaultValue: 'Active' })}
+          </span>
+        )}
+      </div>
+
+      <div className="px-2.5 py-2">
+        {bounded ? (
+          <>
+            <div className="flex items-baseline justify-between gap-3 text-xs">
+              <span className="font-medium tabular-nums text-foreground">
+                {t('planUsage.creditsLeft', { remaining: remainingText, limit: limitText, defaultValue: '{{remaining}} / {{limit}} credits left' })}
+              </span>
+              <span className={cn('font-semibold tabular-nums', tone.text)}>
+                {t('planUsage.left', { pct: gateway.leftPct })}
+              </span>
+            </div>
+            <div
+              className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"
+              role="progressbar"
+              aria-label={gateway.name}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={gateway.leftPct}
+            >
+              <div className={cn('h-full rounded-full transition-[width] duration-500', tone.bar)} style={{ width: `${gateway.leftPct}%` }} />
+            </div>
+          </>
+        ) : (
+          <div className="flex items-baseline justify-between gap-3 text-xs">
+            <span className="font-medium tabular-nums text-foreground">
+              {t('planUsage.creditsUsedThisMonth', { used: usedText, defaultValue: '{{used}} credits used this month' })}
+            </span>
+          </div>
+        )}
+        {resetText && <p className="mt-1 text-[11px] text-muted-foreground">{resetText}</p>}
+      </div>
+
+      {gateway.accounts.length >= 2 && (
+        <div className="space-y-1 px-2.5 pb-1.5">
+          {gateway.accounts.map((acc) => {
+            const accBounded = acc.limit !== null && acc.remaining !== null && acc.leftPct !== null;
+            const accTone = accBounded ? toneFor(acc.leftPct as number) : toneFor(100);
+            return (
+              <div key={acc.id} className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <span className="min-w-0 truncate">
+                  {acc.email ?? acc.id}
+                  {acc.plan && <span className="ml-1 text-[10px]">({acc.plan})</span>}
+                </span>
+                <span className={cn('shrink-0 font-medium tabular-nums', accTone.text)}>
+                  {accBounded
+                    ? `${formatCredits(acc.remaining as number, locale)} / ${formatCredits(acc.limit as number, locale)}`
+                    : t('planUsage.creditsUsedShort', { used: formatCredits(acc.used, locale), defaultValue: '{{used}} cr' })}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GatewaySecondaryRow({
+  gateway,
+  now,
+  locale,
+}: {
+  gateway: GatewayPlanUsage;
+  now: number;
+  locale: string | undefined;
+}) {
+  const { t } = useTranslation('chat');
+  const [expanded, setExpanded] = useState(false);
+  const bounded = isBoundedGateway(gateway);
+  const tone = bounded ? toneFor(gateway.leftPct) : toneFor(100);
+  const usedText = formatCredits(gateway.used, locale);
+  const remainingText = bounded ? formatCredits(gateway.remaining, locale) : '';
+  const limitText = bounded ? formatCredits(gateway.limit, locale) : '';
+  const resetText = formatResetText({ usedPct: bounded ? 100 - gateway.leftPct : 0, resetsAt: gateway.resetsAt }, now, t, locale);
+
+  return (
+    <div className="rounded-lg px-1.5 py-1 transition-colors hover:bg-accent/50" data-naru="usage-popover-gateway">
+      <div className="flex items-center gap-2 px-1 py-1">
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        >
+          <Ghost className="h-3.5 w-3.5 shrink-0 text-violet-600 dark:text-violet-400" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5">
+              <span className="truncate text-xs font-medium text-foreground">{gateway.name}</span>
+              {gateway.planLabel && (
+                <span className="shrink-0 rounded-full border border-border/60 bg-muted/60 px-1.5 py-0.5 text-[10px] leading-none text-muted-foreground">
+                  {gateway.planLabel}
+                </span>
+              )}
+            </span>
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] tabular-nums text-muted-foreground">
+              {bounded ? (
+                <>
+                  <span>{t('planUsage.creditsLeft', { remaining: remainingText, limit: limitText, defaultValue: '{{remaining}} / {{limit}} credits left' })}</span>
+                  <span className={cn('font-semibold', tone.text)}>{gateway.leftPct}%</span>
+                </>
+              ) : (
+                <span>{t('planUsage.creditsUsedThisMonth', { used: usedText, defaultValue: '{{used}} credits used this month' })}</span>
+              )}
+            </span>
+          </span>
+          <ChevronDown
+            className={cn('h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200', expanded && 'rotate-180')}
+            aria-hidden
+          />
+        </button>
+      </div>
+
+      {bounded && !expanded && (
+        <div className="px-1 pb-1">
+          <div className="h-1 overflow-hidden rounded-full bg-muted">
+            <div className={cn('h-full rounded-full transition-[width] duration-500', tone.bar)} style={{ width: `${gateway.leftPct}%` }} />
+          </div>
+        </div>
+      )}
+
+      {expanded && (
+        <div className="mt-1 space-y-1.5 rounded-lg border border-border/50 bg-background/60 px-2.5 py-2 text-[11px] text-muted-foreground">
+          {resetText && <p>{resetText}</p>}
+          {gateway.accounts.map((acc) => {
+            const accBounded = acc.limit !== null && acc.remaining !== null && acc.leftPct !== null;
+            return (
+              <div key={acc.id} className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate">
+                  {acc.email ?? acc.id}
+                  {acc.plan && <span className="ml-1 text-[10px]">({acc.plan})</span>}
+                </span>
+                <span className={cn('shrink-0 font-semibold tabular-nums', accBounded ? toneFor(acc.leftPct as number).text : 'text-foreground')}>
+                  {accBounded
+                    ? `${formatCredits(acc.remaining as number, locale)} / ${formatCredits(acc.limit as number, locale)}`
+                    : t('planUsage.creditsUsedShort', { used: formatCredits(acc.used, locale), defaultValue: '{{used}} cr' })}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 type PlanUsageChipProps = {
   usage: PlanUsage | null;
   tokenUsage?: Record<string, unknown> | null;
   overview?: ProviderPlanOverviewItem[];
+  gatewayUsage?: GatewayPlanUsage | null;
   activeProvider?: LLMProvider;
-  refreshingProvider?: 'all' | OverviewProviderId | null;
-  onRefresh?: (provider?: OverviewProviderId) => void;
+  activeModel?: string | null;
+  refreshingProvider?: 'all' | OverviewRefreshTarget | null;
+  onRefresh?: (provider?: OverviewRefreshTarget) => void;
   onSelectProvider?: (provider: LLMProvider) => void;
   onSelectAccount?: (provider: OverviewProviderId, accountId: string) => void;
   canSwitchProvider?: boolean;
@@ -246,7 +443,9 @@ function PlanUsageChip({
   usage,
   tokenUsage = null,
   overview,
+  gatewayUsage = null,
   activeProvider,
+  activeModel = null,
   refreshingProvider = null,
   onRefresh,
   onSelectProvider,
@@ -264,7 +463,13 @@ function PlanUsageChip({
     () => (overview ?? []).filter((item) => item.activePaid),
     [overview],
   );
-  const isMultiMode = paidOverview.length > 0;
+  const isGatewayActive = Boolean(
+    gatewayUsage
+    && activeProvider === 'claude'
+    && activeModel
+    && activeModel.startsWith(gatewayUsage.modelPrefix),
+  );
+  const isMultiMode = paidOverview.length > 0 || Boolean(gatewayUsage);
   const panelWidth = isMultiMode ? MULTI_PANEL_W : SINGLE_PANEL_W;
 
   const { triggerRef, menuRef, anchor, updateAnchor } = useComposerMenuAnchor(isOpen, close, panelWidth);
@@ -281,17 +486,22 @@ function PlanUsageChip({
     return paidOverview.find((item) => item.provider === activeProvider) ?? paidOverview[0] ?? null;
   }, [isMultiMode, paidOverview, activeProvider]);
 
-  const otherPaidProviders = useMemo(() => {
-    if (!isMultiMode) return [];
-    const primaryId = activeOverviewItem?.provider;
-    return paidOverview.filter((item) => item.provider !== primaryId);
-  }, [isMultiMode, paidOverview, activeOverviewItem]);
-
   const primaryUsage = hasPlanUsageRows(usage)
     ? usage
     : (activeOverviewItem && hasPlanUsageRows(activeOverviewItem.usage) ? activeOverviewItem.usage : null);
 
-  if (!primaryUsage && paidOverview.length === 0) {
+  const showGatewayAsPrimary = Boolean(
+    gatewayUsage && (isGatewayActive || (!primaryUsage && paidOverview.length === 0)),
+  );
+
+  const otherPaidProviders = useMemo(() => {
+    if (!isMultiMode) return [];
+    if (showGatewayAsPrimary) return paidOverview;
+    const primaryId = activeOverviewItem?.provider;
+    return paidOverview.filter((item) => item.provider !== primaryId);
+  }, [isMultiMode, showGatewayAsPrimary, paidOverview, activeOverviewItem]);
+
+  if (!primaryUsage && paidOverview.length === 0 && !gatewayUsage) {
     return null;
   }
 
@@ -300,12 +510,17 @@ function PlanUsageChip({
   const modelRows = rowsData?.modelRows ?? [];
   const chipRows = rowsData?.chipRows ?? [];
 
+  const gatewayBounded = Boolean(gatewayUsage && isBoundedGateway(gatewayUsage));
   const lefts = chipRows.map((row) => leftOf(row.window, now).left);
-  const lowest = lefts.length > 0 ? Math.min(...lefts) : null;
+  const lowest = showGatewayAsPrimary && gatewayUsage
+    ? (gatewayBounded ? gatewayUsage.leftPct : null)
+    : (lefts.length > 0 ? Math.min(...lefts) : null);
   const tone = lowest !== null ? toneFor(lowest) : toneFor(100);
 
-  const latestFetchedAt = primaryUsage?.fetchedAt
+  const latestFetchedAt = (showGatewayAsPrimary ? gatewayUsage?.fetchedAt : null)
+    ?? primaryUsage?.fetchedAt
     ?? paidOverview.find((item) => item.usage?.fetchedAt)?.usage?.fetchedAt
+    ?? gatewayUsage?.fetchedAt
     ?? null;
   const updated = formatUpdatedAgo(latestFetchedAt, now, t);
   const label = t('planUsage.trigger');
@@ -315,7 +530,20 @@ function PlanUsageChip({
   const tooltipParts: string[] = [
     t('misc.tokensUsedShort', { tokens: tokensText, defaultValue: '{{tokens}} tokens' }),
   ];
-  if (chipRows.length > 0) {
+  if (showGatewayAsPrimary && gatewayUsage) {
+    tooltipParts.push(
+      isBoundedGateway(gatewayUsage)
+        ? `${gatewayUsage.name} ${t('planUsage.creditsLeft', {
+          remaining: formatCredits(gatewayUsage.remaining, locale),
+          limit: formatCredits(gatewayUsage.limit, locale),
+          defaultValue: '{{remaining}} / {{limit}} credits left',
+        })} (${gatewayUsage.leftPct}%)`
+        : `${gatewayUsage.name} ${t('planUsage.creditsUsedThisMonth', {
+          used: formatCredits(gatewayUsage.used, locale),
+          defaultValue: '{{used}} credits used this month',
+        })}`,
+    );
+  } else if (chipRows.length > 0) {
     tooltipParts.push(...chipRows.map((row, index) => `${row.short} ${lefts[index]}%`));
   }
   for (const other of otherPaidProviders) {
@@ -326,6 +554,13 @@ function PlanUsageChip({
         tooltipParts.push(`${other.displayName} ${Math.min(...otherLefts)}%`);
       }
     }
+  }
+  if (!showGatewayAsPrimary && gatewayUsage) {
+    tooltipParts.push(
+      isBoundedGateway(gatewayUsage)
+        ? `${gatewayUsage.name} ${formatCredits(gatewayUsage.remaining, locale)} / ${formatCredits(gatewayUsage.limit, locale)}`
+        : `${gatewayUsage.name} ${t('planUsage.creditsUsedShort', { used: formatCredits(gatewayUsage.used, locale), defaultValue: '{{used}} cr' })}`,
+    );
   }
   const tooltip = tooltipParts.join(' · ');
 
@@ -351,28 +586,50 @@ function PlanUsageChip({
           isOpen && 'border-primary/25 text-foreground',
         )}
       >
-        <span className="relative grid h-7 w-7 place-items-center" aria-hidden>
-          <svg viewBox="0 0 28 28" className="absolute inset-0 h-7 w-7 -rotate-90">
-            <circle cx="14" cy="14" r={RING_R} fill="none" strokeWidth="2.5" className="stroke-muted" />
-            {lowest !== null && (
-              <circle
-                cx="14"
-                cy="14"
-                r={RING_R}
-                fill="none"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                stroke="currentColor"
-                strokeDasharray={RING_C}
-                strokeDashoffset={RING_C * (1 - lowest / 100)}
-                className={cn('transition-[stroke-dashoffset] duration-500', tone.ring)}
-              />
+        {showGatewayAsPrimary && gatewayUsage && !isBoundedGateway(gatewayUsage) ? (
+          <>
+            <Ghost className="h-3.5 w-3.5 shrink-0 text-violet-600 dark:text-violet-400" aria-hidden />
+            <span
+              data-naru="gateway-credits-inline"
+              className="hidden text-[11px] font-medium tabular-nums text-foreground sm:inline"
+            >
+              {t('planUsage.creditsUsedShort', { used: formatCredits(gatewayUsage.used, locale), defaultValue: '{{used}} cr' })}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="relative grid h-7 w-7 place-items-center" aria-hidden>
+              <svg viewBox="0 0 28 28" className="absolute inset-0 h-7 w-7 -rotate-90">
+                <circle cx="14" cy="14" r={RING_R} fill="none" strokeWidth="2.5" className="stroke-muted" />
+                {lowest !== null && (
+                  <circle
+                    cx="14"
+                    cy="14"
+                    r={RING_R}
+                    fill="none"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    stroke="currentColor"
+                    strokeDasharray={RING_C}
+                    strokeDashoffset={RING_C * (1 - lowest / 100)}
+                    className={cn('transition-[stroke-dashoffset] duration-500', tone.ring)}
+                  />
+                )}
+              </svg>
+              <span className={cn('relative text-[9px] font-semibold leading-none tabular-nums', tone.text)}>
+                {lowest !== null ? lowest : '–'}
+              </span>
+            </span>
+            {showGatewayAsPrimary && gatewayUsage && isBoundedGateway(gatewayUsage) && (
+              <span
+                data-naru="gateway-credits-inline"
+                className={cn('hidden text-[11px] font-medium tabular-nums sm:inline', tone.text)}
+              >
+                {formatCredits(gatewayUsage.remaining, locale)} / {formatCredits(gatewayUsage.limit, locale)}
+              </span>
             )}
-          </svg>
-          <span className={cn('relative text-[9px] font-semibold leading-none tabular-nums', tone.text)}>
-            {lowest !== null ? lowest : '–'}
-          </span>
-        </span>
+          </>
+        )}
       </button>
 
       {isOpen && anchor && createPortal(
@@ -398,129 +655,141 @@ function PlanUsageChip({
               )}
             </div>
 
-            {isMultiMode && activeOverviewItem && (
-              <div className="flex items-center justify-between gap-2 px-2.5 pb-1 pt-1">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <LLMProviderLogo provider={activeOverviewItem.provider} className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate text-xs font-semibold text-foreground">
-                    {activeOverviewItem.displayName}
-                  </span>
-                  {activeOverviewItem.planLabel && (
-                    <span className="shrink-0 rounded-full border border-border/60 bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground">
-                      {activeOverviewItem.planLabel}
-                    </span>
-                  )}
-                </div>
-                {isActiveSameAsPrimary && otherPaidProviders.length > 0 && (
-                  <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                    {t('planUsage.currentBadge', { defaultValue: 'Active' })}
-                  </span>
-                )}
-              </div>
-            )}
-
-            {primaryUsage ? (
-              <>
-                {rows.map((row) => <UsageRow key={row.key} row={row} now={now} locale={locale} />)}
-                {modelRows.length > 0 && rows.length > 0 && <ComposerMenuSeparator />}
-                {modelRows.map((row) => <UsageRow key={row.key} row={row} now={now} locale={locale} />)}
-              </>
+            {showGatewayAsPrimary && gatewayUsage ? (
+              <GatewayPrimaryBlock
+                gateway={gatewayUsage}
+                now={now}
+                locale={locale}
+                isCurrent={isGatewayActive}
+                showCurrentBadge={otherPaidProviders.length > 0}
+              />
             ) : (
-              activeOverviewItem && (
-                <div className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-muted-foreground">
-                  <span>
-                    {refreshingProvider === activeOverviewItem.provider || refreshingProvider === 'all'
-                      ? t('planUsage.refreshing', { defaultValue: 'Refreshing…' })
-                      : t('planUsage.notLoadedYet', { defaultValue: 'Not checked yet' })}
-                  </span>
-                  {onRefresh && (
-                    <button
-                      type="button"
-                      onClick={() => onRefresh(activeOverviewItem.provider)}
-                      disabled={refreshingProvider !== null}
-                      className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/80 px-2 py-1 text-[11px] font-medium text-foreground hover:bg-accent disabled:opacity-50"
-                    >
-                      <RefreshCw
-                        className={cn(
-                          'h-3 w-3',
-                          (refreshingProvider === activeOverviewItem.provider || refreshingProvider === 'all') && 'animate-spin',
-                        )}
-                        aria-hidden
-                      />
-                      {t('planUsage.loadNow', { defaultValue: 'Check' })}
-                    </button>
-                  )}
-                </div>
-              )
-            )}
-
-            {activeOverviewItem?.accountPool && activeOverviewItem.accountPool.accounts.length >= 2 && onSelectAccount && (
               <>
-                <ComposerMenuSeparator />
-                <ComposerMenuHeading>
-                  {t('accountPool.registeredHeading', { count: activeOverviewItem.accountPool.accounts.length })}
-                </ComposerMenuHeading>
-                <div className="space-y-1 px-2 pb-1.5" data-naru="usage-chip-accounts">
-                  {activeOverviewItem.accountPool.accounts.map((acc) => {
-                    const summaries = buildAccountWindowSummaries(acc.usage, now, t, locale);
-                    const resetSummaries = summaries.filter((entry) => Boolean(entry.resetText));
-                    return (
-                      <button
-                        key={acc.id}
-                        type="button"
-                        onClick={() => {
-                          onSelectAccount(activeOverviewItem.provider, acc.id);
-                          close();
-                        }}
-                        className={cn(
-                          'flex w-full flex-col gap-0.5 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors',
-                          acc.active
-                            ? 'border-primary/40 bg-primary/10 font-semibold text-foreground'
-                            : 'border-border/60 bg-muted/30 text-muted-foreground hover:border-primary/30 hover:text-foreground',
-                        )}
-                      >
-                        <span className="flex w-full items-center justify-between gap-2">
-                          <span className="min-w-0 truncate">
-                            {acc.active ? '● ' : '○ '}
-                            {acc.alias}
-                            {acc.planLabel && (
-                              <span className="ml-1 text-[10px] font-normal text-muted-foreground">({acc.planLabel})</span>
-                            )}
-                            {acc.pendingSwitch && (
-                              <span className="ml-1 text-[10px] text-blue-600 dark:text-blue-400">({t('accountPool.pendingSwitchShort')})</span>
-                            )}
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium tabular-nums">
-                            {summaries.length > 0 ? (
-                              summaries.map((entry, idx) => (
-                                <span key={entry.key} className="inline-flex items-center gap-1">
-                                  {idx > 0 && <span className="text-muted-foreground/50" aria-hidden>·</span>}
-                                  <span className="text-muted-foreground">{entry.short}</span>
-                                  <span className={entry.tone.text}>{entry.left}%</span>
-                                </span>
-                              ))
-                            ) : (
-                              <span className="text-muted-foreground">{t('accountPool.unchecked')}</span>
-                            )}
-                          </span>
+                {isMultiMode && activeOverviewItem && (
+                  <div className="flex items-center justify-between gap-2 px-2.5 pb-1 pt-1">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <LLMProviderLogo provider={activeOverviewItem.provider} className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate text-xs font-semibold text-foreground">
+                        {activeOverviewItem.displayName}
+                      </span>
+                      {activeOverviewItem.planLabel && (
+                        <span className="shrink-0 rounded-full border border-border/60 bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground">
+                          {activeOverviewItem.planLabel}
                         </span>
-                        {resetSummaries.length > 0 && (
-                          <span className="block space-y-0.5 pl-3 text-[10px] font-normal leading-tight text-muted-foreground">
-                            {resetSummaries.map((entry) => (
-                              <span key={entry.key} className="block">
-                                {entry.short} · {entry.resetText}
+                      )}
+                    </div>
+                    {isActiveSameAsPrimary && (otherPaidProviders.length > 0 || Boolean(gatewayUsage)) && (
+                      <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                        {t('planUsage.currentBadge', { defaultValue: 'Active' })}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {primaryUsage ? (
+                  <>
+                    {rows.map((row) => <UsageRow key={row.key} row={row} now={now} locale={locale} />)}
+                    {modelRows.length > 0 && rows.length > 0 && <ComposerMenuSeparator />}
+                    {modelRows.map((row) => <UsageRow key={row.key} row={row} now={now} locale={locale} />)}
+                  </>
+                ) : (
+                  activeOverviewItem && (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-muted-foreground">
+                      <span>
+                        {refreshingProvider === activeOverviewItem.provider || refreshingProvider === 'all'
+                          ? t('planUsage.refreshing', { defaultValue: 'Refreshing…' })
+                          : t('planUsage.notLoadedYet', { defaultValue: 'Not checked yet' })}
+                      </span>
+                      {onRefresh && (
+                        <button
+                          type="button"
+                          onClick={() => onRefresh(activeOverviewItem.provider)}
+                          disabled={refreshingProvider !== null}
+                          className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/80 px-2 py-1 text-[11px] font-medium text-foreground hover:bg-accent disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            className={cn(
+                              'h-3 w-3',
+                              (refreshingProvider === activeOverviewItem.provider || refreshingProvider === 'all') && 'animate-spin',
+                            )}
+                            aria-hidden
+                          />
+                          {t('planUsage.loadNow', { defaultValue: 'Check' })}
+                        </button>
+                      )}
+                    </div>
+                  )
+                )}
+
+                {activeOverviewItem?.accountPool && activeOverviewItem.accountPool.accounts.length >= 2 && onSelectAccount && (
+                  <>
+                    <ComposerMenuSeparator />
+                    <ComposerMenuHeading>
+                      {t('accountPool.registeredHeading', { count: activeOverviewItem.accountPool.accounts.length })}
+                    </ComposerMenuHeading>
+                    <div className="space-y-1 px-2 pb-1.5" data-naru="usage-chip-accounts">
+                      {activeOverviewItem.accountPool.accounts.map((acc) => {
+                        const summaries = buildAccountWindowSummaries(acc.usage, now, t, locale);
+                        const resetSummaries = summaries.filter((entry) => Boolean(entry.resetText));
+                        return (
+                          <button
+                            key={acc.id}
+                            type="button"
+                            onClick={() => {
+                              onSelectAccount(activeOverviewItem.provider, acc.id);
+                              close();
+                            }}
+                            className={cn(
+                              'flex w-full flex-col gap-0.5 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors',
+                              acc.active
+                                ? 'border-primary/40 bg-primary/10 font-semibold text-foreground'
+                                : 'border-border/60 bg-muted/30 text-muted-foreground hover:border-primary/30 hover:text-foreground',
+                            )}
+                          >
+                            <span className="flex w-full items-center justify-between gap-2">
+                              <span className="min-w-0 truncate">
+                                {acc.active ? '● ' : '○ '}
+                                {acc.alias}
+                                {acc.planLabel && (
+                                  <span className="ml-1 text-[10px] font-normal text-muted-foreground">({acc.planLabel})</span>
+                                )}
+                                {acc.pendingSwitch && (
+                                  <span className="ml-1 text-[10px] text-blue-600 dark:text-blue-400">({t('accountPool.pendingSwitchShort')})</span>
+                                )}
                               </span>
-                            ))}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+                              <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium tabular-nums">
+                                {summaries.length > 0 ? (
+                                  summaries.map((entry, idx) => (
+                                    <span key={entry.key} className="inline-flex items-center gap-1">
+                                      {idx > 0 && <span className="text-muted-foreground/50" aria-hidden>·</span>}
+                                      <span className="text-muted-foreground">{entry.short}</span>
+                                      <span className={entry.tone.text}>{entry.left}%</span>
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="text-muted-foreground">{t('accountPool.unchecked')}</span>
+                                )}
+                              </span>
+                            </span>
+                            {resetSummaries.length > 0 && (
+                              <span className="block space-y-0.5 pl-3 text-[10px] font-normal leading-tight text-muted-foreground">
+                                {resetSummaries.map((entry) => (
+                                  <span key={entry.key} className="block">
+                                    {entry.short} · {entry.resetText}
+                                  </span>
+                                ))}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </>
             )}
 
-            {otherPaidProviders.length > 0 && (
+            {(otherPaidProviders.length > 0 || (!showGatewayAsPrimary && Boolean(gatewayUsage))) && (
               <>
                 <ComposerMenuSeparator />
                 <ComposerMenuHeading>
@@ -548,6 +817,9 @@ function PlanUsageChip({
                       } : undefined}
                     />
                   ))}
+                  {!showGatewayAsPrimary && gatewayUsage && (
+                    <GatewaySecondaryRow gateway={gatewayUsage} now={now} locale={locale} />
+                  )}
                 </div>
               </>
             )}

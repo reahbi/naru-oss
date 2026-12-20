@@ -5,17 +5,17 @@ sharing is [TailRemote](https://github.com/LewisOrton/tailremote), a separate pr
 folder holds its official release files so that naru can install it without downloading
 anything.
 
-The files are **TailRemote 2.0.0**, unmodified, exactly as published by its author:
+The files are **TailRemote 2.2.0**, unmodified, exactly as published by its author:
 
-- Project: https://github.com/LewisOrton/tailremote (tag `v2.0.0`)
+- Project: https://github.com/LewisOrton/tailremote (tag `v2.2.0`)
 - Licence: GNU Affero General Public License v3.0 — [`LICENSE`](LICENSE) in this folder
 - Source: the project's release page for that tag
 
 | File | What | SHA-256 |
 |---|---|---|
-| `TailRemote-2.0.0-arm64.dmg` | macOS (Apple Silicon). Signed "Developer ID Application: Red Dawn Digital LLC (SM85ZMALZ9)", notarized | `cf0fb2166c1b3e141313d1581bec9583046c4f2215e5333c5b76e47789adc7a2` |
-| `TailRemote-2.0.0-windows-x64-setup.exe` | Windows x64 setup. Signed "Shanghai Resu Information Technology Co., Ltd." | `3bd55de0b35f725b082262633e97b31a75d84c4f5d69fa5fbfd8d7f987a607fb` |
-| `tailremote-2.0.0-source.tar.gz` | The complete source of that version (GitHub's archive of tag `v2.0.0`) | `fe29401353a53066d7e5d33bd1292ae9fa4eea2f3bb4b3c8afba5063201da093` |
+| `TailRemote-2.2.0-arm64.dmg` | macOS (Apple Silicon). Signed "Developer ID Application: Red Dawn Digital LLC (SM85ZMALZ9)", notarized | `181ae427ca632c908def38787fabd0f18744af87a6139a345270bdd4ce88fa24` |
+| `TailRemote-2.2.0-windows-x64-setup.exe` | Windows x64 setup. Signed "Shanghai Resu Information Technology Co., Ltd." | `5acc26de6377715678486f65c8c29720ed065f49fdd35fcec156954139b1bed7` |
+| `tailremote-2.2.0-source.tar.gz` | The complete source of that version (GitHub's archive of tag `v2.2.0`) | `99fe7d5213b9554ca6e46dc3fa38094890e36f5399d80283020daec6e2cc781f` |
 
 To check a file yourself: `shasum -a 256 <file>` on macOS, `Get-FileHash <file>` in
 PowerShell on Windows.

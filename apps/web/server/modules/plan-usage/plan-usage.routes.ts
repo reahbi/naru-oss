@@ -2,17 +2,17 @@ import express from 'express';
 
 import {
   buildPlanUsageOverview,
-  type OverviewProviderId,
+  type OverviewRefreshTarget,
   type PlanUsageOverviewDeps,
 } from './plan-usage.overview.js';
 import type { PlanUsageService } from './plan-usage.service.js';
 
-const OVERVIEW_PROVIDERS = new Set<OverviewProviderId>(['claude', 'gemini', 'codex']);
+const OVERVIEW_REFRESH_TARGETS = new Set<OverviewRefreshTarget>(['claude', 'gemini', 'codex', 'gateway']);
 
-function parseTargetProvider(raw: unknown): OverviewProviderId | null {
+function parseTargetProvider(raw: unknown): OverviewRefreshTarget | null {
   if (typeof raw !== 'string') return null;
-  const normalized = raw.trim().toLowerCase() as OverviewProviderId;
-  return OVERVIEW_PROVIDERS.has(normalized) ? normalized : null;
+  const normalized = raw.trim().toLowerCase() as OverviewRefreshTarget;
+  return OVERVIEW_REFRESH_TARGETS.has(normalized) ? normalized : null;
 }
 
 /**

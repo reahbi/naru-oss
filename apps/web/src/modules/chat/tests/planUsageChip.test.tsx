@@ -5,7 +5,7 @@ import { afterEach, test, vi } from 'vitest';
 
 import '@/modules/i18n';
 import PlanUsageChip from '@/modules/chat/composer/PlanUsageChip';
-import type { PlanUsage } from '@/modules/chat/hooks/usePlanUsage';
+import type { GatewayPlanUsage, PlanUsage } from '@/modules/chat/hooks/usePlanUsage';
 
 /** naru: the composer shows how much of the Claude plan is left, from the server's last reading. */
 
@@ -108,4 +108,113 @@ test('Antigravity CLI (agy) quotas show 5-hour & weekly windows plus weekly mode
   assert.match(panel, /Weekly limit79% left/);
   assert.match(panel, /Claude & GPT weekly100% left/);
   assert.match(panel, /Gemini 4 Argon weekly100% left/);
+});
+
+const gatewaySample = (): GatewayPlanUsage => ({
+  name: 'Gate',
+  modelPrefix: 'gw-claude/',
+  planLabel: 'Free',
+  used: 10,
+  limit: 50,
+  remaining: 40,
+  leftPct: 80,
+  resetsAt: '2026-11-01T00:00:00Z',
+  accounts: [
+    { id: 'a1', email: 'me@example.com', plan: 'Free', used: 10, limit: 50, remaining: 40, leftPct: 80, resetsAt: '2026-11-01T00:00:00Z', state: 'ok', detail: null },
+  ],
+  fetchedAt: '2026-10-27T02:59:00Z',
+});
+
+test('a gateway model shows remaining credits right in the bottom bar ring and menu', () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  const { getByRole } = render(
+    <PlanUsageChip
+      usage={usage(11, 42)}
+      gatewayUsage={gatewaySample()}
+      activeProvider="claude"
+      activeModel="gw-claude/claude-sonnet-4-5"
+    />,
+  );
+  const button = getByRole('button', { name: 'Plan usage left' });
+  assert.match(button.textContent ?? '', /80/);
+  assert.match(button.textContent ?? '', /40 \/ 50/);
+  fireEvent.click(button);
+  const panel = getByRole('menu', { name: 'Plan usage left' }).textContent ?? '';
+  assert.match(panel, /Gate/);
+  assert.match(panel, /40 \/ 50 credits left/);
+  assert.match(panel, /80% left/);
+});
+
+test('when another AI is active, gateway remaining credits appear under Other connected AIs', () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  const { getByRole } = render(
+    <PlanUsageChip
+      usage={usage(11, 42)}
+      gatewayUsage={gatewaySample()}
+      activeProvider="gemini"
+      activeModel="gemini-3-pro"
+    />,
+  );
+  const button = getByRole('button', { name: 'Plan usage left' });
+  assert.equal(button.textContent, '58');
+  assert.match(button.getAttribute('title') ?? '', /Gate 40 \/ 50/);
+  fireEvent.click(button);
+  const panel = getByRole('menu', { name: 'Plan usage left' }).textContent ?? '';
+  assert.match(panel, /Other connected AIs/);
+  assert.match(panel, /Gate/);
+  assert.match(panel, /40 \/ 50 credits left/);
+});
+
+const unboundedGatewaySample = (): GatewayPlanUsage => ({
+  name: 'Gate',
+  modelPrefix: 'gw-claude/',
+  planLabel: 'Credit Pooling',
+  used: 12.4,
+  limit: null,
+  remaining: null,
+  leftPct: null,
+  resetsAt: '2026-11-01T00:00:00Z',
+  accounts: [
+    { id: 'pool1', email: 'pool@example.com', plan: 'Credit Pooling', used: 12.4, limit: null, remaining: null, leftPct: null, resetsAt: '2026-11-01T00:00:00Z', state: 'ok', detail: null },
+  ],
+  fetchedAt: '2026-10-27T02:59:00Z',
+});
+
+test('an unbounded credit-pool gateway shows monthly credits used without a fake limit or percentage', () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  const { getByRole, queryByRole } = render(
+    <PlanUsageChip
+      usage={usage(11, 42)}
+      gatewayUsage={unboundedGatewaySample()}
+      activeProvider="claude"
+      activeModel="gw-claude/claude-sonnet-4-5"
+    />,
+  );
+  const button = getByRole('button', { name: 'Plan usage left' });
+  assert.match(button.textContent ?? '', /12\.4 cr/);
+  assert.doesNotMatch(button.textContent ?? '', /999/);
+  assert.doesNotMatch(button.textContent ?? '', /100/);
+  fireEvent.click(button);
+  const panel = getByRole('menu', { name: 'Plan usage left' }).textContent ?? '';
+  assert.match(panel, /12\.4 credits used this month/);
+  assert.doesNotMatch(panel, /999/);
+  assert.equal(queryByRole('progressbar'), null);
+});
+
+test('when another AI is active, an unbounded gateway shows monthly credits used under Other connected AIs', () => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  const { getByRole } = render(
+    <PlanUsageChip
+      usage={usage(11, 42)}
+      gatewayUsage={unboundedGatewaySample()}
+      activeProvider="gemini"
+      activeModel="gemini-3-pro"
+    />,
+  );
+  const button = getByRole('button', { name: 'Plan usage left' });
+  assert.match(button.getAttribute('title') ?? '', /Gate 12\.4 cr/);
+  fireEvent.click(button);
+  const panel = getByRole('menu', { name: 'Plan usage left' }).textContent ?? '';
+  assert.match(panel, /Other connected AIs/);
+  assert.match(panel, /12\.4 credits used this month/);
 });

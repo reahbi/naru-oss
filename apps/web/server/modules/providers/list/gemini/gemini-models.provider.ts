@@ -95,8 +95,8 @@ export function groupAgyModelOptions(options: ProviderModelOption[]): ProviderMo
 
 /**
  * Curated Antigravity CLI catalog used only when `agy models` cannot be reached
- * (offline, not signed in). Mirrors the real list measured on 2026-12-17 (agy
- * 1.5.32; Argon, 3.8 Flash and GPT-OSS are gone) after grouping, so an offline picker is not narrower than the live one.
+ * (offline, not signed in). Mirrors the real list measured on 2026-12-19 (agy
+ * 1.6.1; Helium added, Orchestrator Argon removed) after grouping, so an offline picker is not narrower than the live one.
  */
 export const GEMINI_PREDEFINED_MODELS: ProviderModelsDefinition = {
   OPTIONS: [
@@ -109,13 +109,16 @@ export const GEMINI_PREDEFINED_MODELS: ProviderModelsDefinition = {
       { value: 'gemini-4-carbon-medium', label: 'Gemini 4 Carbon (Medium)' },
       { value: 'gemini-4-carbon-high', label: 'Gemini 4 Carbon (High)' },
       { value: 'gemini-4-carbon-low', label: 'Gemini 4 Carbon (Low)' },
+      { value: 'gemini-helium-high', label: 'Gemini Helium (High)' },
+      { value: 'gemini-helium-xhigh', label: 'Gemini Helium (XHigh)' },
+      { value: 'gemini-helium-medium', label: 'Gemini Helium (Medium)' },
+      { value: 'gemini-helium-low', label: 'Gemini Helium (Low)' },
       { value: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)' },
       { value: 'gemini-4-hydrogen-xhigh', label: 'Gemini 4 Hydrogen (XHigh)' },
       { value: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen (Medium)' },
       { value: 'gemini-4-hydrogen-low', label: 'Gemini 4 Hydrogen (Low)' },
       { value: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' },
       { value: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)' },
-      { value: 'gemini-pro-orchestrator-argon', label: 'Orchestrator (Argon)' },
       { value: 'claude-opus-5-5-low', label: 'Claude Opus 5.5 (Low)' },
       { value: 'claude-opus-5-5-medium', label: 'Claude Opus 5.5 (Medium)' },
       { value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },

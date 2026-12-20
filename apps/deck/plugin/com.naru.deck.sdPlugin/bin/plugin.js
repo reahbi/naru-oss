@@ -137,6 +137,7 @@ function createDeviceState(deviceId, info = null) {
     onHide: (row) => { log('hide', deviceId, row.computerId, row.sessionId); toNaru({ type: 'hide', ...ids(row) }); },
     onArchive: (row) => { log('archive', deviceId, row.computerId, row.sessionId); toNaru({ type: 'archive', ...ids(row) }); },
     linesOf: (row) => titleLines(row, lookOf(model.lookSettings(), undefined, model.theme ? null : activeTheme), { density: state.geometry.density }).length,
+    visibleLinesOf: (row) => (state.geometry.density === 'compact' ? 2 : (row?.projectName ? 2 : 3)),
     allowFlow: geometry.transport !== 'page-batch',
     visibleTitleLines: density === 'compact' ? 2 : 3,
     summaryMode,

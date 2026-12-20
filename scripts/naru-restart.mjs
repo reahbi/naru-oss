@@ -32,7 +32,7 @@ $ids = @(Get-NetTCPConnection -LocalPort ${listenPort} -State Listen -ErrorActio
 if ($ids.Count -eq 0) { $ids = @(netstat -ano -p TCP | Select-String '^\\s*TCP\\s+\\S+:${listenPort}\\s+0\\.0\\.0\\.0:0\\s' | ForEach-Object { ($_.Line.Trim() -split '\\s+')[-1] }) }
 if ($ids.Count -eq 0) { 'nothing listens on port ${listenPort}'; exit 0 }
 $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
-`]);
+`], { windowsHide: true });
 
 if (drain) {
   const password = await new Promise((resolve) => { let d = ''; process.stdin.on('data', (c) => { d += c; }).on('end', () => resolve(d.trim())); });
@@ -49,7 +49,7 @@ if (drain) {
 }
 
 if (process.platform === 'darwin') {
-  execFileSync('launchctl', ['kickstart', '-k', `gui/${process.getuid()}/${process.env.NARU_SERVICE_LABEL || 'com.claude.naru'}`]);
+  execFileSync('launchctl', ['kickstart', '-k', `gui/${process.getuid()}/${process.env.NARU_SERVICE_LABEL || 'com.claude.naru'}`], { windowsHide: true });
 } else if (process.platform === 'win32') {
   stopWindowsListener(process.env.SERVER_PORT || 3001);
 } else if (process.platform === 'linux') {

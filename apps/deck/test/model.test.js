@@ -217,3 +217,19 @@ test('usage key (§20.2): every AI → each AI in turn → every AI; back after 
   assert.deepEqual(archived, ['a']);
   assert.equal(picked.usagePage, -1);
 });
+
+test('visibleLinesOf scrolls a 3-line title when the bottom project nameplate leaves 2 title lines', () => {
+  let now = T0;
+  const m = new DeckModel({
+    now: () => now,
+    linesOf: () => 3,
+    visibleLinesOf: (r) => (r.projectName ? 2 : 3),
+  });
+  m.update({ sessions: [row('withProj', 'run', 1, { projectName: 'naru' }), row('noProj', 'run', 2, { projectName: null })], settings: {}, online: true });
+  const off = (id) => m.view().keys.find((k) => k.row?.sessionId === id).titleOffset;
+  now += 2_100; m.tick();
+  assert.equal(off('withProj'), 1, '3-line title scrolls with 2 visible lines when projectName is shown');
+  assert.equal(off('noProj'), 0, '3-line title stays static with 3 visible lines when no projectName');
+  now += 4_100; m.tick();
+  assert.equal(off('withProj'), 0, 'wraps back to line 0');
+});

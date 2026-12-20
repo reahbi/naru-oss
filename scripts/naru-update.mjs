@@ -29,6 +29,65 @@ const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch { return false; }
 };
 
+const psSingleQuote = (value) => `'${String(value).replace(/'/g, "''")}'`;
+const winArgQuote = (value) => `"${String(value).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+
+/**
+ * Windows: launches a detached process inside `conhost.exe --headless` via PowerShell
+ * `Start-Process -WindowStyle Hidden -PassThru` so the process and every grandchild it spawns
+ * (`git`, `npm ci`, lifecycle scripts, `vite`, `esbuild`, `powershell`) inherit one invisible
+ * console instead of popping up new terminal windows.
+ */
+export function buildWindowsHeadlessPsCommand(
+  command,
+  args,
+  cwd,
+  systemRoot = process.env.SystemRoot || 'C:\\Windows',
+) {
+  const conhost = path.win32.join(systemRoot, 'System32', 'conhost.exe');
+  const argString = ['--headless', winArgQuote(command), ...args.map(winArgQuote)].join(' ');
+  const cwdPart = cwd ? ` -WorkingDirectory ${psSingleQuote(cwd)}` : '';
+  return `(Start-Process -FilePath ${psSingleQuote(conhost)} -ArgumentList ${psSingleQuote(argString)}${cwdPart} -WindowStyle Hidden -PassThru).Id`;
+}
+
+function spawnHiddenDetached(command, args, options = {}) {
+  if (process.platform === 'win32') {
+    const cwd = typeof options.cwd === 'string' ? options.cwd : undefined;
+    const psCommand = buildWindowsHeadlessPsCommand(command, args, cwd);
+    try {
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCommand], {
+        cwd,
+        env: options.env ?? process.env,
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 15_000,
+      }).trim();
+      const pid = Number(out.split(/\r?\n/).pop());
+      if (Number.isInteger(pid) && pid > 0) return pid;
+    } catch { /* fallback below */ }
+  }
+  const child = spawn(command, args, { ...options, detached: true, windowsHide: true });
+  child.unref();
+  return child.pid;
+}
+
+/**
+ * Resolves how to invoke npm without going through `cmd.exe` on Windows when possible:
+ * running `node.exe <nodeDir>/node_modules/npm/bin/npm-cli.js` avoids the extra shell layer.
+ */
+export function resolveNpmInvocation(nodeExecPath, args, { platform = process.platform, existsSync = fs.existsSync } = {}) {
+  const nodeDir = path.dirname(nodeExecPath);
+  if (platform === 'win32') {
+    const npmCli = path.join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    if (existsSync(npmCli)) {
+      return { command: nodeExecPath, args: [npmCli, ...args], shell: false };
+    }
+    return { command: `"${path.join(nodeDir, 'npm.cmd')}"`, args, shell: true };
+  }
+  const npmBin = path.join(nodeDir, 'npm');
+  return { command: existsSync(npmBin) ? npmBin : 'npm', args, shell: false };
+}
+
 /**
  * Restarts naru on Linux: prefers user or system systemd (`--no-block` so the
  * command returns before systemd stops this cgroup), and falls back to SIGTERM
@@ -118,15 +177,20 @@ export function restartLinux({
 
 async function main() {
   // Windows: stopping the server stops its whole process tree (taskkill /T), which reached this script
-  // too (the server started it). Started by the server, start once more and leave: the new copy's
-  // parent no longer exists, so the tree no longer reaches it (2026-12-17).
-  if (process.platform === 'win32' && !process.env.NARU_LEFT_TREE && Number(process.env.NARU_SERVER_PID) === process.ppid) {
-    const child = spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, NARU_LEFT_TREE: '1' } });
-    child.unref();
+  // too (the server started it, or wrapped it in conhost --headless). Started by the server, start
+  // once more in a fresh headless console and leave: the new copy's parent no longer exists, so the
+  // server's tree no longer reaches it, while every grandchild inherits an invisible console.
+  const serverPidFromEnv = Number(process.env.NARU_SERVER_PID);
+  if (process.platform === 'win32' && !process.env.NARU_LEFT_TREE && !process.argv.includes('--resume') && Number.isInteger(serverPidFromEnv) && serverPidFromEnv > 0) {
+    const childPid = spawnHiddenDetached(process.execPath, process.argv.slice(1), {
+      cwd: process.cwd(),
+      stdio: 'ignore',
+      env: { ...process.env, NARU_LEFT_TREE: '1' },
+    });
     try {
       const dir = process.env.NARU_UPDATE_DATA_DIR || path.join(os.homedir(), '.cloudcli');
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, 'naru-update.json'), JSON.stringify({ state: 'running', step: 'start', pid: child.pid, startedAt: new Date().toISOString(), log: [] }, null, 2));
+      fs.writeFileSync(path.join(dir, 'naru-update.json'), JSON.stringify({ state: 'running', step: 'start', pid: childPid, startedAt: new Date().toISOString(), log: [] }, null, 2));
     } catch { /* best effort */ }
     process.exit(0);
   }
@@ -173,10 +237,10 @@ async function main() {
   const git = (...gitArgs) => execFileSync('git', ['-c', `safe.directory=${repo.replace(/\\/g, '/')}`, ...gitArgs], { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
   const run = (label, command, commandArgs, cwd = web) => {
     log(`${label}: ${command} ${commandArgs.join(' ')}`);
-    // npm is a .cmd on Windows, which only starts through a shell. cmd.exe splits the command on
-    // spaces, so quote it: Node from the MSI lives in C:\Program Files\nodejs, where the
-    // unquoted path failed with "'C:\Program' is not recognized". The args here have no spaces.
-    const result = spawnSync(isWindows ? `"${command}"` : command, commandArgs, { cwd, env, encoding: 'utf8', shell: isWindows, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    const invocation = command === 'npm'
+      ? resolveNpmInvocation(process.execPath, commandArgs)
+      : { command: isWindows ? `"${command}"` : command, args: commandArgs, shell: isWindows };
+    const result = spawnSync(invocation.command, invocation.args, { cwd, env, encoding: 'utf8', shell: invocation.shell, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     const tail = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim().split(/\r?\n/).slice(-8).join(' | ');
     if (result.status !== 0) fail(label === 'deps' ? 'deps' : label === 'build' ? 'build' : 'unexpected', `${label} exited ${result.status ?? result.error?.message}: ${tail}`);
     log(`${label}: ok`);
@@ -218,11 +282,21 @@ async function main() {
     const pid = Number(process.env.NARU_SERVER_PID);
     killTree(pid);
     await waitGone(pid);
-    const out = fs.openSync(path.join(dataDir, 'naru-server.log'), 'a');
+    const logPath = path.join(dataDir, 'naru-server.log');
     const childEnv = { ...process.env };
     for (const name of ['NARU_UPDATE_TOKEN', 'NARU_SERVER_PID', 'NARU_SERVER_ARGV', 'NARU_SERVER_CWD', 'NARU_UPDATE_PARENT']) delete childEnv[name];
-    spawn(argv[0], argv.slice(1), { cwd: process.env.NARU_SERVER_CWD || web, env: childEnv, detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
-    log(`started the server again (no service manager; output in ${path.join(dataDir, 'naru-server.log')})`);
+    if (isWindows) {
+      const psRun = `& ${psSingleQuote(argv[0])} ${argv.slice(1).map(psSingleQuote).join(' ')} *>> ${psSingleQuote(logPath)}`;
+      spawnHiddenDetached('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psRun], {
+        cwd: process.env.NARU_SERVER_CWD || web,
+        env: childEnv,
+        stdio: 'ignore',
+      });
+    } else {
+      const out = fs.openSync(logPath, 'a');
+      spawn(argv[0], argv.slice(1), { cwd: process.env.NARU_SERVER_CWD || web, env: childEnv, detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
+    }
+    log(`started the server again (no service manager; output in ${logPath})`);
   };
 
   // Windows: stop whatever listens on the port. Get-NetTCPConnection sometimes
@@ -435,7 +509,7 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
   if (!resumeFrom && from !== to && finishing && git('diff', '--name-only', from, to, '--', 'scripts/naru-update.mjs')) {
     log('continuing with the updated update script');
     const result = spawnSync(process.execPath, [selfPath, ...args.filter((arg, i) => !['--bundle', '--ref'].includes(args[i - 1]) && !['--bundle', '--ref', '--fetch'].includes(arg)), '--resume', from], {
-      cwd: repo, env: { ...env, NARU_UPDATE_PARENT: String(process.pid) }, stdio: 'inherit', windowsHide: true,
+      cwd: repo, env: { ...env, NARU_UPDATE_PARENT: String(process.pid) }, stdio: process.stdout.isTTY ? 'inherit' : 'ignore', windowsHide: true,
     });
     process.exit(result.status ?? 1);
   }
@@ -450,7 +524,7 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
   const lockMoved = changed.some((file) => file === 'apps/web/package-lock.json' || file === 'apps/web/package.json');
   const depsChanged = lockMoved || !depsMatchLock(web);
   if (depsChanged && !lockMoved) log('deps: the installed packages were not installed from this package-lock.json');
-  const npm = path.join(nodeDir, isWindows ? 'npm.cmd' : 'npm');
+  const npm = 'npm';
   if (depsChanged && isWindows) {
     // Native modules are locked while the server runs on Windows: stop it first, after running turns end.
     await waitForQuiet();

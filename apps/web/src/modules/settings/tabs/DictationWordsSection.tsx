@@ -137,7 +137,7 @@ export default function DictationWordsSection() {
     <SettingsSection
       title={t('voiceSettings.dictationWords.title', { defaultValue: 'Words & cleanup' })}
       description={t('voiceSettings.dictationWords.description', {
-        defaultValue: 'Cleans up composer dictation automatically with zero AI cost. Does not affect phone or voice secretary.',
+        defaultValue: 'Cleans up chat dictation automatically with zero AI cost on desktop and phone. Does not affect the voice secretary.',
       })}
     >
       <div className="space-y-4">
@@ -148,7 +148,7 @@ export default function DictationWordsSection() {
             </div>
             <div className="text-xs text-muted-foreground">
               {t('voiceSettings.dictationWords.removeFillersDesc', {
-                defaultValue: 'Drops leading "um", "uh" when followed by speech, keeping normal words intact.',
+                defaultValue: 'Drops standalone leading and inline fillers when followed by speech, keeping normal words and short answers intact.',
               })}
             </div>
           </div>

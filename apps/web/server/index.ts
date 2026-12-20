@@ -40,6 +40,7 @@ import { board, boardChangeListeners, createBoardRouter, isRegisteredProjectPath
 import { closeDay, createBriefingRouter, createDayDigests, createFlowRouter, createMorningBriefing, createSummarizer, createSummaryModel, dayRange, readSessionFlows, readSummarizerSettings, setSessionFlowBoard, setTurnStopListener, setWorkLogListener, startWorkLog } from '@/modules/flow/index.js';
 import { claudeWarmHold } from '@/shared/claude-warm-hold.js';
 import { buildClaudeGatewayEnv, describeClaudeGateway, readClaudeGatewayConfig } from '@/modules/providers/list/claude/claude-gateway.js';
+import { createClaudeGatewayRouter, readGatewayPlanUsage } from '@/modules/providers/list/claude/claude-gateway-accounts.js';
 import { connectedClients, WS_OPEN_STATE } from '@/modules/websocket/services/websocket-state.service.js';
 import { broadcastSessionUpsertedBatch } from '@/modules/websocket/index.js';
 import { setVoiceDefaults } from '@/modules/voice/index.js';
@@ -770,6 +771,8 @@ app.use('/api/browser-use', authenticateToken, browserUseRoutes);
 
 // Unified provider MCP routes (protected)
 app.use('/api/providers', authenticateToken, providerRoutes);
+// naru: Settings > Agents tab for the model gateway (sign in, accounts, credits). The public export stubs it.
+app.use('/api/claude-gateway', authenticateToken, createClaudeGatewayRouter());
 app.use('/api/scheduled-messages', authenticateToken, scheduledMessagesRoutes);
 // naru (M16, specs/channels.md): the mailbox — outside news the hub fetches from the
 // user's own Cloudflare Worker; each item can start a conversation in its project.
@@ -890,6 +893,7 @@ app.use('/api/plan-usage', authenticateToken, createPlanUsageRouter(planUsage, {
     codex: codexPlanUsage,
 }, {
     getAccountPool: (provider) => providerAccountsService.getPoolView(provider),
+    getGatewayUsage: readGatewayPlanUsage,
 }));
 
 // naru (token-meter): combined & per-provider today token totals and real-time burn rate across all runs.

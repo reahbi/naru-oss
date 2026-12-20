@@ -5,6 +5,8 @@ import readline from 'node:readline';
 
 import { AppError } from '@/shared/utils.js';
 
+import { resolveCodexSpawnSpec } from './codex-app-server.run.js';
+
 /**
  * Minimal JSON-RPC client for `codex app-server`.
  *
@@ -80,9 +82,11 @@ async function withAppServer<T>(
   run: (call: (method: string, params: unknown) => Promise<unknown>) => Promise<T>,
 ): Promise<T> {
   const launcher = resolveCodexLauncher();
-  const child = spawn(process.execPath, [launcher, 'app-server'], {
-    env: process.env,
+  const spec = resolveCodexSpawnSpec(['app-server'], process.env, { launcherPath: launcher });
+  const child = spawn(spec.command, spec.args, {
+    env: spec.env,
     stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
   });
 
   // The server logs sandbox and skill warnings to stderr on every start. They

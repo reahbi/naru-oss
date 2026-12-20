@@ -180,6 +180,7 @@ const defaultDependencies: CloneProjectDependencies = {
     spawn('git', ['clone', '--progress', '--', cloneUrl, clonePath], {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: environment,
+      windowsHide: true,
     }) as unknown as GitCloneProcess,
   registerProject: async (
     projectPath: string,

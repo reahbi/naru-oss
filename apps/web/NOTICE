@@ -105,12 +105,12 @@ Side-view browser keyboard DOM navigation (electron/naru/browser-pane-memo.js)
 
 Computer screen sharing (server/modules/side-view/screen-host/)
 
-- TailRemote 2.0.0 (https://github.com/LewisOrton/tailremote)
+- TailRemote 2.2.0 (https://github.com/LewisOrton/tailremote)
   Licensed under the GNU Affero General Public License v3.0 (full license
   text kept in server/modules/side-view/screen-host/LICENSE). naru ships
   the project's official release files for macOS and Windows unmodified,
   as signed by their publisher, together with the complete source of that
-  version (tailremote-2.0.0-source.tar.gz); see the README.md in that
+  version (tailremote-2.2.0-source.tar.gz); see the README.md in that
   folder for where they came from and their checksums. naru installs and
   starts the program on the user's request and links none of its code.
 

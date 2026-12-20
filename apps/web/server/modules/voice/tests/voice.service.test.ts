@@ -173,3 +173,36 @@ test('drops only exact back-to-back repeated segments', () => {
   assert.equal(dropRepeatedSegments(' 가.\n 나.\n 가.\n'), ' 가.\n 나.\n 가.\n');
   assert.equal(dropRepeatedSegments(' 네 네.\n'), ' 네 네.\n');
 });
+
+test('removes leading and inline Korean fillers for both desktop composer and phone transcriptions', async () => {
+  const prevSettings = process.env.NARU_DICTATION_SETTINGS;
+  process.env.NARU_DICTATION_SETTINGS = '/nonexistent-naru-dictation-settings-for-test.json';
+  try {
+    const service = createVoiceService({
+      defaults,
+      timeoutMs: 1_000,
+      fetchBackend: async () => new Response(JSON.stringify({ text: '어, 한글 입력할 때 어... 계속 들어가' }), { status: 200 }),
+    });
+    const audio = {
+      bytes: Buffer.from('audio'),
+      mimeType: 'audio/wav',
+      fileName: 'recording.wav',
+    };
+
+    assert.deepEqual(
+      await service.transcribe({ audio, overrides: { source: 'composer' } }),
+      { ok: true, value: { text: '한글 입력할 때 계속 들어가' } },
+    );
+    assert.deepEqual(
+      await service.transcribe({ audio, overrides: {} }),
+      { ok: true, value: { text: '한글 입력할 때 계속 들어가' } },
+    );
+    assert.deepEqual(
+      await service.transcribe({ audio, overrides: { source: 'phone' } }),
+      { ok: true, value: { text: '한글 입력할 때 계속 들어가' } },
+    );
+  } finally {
+    if (prevSettings === undefined) delete process.env.NARU_DICTATION_SETTINGS;
+    else process.env.NARU_DICTATION_SETTINGS = prevSettings;
+  }
+});

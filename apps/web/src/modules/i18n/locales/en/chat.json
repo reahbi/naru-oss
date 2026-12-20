@@ -684,6 +684,10 @@
     "short5h": "5h",
     "short7d": "7d",
     "left": "{{pct}}% left",
+    "credits": "Credits",
+    "creditsLeft": "{{remaining}} / {{limit}} credits left",
+    "creditsUsedThisMonth": "{{used}} credits used this month",
+    "creditsUsedShort": "{{used}} cr",
     "resetsIn": "Resets in {{duration}} · {{at}}",
     "wasReset": "Reset — full again",
     "duration": {

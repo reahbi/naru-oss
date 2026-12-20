@@ -45,7 +45,9 @@ import PermissionRequestsBanner from '@/modules/chat/composer/PermissionRequests
 import TokenUsageSummary from '@/modules/chat/composer/TokenUsageSummary';
 import PlanUsageChip, { hasPlanUsageRows } from '@/modules/chat/composer/PlanUsageChip';
 import type {
+  GatewayPlanUsage,
   OverviewProviderId,
+  OverviewRefreshTarget,
   PlanUsage,
   ProviderPlanOverviewItem,
 } from '@/modules/chat/hooks/usePlanUsage';
@@ -92,9 +94,11 @@ type ChatComposerProps = {
   planUsage?: PlanUsage | null;
   /** naru: all connected paid AI plan usages on this computer for the multi-AI popover. */
   planUsageOverview?: ProviderPlanOverviewItem[];
+  /** naru: optional model gateway remaining credits on this computer. */
+  gatewayUsage?: GatewayPlanUsage | null;
   activeProvider?: LLMProvider;
-  planUsageRefreshingProvider?: 'all' | OverviewProviderId | null;
-  onRefreshPlanUsage?: (provider?: OverviewProviderId) => void;
+  planUsageRefreshingProvider?: 'all' | OverviewRefreshTarget | null;
+  onRefreshPlanUsage?: (provider?: OverviewRefreshTarget) => void;
   onSelectProvider?: (provider: LLMProvider) => void;
   onSelectAccount?: (provider: OverviewProviderId, accountId: string) => void;
   canSwitchProvider?: boolean;
@@ -197,6 +201,7 @@ export default function ChatComposer({
   onShowTokenUsage,
   planUsage = null,
   planUsageOverview,
+  gatewayUsage = null,
   activeProvider,
   planUsageRefreshingProvider = null,
   onRefreshPlanUsage,
@@ -267,7 +272,8 @@ export default function ChatComposer({
     [planUsageOverview, activeProvider],
   );
   const hasUsageMark = hasPlanUsageRows(planUsage)
-    || Boolean(planUsageOverview?.some((item) => item.activePaid));
+    || Boolean(planUsageOverview?.some((item) => item.activePaid))
+    || Boolean(gatewayUsage);
   const { t } = useTranslation('chat');
   const fileDropdownRef = useRef<HTMLDivElement | null>(null);
   const selectedFileRef = useRef<HTMLDivElement | null>(null);
@@ -753,7 +759,9 @@ export default function ChatComposer({
                 usage={planUsage}
                 tokenUsage={tokenBudget}
                 overview={planUsageOverview}
+                gatewayUsage={gatewayUsage}
                 activeProvider={activeProvider}
+                activeModel={model}
                 refreshingProvider={planUsageRefreshingProvider}
                 onRefresh={onRefreshPlanUsage}
                 onSelectProvider={onSelectProvider}

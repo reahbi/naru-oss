@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn, type SpawnOptions } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -71,6 +71,51 @@ export const TARGET_REF = 'refs/remotes/origin/main';
 /** Where scripts/naru-update.mjs puts the tip of a bundle the hub sent (computers that cannot reach GitHub). */
 export const RECEIVED_REF = 'refs/naru/update';
 
+const psSingleQuote = (value: string) => `'${String(value).replace(/'/g, "''")}'`;
+const winArgQuote = (value: string) => `"${String(value).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+
+/**
+ * Windows: a detached Node child loses its parent's headless console (DETACHED_PROCESS),
+ * so every grandchild (`git`, `npm ci`, postinstall scripts, `esbuild`, `powershell`)
+ * that does not pass `windowsHide` opens a visible terminal window. Spawning `conhost.exe --headless`
+ * directly from Node attaches NUL stdio handles which causes conhost to exit immediately;
+ * launching it via `Start-Process -WindowStyle Hidden -PassThru` creates a real headless console
+ * session (inherited by all grandchildren) and cleanly detaches it from the server's process tree.
+ */
+export function buildWindowsHeadlessPsCommand(
+  command: string,
+  args: string[],
+  cwd?: string,
+  systemRoot = process.env.SystemRoot || 'C:\\Windows',
+): string {
+  const conhost = path.win32.join(systemRoot, 'System32', 'conhost.exe');
+  const argString = ['--headless', winArgQuote(command), ...args.map(winArgQuote)].join(' ');
+  const cwdPart = cwd ? ` -WorkingDirectory ${psSingleQuote(cwd)}` : '';
+  return `(Start-Process -FilePath ${psSingleQuote(conhost)} -ArgumentList ${psSingleQuote(argString)}${cwdPart} -WindowStyle Hidden -PassThru).Id`;
+}
+
+function spawnHiddenDetached(command: string, args: string[], options: SpawnOptions): number | undefined {
+  if (process.platform === 'win32') {
+    const cwd = typeof options.cwd === 'string' ? options.cwd : undefined;
+    const psCommand = buildWindowsHeadlessPsCommand(command, args, cwd);
+    try {
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCommand], {
+        cwd,
+        env: { ...options.env, NARU_LEFT_TREE: '1' },
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 15_000,
+      }).trim();
+      const pid = Number(out.split(/\r?\n/).pop());
+      if (Number.isInteger(pid) && pid > 0) return pid;
+    } catch {
+      // Fallback if PowerShell is unavailable in a minimal test environment.
+    }
+  }
+  const child = spawn(command, args, { ...options, detached: true, windowsHide: true });
+  child.unref();
+  return child.pid;
+}
 function readJsonFile(file: string): Record<string, unknown> | null {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>; } catch { return null; }
 }
@@ -321,11 +366,9 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
       : migrate
         ? [releaseScript, ['migrate', '--repo', repo, ...fromFiles]]
         : [script, bundle ? ['--bundle', bundle] : ['--ref', ref || 'HEAD', ...(fetch ? ['--fetch'] : [])]];
-    const child = spawn(process.execPath, [entry, ...scriptArgs], {
+    const pid = spawnHiddenDetached(process.execPath, [entry, ...scriptArgs], {
       cwd: repo,
-      detached: true,
       stdio: 'ignore',
-      windowsHide: true,
       // NARU_SERVER_PID: on Windows the script stops this very process; netstat does not always list its port.
       // NARU_SERVER_ARGV/CWD: a server with no service manager is started again the same way.
       env: {
@@ -338,10 +381,9 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
         NARU_UPDATE_DATA_DIR: dataDir,
       },
     });
-    child.unref();
     // The script writes its own state; this only covers the moment before it does.
     fs.mkdirSync(dataDir, { recursive: true });
-    fs.writeFileSync(stateFile, JSON.stringify({ state: 'running', step: 'start', pid: child.pid, startedAt: new Date().toISOString(), log: [] }));
+    fs.writeFileSync(stateFile, JSON.stringify({ state: 'running', step: 'start', pid, startedAt: new Date().toISOString(), log: [] }));
   }
 
   /**
@@ -367,14 +409,11 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
       ? { ...run, state: 'done', step: 'done', finishedAt: run.finishedAt ?? new Date().toISOString() }
       : run;
     fs.writeFileSync(stateFile, JSON.stringify({ ...settled, desktop: { state: 'running', at: new Date().toISOString() } }, null, 2));
-    const child = spawn(process.execPath, [desktopScript, '--record'], {
+    spawnHiddenDetached(process.execPath, [desktopScript, '--record'], {
       cwd: repo,
-      detached: true,
       stdio: 'ignore',
-      windowsHide: true,
       env: { ...GIT_ENV, NARU_UPDATE_DATA_DIR: dataDir },
     });
-    child.unref();
     return true;
   }
 

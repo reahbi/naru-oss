@@ -1003,6 +1003,7 @@ function ChatInterface({
           onShowTokenUsage={showCostModal}
           planUsage={planUsageOverview.currentUsage}
           planUsageOverview={planUsageOverview.providers}
+          gatewayUsage={planUsageOverview.gatewayUsage}
           activeProvider={provider}
           planUsageRefreshingProvider={planUsageOverview.refreshingProvider}
           onRefreshPlanUsage={planUsageOverview.refresh}
@@ -1072,10 +1073,12 @@ function ChatInterface({
           promptHint={promptHint}
           onAcceptPromptHint={acceptPromptHint}
         />
-        {isNewChat && planUsageOverview.activePaidProviders.length > 0 && (
+        {isNewChat && (planUsageOverview.activePaidProviders.length > 0 || Boolean(planUsageOverview.gatewayUsage)) && (
           <PlanUsageOverviewStrip
             providers={planUsageOverview.providers}
+            gatewayUsage={planUsageOverview.gatewayUsage}
             activeProvider={provider}
+            activeModel={currentProviderModel}
             fetchedAt={planUsageOverview.fetchedAt}
             refreshingProvider={planUsageOverview.refreshingProvider}
             switchingProvider={switchingAccountProvider}

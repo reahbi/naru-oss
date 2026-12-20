@@ -155,7 +155,7 @@ export async function projectCommitTitles(projectPath: string, sinceIso: string)
  * `codex exec` in a read-only sandbox, ephemeral, with the strict answer schema.
  */
 export async function runTidyWithCodex(prompt: string, job: { system: string; schema: Record<string, unknown> }): Promise<{ output: unknown; route: string }> {
-  const [{ spawn }, fsMod, osMod, pathMod, { strictSchema, withoutNulls }, { resolveCodexAppServerLauncher }] = await Promise.all([
+  const [{ spawn }, fsMod, osMod, pathMod, { strictSchema, withoutNulls }, { resolveCodexSpawnSpec }] = await Promise.all([
     import('node:child_process'),
     import('node:fs'),
     import('node:os'),
@@ -173,8 +173,9 @@ export async function runTidyWithCodex(prompt: string, job: { system: string; sc
     await new Promise<void>((resolve, reject) => {
       // codex-parity G25: the Codex bundled with naru, as conversations use — PATH may have
       // none, and on Windows a bare `codex` (a .cmd shim) does not start without a shell.
-      const child = spawn(process.execPath, [resolveCodexAppServerLauncher(), 'exec', '-m', model, '-s', 'read-only', '--skip-git-repo-check', '--ephemeral', '--output-schema', schemaFile, '-o', outFile, `${job.system}\n\n${prompt}`],
-        { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+      const spec = resolveCodexSpawnSpec(['exec', '-m', model, '-s', 'read-only', '--skip-git-repo-check', '--ephemeral', '--output-schema', schemaFile, '-o', outFile, `${job.system}\n\n${prompt}`], process.env);
+      const child = spawn(spec.command, spec.args,
+        { cwd: dir, env: spec.env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
       let stderr = '';
       child.stderr?.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-2000); });
       const timer = setTimeout(() => child.kill(), 300_000);

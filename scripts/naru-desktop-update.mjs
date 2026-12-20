@@ -219,13 +219,19 @@ export async function replaceFile(from, to) {
 async function replaceWholeApp({ app, stageDir, workDir, log, relaunch }) {
   const outDir = path.join(workDir, 'build');
   fs.rmSync(outDir, { recursive: true, force: true });
-  const builder = path.join(web, 'node_modules', '.bin', isWindows ? 'electron-builder.cmd' : 'electron-builder');
+  const builderCli = path.join(web, 'node_modules', 'electron-builder', 'cli.js');
+  const builderBin = path.join(web, 'node_modules', '.bin', isWindows ? 'electron-builder.cmd' : 'electron-builder');
   const target = isWindows ? ['--win', 'nsis'] : ['--mac', 'dir'];
   log(`desktop: building the whole app (${target.join(' ')}), a few minutes`);
-  const quoteWin = (value) => (isWindows ? `"${value}"` : value);
-  const result = spawnSync(quoteWin(builder), ['--projectDir', quoteWin(stageDir), ...target, quoteWin(`-c.directories.output=${outDir}`)], {
-    cwd: web, encoding: 'utf8', shell: isWindows, windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' },
-  });
+  const useNodeDirect = isWindows && fs.existsSync(builderCli);
+  const quoteWin = (value) => (isWindows && !useNodeDirect ? `"${value}"` : value);
+  const result = useNodeDirect
+    ? spawnSync(process.execPath, [builderCli, '--projectDir', stageDir, ...target, `-c.directories.output=${outDir}`], {
+      cwd: web, encoding: 'utf8', shell: false, windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' },
+    })
+    : spawnSync(quoteWin(builderBin), ['--projectDir', quoteWin(stageDir), ...target, quoteWin(`-c.directories.output=${outDir}`)], {
+      cwd: web, encoding: 'utf8', shell: isWindows, windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' },
+    });
   if (result.status !== 0) throw new Error(`electron-builder exited ${result.status}: ${`${result.stdout}\n${result.stderr}`.trim().split(/\r?\n/).slice(-4).join(' | ')}`);
   const wasRunning = app.pids.length > 0;
   if (isMac) {

@@ -236,13 +236,40 @@ Start-ScheduledTask -TaskName $name
   startDetached(root);
 }
 
+const psSingleQuote = (value) => `'${String(value).replace(/'/g, "''")}'`;
+const winArgQuote = (value) => `"${String(value).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+
+function spawnHiddenDetached(command, args, options = {}) {
+  if (isWindows) {
+    const cwd = typeof options.cwd === 'string' ? options.cwd : undefined;
+    const conhost = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'conhost.exe');
+    const argString = ['--headless', winArgQuote(command), ...args.map(winArgQuote)].join(' ');
+    const cwdPart = cwd ? ` -WorkingDirectory ${psSingleQuote(cwd)}` : '';
+    const psCommand = `(Start-Process -FilePath ${psSingleQuote(conhost)} -ArgumentList ${psSingleQuote(argString)}${cwdPart} -WindowStyle Hidden -PassThru).Id`;
+    try {
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCommand], {
+        cwd,
+        env: options.env ?? process.env,
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 15_000,
+      }).trim();
+      const pid = Number(out.split(/\r?\n/).pop());
+      if (Number.isInteger(pid) && pid > 0) return pid;
+    } catch { /* fallback below */ }
+  }
+  const child = spawn(command, args, { ...options, detached: true, windowsHide: true });
+  child.unref();
+  return child.pid;
+}
+
 function startDetached(root) {
   const config = installConfig(root);
-  const out = fs.openSync(path.join(logsDir(root), 'server.log'), 'a');
   if (isWindows) {
     const loop = writeWindowsLoop(root, config);
-    spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', loop], { detached: true, stdio: ['ignore', out, out], windowsHide: true }).unref();
+    spawnHiddenDetached('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', loop], { stdio: 'ignore' });
   } else {
+    const out = fs.openSync(path.join(logsDir(root), 'server.log'), 'a');
     const run = writeUnixRunScript(root, config);
     spawn('/bin/bash', [run], { detached: true, stdio: ['ignore', out, out] }).unref();
   }
@@ -552,7 +579,7 @@ async function cmdUpdate() {
   const nextScript = path.join(fetched.versionDir, 'scripts', 'naru-release.mjs');
   log(`switching with the updater of ${to}`);
   const result = spawnSync(nextNode, [nextScript, 'finish', '--root', root, '--from', from, '--to', to], {
-    stdio: 'inherit', windowsHide: true,
+    stdio: process.stdout.isTTY ? 'inherit' : 'ignore', windowsHide: true,
     env: { ...process.env, NARU_UPDATE_PARENT: String(process.pid) },
   });
   process.exit(result.status ?? 1);
@@ -810,17 +837,19 @@ const isMain = () => {
  * parent is a process that no longer exists and the tree no longer reaches it.
  */
 function leaveServerTree() {
+  const serverPidFromEnv = Number(process.env.NARU_SERVER_PID);
   if (!isWindows || process.env.NARU_LEFT_TREE || !['update', 'migrate'].includes(command)) return;
-  if (Number(process.env.NARU_SERVER_PID) !== process.ppid) return;
-  const child = spawn(process.execPath, process.argv.slice(1), {
-    detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, NARU_LEFT_TREE: '1' },
+  if (!Number.isInteger(serverPidFromEnv) || serverPidFromEnv <= 0) return;
+  const childPid = spawnHiddenDetached(process.execPath, process.argv.slice(1), {
+    cwd: process.cwd(),
+    stdio: 'ignore',
+    env: { ...process.env, NARU_LEFT_TREE: '1' },
   });
-  child.unref();
   // Settings > Update follows this pid until the new process writes its own.
   try {
     const previous = readJson(stateFile) ?? {};
     fs.mkdirSync(dataDir, { recursive: true });
-    writeAtomic(stateFile, JSON.stringify({ ...previous, state: 'running', step: 'start', pid: child.pid }, null, 2));
+    writeAtomic(stateFile, JSON.stringify({ ...previous, state: 'running', step: 'start', pid: childPid }, null, 2));
   } catch { /* best effort */ }
   process.exit(0);
 }

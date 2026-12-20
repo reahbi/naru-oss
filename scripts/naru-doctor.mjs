@@ -21,7 +21,7 @@ const results = [];
 const check = (name, ok, detail, fix, advisory = false) => results.push({ name, ok, detail, fix, advisory });
 const run = (cmd, args, opts = {}) => {
   try {
-    return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20000, ...opts });
+    return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20000, windowsHide: true, ...opts });
   } catch (error) {
     return error.stdout ? String(error.stdout) : null;
   }

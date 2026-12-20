@@ -324,6 +324,159 @@ function themedCardFrame(look, stroke, strokeWidth = 1.6) {
   return `<rect x="2.5" y="2.5" width="107" height="107" rx="${look.cardRx || 8}" fill="${P.card || P.bg}" stroke="${stroke || P.rule}" stroke-width="${strokeWidth}"/>`;
 }
 
+// ── Theme-agnostic project identity helpers (Option A: key bottom nameplate + strip pill) ──
+
+const PROJECT_HUES = [212, 154, 282, 28, 344, 184, 240, 86];
+
+function parseHexRgb(hex) {
+  const clean = String(hex || '').replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return [0, 0, 0];
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function rgbToHex(r, g, b) {
+  return `#${[r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')}`;
+}
+
+function mixHex(a, b, ratioA) {
+  const ca = parseHexRgb(a);
+  const cb = parseHexRgb(b);
+  return rgbToHex(
+    ca[0] * ratioA + cb[0] * (1 - ratioA),
+    ca[1] * ratioA + cb[1] * (1 - ratioA),
+    ca[2] * ratioA + cb[2] * (1 - ratioA),
+  );
+}
+
+function relLuminance(hex) {
+  const lin = parseHexRgb(hex).map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+
+function contrastRatio(a, b) {
+  const la = relLuminance(a);
+  const lb = relLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+function hslToHex(h, s, l) {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r = 0, g = 0, b = 0;
+  if (h < 60) [r, g, b] = [c, x, 0];
+  else if (h < 120) [r, g, b] = [x, c, 0];
+  else if (h < 180) [r, g, b] = [0, c, x];
+  else if (h < 240) [r, g, b] = [0, x, c];
+  else if (h < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  return rgbToHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+}
+
+function projectNameOf(row) {
+  const name = String(row?.projectName ?? '').replace(/\s+/g, ' ').trim();
+  return name || '';
+}
+
+/**
+ * Derives WCAG-readable project badge & nameplate colors automatically from any active theme.
+ * Works identically for Sumuk (hanji/ink), plain, kitty-coding, and any future custom theme pack.
+ */
+function projectAccent(name, look) {
+  const P = look.palette;
+  const surface = look.themed ? (P.card || P.bg) : P.bg;
+  const dark = Boolean(look.ink || relLuminance(surface) < 0.35);
+  let hash = 2166136261;
+  for (const ch of String(name || '').toLowerCase()) {
+    hash ^= ch.codePointAt(0);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  const hue = PROJECT_HUES[hash % PROJECT_HUES.length];
+
+  let pillBg;
+  let pillFg;
+  if (dark) {
+    pillFg = '#16130F';
+    let l = 0.72;
+    pillBg = hslToHex(hue, 0.50, l);
+    while (contrastRatio(pillBg, pillFg) < 6.0 && l < 0.88) {
+      l += 0.03;
+      pillBg = hslToHex(hue, 0.50, l);
+    }
+  } else {
+    pillFg = '#FFFFFF';
+    let l = 0.36;
+    pillBg = hslToHex(hue, 0.48, l);
+    while (contrastRatio(pillBg, pillFg) < 4.8 && l > 0.22) {
+      l -= 0.03;
+      pillBg = hslToHex(hue, 0.48, l);
+    }
+  }
+
+  // Nameplate bar background harmonizes with the active theme's own surface & zone tokens.
+  const barBg = dark
+    ? mixHex(P.fg, surface, 0.10)
+    : (look.themed && P.zone && P.zone.toLowerCase() !== surface.toLowerCase()
+      ? mixHex(P.fg, P.zone, 0.03)
+      : mixHex(P.fg, surface, 0.07));
+  const pillRx = look.corners === 'round' ? 11 : look.corners === 'soft' ? 6 : 4;
+  return { pillBg, pillFg, barBg, barAccent: pillBg, pillRx };
+}
+
+/** Fits one line inside maxW, stepping down once from maxSize to minSize before truncating with …. */
+function fitOneLine(text, maxSize, minSize, maxW, fontId = null) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return { size: maxSize, text: '' };
+  if (measure(clean, maxSize, false, fontId) <= maxW) return { size: maxSize, text: clean };
+  if (measure(clean, minSize, false, fontId) <= maxW) return { size: minSize, text: clean };
+  return { size: minSize, text: wrap(clean, minSize, maxW, 1, false, fontId)[0] || clean };
+}
+
+/** Option A bottom project nameplate for 112x112 (and 72px compact) keys, clipped inside themed card corners. */
+function renderKeyProjectBar(projectName, look, { compact = false } = {}) {
+  if (!projectName) return '';
+  const { palette: P, themed, cardRx, bodyFontId } = look;
+  const { barBg, barAccent } = projectAccent(projectName, look);
+  const y = compact ? 81 : 84;
+  const h = 112 - y;
+  const roundInset = themed && (cardRx || 0) >= 12 ? 3 : 0;
+  const accentX = themed ? 3.5 : 0;
+  const textX = accentX + 7 + roundInset;
+  const maxW = 112 - textX - (themed ? 6 + roundInset : 6);
+  const fit = fitOneLine(projectName, compact ? 17 : 15, compact ? 15 : 13.5, maxW, bodyFontId);
+  const baseline = compact ? 103 : 103;
+  const inner = `<rect x="0" y="${y}" width="112" height="${h}" fill="${barBg}"/>`
+    + `<rect x="0" y="${y}" width="112" height="1.5" fill="${P.rule}"/>`
+    + `<rect x="${accentX}" y="${y}" width="5" height="${h}" fill="${barAccent}"/>`
+    + T(textX, baseline, fit.size, fit.text, P.fg, { weight: 800, fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+  if (!themed) return inner;
+  const clipRx = Math.max(1, (cardRx || 8) - 1);
+  return `<defs><clipPath id="naru-pbar"><rect x="3.5" y="3.5" width="105" height="105" rx="${clipRx}"/></clipPath></defs><g clip-path="url(#naru-pbar)">${inner}</g>`;
+}
+
+/** Option A project badge pill for wide strip, 4-zone strip, and Neo info bar. */
+function renderProjectPill(x, y, projectName, look, { height = 24, fontSize = 16, maxWidth = 320 } = {}) {
+  if (!projectName) return { svg: '', width: 0 };
+  const { bodyFontId } = look;
+  const { pillBg, pillFg, pillRx } = projectAccent(projectName, look);
+  const padX = fontSize <= 12 ? 6 : 10;
+  const text = wrap(projectName, fontSize, Math.max(24, maxWidth - padX * 2), 1, false, bodyFontId)[0] || '';
+  if (!text) return { svg: '', width: 0 };
+  const width = Math.min(maxWidth, Math.round(measure(text, fontSize, false, bodyFontId) + padX * 2));
+  const rx = Math.min(Math.round(height / 2), pillRx);
+  const baseline = Math.round(y + height * 0.72);
+  const svgOut = `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${rx}" fill="${pillBg}"/>`
+    + T(x + padX, baseline, fontSize, text, pillFg, { weight: 800, fontId: bodyFontId });
+  return { svg: svgOut, width };
+}
+
 function renderKey(row, o) {
   const { palette: P, brand, titleFont, titleFontId, bodyFontId, gungseo, themed, cardRx } = o.look;
   const s = o.look.s || deckStrings('ko');
@@ -347,6 +500,7 @@ function renderKey(row, o) {
   if (!row) return keySvg(`<rect width="112" height="112" fill="${P.bg}"/>${art(o.index)}`, keyPx);
 
   const st = row.state;
+  const project = projectNameOf(row);
   const bg = themed ? (P.card || P.bg) : P.bg;
   let b = `<rect width="112" height="112" fill="${P.bg}"/>`;
   if (themed) {
@@ -355,55 +509,65 @@ function renderKey(row, o) {
   }
 
   if (compact) {
-    // 72px compact density (D0-2): bold 1-line header + 2-line 22px title (14.1px physical at 72px).
-    if (themed) b += themedSeal(8, 7, 22, row.seal || '?', o.look, row.isHub);
-    else if (brand) b += seal(8, 7, 22, row.seal || '?', P.fg, row.isHub, bg);
-    else b += T(8, 24, 15, row.computerName ? shortComputer(row.computerName) : '', P.dim, { weight: 800 });
+    // 72px compact density (D0-2): bold 1-line header + 2-line 22px title (14.1px physical at 72px) + optional bottom project nameplate.
+    const topY = project ? 5 : 7;
+    const sealSz = project ? 20 : 22;
+    if (themed) b += themedSeal(8, topY, sealSz, row.seal || '?', o.look, row.isHub);
+    else if (brand) b += seal(8, topY, sealSz, row.seal || '?', P.fg, row.isHub, bg);
+    else b += T(8, topY + 17, 15, row.computerName ? shortComputer(row.computerName) : '', P.dim, { weight: 800 });
 
     if (st === 'wait') {
-      b += `<rect x="46" y="7" width="58" height="22" rx="${themed ? Math.min(10, cardRx) : 3}" fill="${themed ? P.wait : P.fg}"/>` + T(75, 24, 15, s.replyBadge, themed ? '#FFFFFF' : bg, { weight: 800, anchor: 'middle', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, true) });
+      b += `<rect x="46" y="${topY}" width="58" height="${sealSz}" rx="${themed ? Math.min(10, cardRx) : 3}" fill="${themed ? P.wait : P.fg}"/>` + T(75, topY + 16, 15, s.replyBadge, themed ? '#FFFFFF' : bg, { weight: 800, anchor: 'middle', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, true) });
     } else if (st === 'new' && themed) {
-      b += doneBadge(80, 6, 24, o.look);
+      b += doneBadge(80, topY - 1, sealSz + 2, o.look);
     } else if (st === 'new' && brand) {
-      b += stamp(81, 6, 23, BRUSH, s.doneStamp);
+      b += stamp(81, topY - 1, sealSz + 1, BRUSH, s.doneStamp);
     } else {
       const word = o.look.words[st];
-      b += T(104, 24, 15, word, P[st], { weight: 800, anchor: 'end', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, true) });
+      b += T(104, topY + 16, 15, word, P[st], { weight: 800, anchor: 'end', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, true) });
     }
 
     const all = titleLines(row, o.look, { density: 'compact' });
     const offset = Math.min(o.titleOffset || 0, Math.max(0, all.length - 2));
+    const titleY0 = project ? 49 : 58;
+    const titleStep = project ? 24 : 28;
     all.slice(offset, offset + 2).forEach((line, i) => {
-      b += T(8, 58 + i * 28, 22, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, true) });
+      b += T(8, titleY0 + i * titleStep, 22, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, true) });
     });
-    if (all.length > 2) b += `<path d="M96 99 l6 6 l6 -6 z" fill="${P.dim}" opacity="${offset + 2 >= all.length ? 0.35 : 0.9}"/>`;
+    if (all.length > 2) b += `<path d="M96 ${project ? 73 : 99} l6 6 l6 -6 z" fill="${P.dim}" opacity="${offset + 2 >= all.length ? 0.35 : 0.9}"/>`;
+    if (project) b += renderKeyProjectBar(project, o.look, { compact: true });
     if (o.selected) b += `<rect x="2" y="2" width="108" height="108" rx="${themed ? cardRx : 6}" fill="none" stroke="${P.sel}" stroke-width="4"/>`;
     if (o.dimmed) b += `<rect width="112" height="112" fill="${P.bg}" opacity="0.5"/>`;
     return keySvg(b, keyPx);
   }
 
-  if (themed) b += themedSeal(8, 7, 20, row.seal || '?', o.look, row.isHub);
-  else if (brand) b += seal(8, 7, 20, row.seal || '?', P.fg, row.isHub, bg);
-  else b += T(9, 22, 13, row.computerName ? shortComputer(row.computerName) : '', P.dim, { weight: 800 });
+  const topY = project ? 6 : 7;
+  const sealSz = project ? 19 : 20;
+  if (themed) b += themedSeal(8, topY, sealSz, row.seal || '?', o.look, row.isHub);
+  else if (brand) b += seal(8, topY, sealSz, row.seal || '?', P.fg, row.isHub, bg);
+  else b += T(9, topY + 15, 13, row.computerName ? shortComputer(row.computerName) : '', P.dim, { weight: 800 });
 
   if (st === 'wait') {
-    b += `<rect x="52" y="7" width="52" height="20" rx="${themed ? Math.min(10, cardRx) : 3}" fill="${themed ? P.wait : P.fg}"/>` + T(78, 22, 13, s.replyBadge, themed ? '#FFFFFF' : bg, { weight: 800, anchor: 'middle', fontId: bodyFontId });
+    b += `<rect x="52" y="${topY}" width="52" height="${sealSz}" rx="${themed ? Math.min(10, cardRx) : 3}" fill="${themed ? P.wait : P.fg}"/>` + T(78, topY + 14, 13, s.replyBadge, themed ? '#FFFFFF' : bg, { weight: 800, anchor: 'middle', fontId: bodyFontId });
   } else if (st === 'new' && themed) {
-    b += doneBadge(83, 6, 22, o.look);
+    b += doneBadge(83, topY - 1, sealSz + 2, o.look);
   } else if (st === 'new' && brand) {
-    b += stamp(83, 6, 21, BRUSH, s.doneStamp);
+    b += stamp(83, topY - 1, sealSz + 1, BRUSH, s.doneStamp);
   } else {
     const word = o.look.words[st];
     const w = measure(word, 13, false, bodyFontId);
     // A long word ("잔잔한 물") leaves no room for the mark beside the seal: the word alone.
-    if (103 - w - 15 >= 34) b += mark(st, 103 - w - 15, 12, 12, P[st], bg);
-    b += T(103, 22, 13, word, P[st], { weight: 800, anchor: 'end', fontId: bodyFontId });
+    if (103 - w - 15 >= 34) b += mark(st, 103 - w - 15, topY + 5, 12, P[st], bg);
+    b += T(103, topY + 15, 13, word, P[st], { weight: 800, anchor: 'end', fontId: bodyFontId });
   }
-  // The title: three lines; a longer one moves up a line at a time (titleOffset, plugin clock).
+  // Option A: 2 visible title lines above the fixed bottom project nameplate (3 lines when no projectName).
+  const maxLines = project ? 2 : 3;
   const all = titleLines(row, o.look);
-  const offset = Math.min(o.titleOffset || 0, Math.max(0, all.length - 3));
-  all.slice(offset, offset + 3).forEach((line, i) => { b += T(9, 50 + i * 20, 16, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId }); });
-  if (all.length > 3) b += `<path d="M98 100 l5 6 l5 -6 z" fill="${P.dim}" opacity="${offset + 3 >= all.length ? 0.35 : 0.9}"/>`;
+  const offset = Math.min(o.titleOffset || 0, Math.max(0, all.length - maxLines));
+  const titleY0 = project ? 46 : 50;
+  all.slice(offset, offset + maxLines).forEach((line, i) => { b += T(9, titleY0 + i * 20, 16, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId }); });
+  if (all.length > maxLines) b += `<path d="M98 ${project ? 74 : 100} l5 6 l5 -6 z" fill="${P.dim}" opacity="${offset + maxLines >= all.length ? 0.35 : 0.9}"/>`;
+  if (project) b += renderKeyProjectBar(project, o.look, { compact: false });
   if (o.selected) b += `<rect x="1.5" y="1.5" width="109" height="109" rx="${themed ? cardRx : 6}" fill="none" stroke="${P.sel}" stroke-width="3"/>`;
   if (o.dimmed) b += `<rect width="112" height="112" fill="${P.bg}" opacity="0.5"/>`;
   return keySvg(b, keyPx);
@@ -713,14 +877,16 @@ function stripZones(model, o) {
   }
   const row = model.row;
   const st = row.state;
+  const project = projectNameOf(row);
   if (model.kind === 'banner') {
     const summarized = Boolean(row.deckLine);
     zones[0] += accent(st);
-    if (st === 'new' && themed) zones[0] += doneBadge(12, 14, 26, o.look);
-    else if (st === 'new' && brand) zones[0] += stamp(12, 14, 26, BRUSH, s.doneStamp);
-    else zones[0] += mark(st, 14, 18, 18, P[st], P.zone);
-    zones[0] += T(46, 37, 18, st === 'new' ? s.justDone : o.look.words[st], P[st], { weight: 900, fontId: titleFontId });
-    zones[0] += who(14, 78, row);
+    if (st === 'new' && themed) zones[0] += doneBadge(12, 10, 24, o.look);
+    else if (st === 'new' && brand) zones[0] += stamp(12, 10, 24, BRUSH, s.doneStamp);
+    else zones[0] += mark(st, 14, 14, 18, P[st], P.zone);
+    zones[0] += T(44, 31, 17, st === 'new' ? s.justDone : o.look.words[st], P[st], { weight: 900, fontId: titleFontId });
+    zones[0] += who(14, project ? 61 : 78, row);
+    if (project) zones[0] += renderProjectPill(12, 72, project, o.look, { height: 22, fontSize: 14, maxWidth: 150 }).svg;
     zones[1] += label(12, 26, st === 'wait' ? (row.waiting === 'approval' ? s.approvalRequest : s.question) : summarized ? s.summary : s.sessionFallback) + head(12, 54, (st === 'wait' && row.waitingFor) || row.deckHead || row.title || s.sessionFallback);
     const line = st === 'wait' ? (row.waitingDetail || (row.waitingFor ? '' : row.deckLine || row.latest?.preview)) : st === 'stop' ? (row.deckLine || row.statusLine || row.latest?.preview) : (row.deckLine || row.latest?.preview);
     zones[2] += body(12, 30, line || '', summarized || st !== 'new' ? 4 : 3);
@@ -733,9 +899,9 @@ function stripZones(model, o) {
   }
   const pages = pagesOf(row, s);
   const page = pages[(model.page ?? 0) % pages.length];
-  zones[0] += accent(st) + mark(st, 14, 17, 14, P[st], P.zone) + T(34, 30, 13, `${o.look.words[st]} · ${timeLabel(row, o.now, s)}`, P[st], { weight: 800, fontId: bodyFontId });
-  zones[0] += who(14, 66, row);
-  if (row.projectName) zones[0] += label(14, 88, row.projectName.slice(0, 18));
+  zones[0] += accent(st) + mark(st, 14, 15, 14, P[st], P.zone) + T(34, 28, 13, `${o.look.words[st]} · ${timeLabel(row, o.now, s)}`, P[st], { weight: 800, fontId: bodyFontId });
+  zones[0] += who(14, project ? 59 : 66, row);
+  if (project) zones[0] += renderProjectPill(12, 72, project, o.look, { height: 22, fontSize: 14, maxWidth: 150 }).svg;
   let x = 12;
   pages.forEach((p, i) => {
     zones[1] += T(x, 22, 13, p.tab, i === (model.page ?? 0) % pages.length ? P.fg : P.dim, { weight: 800, fontId: bodyFontId });
@@ -823,11 +989,39 @@ function stripJoined(model, o) {
     else if (brand) out += seal(14, 59, 18, row.seal || '?', P.fg, false, P.zone) + T(38, 74, 16, where, P.fg, { weight: 800 });
     else out += T(14, 74, 16, where, P.fg, { weight: 800, fontId: bodyFontId });
     if (hint) out += label(14, 94, hint, P[st]);
-    else if (row.projectName) out += label(14, 94, wrap(row.projectName, 13, 116, 1, false, bodyFontId)[0] || '');
     return out;
   };
-  const X = 142;
-  const block = (head, body, W = STRIP_W - X - 14) => {
+  const X = 144;
+  const block = (head, body, W = STRIP_W - X - 14, projectName = '', moreReserve = 0) => {
+    const project = String(projectName || '').trim();
+    if (project) {
+      const size = gungseo ? 23 : 21;
+      const heads = wrap(head, size, W, 2, gungseo, titleFontId);
+      let out = '';
+      if (heads.length <= 1) {
+        const pill = renderProjectPill(X, 7, project, o.look, { height: 24, fontSize: 16, maxWidth: Math.min(340, W - moreReserve) });
+        out += pill.svg;
+        const headY = body ? 58 : 66;
+        if (heads[0]) out += T(X, headY, size, heads[0], P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId });
+        if (body) {
+          const line = wrap(body, 17, W, 1, false, bodyFontId)[0];
+          if (line) out += T(X, 85, 17, line, P.fg, { weight: 600, fontId: bodyFontId });
+        }
+      } else {
+        const pill = renderProjectPill(X, 5, project, o.look, { height: 22, fontSize: 15, maxWidth: Math.min(320, W - moreReserve) });
+        out += pill.svg;
+        const compactSize = gungseo ? 21 : 19;
+        const tightHeads = wrap(head, compactSize, W, 2, gungseo, titleFontId);
+        tightHeads.forEach((line, i) => {
+          out += T(X, 48 + i * 21, compactSize, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId });
+        });
+        if (body) {
+          const line = wrap(body, 16, W, 1, false, bodyFontId)[0];
+          if (line) out += T(X, 91, 16, line, P.fg, { weight: 600, fontId: bodyFontId });
+        }
+      }
+      return out;
+    }
     const size = gungseo ? 24 : 22;
     const heads = wrap(head, size, W, 2, gungseo, titleFontId);
     const bodies = body ? wrap(body, 17, W, heads.length > 1 ? 1 : 2, false, bodyFontId) : [];
@@ -868,10 +1062,12 @@ function stripJoined(model, o) {
     const top = model.top;
     if (top) {
       const head = (top.state === 'wait' && top.waitingFor) || top.deckHead || top.title || s.sessionFallback;
+      const topProject = projectNameOf(top);
       b += label(16, 60, s.upNext, P[top.state]);
       b += title(96, 62, head, 500);
       const line = top.state === 'wait' ? (top.waitingDetail || nextOf(top, s)) : (top.deckLine || top.latest?.preview || nextOf(top, s));
-      b += lines(96, 88, `${top.computerName ? shortComputer(top.computerName) + ' · ' : ''}${line || ''}`, 16, 500, 1, 20, P.dim, 600);
+      const prefix = [top.computerName ? shortComputer(top.computerName) : null, topProject || null].filter(Boolean).join(' · ');
+      b += lines(96, 88, `${prefix ? prefix + ' · ' : ''}${line || ''}`, 16, 500, 1, 20, P.dim, 600);
     } else {
       b += title(16, 70, brand || themed ? s.calmStripBrand : s.calmStripPlain, 560);
     }
@@ -880,25 +1076,27 @@ function stripJoined(model, o) {
 
   const row = model.row;
   const st = row.state;
+  const project = projectNameOf(row);
   const head = (st === 'wait' && row.waitingFor) || row.deckHead || row.title || s.sessionFallback;
   const body = st === 'wait' ? (row.waitingDetail || '') : st === 'limit' && row.schedule ? s.scheduledAt(row.schedule) : (row.deckLine || row.statusLine || row.latest?.preview || (st === 'new' ? s.writingSummary : ''));
   const moreTag = model.more ? label(STRIP_W - 40, 16, `+${model.more}`, P.dim) : '';
+  const moreReserve = model.more ? 44 : 0;
   if (model.kind === 'banner') {
-    b += status(row, st === 'new' ? s.justDone : o.look.words[st]) + block(head, body) + moreTag;
+    b += status(row, st === 'new' ? s.justDone : o.look.words[st]) + block(head, body, STRIP_W - X - 14, project, moreReserve) + moreTag;
     b += `<rect x="0" y="97" width="${Math.round(STRIP_W * (model.remaining ?? 1))}" height="3" fill="${P[st]}" opacity="0.8"/>`;
     return b;
   }
   if (model.kind === 'sheet') {
-    if (!paints(o)) return b + status(row, st === 'new' ? s.doneBadge : o.look.words[st]) + block(head, body) + moreTag;
+    if (!paints(o)) return b + status(row, st === 'new' ? s.doneBadge : o.look.words[st]) + block(head, body, STRIP_W - X - 14, project, moreReserve) + moreTag;
     const SHEET = 600;
     b += painting(o, 0);
     b += `<defs><linearGradient id="sheetEdge" x1="0" x2="1"><stop offset="0" stop-color="${P.zone}" stop-opacity="1"/><stop offset="1" stop-color="${P.zone}" stop-opacity="0"/></linearGradient></defs>`;
     b += `<rect x="0" y="0" width="${SHEET}" height="100" fill="${P.zone}"/><rect x="${SHEET}" y="0" width="70" height="100" fill="url(#sheetEdge)"/>`;
-    b += status(row, st === 'new' ? s.doneBadge : o.look.words[st]) + block(head, body, SHEET - X - 10);
+    b += status(row, st === 'new' ? s.doneBadge : o.look.words[st]) + block(head, body, SHEET - X - 10, project, moreReserve);
     if (model.more) b += label(SHEET - 34, 16, `+${model.more}`, P.dim);
     return b;
   }
-  return b + status(row, null, s.pressAgainOpen) + block(head, body);
+  return b + status(row, null, s.pressAgainOpen) + block(head, body, STRIP_W - X - 14, project, 0);
 }
 
 function stripArtList(o) {
@@ -1033,6 +1231,7 @@ function renderVirtualStripKey(slotIndex, totalCols, model, o) {
   const row = model.row;
   if (!row) return keySvg(`<rect width="112" height="112" fill="${P.zone}"/>`, keyPx);
   const st = row.state;
+  const project = projectNameOf(row);
   const accentCol = st === 'wait' ? P.wait : st === 'new' ? (P.accent || P.new) : st === 'stop' ? P.stop : (P.primary || P.run);
   const { head, body, meta } = summaryContent(row, s);
   const isDetail = model.kind === 'detail';
@@ -1042,12 +1241,14 @@ function renderVirtualStripKey(slotIndex, totalCols, model, o) {
   if (cols <= 4) {
     if (slotIndex === 0) {
       let b = frame();
-      if (themed) b += themedSeal(8, 8, 22, row.seal || '?', o.look, row.isHub);
-      else b += seal(8, 8, 22, row.seal || '?', P.fg, row.isHub, P.zone);
-      b += T(103, 24, 14, st === 'new' ? s.doneBadge : o.look.words[st], P[st], { weight: 800, anchor: 'end', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
-      wrap(head, compact ? 19 : 17, 94, 3, gungseo, titleFontId).forEach((line, i) => {
-        b += T(9, 52 + i * 22, compact ? 19 : 17, line, P.fg, { weight: 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+      if (themed) b += themedSeal(8, 7, 20, row.seal || '?', o.look, row.isHub);
+      else b += seal(8, 7, 20, row.seal || '?', P.fg, row.isHub, P.zone);
+      b += T(103, 22, 14, st === 'new' ? s.doneBadge : o.look.words[st], P[st], { weight: 800, anchor: 'end', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+      const maxTitleLines = project ? 2 : 3;
+      wrap(head, compact ? 19 : 17, 94, maxTitleLines, gungseo, titleFontId).forEach((line, i) => {
+        b += T(9, (project ? 48 : 52) + i * 22, compact ? 19 : 17, line, P.fg, { weight: 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
       });
+      if (project) b += renderKeyProjectBar(project, o.look, { compact });
       return keySvg(b, keyPx);
     }
     if (slotIndex === cols - 1) {
@@ -1065,7 +1266,7 @@ function renderVirtualStripKey(slotIndex, totalCols, model, o) {
   }
 
   // 5-column layout (MK.2 bottom 5 keys / XL bottom-left 5 keys):
-  // [0] status & seal · [1] title · [2] summary part 1 · [3] summary part 2 / meta · [4] open / confirm
+  // [0] status & seal · [1] title + project · [2] summary part 1 · [3] summary part 2 / meta · [4] open / confirm
   const bodySize = compact ? 17 : 15;
   const bodyLines = wrap(body, bodySize, 94, 8, false, bodyFontId);
   if (slotIndex === 0) {
@@ -1080,9 +1281,11 @@ function renderVirtualStripKey(slotIndex, totalCols, model, o) {
   if (slotIndex === 1) {
     let b = frame(P.rule);
     const titleSize = compact ? 20 : 17;
-    wrap(head, titleSize, 94, compact ? 3 : 4, gungseo, titleFontId).forEach((line, i) => {
-      b += T(9, 32 + i * (titleSize + 5), titleSize, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+    const maxTitleLines = project ? (compact ? 2 : 3) : (compact ? 3 : 4);
+    wrap(head, titleSize, 94, maxTitleLines, gungseo, titleFontId).forEach((line, i) => {
+      b += T(9, (project ? 28 : 32) + i * (titleSize + 4), titleSize, line, P.fg, { weight: gungseo ? 400 : 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
     });
+    if (project) b += renderKeyProjectBar(project, o.look, { compact });
     return keySvg(b, keyPx);
   }
   if (slotIndex === 2) {
@@ -1129,13 +1332,21 @@ function renderInfobar(model, o) {
   if ((model.kind === 'banner' || model.kind === 'sheet' || model.kind === 'detail') && model.row) {
     const row = model.row;
     const st = row.state;
+    const project = projectNameOf(row);
     const col = st === 'wait' ? P.wait : st === 'new' ? (P.accent || P.new) : st === 'stop' ? P.stop : (P.primary || P.run);
     const { head, body } = summaryContent(row, s);
     b += `<rect x="0" y="0" width="5" height="50" fill="${col}"/>`;
-    b += `<circle cx="16" cy="17" r="4.5" fill="${col}"/>`;
-    const headLine = wrap(head, 14, 198, 1, false, titleFontId)[0] || '';
+    let headX = 26;
+    if (project) {
+      const pill = renderProjectPill(10, 6, project, o.look, { height: 18, fontSize: 11, maxWidth: 84 });
+      b += pill.svg;
+      headX = 10 + pill.width + 6;
+    } else {
+      b += `<circle cx="16" cy="17" r="4.5" fill="${col}"/>`;
+    }
+    const headLine = wrap(head, 14, Math.max(60, 224 - headX), 1, false, titleFontId)[0] || '';
     const bodyLine = wrap(body, 12, 206, 1, false, bodyFontId)[0] || '';
-    b += T(26, 22, 14, headLine, P.fg, { weight: 800, fontId: titleFontId });
+    b += T(headX, 20, 14, headLine, P.fg, { weight: 800, fontId: titleFontId });
     if (bodyLine) b += T(14, 41, 12, bodyLine, P.dim, { weight: 700, fontId: bodyFontId });
     return svg(232, 50, b);
   }
@@ -1166,6 +1377,7 @@ function renderOverlayKey(slot, o) {
   if (role === 'blank' || !row) return keySvg(frame(P.rule, 1.2), keyPx);
 
   const { head, body } = summaryContent(row, s);
+  const project = projectNameOf(row);
   const bodySize = compact ? 18 : 15;
   const bodyLines = wrap(body, bodySize, 94, 6, false, bodyFontId);
 
@@ -1181,20 +1393,23 @@ function renderOverlayKey(slot, o) {
   if (role === 'title') {
     let b = frame(accentCol, 2);
     const sz = compact ? 21 : 18;
-    wrap(head, sz, 94, 3, gungseo, titleFontId).forEach((line, i) => {
-      b += T(9, 34 + i * (sz + 6), sz, line, P.fg, { weight: 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+    const maxTitleLines = project ? 2 : 3;
+    wrap(head, sz, 94, maxTitleLines, gungseo, titleFontId).forEach((line, i) => {
+      b += T(9, (project ? 32 : 34) + i * (sz + 6), sz, line, P.fg, { weight: 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
     });
+    if (project) b += renderKeyProjectBar(project, o.look, { compact });
     return keySvg(b, keyPx);
   }
   if (role === 'statusTitle') {
     let b = frame(accentCol, 2.4);
-    if (themed) b += themedSeal(8, 8, 22, row.seal || '?', o.look, row.isHub);
-    else b += seal(8, 8, 22, row.seal || '?', P.fg, row.isHub, P.card || P.zone);
-    b += T(103, 25, 14, st === 'new' ? s.doneBadge : o.look.words[st], P[st], { weight: 800, anchor: 'end', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
-    const sz = compact ? 20 : 17;
+    if (themed) b += themedSeal(8, 6, 20, row.seal || '?', o.look, row.isHub);
+    else b += seal(8, 6, 20, row.seal || '?', P.fg, row.isHub, P.card || P.zone);
+    b += T(103, 22, 14, st === 'new' ? s.doneBadge : o.look.words[st], P[st], { weight: 800, anchor: 'end', fontId: bodyFontId, strokeWidth: compactStroke(bodyFontId, compact) });
+    const sz = compact ? 19 : 16;
     wrap(head, sz, 94, 2, gungseo, titleFontId).forEach((line, i) => {
-      b += T(9, 58 + i * (sz + 6), sz, line, P.fg, { weight: 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
+      b += T(9, (project ? 48 : 58) + i * (sz + 4), sz, line, P.fg, { weight: 800, font: titleFont, fontId: titleFontId, strokeWidth: compactStroke(titleFontId, compact) });
     });
+    if (project) b += renderKeyProjectBar(project, o.look, { compact });
     return keySvg(b, keyPx);
   }
   if (role === 'summary1' || role === 'summary2') {
@@ -1233,4 +1448,4 @@ function renderOverlayKey(slot, o) {
   return keySvg(frame(P.rule, 1.2), keyPx);
 }
 
-module.exports = { lookOf, renderKey, renderBackKey, renderSideKey, renderWindowKey, renderVirtualStripKey, renderInfobar, renderOverlayKey, titleLines, renderHomeKey, renderUsageKey, usageList, usageHeadline, usageWindows, renderStrip, stripJoined, stripPainting, nextOf, pagesOf, wrap, measure, span, ago, INK, HANJI, KITTY_LIGHT, KITTY_DARK, WORD };
+module.exports = { lookOf, renderKey, renderBackKey, renderSideKey, renderWindowKey, renderVirtualStripKey, renderInfobar, renderOverlayKey, titleLines, renderHomeKey, renderUsageKey, usageList, usageHeadline, usageWindows, renderStrip, stripJoined, stripPainting, nextOf, pagesOf, wrap, measure, span, ago, projectAccent, contrastRatio, INK, HANJI, KITTY_LIGHT, KITTY_DARK, WORD };

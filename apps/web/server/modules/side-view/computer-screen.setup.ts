@@ -40,21 +40,21 @@ const START_TRIES = 20;
 
 /** Where the official release files live inside naru (see its README.md for where they came from). */
 export const SCREEN_HOST_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'screen-host');
-export const SCREEN_HOST_VERSION = '2.0.0';
+export const SCREEN_HOST_VERSION = '2.2.0';
 
 type Release = { file: string; sha256: string; signer: string };
 /** The shipped file per platform, its SHA-256, and who must have signed it. */
 export const SCREEN_HOST_RELEASE: Partial<Record<NodeJS.Platform, Release>> = {
   darwin: {
-    file: 'TailRemote-2.0.0-arm64.dmg',
-    sha256: 'cf0fb2166c1b3e141313d1581bec9583046c4f2215e5333c5b76e47789adc7a2',
-    // Developer ID team of "Red Dawn Digital LLC" (read from the 2.0.0 image, 2026-12-14).
+    file: 'TailRemote-2.2.0-arm64.dmg',
+    sha256: '181ae427ca632c908def38787fabd0f18744af87a6139a345270bdd4ce88fa24',
+    // Developer ID team of "Red Dawn Digital LLC" (verified on 2.2.0 image, 2026-12-19).
     signer: 'SM85ZMALZ9',
   },
   win32: {
-    file: 'TailRemote-2.0.0-windows-x64-setup.exe',
-    sha256: '3bd55de0b35f725b082262633e97b31a75d84c4f5d69fa5fbfd8d7f987a607fb',
-    // The EV certificate on the 2.0.0 setup file (read on a real PC, 2026-12-14).
+    file: 'TailRemote-2.2.0-windows-x64-setup.exe',
+    sha256: '5acc26de6377715678486f65c8c29720ed065f49fdd35fcec156954139b1bed7',
+    // The EV certificate on the 2.2.0 setup file (verified on a real PC, 2026-12-19).
     signer: 'Shanghai Resu Information Technology Co., Ltd.',
   },
 };
@@ -163,7 +163,7 @@ export async function runScreenSetup(deps: ScreenSetupDeps): Promise<ScreenSetup
   if (!running(status)) {
     const program = deps.installPaths.find((file) => deps.exists(file));
     if (!program) return 'install';
-    // By its full path, never through a link: TailRemote 2.0.0's updater removes the folder a link sits in.
+    // By its full path, never through a symlink (fixed in 2.1.0, full path stays safer).
     if (deps.platform === 'darwin') await deps.run('/usr/bin/open', ['-a', program]);
     else deps.launch(program, ['--tray']);
   }

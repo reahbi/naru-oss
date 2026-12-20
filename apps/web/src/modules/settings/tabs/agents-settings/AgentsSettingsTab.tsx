@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { AgentCategory, AgentContextByProvider, AgentProvider, AgentSettingsProject, ClaudePermissionsState, CodexPermissionMode, CursorPermissionsState, ProviderAuthStatus } from '@/shared/types';
 import AgentCategoryContentSection from '@/modules/settings/tabs/agents-settings/sections/AgentCategoryContentSection';
@@ -6,6 +6,8 @@ import AgentCategoryTabsSection from '@/modules/settings/tabs/agents-settings/se
 import AgentSelectorSection from '@/modules/settings/tabs/agents-settings/sections/AgentSelectorSection';
 import MemorySettingRow from '@/modules/memory/MemorySettingRow';
 import DefaultModelSection from '@/modules/settings/tabs/naru/DefaultModelSection';
+import ClaudeGatewayContent from '@/modules/settings/tabs/agents-settings/sections/content/ClaudeGatewayContent';
+import { fetchGatewayStatus, type GatewayStatus } from '@/modules/settings/tabs/agents-settings/sections/content/gatewayApi';
 
 type ProviderAuthStatusByProvider = Record<AgentProvider, ProviderAuthStatus>;
 
@@ -37,6 +39,28 @@ export default function AgentsSettingsTab({
 }: AgentsSettingsTabProps) {
   const [selectedAgent, setSelectedAgent] = useState<AgentProvider>('claude');
   const [selectedCategory, setSelectedCategory] = useState<AgentCategory>('account');
+  // naru: the model gateway gets a tab of its own after the AIs, only on a computer that has one.
+  const [gatewayStatus, setGatewayStatus] = useState<GatewayStatus | null>(null);
+  const [gatewaySelected, setGatewaySelected] = useState(false);
+  const reloadGateway = useCallback(async () => {
+    try {
+      setGatewayStatus(await fetchGatewayStatus());
+    } catch {
+      setGatewayStatus((prev) => prev);
+    }
+  }, []);
+  useEffect(() => {
+    void reloadGateway();
+  }, [reloadGateway]);
+  const gatewayTab = gatewayStatus?.available && gatewayStatus.name
+    ? {
+      name: gatewayStatus.name,
+      connected: Boolean(gatewayStatus.reachable && gatewayStatus.accounts?.some((account) => account.state === 'ok')),
+      selected: gatewaySelected,
+      onSelect: () => setGatewaySelected(true),
+    }
+    : null;
+  const showGateway = Boolean(gatewayTab && gatewaySelected && gatewayStatus);
   const visibleCategories = useMemo<AgentCategory[]>(() => (
     selectedAgent === 'opencode'
       ? ['account', 'permissions', 'mcp']
@@ -105,18 +129,26 @@ export default function AgentsSettingsTab({
         <AgentSelectorSection
           agents={visibleAgents}
           selectedAgent={selectedAgent}
-          onSelectAgent={setSelectedAgent}
+          onSelectAgent={(agent) => {
+            setGatewaySelected(false);
+            setSelectedAgent(agent);
+          }}
           agentContextById={agentContextById}
+          gateway={gatewayTab}
         />
-        <AgentCategoryTabsSection
+        {!showGateway && <AgentCategoryTabsSection
           categories={visibleCategories}
           selectedAgent={selectedAgent}
           selectedCategory={selectedCategory}
           onSelectCategory={setSelectedCategory}
-        />
+        />}
       </div>
 
-      <AgentCategoryContentSection
+      {showGateway && gatewayStatus ? (
+        <div className="min-w-0 overflow-x-hidden p-3 md:p-4">
+          <ClaudeGatewayContent status={gatewayStatus} onChanged={reloadGateway} />
+        </div>
+      ) : <AgentCategoryContentSection
         selectedAgent={selectedAgent}
         selectedCategory={selectedCategory}
         agentContextById={agentContextById}
@@ -127,7 +159,7 @@ export default function AgentsSettingsTab({
         codexPermissionMode={codexPermissionMode}
         onCodexPermissionModeChange={onCodexPermissionModeChange}
         projects={projects}
-      />
+      />}
     </div>
   );
 }

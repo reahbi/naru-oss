@@ -92,9 +92,9 @@
     },
     "dictationWords": {
       "title": "Words & cleanup",
-      "description": "Cleans up composer dictation automatically with zero AI cost. Applies only to desktop composer dictation.",
+      "description": "Cleans up chat dictation automatically with zero AI cost on desktop and phone. Does not affect the voice secretary.",
       "removeFillers": "Remove hesitation fillers",
-      "removeFillersDesc": "Drops leading \"um\", \"uh\" when followed by speech, keeping normal words intact.",
+      "removeFillersDesc": "Drops standalone leading and inline fillers when followed by speech, keeping normal words and short answers intact.",
       "projectHint": "Use project name as hint",
       "projectHintDesc": "Joins spaced words that match the open project name.",
       "vocabularyTitle": "Custom vocabulary",
@@ -602,6 +602,63 @@
       "updateTitle": "Update to the latest",
       "updateDescription": "{{agent}} usually keeps itself up to date. Press this if it acts up.",
       "updateButton": "Update"
+    },
+    "gateway": {
+      "tab": "{{name}}",
+      "description": "Runs Claude on your {{name}} credits. Chats, tools, MCP and skills are Claude's — only the bill moves.",
+      "refresh": "Refresh",
+      "unreachable": "The gateway is not answering on this computer.",
+      "ready": "Ready · gateway {{version}}",
+      "noWorkingAccount": "No account is signed in that can take a turn. Sign in below.",
+      "state": {
+        "ok": "In use",
+        "signedOut": "Sign in again",
+        "off": "Off",
+        "resting": "Resting"
+      },
+      "accounts": {
+        "title": "Accounts",
+        "description": "Turns go to a signed-in account with credits left.",
+        "none": "No account yet. Sign in below.",
+        "unreadable": "Could not read the accounts: {{error}}",
+        "credits": "{{used}} / {{limit}} credits used",
+        "creditsUsedThisMonth": "{{used}} credits used this month",
+        "resets": "resets {{date}}",
+        "signedOutHint": "This login was ended. Remove it and sign in again below.",
+        "remove": "Remove",
+        "lastOne": "The last account cannot be removed. Sign in another one first."
+      },
+      "login": {
+        "title": "Sign in",
+        "description": "Pick how your {{name}} account signs in. A page opens; approve the code there. Works from any device.",
+        "method": {
+          "google": "Google",
+          "github": "GitHub",
+          "builder-id": "AWS Builder ID",
+          "idc": "AWS IAM Identity Center"
+        },
+        "idcStartUrl": "SSO start URL",
+        "idcStartUrlPlaceholder": "https://d-xxxxxxxxxx.awsapps.com/start",
+        "idcRegion": "Region",
+        "idcRegionHint": "e.g. us-east-1, ap-northeast-2",
+        "idcSubmit": "Start sign-in",
+        "selectProfile": "Choose the organization profile to use.",
+        "approve": "On the page that opened, check this code and approve it.",
+        "openPage": "Open the sign-in page",
+        "cancel": "Cancel",
+        "waiting": "Waiting for approval…",
+        "done": "Signed in. The models below are updated.",
+        "doneSignedOut_one": "Signed in. {{count}} older Google/GitHub login was ended — remove it above.",
+        "doneSignedOut_other": "Signed in. {{count}} older Google/GitHub logins were ended — remove them above.",
+        "expired": "The code expired. Start again.",
+        "failed": "The sign-in did not go through. Start again.",
+        "socialWarning": "{{name}} keeps one Google or GitHub login at a time: signing in another one ends the one before. Sign in with the account that has your plan."
+      },
+      "models": {
+        "title": "Models",
+        "description": "Pick them where you choose Claude models: new-chat default above, or the model button in a chat.",
+        "none": "No models yet. Sign in an account first."
+      }
     }
   },
   "permissions": {

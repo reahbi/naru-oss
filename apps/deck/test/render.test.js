@@ -263,3 +263,88 @@ test('theme look (§21): another theme draws in its colours; 수묵 keeps the bo
   const key = decode(renderKey(row('a', 'new', 3), { look: day, now: T0, index: 0 }));
   assert.match(key, /#fbf6ee/);
 });
+
+test('Option A project display: shown on small keys (112px & 72px) and large strip (detail, banner, sheet, 4-zone, virtual, infobar, overlay) across all themes', () => {
+  const { renderVirtualStripKey, renderInfobar, renderOverlayKey, projectAccent, contrastRatio } = require('../plugin/com.naru.deck.sdPlugin/bin/render');
+  const customTheme = {
+    id: 'moss-studio',
+    sumuk: false,
+    first: 'light',
+    corners: 'soft',
+    light: { bg: '#f2f8f5', card: '#fafdfb', fg: '#163026', dim: '#4d6b5e', wait: '#9e6200', run: '#1f6f58', new: '#22805f', seen: '#4d6b5e', stop: '#a13333', limit: '#6a4685', zone: '#e3f0ea', rule: '#c5dcd1', sel: '#1f6f58', chip: '#fafdfb', primary: '#1f6f58', accent: '#d96b43' },
+    dark: { bg: '#101d18', card: '#182a23', fg: '#e6f5ee', dim: '#8eb0a1', wait: '#e0b354', run: '#5cc9a3', new: '#6dd1ac', seen: '#8eb0a1', stop: '#e08080', limit: '#b59ce0', zone: '#0c1612', rule: '#243c32', sel: '#5cc9a3', chip: '#182a23', primary: '#5cc9a3', accent: '#f08b65' },
+  };
+  const allLooks = [
+    lookOf({ style: 'plain' }, 12),
+    lookOf({ style: 'sumuk', ground: 'hanji', nightInk: false }, 12),
+    lookOf({ style: 'sumuk', ground: 'ink', nightInk: false }, 12),
+    lookOf({ style: 'sumuk', ground: 'hanji', nightInk: false }, 12, { id: 'kitty-coding', dark: false }),
+    lookOf({ style: 'sumuk', ground: 'hanji', nightInk: false }, 12, { id: 'kitty-coding', dark: true }),
+    lookOf({ style: 'theme', theme: customTheme, nightInk: false }, 12),
+    lookOf({ style: 'theme', theme: customTheme, nightInk: true }, 2),
+  ];
+
+  const sample = row('p1', 'wait', 4, {
+    projectName: 'naru-android',
+    deckHead: '알림음 고르기',
+    waitingFor: '알림음 세 가지 중 골라 주세요',
+    waitingDetail: '먹물 방울 / 대나무 / 기본 알림음 중 어느 걸로 할까요?',
+    deckLine: '알림음 세 가지를 비교했습니다.',
+  });
+
+  for (const look of allLooks) {
+    // WCAG contrast on project pills across light & dark themes
+    for (const proj of ['mainbridge', 'naru-android', '의원-진료도우미', 'stock-watch', 'alpha', 'beta', 'gamma', 'delta']) {
+      const a = projectAccent(proj, look);
+      assert.ok(contrastRatio(a.pillBg, a.pillFg) >= 4.7, `readable pill contrast for ${proj} on ${look.palette.name}`);
+    }
+
+    const accent = projectAccent('naru-android', look);
+    const usesText = !look.bodyFontId;
+
+    // Small button (112px standard & 72px compact): project nameplate rendered
+    const stdKey = decode(renderKey(sample, { look, now: T0, index: 0 }));
+    assert.match(stdKey, new RegExp(accent.barAccent, 'i'), 'standard key draws project accent bar');
+    if (look.themed) assert.match(stdKey, /clipPath id="naru-pbar"/, 'themed key clips bottom nameplate inside card corners');
+    if (usesText) assert.match(stdKey, /naru-android/, 'standard key shows project name');
+
+    const cmpKey = decode(renderKey(sample, { look, now: T0, index: 0, density: 'compact', keyPx: 72 }));
+    assert.match(cmpKey, new RegExp(accent.barAccent, 'i'), 'compact 72px key draws project accent bar');
+    if (usesText) assert.match(cmpKey, /naru-andro/, 'compact 72px key shows project name');
+
+    // Large joined strip: project pill shown in detail (even alongside 다시 누르면 열기!), banner, and sheet
+    const detail = renderStrip({ kind: 'detail', row: sample, page: 0 }, { look, now: T0, joined: true }).map(decode).join('');
+    assert.match(detail, new RegExp(accent.pillBg, 'i'), 'detail strip draws project pill');
+    if (usesText) {
+      assert.match(detail, /naru-android/, 'detail strip keeps project pill alongside open hint');
+      assert.match(detail, /다시 누르면 열기/);
+    }
+
+    const banner = renderStrip({ kind: 'banner', row: sample, remaining: 0.6 }, { look, now: T0, joined: true }).map(decode).join('');
+    assert.match(banner, new RegExp(accent.pillBg, 'i'), 'banner strip draws project pill');
+    if (usesText) assert.match(banner, /naru-android/, 'banner strip shows project pill');
+
+    const sheet = renderStrip({ kind: 'sheet', row: sample, more: 1 }, { look, now: T0, idleStrip: 'landscape', joined: true }).map(decode).join('');
+    assert.match(sheet, new RegExp(accent.pillBg, 'i'), 'sheet strip draws project pill');
+    if (usesText) assert.match(sheet, /naru-android/, 'sheet strip shows project pill');
+
+    // 4-zone separate strip: both banner and detail show project pill
+    const zBanner = renderStrip({ kind: 'banner', row: sample, remaining: 0.5 }, { look, now: T0, joined: false }).map(decode)[0];
+    assert.match(zBanner, new RegExp(accent.pillBg, 'i'), '4-zone banner draws project pill');
+    const zDetail = renderStrip({ kind: 'detail', row: sample, page: 0 }, { look, now: T0, joined: false }).map(decode)[0];
+    assert.match(zDetail, new RegExp(accent.pillBg, 'i'), '4-zone detail draws project pill');
+  }
+
+  // Multi-device modes (MK.2 virtual strip, Neo infobar, Mini overlay)
+  const hanji = allLooks[1];
+  const v5Title = decode(renderVirtualStripKey(1, 5, { kind: 'detail', row: sample }, { look: hanji, now: T0, density: 'compact', keyPx: 72 }));
+  assert.match(v5Title, /naru-android/, '5-col virtual strip shows project nameplate');
+  const v3First = decode(renderVirtualStripKey(0, 3, { kind: 'banner', row: sample }, { look: hanji, now: T0, density: 'high', keyPx: 196 }));
+  assert.match(v3First, /naru-android/, '3-col virtual strip shows project nameplate');
+  const neoBar = decode(renderInfobar({ kind: 'banner', row: sample }, { look: hanji, now: T0 }));
+  assert.match(neoBar, /naru-android/, 'Neo infobar shows project pill');
+  const ovTitle = decode(renderOverlayKey({ role: 'title', row: sample }, { look: hanji, now: T0, density: 'compact', keyPx: 72 }));
+  assert.match(ovTitle, /naru-android/, 'overlay title key shows project nameplate');
+  const ovStatusTitle = decode(renderOverlayKey({ role: 'statusTitle', row: sample }, { look: hanji, now: T0, density: 'compact', keyPx: 72 }));
+  assert.match(ovStatusTitle, /naru-android/, 'overlay statusTitle key shows project nameplate');
+});
