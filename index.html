@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>naru — Multi-AI Coding Workspace Across Every Computer</title>
-  <meta name="description" content="Open-source multi-AI workspace for Claude Code, OpenAI Codex, and Gemini across Mac, Windows, and Linux over private Tailscale. Watch live demos and shorts." />
+  <meta name="description" content="Open-source multi-AI workspace for Claude Code, OpenAI Codex, Gemini and OpenCode across your Mac and Windows computers over private Tailscale. Install with one line: no git or Node needed." />
   <meta property="og:title" content="naru — Multi-AI Coding Workspace Across Every Computer" />
-  <meta property="og:description" content="Run Claude Code, OpenAI Codex, and Gemini natively across all your Mac, Windows, and Linux machines from one local-first screen." />
+  <meta property="og:description" content="Run Claude Code, OpenAI Codex, Gemini and OpenCode across all your Mac and Windows computers from one local-first screen." />
   <meta property="og:image" content="https://reahbi.github.io/naru-oss/assets/brand-landscape.webp" />
   <meta property="og:url" content="https://reahbi.github.io/naru-oss/" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -603,7 +603,15 @@
       cursor: pointer;
     }
     .copy-btn:hover { background: #fff; }
-    .manual-cmd { margin-top: 16px; font-size: 13px; color: #a1a1aa; }
+    .manual-cmd { margin-top: 16px; font-size: 13px; color: #a1a1aa; max-width: 760px; line-height: 1.6; }
+    .manual-cmd strong { color: #e4e4e7; }
+    .install-alt { color: #fff; font-size: 17px; margin: 30px 0 12px; }
+    .cmd-label { font-size: 12px; color: #a1a1aa; margin: 12px 0 6px; font-family: 'JetBrains Mono', monospace; }
+    .prompt-bar pre.cmd { margin: 0; font: inherit; white-space: pre-wrap; word-break: break-all; }
+    .install-links { display: flex; gap: 20px; flex-wrap: wrap; margin: 14px 0 0 !important; font-size: 13px; }
+    .install-links a { color: #e4e4e7; text-decoration: underline; text-underline-offset: 3px; }
+    .pill-release { margin-left: 8px; text-decoration: none; color: inherit; }
+    .pill-release b { font-weight: 700; }
     .manual-cmd code { font-family: 'JetBrains Mono', monospace; color: #e4e4e7; }
 
     /* Footer */
@@ -637,7 +645,6 @@
         <a href="#demos"><span data-lang="en">Demos &amp; Shorts</span><span data-lang="ko">시연 쇼츠</span></a>
         <a href="#preview"><span data-lang="en">Workspace</span><span data-lang="ko">화면 보기</span></a>
         <a href="#features"><span data-lang="en">Features</span><span data-lang="ko">핵심 기능</span></a>
-        <a href="#android"><span data-lang="en">Driving Mode</span><span data-lang="ko">드라이빙 모드</span></a>
         <a href="#architecture"><span data-lang="en">Security</span><span data-lang="ko">구조 · 보안</span></a>
         <a href="#install"><span data-lang="en">Install</span><span data-lang="ko">설치</span></a>
       </nav>
@@ -659,16 +666,20 @@
         <div>
           <div class="pill">
             <span class="dot"></span>
-            <span data-lang="en">Open Source · Mac, Windows &amp; Linux · Local-First</span>
-            <span data-lang="ko">오픈소스 · Mac · Windows · Linux · 로컬 퍼스트</span>
+            <span data-lang="en">Open Source · Mac &amp; Windows · Local-First</span>
+            <span data-lang="ko">오픈소스 · Mac · Windows · 로컬 퍼스트</span>
           </div>
+          <a class="pill pill-release" href="https://github.com/reahbi/naru-oss/releases/latest" target="_blank" rel="noopener">
+            <span data-lang="en">Latest release <b class="release-version">v0.2.0</b> ↗</span>
+            <span data-lang="ko">최신 출시판 <b class="release-version">v0.2.0</b> ↗</span>
+          </a>
           <h1>
             <span data-lang="en">One workspace for <em>every AI agent</em> across all your computers.</span>
             <span data-lang="ko">내 컴퓨터들의 <em>모든 AI 에이전트</em>를 한 화면에서.</span>
           </h1>
           <p class="lead">
-            <span data-lang="en">naru unifies <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>, and <strong>Gemini</strong> into a single local-first desktop and web control plane. Tie your Mac, Windows, and Linux machines privately over Tailscale — with multi-account auto-rotation, Git worktree chats, inline approvals, and side-by-side browser previews.</span>
-            <span data-lang="ko">나루는 <strong>Claude Code · OpenAI Codex · Gemini</strong>를 하나의 로컬 퍼스트 데스크톱·웹 화면으로 묶어 줍니다. Mac · Windows · Linux를 Tailscale로 안전하게 연결하고, 다중 계정 자동 로테이션, Git 워크트리 대화, 흐름 인라인 승인, 옆 화면 브라우저까지 한 번에 다룹니다.</span>
+            <span data-lang="en">naru unifies <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>, <strong>Gemini</strong> and <strong>OpenCode</strong> into a single local-first desktop and web control plane. Tie your Mac and Windows computers privately over Tailscale — with multi-account auto-rotation, Git worktree chats, inline approvals, and side-by-side browser previews.</span>
+            <span data-lang="ko">나루는 <strong>Claude Code · OpenAI Codex · Gemini · OpenCode</strong>를 하나의 로컬 퍼스트 데스크톱·웹 화면으로 묶어 줍니다. Mac · Windows를 Tailscale로 안전하게 연결하고, 다중 계정 자동 로테이션, Git 워크트리 대화, 흐름 인라인 승인, 옆 화면 브라우저까지 한 번에 다룹니다.</span>
           </p>
           <div class="hero-cta">
             <a class="btn btn-primary" href="#demos">
@@ -705,8 +716,8 @@
                 <span data-lang="en">Cross-Platform</span>
                 <span data-lang="ko">크로스 플랫폼</span>
               </strong>
-              <span data-lang="en">macOS · Windows · Linux + Android Companion</span>
-              <span data-lang="ko">macOS · Windows · Linux + 안드로이드 컴패니언</span>
+              <span data-lang="en">macOS · Windows · Linux (experimental, no desktop app)</span>
+              <span data-lang="ko">macOS · Windows · Linux(시험 단계, 데스크톱 앱 없음)</span>
             </div>
           </div>
         </div>
@@ -758,8 +769,8 @@
                 <span data-lang="ko">AI에게 한 줄로 설치하기 (전체 흐름)</span>
               </h3>
               <p>
-                <span data-lang="en">Paste one line into your coding agent — naru installs git, Node 22, AI CLIs, the local server, desktop app, and side browser automatically.</span>
-                <span data-lang="ko">AI에게 한 줄만 보내면 git · Node 22 · AI CLI · 서버 · 데스크톱 앱 · 사이드 브라우저까지 자동으로 설치됩니다.</span>
+                <span data-lang="en">Paste one line into your coding AI — it downloads a ready-built naru release (no git or Node needed), sets up the background service and desktop app, and opens naru.</span>
+                <span data-lang="ko">AI에게 한 줄만 보내면 미리 만든 나루 출시판을 받아(git · Node 필요 없음) 백그라운드 서비스와 데스크톱 앱까지 설치하고 나루를 엽니다.</span>
               </p>
             </div>
             <span class="dur-badge">16:9 · 1:01 · EN/KO</span>
@@ -1077,8 +1088,8 @@
               <span data-lang="ko">Tailscale 개인 망 멀티 컴퓨터 허브</span>
             </h3>
             <p>
-              <span data-lang="en">Connect your Mac, Windows, and Linux machines without opening router ports. One sidebar merges all projects, and Settings › Update keeps every server and Electron app in sync.</span>
-              <span data-lang="ko">공유기 포트를 열지 않고 Mac·Windows·Linux를 안전하게 묶습니다. 하나의 사이드바에 모든 프로젝트가 모이고, 설정 › 업데이트로 전체 서버와 앱을 한 번에 최신화합니다.</span>
+              <span data-lang="en">Connect your Mac and Windows computers without opening router ports. One sidebar merges all projects, and Settings › Update keeps every server and Electron app in sync.</span>
+              <span data-lang="ko">공유기 포트를 열지 않고 Mac·Windows를 안전하게 묶습니다. 하나의 사이드바에 모든 프로젝트가 모이고, 설정 › 업데이트로 전체 서버와 앱을 한 번에 최신화합니다.</span>
             </p>
           </article>
           <article class="feature-card">
@@ -1154,13 +1165,13 @@
                 <span data-lang="ko">운전 중에도 말로 지휘하는 안드로이드 드라이빙 모드</span>
               </h2>
               <p>
-                <span data-lang="en">Alongside the open-source desktop &amp; web hub, naru pairs with a native Android companion app featuring a dedicated <strong>Hands-Free Driving Mode</strong>. Listen to finished runs, approve actions, and dispatch new coding tasks over car Bluetooth — without ever taking your eyes off the road.</span>
-                <span data-lang="ko">오픈소스 웹·데스크톱 허브와 함께, 전용 <strong>안드로이드 컴패니언 앱 · 드라이빙 모드</strong>로 이동 중에도 작업을 이어갑니다. 차 블루투스로 완료 보고를 듣고, 승인하거나 새 코딩 작업을 말로 바로 맡길 수 있습니다.</span>
+                <span data-lang="en">Alongside the open-source desktop &amp; web hub, we are building a native Android companion app with a dedicated <strong>Hands-Free Driving Mode</strong>. It is not available to download yet. Listen to finished runs, approve actions, and dispatch new coding tasks over car Bluetooth — without ever taking your eyes off the road.</span>
+                <span data-lang="ko">오픈소스 웹·데스크톱 허브와 함께 쓸 <strong>안드로이드 컴패니언 앱 · 드라이빙 모드</strong>를 만들고 있습니다(아직 받을 수 없습니다). 이동 중에도 작업을 이어가는 앱입니다. 차 블루투스로 완료 보고를 듣고, 승인하거나 새 코딩 작업을 말로 바로 맡길 수 있습니다.</span>
               </p>
             </div>
             <span class="drive-badge">
-              <span data-lang="en">SEPARATE ANDROID APP · PREVIEW</span>
-              <span data-lang="ko">별도 안드로이드 앱 · 프리뷰</span>
+              <span data-lang="en">IN DEVELOPMENT · NOT AVAILABLE YET</span>
+              <span data-lang="ko">개발 중 · 아직 받을 수 없음</span>
             </span>
           </div>
 
@@ -1301,31 +1312,56 @@
       <div class="container">
         <div class="install-box">
           <div class="eyebrow" style="color:#fca5a5;">
-            <span data-lang="en">Get Started in 60 Seconds</span>
-            <span data-lang="ko">60초 만에 시작하기</span>
+            <span data-lang="en">Get Started</span>
+            <span data-lang="ko">시작하기</span>
           </div>
           <h2>
             <span data-lang="en">Install with one line to any coding AI</span>
             <span data-lang="ko">코딩 AI에게 한 줄만 보내 설치하기</span>
           </h2>
           <p>
-            <span data-lang="en">Paste this single prompt into Claude Code, Codex, or your terminal coding agent. It reads <code>INSTALL.md</code>, checks prerequisites (git, Node 22, AI CLI), builds naru, registers the local background service, and opens the workspace.</span>
-            <span data-lang="ko">아래 한 줄을 Claude Code, Codex, Gemini 등 코딩 AI에 붙여 넣으세요. AI가 <code>INSTALL.md</code>를 읽고 필수 도구(git · Node 22 · AI CLI) 확인, 빌드, 백그라운드 서비스 등록, 앱 실행까지 자동으로 처리합니다.</span>
+            <span data-lang="en">Already have Claude Code, Codex or Gemini? Paste this line into it. Your AI reads <code>INSTALL.md</code>, downloads a ready-built naru release (it brings its own Node: no git, Node or build tools), checks it against the signed release list, and sets up the background service and desktop app. It stops only when you need to click or sign in.</span>
+            <span data-lang="ko">Claude Code · Codex · Gemini 중 하나가 있다면 아래 한 줄을 그대로 보내세요. AI가 <code>INSTALL.ko.md</code>를 읽고 미리 만든 나루 출시판을 받아(자체 Node 포함 — git · Node · 빌드 도구 필요 없음) 서명된 목록으로 확인한 뒤, 백그라운드 서비스와 데스크톱 앱까지 설치합니다. 내가 눌러야 하거나 로그인해야 할 때만 멈춥니다.</span>
           </p>
           <div class="prompt-bar">
             <span id="installPrompt">
-              <span data-lang="en">Clone https://github.com/reahbi/naru-oss into ~/naru and install naru on this computer following INSTALL.md inside it.</span>
-              <span data-lang="ko">https://github.com/reahbi/naru-oss 를 ~/naru 에 클론하고, 그 안의 INSTALL.md 를 따라 이 컴퓨터에 naru를 설치해 줘.</span>
+              <span data-lang="en">Install naru on this computer following https://github.com/reahbi/naru-oss/blob/main/INSTALL.md</span>
+              <span data-lang="ko">https://github.com/reahbi/naru-oss/blob/main/INSTALL.ko.md 대로 이 컴퓨터에 나루를 설치해 줘.</span>
             </span>
-            <button class="copy-btn" id="copyBtn" type="button">
+            <button class="copy-btn" type="button" data-copy="installPrompt">
               <span data-lang="en">Copy prompt</span>
               <span data-lang="ko">프롬프트 복사</span>
             </button>
           </div>
+
+          <h3 class="install-alt">
+            <span data-lang="en">No AI yet? Run the installer</span>
+            <span data-lang="ko">AI가 아직 없다면: 설치 스크립트</span>
+          </h3>
+          <div class="cmd-label">macOS · Linux</div>
+          <div class="prompt-bar">
+            <pre class="cmd" id="cmdUnix">curl -fsSL -o "${TMPDIR:-/tmp}/naru-install.sh" https://github.com/reahbi/naru-oss/releases/latest/download/install.sh &amp;&amp; bash "${TMPDIR:-/tmp}/naru-install.sh"</pre>
+            <button class="copy-btn" type="button" data-copy="cmdUnix">
+              <span data-lang="en">Copy</span>
+              <span data-lang="ko">복사</span>
+            </button>
+          </div>
+          <div class="cmd-label">Windows (PowerShell)</div>
+          <div class="prompt-bar">
+            <pre class="cmd" id="cmdWin">Invoke-WebRequest -UseBasicParsing -OutFile "$env:TEMP\naru-install.ps1" https://github.com/reahbi/naru-oss/releases/latest/download/install.ps1
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\naru-install.ps1"</pre>
+            <button class="copy-btn" type="button" data-copy="cmdWin">
+              <span data-lang="en">Copy</span>
+              <span data-lang="ko">복사</span>
+            </button>
+          </div>
           <p class="manual-cmd">
-            <span data-lang="en">Prefer manual setup?</span>
-            <span data-lang="ko">직접 설치하려면:</span>
-            <code>git clone https://github.com/reahbi/naru-oss.git ~/naru &amp;&amp; cd ~/naru/apps/web &amp;&amp; npm ci &amp;&amp; npm run build:client</code>
+            <span data-lang="en">It downloads about 450 MB and opens naru on <strong>Check your AI</strong>, where <strong>Install</strong> adds Claude Code or Gemini for you. The desktop app is not code-signed: if your antivirus asks, allow it. Later updates come from <strong>Settings › Update</strong>, which swaps in each new version and goes back by itself if one does not start.</span>
+            <span data-lang="ko">약 450MB를 받은 뒤 나루가 <strong>AI 연결 확인</strong> 화면으로 열리고, 여기서 <strong>[설치하기]</strong>를 누르면 Claude Code나 Gemini를 넣어 줍니다. 데스크톱 앱은 코드 서명이 없어 백신이 물으면 허용해 주세요. 이후 업데이트는 <strong>설정 › 업데이트</strong>가 새 판을 통째로 갈아 끼우고, 안 뜨면 저절로 이전 판으로 돌아옵니다.</span>
+          </p>
+          <p class="install-links">
+            <a href="https://github.com/reahbi/naru-oss/releases/latest" target="_blank" rel="noopener"><span data-lang="en">Release notes <span class="release-version">v0.2.0</span> ↗</span><span data-lang="ko">출시 노트 <span class="release-version">v0.2.0</span> ↗</span></a>
+            <a href="https://github.com/reahbi/naru-oss/blob/main/INSTALL.md" target="_blank" rel="noopener" data-href-ko="https://github.com/reahbi/naru-oss/blob/main/INSTALL.ko.md"><span data-lang="en">Build from source (developers) ↗</span><span data-lang="ko">소스에서 빌드하기(개발자용) ↗</span></a>
           </p>
         </div>
       </div>
@@ -1445,27 +1481,49 @@
         try {
           const saved = localStorage.getItem('naru_showcase_lang');
           if (saved === 'ko' || saved === 'en') initial = saved;
+          else if ((navigator.languages || [navigator.language]).some((l) => /^ko\b/i.test(l || ''))) initial = 'ko';
         } catch {}
       }
       if (initial === 'ko') applyLang('ko');
     })();
 
-    // Copy one-line prompt (copies active language version)
-    const copyBtn = document.getElementById('copyBtn');
-    copyBtn.addEventListener('click', async () => {
-      const isKo = document.body.classList.contains('ko');
-      const activeSpan = document.querySelector(`#installPrompt [data-lang="${isKo ? 'ko' : 'en'}"]`);
-      const text = (activeSpan ? activeSpan.textContent : document.getElementById('installPrompt').textContent).trim();
-      const origHtml = copyBtn.innerHTML;
-      try {
-        await navigator.clipboard.writeText(text);
-        copyBtn.textContent = isKo ? '복사됨!' : 'Copied!';
+    // Copy buttons: the prompt copies its active-language version, commands copy as they are.
+    document.querySelectorAll('[data-copy]').forEach((copyBtn) => {
+      copyBtn.addEventListener('click', async () => {
+        const isKo = document.body.classList.contains('ko');
+        const box = document.getElementById(copyBtn.dataset.copy);
+        const activeSpan = box.querySelector(`[data-lang="${isKo ? 'ko' : 'en'}"]`);
+        const text = (activeSpan ? activeSpan.textContent : box.textContent).trim();
+        const origHtml = copyBtn.innerHTML;
+        try {
+          await navigator.clipboard.writeText(text);
+          copyBtn.textContent = isKo ? '복사됨!' : 'Copied!';
+        } catch {
+          copyBtn.textContent = isKo ? '직접 선택해 복사' : 'Select & copy';
+        }
         setTimeout(() => { copyBtn.innerHTML = origHtml; }, 1800);
-      } catch {
-        copyBtn.textContent = isKo ? '직접 선택해 복사' : 'Select & copy';
-        setTimeout(() => { copyBtn.innerHTML = origHtml; }, 1800);
-      }
+      });
     });
+
+    // Links that have a Korean page follow the language.
+    const koLinks = [...document.querySelectorAll('[data-href-ko]')];
+    koLinks.forEach((a) => { a.dataset.hrefEn = a.getAttribute('href'); });
+    const syncLinks = () => {
+      const isKo = document.body.classList.contains('ko');
+      koLinks.forEach((a) => a.setAttribute('href', isKo ? a.dataset.hrefKo : a.dataset.hrefEn));
+    };
+    syncLinks();
+    langOpts.forEach((btn) => btn.addEventListener('click', syncLinks));
+
+    // Show the latest release's version (the text in the page is the fallback).
+    fetch('https://api.github.com/repos/reahbi/naru-oss/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((rel) => {
+        const tag = rel && typeof rel.tag_name === 'string' ? rel.tag_name : '';
+        if (!/^v?\d+\.\d+\.\d+/.test(tag)) return;
+        document.querySelectorAll('.release-version').forEach((el) => { el.textContent = tag.startsWith('v') ? tag : 'v' + tag; });
+      })
+      .catch(() => {});
   </script>
 </body>
 </html>
