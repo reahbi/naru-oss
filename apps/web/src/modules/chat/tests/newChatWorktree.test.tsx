@@ -4,7 +4,14 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, test, vi } from 'vitest';
 
 import { WorkspaceCommandsContext } from '@/shared/context/WorkspaceCommandsContext';
-import { getStartInWorktree, getStartInWorktreeName, setStartInWorktree } from '@/shared/startInWorktree';
+import {
+  getStartInWorktree,
+  getStartInWorktreeName,
+  resetStartInWorktree,
+  setStartInWorktree,
+} from '@/shared/startInWorktree';
+import { UiPreferencesProvider } from '@/shared/context/UiPreferencesContext';
+import { writeUserPreference } from '@/shared/userSettings';
 import type { Project } from '@/shared/types';
 
 /**
@@ -46,7 +53,8 @@ const renderScreen = (project: Project = repo, provider: 'claude' | 'codex' | 'g
 };
 
 afterEach(() => {
-  setStartInWorktree(false);
+  resetStartInWorktree();
+  writeUserPreference('uiPreferences', {});
   document.body.querySelectorAll('textarea').forEach((element) => element.remove());
 });
 
@@ -127,4 +135,45 @@ test('Codex and Gemini get the button too: the merge procedure rides in naru\'s 
     assert.equal(screen.queryByRole('button', { name: 'worktree.startNew' }) !== null, true, provider);
     view.unmount();
   }
+});
+
+test('when defaultStartInWorktree is enabled, the chip opens automatically without stealing focus from the composer', () => {
+  writeUserPreference('uiPreferences', { defaultStartInWorktree: true });
+  const textarea = document.createElement('textarea');
+  document.body.appendChild(textarea);
+  textarea.focus();
+
+  const view = render(
+    <UiPreferencesProvider>
+      <WorkspaceCommandsContext.Provider value={{ projects: [repo], selectedProject: repo, startNewChat: () => {}, showChanges: () => {} }}>
+        <ProviderSelectionEmptyState
+          selectedSession={null}
+          currentSessionId={null}
+          selectedProject={repo}
+          provider="gemini"
+          setProvider={() => {}}
+          textareaRef={{ current: textarea }}
+          providerModels={{ claude: 'default', codex: 'gpt', cursor: 'auto', opencode: '', gemini: 'auto' }}
+          setProviderModel={() => {}}
+          providerModelCatalog={{}}
+          providerModelActions={{} as never}
+          providerModelsLoading={false}
+          setInput={() => {}}
+        />
+      </WorkspaceCommandsContext.Provider>
+    </UiPreferencesProvider>,
+  );
+
+  const name = screen.getByRole('textbox', { name: 'worktree.newLabel' });
+  assert.notEqual(document.activeElement, name, 'default-on worktree must not steal focus from the message box');
+  assert.equal(getStartInWorktree(true), true);
+
+  // Dismissing the chip cancels only for this conversation; reset restores the saved default.
+  fireEvent.click(screen.getByRole('button', { name: 'worktree.cancel' }));
+  assert.equal(getStartInWorktree(true), false);
+  assert.ok(screen.getByRole('button', { name: 'worktree.startNew' }));
+
+  resetStartInWorktree();
+  assert.equal(getStartInWorktree(true), true);
+  view.unmount();
 });

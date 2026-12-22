@@ -1,4 +1,5 @@
 import { execFile, execFileSync, spawn, type SpawnOptions } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,6 +26,8 @@ export type UpdateRun = {
   state: 'running' | 'restarting' | 'done' | 'failed';
   step?: string;
   pid?: number;
+  /** Identifies one update launch so a Windows conhost.exe wrapper PID does not lock out its own child. */
+  runId?: string;
   from?: string | null;
   to?: string | null;
   error?: string | null;
@@ -99,9 +102,10 @@ function spawnHiddenDetached(command: string, args: string[], options: SpawnOpti
     const cwd = typeof options.cwd === 'string' ? options.cwd : undefined;
     const psCommand = buildWindowsHeadlessPsCommand(command, args, cwd);
     try {
-      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCommand], {
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '-'], {
         cwd,
         env: { ...options.env, NARU_LEFT_TREE: '1' },
+        input: `${psCommand}\n`,
         encoding: 'utf8',
         windowsHide: true,
         timeout: 15_000,
@@ -366,6 +370,7 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
       : migrate
         ? [releaseScript, ['migrate', '--repo', repo, ...fromFiles]]
         : [script, bundle ? ['--bundle', bundle] : ['--ref', ref || 'HEAD', ...(fetch ? ['--fetch'] : [])]];
+    const runId = randomUUID();
     const pid = spawnHiddenDetached(process.execPath, [entry, ...scriptArgs], {
       cwd: repo,
       stdio: 'ignore',
@@ -374,6 +379,7 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
       env: {
         ...GIT_ENV,
         NARU_UPDATE_TOKEN: token,
+        NARU_UPDATE_RUN_ID: runId,
         SERVER_PORT: String(port),
         NARU_SERVER_PID: String(process.pid),
         NARU_SERVER_ARGV: JSON.stringify([process.execPath, ...process.execArgv, ...process.argv.slice(1)]),
@@ -382,8 +388,13 @@ export function createNaruUpdate({ repo, dataDir = path.join(os.homedir(), '.clo
       },
     });
     // The script writes its own state; this only covers the moment before it does.
+    // On Windows spawnHiddenDetached runs PowerShell synchronously (~0.5-1s), so the child may
+    // already have written its real PID and progress under the same runId — never clobber it.
     fs.mkdirSync(dataDir, { recursive: true });
-    fs.writeFileSync(stateFile, JSON.stringify({ state: 'running', step: 'start', pid, startedAt: new Date().toISOString(), log: [] }));
+    const existing = readJsonFile(stateFile);
+    if (existing?.runId !== runId) {
+      fs.writeFileSync(stateFile, JSON.stringify({ state: 'running', step: 'start', pid, runId, startedAt: new Date().toISOString(), log: [] }));
+    }
   }
 
   /**

@@ -7,12 +7,12 @@ description: Connect this project's website or app to the naru mailbox (우체�
 
 The user is usually not a developer. They decide *what* should reach them; you do everything technical. Never ask them about addresses, keys, JSON or code.
 
-Tools (naru MCP): `mailbox_channel_list`, `mailbox_channel_create`, `mailbox_list`, `mailbox_get`, `mailbox_done`.
+Tools (via `naru_tool`): `mailbox.channel_list`, `mailbox.channel_create`, `mailbox.list`, `mailbox.get`, `mailbox.done`, `mailbox.rule_set`.
 Design: the app POSTs one small JSON per event to the user's mailbox Worker; the naru hub fetches it every minute and shows it in the Mailbox tab (우체통) beside Flow (흐름).
 
 ## 1. Look first (no questions yet)
 
-- Run `mailbox_channel_list`. If this project already has a channel, say so and ask whether to add more kinds of news to it rather than opening a second one.
+- Run `naru_tool({ action: "mailbox.channel_list" })`. If this project already has a channel, say so and ask whether to add more kinds of news to it rather than opening a second one.
 - Read the project: what runs it (Cloudflare Worker / Pages, Next.js, Express or another Node server, Supabase or Firebase functions, Python…), where it is deployed, and **where an outside person leaves something** — the code path that saves a review, an order or payment webhook, a contact form, a signup, a review-room decision. Note the exact function where the save succeeds.
 - Read the project's `CLAUDE.md` / docs for rules about deploying, secrets and who may change what. Those rules win over this skill.
 
@@ -20,13 +20,13 @@ Design: the app POSTs one small JSON per event to the user's mailbox Worker; the
 
 1. **"What should I tell you about?"** — in Korean "무엇이 오면 알려 드릴까요?" (multiSelect). One option per thing you found, in the user's words ("When a customer leaves a review", "When a payment completes" / "이용자가 후기를 남겼을 때", "결제가 끝났을 때"), each with a one-line description. Recommend the ones that need action.
 2. **"Which of these should pile up as to-dos?"** — in Korean "이 중 할 일로 쌓을 것은?" Only ask if it is not obvious. Things that need work (a bad review, an inquiry, a correction request) are to-dos (`todo: true`; 할 일); plain notices (a purchase, a signup, an approval) are news (`todo: false`; 소식) and only counted.
-3. **"What should happen when it arrives?"** — in Korean "받으면 어떻게 할까요?" Options: "Just tell me" (recommended; "알려만 주기") or "Let Claude start work by itself on some news" ("어떤 소식은 Claude가 저절로 일하기"). For the second, ask which news and what to do (suggest an instruction from the project's `CLAUDE.md`), then save it with `mailbox_rule_set` after the channel exists. Rules are saved switched off: tell the user to turn it on in the Mailbox tab (우체통) → [Channels] ([통로]) → the rule's switch.
+3. **"What should happen when it arrives?"** — in Korean "받으면 어떻게 할까요?" Options: "Just tell me" (recommended; "알려만 주기") or "Let Claude start work by itself on some news" ("어떤 소식은 Claude가 저절로 일하기"). For the second, ask which news and what to do (suggest an instruction from the project's `CLAUDE.md`), then save it with `naru_tool({ action: "mailbox.rule_set", params })` after the channel exists. Rules are saved switched off: tell the user to turn it on in the Mailbox tab (우체통) → [Channels] ([통로]) → the rule's switch.
 
 Put the recommended option first and mark it " (Recommended)" (in Korean " (추천)"). If the user's answer is free text, follow it.
 
 ## 3. Open the channel and wire the app
 
-1. `mailbox_channel_create` with a short name the user will recognise, in their language ("Reviews", "Payments", "Review room" / "후기", "결제", "검수실"). It returns `url`, `key_file` (a private file with the send key), `format`, `rules` and, for workers.dev mailboxes, `same_account_note`.
+1. Call `naru_tool({ action: "mailbox.channel_create", params: { name, project? } })` with a short name the user will recognise, in their language ("Reviews", "Payments", "Review room" / "후기", "결제", "검수실"). It returns `url`, `key_file` (a private file with the send key), `format`, `rules` and, for workers.dev mailboxes, `same_account_note`.
 2. **The key is a secret and stays in `key_file`.** Never `cat` it to the screen, never paste it into a command, a tracked file, a commit or a log line — always redirect the file:
    - Cloudflare Worker: `npx wrangler secret put NARU_POST_KEY < key_file`. The address goes in `vars` as `NARU_POST_URL`.
    - Node / Next.js / Python servers: the host's secret settings (Vercel/Render/Fly env, or a git-ignored `.env`: `printf 'NARU_POST_KEY=%s\n' "$(cat key_file)" >> .env`) as `NARU_POST_KEY` and `NARU_POST_URL`.
@@ -54,9 +54,9 @@ ctx.waitUntil(sendToNaru(env, { kind: 'review.new', label: 'Review', todo: ratin
 ## 4. Check, then ask before deploying
 
 1. Run the project's tests.
-2. Send one test message to the channel yourself (`curl -s -X POST "$URL" -H "Authorization: Bearer $(cat key_file)" -H 'Content-Type: application/json' -d '{…}'` with `label: "Test"`, `todo: false`, title `[Test] Channel connection check`, or the same in the user's language, e.g. `[시험] 통로 연결 확인`) and confirm it with `mailbox_list` (state `all`). Tell the user it is in the Mailbox tab (우체통) now.
+2. Send one test message to the channel yourself (`curl -s -X POST "$URL" -H "Authorization: Bearer $(cat key_file)" -H 'Content-Type: application/json' -d '{…}'` with `label: "Test"`, `todo: false`, title `[Test] Channel connection check`, or the same in the user's language, e.g. `[시험] 통로 연결 확인`) and confirm it with `naru_tool({ action: "mailbox.list", params: { state: "all" } })`. Tell the user it is in the Mailbox tab (우체통) now.
 3. Stop anything you started for the test (a local app server, `wrangler dev`, a tail) before you finish.
-4. **Deploying is the user's decision.** Ask once, in the user's language (AskUserQuestion: "Deploy now?" — Deploy / Later; in Korean "지금 배포할까요?" — 배포 / 나중에), following the project's own deploy rules. After deploying, if the app has a safe test path, trigger one test event and confirm it arrives with `mailbox_list`.
+4. **Deploying is the user's decision.** Ask once, in the user's language (AskUserQuestion: "Deploy now?" — Deploy / Later; in Korean "지금 배포할까요?" — 배포 / 나중에), following the project's own deploy rules. After deploying, if the app has a safe test path, trigger one test event and confirm it arrives with `naru_tool({ action: "mailbox.list", params: { state: "all" } })`.
 
 ## 5. Tell the user, briefly
 

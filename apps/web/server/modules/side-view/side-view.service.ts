@@ -3,7 +3,7 @@ import { isHeldInSession, refreshSideTabs, sharedAsideAdapter } from '@/modules/
 import { BROWSER_TOOL_PREFIX, browserUseService, hasPaneLink } from '@/modules/browser-use/index.js';
 import { paneLinkFor } from './side-view.pane-link.js';
 
-import { classifyToolCall, SideViewTracker } from './side-view.tracker.js';
+import { classifyToolCall, SideViewTracker, type AsideCall } from './side-view.tracker.js';
 
 /**
  * naru (M17, docs/specs/side-view.md): the side view's server half — the tab tracker
@@ -242,6 +242,15 @@ export function afterChromeCall(sessionId: string, toolName: string, toolInput: 
   broadcast({ sessionId, reason: 'tabs', turnStart, focus, agent: false });
 }
 
+function replCallGainedInfo(prev: AsideCall, next: AsideCall): boolean {
+  if (prev.kind !== 'repl' || next.kind !== 'repl') return false;
+  return (prev.opens === 0 && next.opens !== 0)
+    || next.openTargets.length > prev.openTargets.length
+    || next.borrowIds.length > prev.borrowIds.length
+    || (!prev.borrowActive && next.borrowActive)
+    || (!prev.pageWork && Boolean(next.pageWork));
+}
+
 /**
  * naru-turn (provider-parity step 4): the same Aside tracking for an AI with no
  * hooks, from its live messages. A call's start is seen only once it runs, so the
@@ -250,21 +259,32 @@ export function afterChromeCall(sessionId: string, toolName: string, toolInput: 
  */
 export function createSideViewMessageTracker(appSessionId: string, cwd: string | null) {
   const turn = { announced: false };
-  const starts = new Map<string, Promise<void>>();
+  const starts = new Map<string, { call: AsideCall; promise: Promise<void> }>();
   return {
     onToolUse(toolUseId: string, toolName: string, input: unknown): void {
-      if (starts.has(toolUseId)) return; // Codex repeats a running call's row
       const call = classifyToolCall(toolName, input, cwd);
       if (!call) return;
-      starts.set(toolUseId, getTracker().before(toolUseId, appSessionId, call, turn, { wait: false }).catch((error) => {
+      const existing = starts.get(toolUseId);
+      if (existing) {
+        // Codex repeats the same running call row; Gemini may fill `code` on a later update.
+        if (replCallGainedInfo(existing.call, call)) {
+          existing.call = call;
+          existing.promise = existing.promise.then(() => {
+            getTracker().updateCall(toolUseId, call);
+          });
+        }
+        return;
+      }
+      const promise = getTracker().before(toolUseId, appSessionId, call, turn, { wait: false }).catch((error) => {
         console.warn('[side-view] before-call tracking failed:', (error as Error)?.message || error);
-      }));
+      });
+      starts.set(toolUseId, { call, promise });
     },
     async onToolResult(toolUseId: string, response: unknown): Promise<void> {
       const started = starts.get(toolUseId);
       if (!started) return;
       starts.delete(toolUseId);
-      await started;
+      await started.promise;
       try {
         await getTracker().after(toolUseId, response);
       } catch (error) {
@@ -280,17 +300,22 @@ export function createSideViewMessageTracker(appSessionId: string, cwd: string |
 /**
  * PreToolUse / PostToolUse hooks for one turn. `appSessionId` resolves the app session
  * (it can be learned only after the turn starts). Every failure is swallowed: the side
- * view must never stop a tool call.
+ * view must never stop a tool call. Call `newTurn()` when a held process starts another
+ * user turn so the side view can open again if it was closed in an earlier turn.
  */
 export function createSideViewHooks(appSessionId: () => string | null): {
   PreToolUse: Array<{ matcher: string; timeout: number; hooks: Array<(input: HookInput) => Promise<Record<string, never>>> }>;
   PostToolUse: Array<{ matcher: string; hooks: Array<(input: HookInput) => Promise<Record<string, never>>> }>;
+  newTurn(): void;
 } {
   const turn = { announced: false };
   const matcher = 'mcp__aside__repl|mcp__aside__exec|Bash';
   const chromeMatcher = `${BROWSER_TOOL_PREFIX}.*`;
   const isChromeTool = (name: string) => name.startsWith(BROWSER_TOOL_PREFIX);
   return {
+    newTurn(): void {
+      turn.announced = false;
+    },
     PreToolUse: [{
       matcher,
       // Waiting for a person who holds the tab, or for another agent run, can take minutes.

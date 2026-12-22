@@ -15,6 +15,7 @@ import path from 'node:path';
 import TOML from '@iarna/toml';
 
 import { codexHome } from '@/modules/providers/list/codex/codex-home.js';
+import { splitAgyModelEffort } from '@/modules/providers/list/gemini/gemini-models.provider.js';
 import type { AnyRecord } from '@/shared/types.js';
 
 /**
@@ -143,10 +144,17 @@ export function codexAutoCompactLimit(
 }
 
 /**
+ * `agy` silently clamps `AGY_CLI_AUTO_COMPACT_OVERRIDE` at 75% of the model
+ * window (e.g. 786,432 on a 1,048,576 window) in both `agy -p` and `agy acp`
+ * (measured on agy 1.6.1, google-antigravity/antigravity-cli#2028).
+ */
+export const AGY_MAX_AUTO_COMPACT_RATIO = 0.75;
+
+/**
  * Where Antigravity CLI (`agy`) compacts, when `AGY_CLI_AUTO_COMPACT_OVERRIDE`
- * says (a token count, `800K` / `0.5M`, or `80%` of the window, capped at the
- * window). Without it agy compacts at a "server default" it does not state
- * even in its own `/context`, so the window is all there is to measure against.
+ * says (a token count, `800K` / `0.5M`, or `80%` of the window, clamped at 75%
+ * of the window as agy enforces). Without it agy compacts at its server
+ * default (~512K on 1M models).
  */
 export function agyAutoCompactLimit(
   contextWindow: number,
@@ -160,17 +168,17 @@ export function agyAutoCompactLimit(
   const tokens = unit === '%'
     ? (contextWindow * amount) / 100
     : amount * (unit === 'm' ? 1_000_000 : unit === 'k' ? 1_000 : 1);
-  const limit = Math.floor(Math.min(tokens, contextWindow));
+  const cap = Math.floor(contextWindow * AGY_MAX_AUTO_COMPACT_RATIO);
+  const limit = Math.floor(Math.min(tokens, cap));
   return limit > 0 ? { limit, known: true } : { limit: contextWindow, known: false };
 }
 
 /**
- * Where `agy acp` compacts. agy takes AGY_CLI_AUTO_COMPACT_OVERRIDE in its own
- * TUI and print mode but `agy acp`, which naru runs, ignores it and compacts at
- * the server default: users measured 508K–520K on Gemini 4 Neon / Carbon from
- * 1.5.16 to 1.5.25, and the stored context limit reads 512000
- * (google-antigravity/antigravity-cli#1812, still open on 2026-12-07). An
- * estimate, so the meter marks it as one.
+ * Where `agy acp` compacts when no override is set: the server default
+ * (measured 512,000 on Gemini 4 Neon / Carbon). `agy 1.6.0+` honours
+ * `AGY_CLI_AUTO_COMPACT_OVERRIDE` in `agy acp` up to 75% of the window
+ * (measured on agy 1.6.1 on 2026-12-22: 200K -> 200,000; 950K -> 786,432).
+ * When no override is set, this default is an estimate.
  */
 export const AGY_ACP_DEFAULT_COMPACT_TOKENS = 512_000;
 
@@ -232,7 +240,20 @@ function loadOverrides(): Map<string, number> {
 /** The compaction point (tokens) the user picked for this AI and model, if any. */
 export function getAutoCompactOverride(provider: string, model: string | null | undefined): number | undefined {
   const key = overrideKey(provider, model);
-  return key ? loadOverrides().get(key) : undefined;
+  if (!key) return undefined;
+  const map = loadOverrides();
+  const direct = map.get(key);
+  if (direct !== undefined) return direct;
+  // agy transcript rows record effort-suffixed model ids (`gemini-4-neon-high`),
+  // while the composer stores overrides under the base model (`gemini-4-neon`).
+  if (provider === 'gemini' && typeof model === 'string') {
+    const split = splitAgyModelEffort(model);
+    if (split) {
+      const baseKey = overrideKey(provider, split.base);
+      if (baseKey) return map.get(baseKey);
+    }
+  }
+  return undefined;
 }
 
 /** Keeps (or, with null or 0, forgets) the user's pick. Returns whether anything changed. */

@@ -14,14 +14,12 @@ export const CHECK_AGENT_TOOL = 'mcp__naru__check_agent';
 export const SUBAGENT_TOOL_NAMES = [RUN_AGENT_TOOL, CHECK_AGENT_TOOL];
 
 const COMMON = [
-  'Handing work to another AI (Claude, Gemini or Codex): use naru\'s run_agent. It runs as a sub-agent of this conversation — a card in its agent rail, not a new conversation — and naru wakes this conversation with the report when it ends.',
-  'Do not hand such work over by running `claude -p`, `agy -p`, `gemini` or `codex exec` in the shell, by schedule_message, or by starting a new conversation: those fill the user\'s sidebar with conversations.',
-  'After run_agent, do not wait, poll, sleep or schedule a check: end your turn (say what you handed over); the report arrives by itself. Use check_agent only when the user asks how it is going.',
-  'Several independent pieces can go to several run_agent calls at once. Give each a complete task with the context it needs — the sub-agent cannot see this conversation.',
-  'Use schedule_message or a new conversation only when the user asks for one by name (a time, or "a new conversation").',
+  'Handing work to another AI (Claude/Gemini/Codex): use `run_agent` (parallel calls ok; pass complete standalone context).',
+  'Never shell out to `claude -p`, `agy -p`, `gemini`, or `codex exec`, and do not use `schedule_message` or a new conversation unless asked by name.',
+  'After calling `run_agent`, end your turn immediately — never wait, poll, or sleep; naru wakes you with the report (use `check_agent` only when the user asks).',
 ].join(' ');
 
-export const SUBAGENT_INSTRUCTIONS_CLAUDE = `${COMMON} For Claude models (opus, sonnet, haiku), prefer your own Agent tool; use run_agent for Gemini or Codex, or when the user names run_agent.`;
+export const SUBAGENT_INSTRUCTIONS_CLAUDE = `${COMMON} For Claude models, prefer your own Agent tool unless ` + '`run_agent` is named.';
 export const SUBAGENT_INSTRUCTIONS_OTHER = COMMON;
 
 const text = (value: string, isError = false) => ({ content: [{ type: 'text' as const, text: value }], ...(isError ? { isError: true } : {}) });
@@ -73,7 +71,7 @@ export function createSubagentTools(context: {
         notes.push(
           run.wake_parent
             ? 'naru wakes this conversation with its report when it ends. Do not wait or check on it: end your turn now unless you have other work.'
-            : 'You asked not to be woken; read its report later with check_agent.',
+            : 'You asked not to be woken; read its report later with naru_tool({ action: "agent.check" }).',
         );
         return text(notes.join(' '));
       },

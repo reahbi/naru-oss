@@ -78,7 +78,7 @@ test('the plus sits left of the hide button and asks for a session in that workt
   assert.equal(onSessionSelect.mock.calls.length, 0, 'the row itself is not opened');
 });
 
-test('no plus on a row in the original, under a worktree heading, or of another provider', () => {
+test('no plus on a row in the original, under a worktree heading, or of an unsupported provider', () => {
   const onNewSessionInWorktree = vi.fn();
   const name = { name: /worktrees\.newSession/ };
 
@@ -90,12 +90,23 @@ test('no plus on a row in the original, under a worktree heading, or of another 
   assert.equal(screen.queryByRole('button', name), null);
   grouped.unmount();
 
-  const codex = renderRow({ onNewSessionInWorktree }, { __provider: 'codex' });
+  const cursor = renderRow({ onNewSessionInWorktree }, { __provider: 'cursor' });
   assert.equal(screen.queryByRole('button', name), null);
-  codex.unmount();
+  cursor.unmount();
 
   renderRow();
   assert.equal(screen.queryByRole('button', name), null, 'nothing to call, nothing shown');
+});
+
+test('Codex and Gemini rows working in a worktree also get the plus button', () => {
+  const onNewSessionInWorktree = vi.fn();
+  const name = { name: /worktrees\.newSession/ };
+
+  for (const provider of ['codex', 'gemini'] as const) {
+    const view = renderRow({ onNewSessionInWorktree }, { __provider: provider });
+    assert.ok(screen.getByRole('button', name), provider);
+    view.unmount();
+  }
 });
 
 test('a worktree Claude made is registered under the name the sidebar showed, linked to its repository', async () => {

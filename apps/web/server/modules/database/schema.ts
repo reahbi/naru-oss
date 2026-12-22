@@ -357,6 +357,12 @@ CREATE TABLE IF NOT EXISTS sessions (
     -- normally. Informational only: a fork is a fully independent provider
     -- session, and deleting the source does not affect it.
     forked_from_session_id TEXT,
+    -- naru (worktree-parity-and-defaults): worktree prepared mid-session by
+    -- naru's prepare_worktree tool for Codex / Gemini sessions whose own cwd
+    -- stays on the original checkout. Persisted so Turn 2+ and server restarts
+    -- keep the mapping and merge instructions.
+    prepared_worktree_path TEXT,
+    prepared_worktree_branch TEXT,
     isArchived BOOLEAN DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,

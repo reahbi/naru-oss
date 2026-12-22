@@ -127,7 +127,10 @@ function SidebarSessionItem({
   const subagentNeedsUser = Boolean(subagentWork && (subagentWork.awaitingApproval || subagentWork.stalled));
   const backgroundWorkLabel = subagentLabel || t('tooltips.backgroundWorkIndicator', { defaultValue: 'Background work running' });
   const providerLabel = PROVIDER_LABELS[session.__provider];
-  const rowWorkTree = !hideWorkTree && session.__provider === 'claude' ? session.workTree ?? null : null;
+  const supportsWorkTreeBadge = session.__provider === 'claude'
+    || session.__provider === 'codex'
+    || session.__provider === 'gemini';
+  const rowWorkTree = !hideWorkTree && supportsWorkTreeBadge ? session.workTree ?? null : null;
   // Three controls instead of two on hover: the age steps out and the title gives way to all of them.
   const offersWorktreePlus = Boolean(rowWorkTree && onNewSessionInWorktree) && !isSelecting;
   // naru (M11, everyday-flow §5.2): "where has it got to", one muted line under the title.

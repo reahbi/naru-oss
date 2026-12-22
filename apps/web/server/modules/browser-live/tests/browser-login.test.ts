@@ -184,13 +184,17 @@ test('request_browser_login: registered as mcp__naru__request_browser_login, cre
     assert.match(provider, /buildNaruKit\(\{\r?\n\s+provider: 'claude',/);
     assert.match(provider, /aside: isAsideAvailable\(\),/);
     const kit = await readFile(path.join(process.cwd(), 'server/modules/naru-kit/naru-kit.tools.ts'), 'utf8');
-    assert.match(kit, /createSendFileTool\(cwd\), browserLoginTool,/);
-    assert.match(kit, /SEND_FILE_TOOL, BROWSER_LOGIN_TOOL,/);
-    assert.match(kit, /SEND_FILE_INSTRUCTIONS,\r?\n\s+\.\.\.\(loginInstructions \? \[loginInstructions\] : \[\]\),/);
-    assert.match(kit, /browserLoginInstructions\(\{ aside: context\.aside, chrome: chromeEnabled \}\)/);
-    assert.match(BROWSER_LOGIN_INSTRUCTIONS, /LOGIN_RESULT: ok \| already \| no_saved_login \| login_failed \| two_factor \| captcha \| other/);
+    assert.match(kit, /createSendFileTool\(cwd\),/);
+    assert.match(kit, /browserLoginTool,/);
+    assert.match(kit, /SEND_FILE_TOOL,\r?\n\s+BROWSER_LOGIN_TOOL,/);
+    assert.match(kit, /BROWSER_LOGIN_SECRET_GUARD/);
+    assert.match(kit, /browserLoginPluginDir:\s*isClaude && browserReachable \? BROWSER_LOGIN_PLUGIN_DIR : null/);
     assert.match(BROWSER_LOGIN_INSTRUCTIONS, /Never ask the user for a password/);
-    assert.match(BROWSER_LOGIN_INSTRUCTIONS, /exec tool/);
+    const skill = await readFile(path.join(process.cwd(), 'server/modules/browser-live/plugin/skills/browser-login/SKILL.md'), 'utf8');
+    assert.match(skill, /^---\nname: browser-login\n/);
+    assert.match(skill, /LOGIN_RESULT: ok \| already \| no_saved_login \| login_failed \| two_factor \| captcha \| other/);
+    assert.match(skill, /\*\*Never\*\* ask the user for a password|Never ask the user for a password/);
+    assert.match(skill, /exec/);
 
     const result = await sdkTool.handler({ site: 'the-internet', why: 'no_saved_login', tab: 'TAB1', tried: 'Aside exec: no saved login', reason: 'test' }, {});
     assert.notEqual(result.isError, true);

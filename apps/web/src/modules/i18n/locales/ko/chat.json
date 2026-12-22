@@ -1075,8 +1075,7 @@
     "cannotAdjust": "이 AI는 압축 지점을 바꿀 수 없어요.",
     "details": "자세한 토큰 사용량 보기",
     "compactAtEstimate": "자동 압축 지점(추정)",
-    "explainEstimate": "이 정도까지 차면 AI가 앞 대화를 요약해 줄입니다. agy는 언제 압축하는지 알려 주지 않아, 다른 사용자들이 잰 값(약 512K)을 보여 줍니다.",
-    "cannotAdjustGemini": "agy가 나루 연결 방식에서는 이 설정을 아직 받지 않아 바꿀 수 없어요."
+    "explainEstimate": "이 정도까지 차면 AI가 앞 대화를 요약해 줄입니다. agy는 언제 압축하는지 알려 주지 않아, 다른 사용자들이 잰 값(약 512K)을 보여 줍니다."
   },
   "memory": {
     "chip": {

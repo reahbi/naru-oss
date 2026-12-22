@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { chromeCallWorksPage } from '@/modules/side-view/side-view.service.js';
+import { chromeCallWorksPage, createSideViewHooks } from '@/modules/side-view/side-view.service.js';
 
 // naru (M17, side-view.md §5.1): naru Chrome is the user's test browser — looking at or
 // closing a page never opens the side view; opening or working one does.
@@ -17,4 +17,10 @@ test('only naru Chrome calls that open or work a page open the side view', () =>
   assert.equal(chromeCallWorksPage('mcp__naru__browser_tabs', { action: 'list' }), false);
   assert.equal(chromeCallWorksPage('mcp__naru__browser_tabs', { action: 'close' }), false);
   assert.equal(chromeCallWorksPage('mcp__aside__repl', {}), false);
+});
+
+test('createSideViewHooks exposes newTurn() for held Claude processes', () => {
+  const hooks = createSideViewHooks(() => 'session-1');
+  assert.equal(typeof hooks.newTurn, 'function');
+  assert.doesNotThrow(() => hooks.newTurn());
 });

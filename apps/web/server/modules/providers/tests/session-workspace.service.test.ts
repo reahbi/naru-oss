@@ -10,8 +10,11 @@ import {
   cdTargetsInCommand,
   createSessionWorkspaceService,
   findLatestTranscriptLocation,
+  findRecentCodexToolPaths,
+  findRecentGeminiToolPaths,
   findRecentToolPaths,
   pickWorkingWorktree,
+  unwrapShellCommand,
   worktreeShortName,
 } from '@/modules/providers/services/session-workspace.service.js';
 
@@ -270,12 +273,95 @@ test('answers are reused while the transcript is unchanged', async () => {
   });
 });
 
-test('sessions that are not Claude\'s get no tag', async () => {
-  const service = createSessionWorkspaceService({
-    getSessionById: () => sessionRow({ provider: 'codex', jsonl_path: '/x/rollout.jsonl', project_path: '/x' }),
+test('sessions of unsupported providers get no tag while Gemini and Codex transcripts are tracked', async () => {
+  const unsupported = createSessionWorkspaceService({
+    getSessionById: () => sessionRow({ provider: 'cursor', jsonl_path: '/x/rollout.jsonl', project_path: '/x' }),
     statFile: () => ({ mtimeMs: 1, size: 1 }),
   });
-  assert.equal((await service.getSessionWorkTrees(['app-session'])).get('app-session'), null);
+  assert.equal((await unsupported.getSessionWorkTrees(['app-session'])).get('app-session'), null);
+
+  await withSiblingWorktree(async ({ root, repo, sibling }) => {
+    // Gemini (agy) transcript with double-encoded JSON args and relative paths.
+    const geminiJsonl = await writeTranscript(root, [
+      {
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          { name: 'edit_file', args: JSON.stringify({ Path: JSON.stringify(path.join(sibling, 'src', 'app.ts')) }) },
+          { name: 'run_command', args: JSON.stringify({ CommandLine: JSON.stringify('cd ../repo-vector && npm test') }) },
+        ],
+      },
+    ]);
+    const geminiService = createSessionWorkspaceService({
+      getSessionById: () => sessionRow({ session_id: 'g-1', provider: 'gemini', project_path: repo, jsonl_path: geminiJsonl }),
+      resolveGeminiTranscriptPath: (s) => s.jsonl_path,
+    });
+    const geminiRes = await geminiService.getSessionWorkspace('g-1');
+    assert.deepEqual(geminiRes.worktree, { name: 'vector', path: sibling, exists: true, branch: 'codex/vector' });
+
+    // Codex rollout with shell-wrapped command array and FileChange / patch_apply_end.
+    const codexJsonl = await writeTranscript(root, [
+      { type: 'turn_context', payload: { cwd: repo } },
+      {
+        type: 'event_msg',
+        payload: {
+          type: 'item_completed',
+          item: { type: 'CommandExecution', command: ['/bin/zsh', '-lc', 'cd ../repo-vector && npm test'] },
+        },
+      },
+      {
+        type: 'event_msg',
+        payload: {
+          type: 'patch_apply_end',
+          changes: { [path.join(sibling, 'index.ts')]: { type: 'update' } },
+        },
+      },
+    ]);
+    const codexService = createSessionWorkspaceService({
+      getSessionById: () => sessionRow({ session_id: 'c-1', provider: 'codex', project_path: repo, jsonl_path: codexJsonl }),
+    });
+    const codexRes = await codexService.getSessionWorkspace('c-1');
+    assert.deepEqual(codexRes.worktree, { name: 'vector', path: sibling, exists: true, branch: 'codex/vector' });
+    const rows = await codexService.getSessionWorkTrees(['c-1']);
+    assert.deepEqual(rows.get('c-1'), { name: 'vector', path: sibling, branch: 'codex/vector' });
+
+    // Explicit prepared_worktree_path works immediately even when jsonl_path is null (Turn 1).
+    const explicitService = createSessionWorkspaceService({
+      getSessionById: () => sessionRow({
+        session_id: 'g-explicit',
+        provider: 'gemini',
+        project_path: repo,
+        jsonl_path: null,
+        prepared_worktree_path: sibling,
+        prepared_worktree_branch: 'codex/vector',
+      }),
+    });
+    const explicitRes = await explicitService.getSessionWorkspace('g-explicit');
+    assert.deepEqual(explicitRes.worktree, { name: 'vector', path: sibling, exists: true, branch: 'codex/vector' });
+  });
+});
+
+test('unwrapShellCommand and Windows cd /d + Set-Location are extracted cleanly', () => {
+  assert.equal(unwrapShellCommand(['/bin/zsh', '-lc', 'cd ../wt && ls']), 'cd ../wt && ls');
+  assert.equal(unwrapShellCommand('bash -lc "cd ../wt && ls"'), 'cd ../wt && ls');
+  assert.deepEqual(cdTargetsInCommand('cd /d ../wt && dir', 'C:\\work\\repo', 'win32'), ['C:\\work\\wt']);
+  assert.deepEqual(cdTargetsInCommand('Set-Location ../wt; npm test', 'C:\\work\\repo', 'win32'), ['C:\\work\\wt']);
+  assert.deepEqual(
+    findRecentGeminiToolPaths(
+      JSON.stringify({ type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'write_to_file', args: { TargetFile: 'sub/a.ts' } }] }),
+      '/work/repo-vector',
+    ),
+    [['/work/repo-vector/sub/a.ts']],
+  );
+  assert.deepEqual(
+    findRecentCodexToolPaths(
+      `${JSON.stringify({ type: 'turn_context', payload: { cwd: '/work/repo-vector' } })}\n${JSON.stringify({
+        type: 'response_item',
+        payload: { type: 'function_call', name: 'apply_patch', arguments: JSON.stringify({ input: '*** Update File: src/a.ts\n@@' }) },
+      })}`,
+      '/work/repo',
+    ),
+    [['/work/repo-vector/src/a.ts']],
+  );
 });
 
 test('a stretch of work outside the repository keeps the last worktree', async () => {

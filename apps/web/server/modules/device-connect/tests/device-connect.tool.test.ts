@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { createDeviceTools, DEVICE_INSTRUCTIONS, setDeviceToolDependencies, type DeviceToolDependencies } from '@/modules/device-connect/device-connect.tool.js';
+import { createDeviceTools, DEVICE_INSTRUCTIONS, DEVICE_PLUGIN_DIR, DEVICE_SKILL_FILE, setDeviceToolDependencies, type DeviceToolDependencies } from '@/modules/device-connect/device-connect.tool.js';
 import { createTailscaleCli, type CommandRunner, type ServeStatusJson, type TailscaleStatusJson } from '@/modules/device-connect/tailscale-cli.js';
 import { HubJoinError } from '@/modules/hub/hub.join.js';
 
@@ -75,11 +75,16 @@ async function withTools(
 
 const json = (result: { content: Array<{ text: string }> }) => JSON.parse(result.content[0].text);
 
-test('no tools until the server hands over its device-connect pieces; the instructions forbid SSH and funnel', () => {
+test('no tools until the server hands over its device-connect pieces; the skill and instructions forbid SSH and funnel', () => {
   setDeviceToolDependencies(null);
   assert.deepEqual(createDeviceTools(), []);
   assert.match(DEVICE_INSTRUCTIONS, /never with SSH/);
   assert.match(DEVICE_INSTRUCTIONS, /Never use tailscale funnel/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(DEVICE_PLUGIN_DIR, '.claude-plugin', 'plugin.json'), 'utf8')).name, 'naru-devices');
+  const skill = fs.readFileSync(DEVICE_SKILL_FILE, 'utf8');
+  assert.match(skill, /^---\nname: device-connect\n/);
+  assert.match(skill, /never\*\* use SSH|never use SSH/i);
+  assert.match(skill, /Never\*\* use `tailscale funnel`|Never use `tailscale funnel`/);
 });
 
 test('devices_status: says what to do next and which computers are already shown', async () => {

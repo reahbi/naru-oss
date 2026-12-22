@@ -17,7 +17,10 @@ import { readLinkedWorktree } from '@/shared/utils.js';
  * Returns null when `cwd` is not the root of a linked worktree, or either side
  * is on a detached HEAD (there is then no branch to merge from or into).
  */
-export async function buildWorktreeInstructions(cwd: string | null | undefined): Promise<string | null> {
+export async function buildWorktreeInstructions(
+  cwd: string | null | undefined,
+  options: { hasMergeTool?: boolean } = {},
+): Promise<string | null> {
   if (!cwd) {
     return null;
   }
@@ -28,6 +31,9 @@ export async function buildWorktreeInstructions(cwd: string | null | undefined):
   }
 
   const { mainRoot, branch, baseBranch } = linked;
+  const mergeStep = options.hasMergeTool
+    ? `4. Merge into the original: call \`naru_tool({ action: "worktree.merge" })\` (or run \`git -C "${mainRoot}" merge --no-ff ${branch}\`). Never stash, reset, check out or otherwise touch uncommitted changes in the original; they belong to other conversations. If git refuses because of them, stop and report it.`
+    : `4. Merge into the original: \`git -C "${mainRoot}" merge --no-ff ${branch}\`. Never stash, reset, check out or otherwise touch uncommitted changes in the original; they belong to other conversations. If git refuses because of them, stop and report it.`;
   return [
     '# Working in a git worktree',
     `This conversation runs in a linked git worktree at \`${cwd}\` on branch \`${branch}\`. The original checkout is \`${mainRoot}\` on branch \`${baseBranch}\`, and other conversations may be working there right now. Keep your edits inside this worktree.`,
@@ -36,7 +42,7 @@ export async function buildWorktreeInstructions(cwd: string | null | undefined):
     '1. Commit any uncommitted work in this worktree with a short message that says what changed.',
     `2. Bring the original's latest commits here: \`git merge ${baseBranch}\` in this worktree. If files conflict, resolve them so that both sides' intent survives, then commit.`,
     '3. Run the checks or tests that cover what changed. If they fail, do not merge: stop and tell the user what failed.',
-    `4. Merge into the original: \`git -C "${mainRoot}" merge --no-ff ${branch}\`. Never stash, reset, check out or otherwise touch uncommitted changes in the original; they belong to other conversations. If git refuses because of them, stop and report it.`,
+    mergeStep,
     '5. Tell the user in plain words what was merged. Do not delete this worktree or its branch; the user removes it from the app.',
   ].join('\n');
 }

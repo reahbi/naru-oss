@@ -59,6 +59,33 @@ test('windows-hide: detached updater launches Windows commands through Start-Pro
   assert.match(updaterCmd, /Start-Process -FilePath 'D:\\Windows\\System32\\conhost\.exe'/);
   assert.match(updaterCmd, /-WorkingDirectory 'D:\\repo'/);
   assert.match(updaterCmd, /-WindowStyle Hidden -PassThru\)\.Id$/);
+
+  const release: any = await import(pathToFileURL(path.join(repoRoot, 'scripts', 'naru-release.mjs')).href);
+  const releaseCmd = release.buildWindowsHeadlessPsCommand('C:\\Program Files\\nodejs\\node.exe', ['scripts\\naru-release.mjs', 'update'], 'C:\\naru', 'C:\\Windows');
+  assert.match(releaseCmd, /Start-Process -FilePath 'C:\\Windows\\System32\\conhost\.exe'/);
+  assert.match(releaseCmd, /-ArgumentList '--headless "C:\\Program Files\\nodejs\\node\.exe" "scripts\\naru-release\.mjs" "update"'/);
+  assert.match(releaseCmd, /-WindowStyle Hidden -PassThru\)\.Id$/);
+});
+
+test('windows-hide: updater single-instance lock ignores its own conhost wrapper ppid and runId', async () => {
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const updater: any = await import(pathToFileURL(path.join(repoRoot, 'scripts', 'naru-update.mjs')).href);
+  const release: any = await import(pathToFileURL(path.join(repoRoot, 'scripts', 'naru-release.mjs')).href);
+  const alwaysAlive = () => true;
+
+  for (const check of [updater.isOtherUpdateRunning, release.isOtherReleaseUpdateRunning]) {
+    // Own conhost.exe wrapper PID (ppid) must NOT look like another running update.
+    assert.equal(check({ state: 'running', step: 'start', pid: 25780 }, { pid: 16228, ppid: 25780, isAlive: alwaysAlive }), false);
+    // Matching runId placeholder must NOT look like another running update even if PID differs.
+    assert.equal(check({ state: 'running', step: 'start', pid: 99999, runId: 'run-abc' }, { pid: 16228, ppid: 1, runId: 'run-abc', isAlive: alwaysAlive }), false);
+    // Parent updater handing over (--resume / finish) must NOT look like another running update.
+    assert.equal(check({ state: 'running', pid: 4444 }, { pid: 16228, ppid: 1, parentPid: 4444, isAlive: alwaysAlive }), false);
+    // An unrelated live PID with a different runId MUST still block concurrent updates.
+    assert.equal(check({ state: 'running', pid: 8888, runId: 'run-other' }, { pid: 16228, ppid: 25780, runId: 'run-abc', isAlive: alwaysAlive }), true);
+    // A dead unrelated PID does not block.
+    assert.equal(check({ state: 'running', pid: 8888 }, { pid: 16228, ppid: 25780, isAlive: () => false }), false);
+  }
+  assert.equal(release.isOtherReleaseUpdateRunning({ state: 'restarting', pid: 8888 }, { pid: 16228, ppid: 25780, isAlive: alwaysAlive }), true);
 });
 
 test('windows-hide: updater invokes npm-cli.js directly via node on Windows to avoid cmd.exe', async () => {

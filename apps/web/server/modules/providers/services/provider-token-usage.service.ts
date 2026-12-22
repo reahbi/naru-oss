@@ -12,9 +12,11 @@ import { AppError, getOpenCodeDatabasePath } from '@/shared/utils.js';
 import { gatewayContextWindow } from '@/modules/providers/list/claude/claude-gateway.js';
 import {
   agyAcpAutoCompactAt,
+  agyAutoCompactLimit,
   claudeAutoCompactThreshold,
   claudeContextWindowFromModel,
   codexAutoCompactLimit,
+  withAgyAutoCompactOverride,
 } from '@/modules/providers/services/auto-compact-limit.js';
 
 type SessionRow = NonNullable<ReturnType<typeof sessionsDb.getSessionById>>;
@@ -379,14 +381,20 @@ export function extractGeminiEntryTokenUsage(
 }
 
 /**
- * naru: where agy compacts a session naru runs (`agy acp`), estimated: it
- * ignores AGY_CLI_AUTO_COMPACT_OVERRIDE there and compacts near its server
- * default (see agyAcpAutoCompactAt).
+ * naru: where agy compacts a session naru runs (`agy acp`). Uses the user's
+ * override (or `AGY_CLI_AUTO_COMPACT_OVERRIDE`, clamped at 75% of the window as
+ * `agy 1.6.0+` enforces) when set; otherwise falls back to the measured server
+ * default (~512K) marked as an estimate.
  */
 export function agyAutoCompactField(
   contextWindow: number,
-  _model?: string | null,
+  model?: string | null,
+  env: NodeJS.ProcessEnv = process.env,
 ): { autoCompactAt?: number; autoCompactEstimated?: boolean } {
+  const resolved = agyAutoCompactLimit(contextWindow, withAgyAutoCompactOverride(model, env));
+  if (resolved.known && resolved.limit > 0) {
+    return { autoCompactAt: resolved.limit };
+  }
   const autoCompactAt = agyAcpAutoCompactAt(contextWindow);
   return autoCompactAt > 0 ? { autoCompactAt, autoCompactEstimated: true } : {};
 }

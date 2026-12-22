@@ -14,11 +14,8 @@ import { isWorkRequest, noteFromSendMessage, workFromSendMessage } from './peer-
  * starts that conversation on the work.
  */
 export const PEER_TOOL_INSTRUCTIONS = [
-  'naru conversations: list_conversations names the other naru conversations on this computer (naru:… names).',
-  'send_to_conversation leaves a message for one; it is kept as a note it reads on its next turn (it is not woken).',
-  'When the user asks you to hand work over to another conversation, start the message with [work] (or [일]) — naru then starts that conversation on it right away (or after its current turn).',
-  'To start a new conversation in a registered project, send to "naru:new/<project folder name>" (also with the task as the message).',
-  'After handing work over, do not wait for it; end your turn.',
+  'Other naru conversations: `list_conversations` lists `naru:…` targets; `send_to_conversation` leaves a note (does not wake).',
+  'Prefix with `[work]` (or `[일]`) to run work there, or send to `naru:new/<project folder>` for a new chat; end your turn without waiting.',
 ].join(' ');
 
 const LISTED = 15;
@@ -67,7 +64,7 @@ export function createPeerTools(context: { appSessionId: () => string | null; us
         const said = readHookAnswer(answer);
         if (said) return text(said, !said.startsWith('Done'));
         const known = sessionsDb.getSessionById(context.appSessionId() ?? '') ? '' : ' (this conversation is not known to naru)';
-        return text(`Not sent: no naru conversation matches "${args.to}"${known}. Use a name from list_conversations.`, true);
+        return text(`Not sent: no naru conversation matches "${args.to}"${known}. Use a name from naru_tool({ action: "peer.list" }).`, true);
       },
     ),
   ];

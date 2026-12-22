@@ -15,7 +15,8 @@ import {
   typePhoneText,
 } from './android-device.service.js';
 import { getComputerScreenStatus } from './computer-screen.service.js';
-import { computerScreenSetupState, openScreenPermissionPane, screenPermissionPane, startComputerScreenSetup } from './computer-screen.setup.js';
+import { computerScreenSetupState, openLoginItemsPane, openScreenPermissionPane, screenPermissionPane, startComputerScreenSetup } from './computer-screen.setup.js';
+import { ensureScreenHostRunning, realScreenHostDeps, screenHostStarting, screenShareOn, turnScreenShareOff } from './computer-screen.lifecycle.js';
 import { pageCommentsDb, type PageCommentStatus } from './page-comments.db.js';
 import { browserReadiness, lastScene, navigateBrowserTab, openBrowserTab, prepareBrowser, readSideView, readSideViewChecked, writeSideView } from './side-view.service.js';
 
@@ -192,7 +193,19 @@ export function createSideViewRouter(): express.Router {
   const screenAnswer = async () => {
     const status = await getComputerScreenStatus();
     // permissionPane: this Mac can put the settings page for what is missing on its own screen.
-    return { ...status, setup: computerScreenSetupState(), permissionPane: Boolean(screenPermissionPane(status)) };
+    // on: naru starts and stops the program with itself on this computer (§13).
+    const on = await screenShareOn(realScreenHostDeps()).catch(() => false);
+    // Not running although on (it crashed, someone quit it): start it again now, in the background;
+    // the pages ask again in a few seconds. No timer does this (§13).
+    if (on && status.state === 'stopped' && computerScreenSetupState().state !== 'working') {
+      void ensureScreenHostRunning();
+    }
+    const setup = computerScreenSetupState();
+    // Started by naru just now: shown like [켜기]'s last step, so the pages keep asking until it answers.
+    const shownSetup = setup.state === 'idle' && on && status.state === 'stopped' && screenHostStarting()
+      ? { state: 'working' as const, step: 'start' as const, error: null }
+      : setup;
+    return { ...status, on, setup: shownSetup, permissionPane: Boolean(screenPermissionPane(status)) };
   };
   router.get('/screen/status', async (_request, response) => {
     try {
@@ -208,6 +221,28 @@ export function createSideViewRouter(): express.Router {
   router.post('/screen/permissions', async (_request, response) => {
     try {
       const opened = await openScreenPermissionPane();
+      response.setHeader('Cache-Control', 'no-store');
+      response.json({ ...(await screenAnswer()), opened });
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+
+  // [끄기] (§13): sharing off for this computer — the program stops now and naru no longer starts it.
+  router.post('/screen/off', async (_request, response) => {
+    try {
+      await turnScreenShareOff();
+      response.setHeader('Cache-Control', 'no-store');
+      response.json(await screenAnswer());
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+
+  // (§13) A Mac where TailRemote still starts itself at sign-in: open Login Items on its screen.
+  router.post('/screen/login-items', async (_request, response) => {
+    try {
+      const opened = await openLoginItemsPane();
       response.setHeader('Cache-Control', 'no-store');
       response.json({ ...(await screenAnswer()), opened });
     } catch (error) {

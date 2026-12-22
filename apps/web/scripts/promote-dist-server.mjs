@@ -16,8 +16,12 @@ const ENTRY = 'server/index.js';
 const RUNTIME_ASSETS = [
   'server/shared/i18n/en.json',
   'server/shared/i18n/ko.json',
+  'server/modules/browser-live/plugin',
   'server/modules/deck/plugin',
+  'server/modules/device-connect/plugin',
   'server/modules/mailbox/plugin',
+  'server/modules/naru-kit/plugin',
+  'server/modules/side-view/phone-plugin',
   'server/modules/side-view/plugin',
   'server/modules/side-view/screen-plugin',
   'server/modules/theme/plugin',

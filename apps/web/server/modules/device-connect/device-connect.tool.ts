@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
@@ -19,15 +22,13 @@ import { discoverNaruPeers, openThisComputer, readDeviceConnectStatus, type Devi
 export const DEVICE_READ_TOOL_NAMES = ['mcp__naru__devices_status', 'mcp__naru__devices_find'];
 export const DEVICE_TOOL_NAMES = [...DEVICE_READ_TOOL_NAMES, 'mcp__naru__devices_open_this_computer', 'mcp__naru__devices_add'];
 
-export const DEVICE_INSTRUCTIONS = [
-  'naru devices (connect other devices): naru opens only on this computer until it is shared on the user\'s own Tailscale network; then other computers and the phone can use it, and one always-on computer (the hub) can show every computer\'s work.',
-  'When the user wants naru on another computer or phone, or to connect or add a computer (e.g. "connect my home computer", "use naru from my phone", "다른 기기에서 쓰고 싶어"), do it with the devices_* tools — never with SSH or hand-run tailscale commands, and edit naru\'s .env only where a tool\'s what_to_do says so.',
-  'Steps: (1) devices_status. (2) If Tailscale is not installed, install it yourself (Windows: winget install --id Tailscale.Tailscale -e --accept-source-agreements --accept-package-agreements; macOS: brew install --cask tailscale-app, or the Mac App Store when Homebrew is missing), then ask the user to open the Tailscale app and sign in, every device with the same account — you never sign in for them — and call devices_status again.',
-  'When a step is blocked, pass on the tool\'s reason and what_to_do in plain words; do not investigate with tailscale or other commands, and change nothing the what_to_do does not name.',
-  '(3) If this computer is not open yet, say naru restarts for about ten seconds and this chat carries on, then call devices_open_this_computer. If it answers approve, give the user the link and ask them to press allow, then call it again. A refusal comes with a plain reason: tell it and what to do.',
-  '(4) To add other computers (on the computer the user keeps on, the hub): devices_find, say what was found by name, ask once, then devices_add. A computer listed as unfinished has naru but is not open yet: ask the user to tell naru on that computer to open it for their devices (or press Open this computer to my devices in Settings › Computer). A computer that is not found needs naru installed there first (README: one line to an AI) and Tailscale signed in.',
-  '(5) When done, tell the address to open on other devices (Tailscale signed in there). Never use tailscale funnel. Speak plainly: no ports, folder paths or command names.',
-].join(' ');
+export const DEVICE_PLUGIN_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'plugin');
+export const DEVICE_SKILL_FILE = path.join(DEVICE_PLUGIN_DIR, 'skills', 'device-connect', 'SKILL.md');
+
+export const DEVICE_INSTRUCTIONS_CLAUDE = 'Device sharing/connection ("다른 기기", phone, add computer): use the naru-devices:device-connect skill and devices_* tools only — never with SSH or hand-run tailscale commands; Never use tailscale funnel.';
+export const DEVICE_INSTRUCTIONS_OTHER = `Device sharing/connection ("다른 기기", phone, add computer): read ${DEVICE_SKILL_FILE} and use devices_* tools only — never with SSH or hand-run tailscale commands; Never use tailscale funnel.`;
+/** Back-compat alias (keeps security assertions valid). */
+export const DEVICE_INSTRUCTIONS = DEVICE_INSTRUCTIONS_OTHER;
 
 /** What to do about each refusal, so Claude passes it on instead of investigating. */
 const WHAT_TO_DO: Record<string, string> = {

@@ -395,17 +395,24 @@ const naruKit: NaruTurnKit = {
       aside: Boolean(asidePath),
       extraTools: voiceExtra?.tools ?? [],
       extraToolNames: voiceExtra?.toolNames ?? [],
-      extraInstructions: voiceExtra?.instructions ?? [],
+      // Voice turn instructions are per-turn (not persisted into the session's
+      // system prompt) and travel in `notesPreface` so keyboard turns never
+      // inherit an earlier turn's [voice mode] block and prompt caches stay intact.
+      extraInstructions: [],
     });
+    const effectivePermissionMode = typeof options.permissionMode === 'string' ? options.permissionMode : 'default';
     const token = naruKitBridge.open({
       provider: ctx.provider,
       appSessionId: ctx.appSessionId,
       tools: kit.tools,
       autoAllowNames: kit.autoAllowNames,
       alwaysAskNames: kit.alwaysAskNames,
+      isAutoAllowedCall: kit.isAutoAllowedCall,
       writer,
-      permissionMode: typeof options.permissionMode === 'string' ? options.permissionMode : 'default',
-      skipPermissions: Boolean((options.toolsSettings as { skipPermissions?: boolean } | undefined)?.skipPermissions),
+      permissionMode: effectivePermissionMode,
+      // Plan mode must remain read-only even when the global skip-permissions switch is on.
+      skipPermissions: effectivePermissionMode !== 'plan'
+        && Boolean((options.toolsSettings as { skipPermissions?: boolean } | undefined)?.skipPermissions),
     });
     const port = process.env.SERVER_PORT || process.env.PORT || '3001';
     return {
@@ -440,9 +447,18 @@ const notesPreface: NaruTurnPreface = {
     const memory = takeMemoryChanges(ctx.appSessionId, currentTurnPrompt(ctx.appSessionId));
     // naru (cross-provider session handoff): context carried from another AI on the first turn.
     const handoff = await sessionHandoffService.awaitPendingHandoff(ctx.appSessionId);
-    if (!notes.length && !memory && !handoff) return null;
+    // Per-turn voice instructions live in the turn preface rather than the
+    // session's persistent system prompt (avoids leaking [voice mode] onto later
+    // keyboard turns and avoids duplicating systemPrompt.append on agy resume).
+    const voiceInstructions = voiceFeature.extraFor(ctx)?.instructions ?? [];
+    if (!notes.length && !memory && !handoff && !voiceInstructions.length) return null;
     return {
-      text: [handoff?.text ?? null, notes.length ? renderNotes(notes) : null, memory?.text ?? null].filter(Boolean).join('\n\n'),
+      text: [
+        handoff?.text ?? null,
+        notes.length ? renderNotes(notes) : null,
+        memory?.text ?? null,
+        ...voiceInstructions,
+      ].filter(Boolean).join('\n\n'),
       delivered: () => {
         if (notes.length) peerNotesDb.markDelivered(notes.map((note) => note.id));
         memory?.delivered();

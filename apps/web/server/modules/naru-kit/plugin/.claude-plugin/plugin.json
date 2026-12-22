@@ -1,0 +1,5 @@
+{
+  "name": "naru-core",
+  "description": "Core naru app actions (schedules, cross-conversation handoffs, worktree helpers, theme board, and live tool help) via naru_tool.",
+  "version": "1.0.0"
+}

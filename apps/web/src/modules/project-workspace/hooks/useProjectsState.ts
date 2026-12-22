@@ -11,6 +11,7 @@ import type { ServerEvent,
 import { mergeProjectSelectionMetadata } from '@/modules/project-workspace/utils/projectSelectionMetadata';
 import { readSelectedProvider } from '@/shared/selectedProvider';
 import { PROJECTS_CHANGED_EVENT } from '@/shared/naruComputer';
+import { resetStartInWorktree } from '@/shared/startInWorktree';
 
 type UseProjectsStateArgs = {
   sessionId?: string;
@@ -1105,6 +1106,7 @@ export function useProjectsState({
 
   const handleNewSession = useCallback(
     (project: Project) => {
+      resetStartInWorktree();
       setSelectedProject(project);
       setSelectedSession(null);
       setActiveTab('chat');

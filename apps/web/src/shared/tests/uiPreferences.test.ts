@@ -42,6 +42,7 @@ test('a fresh install gets the documented defaults', () => {
     sidebarRailNames: false,
     simpleMode: false,
     showPromptHints: true,
+    defaultStartInWorktree: false,
   });
 });
 

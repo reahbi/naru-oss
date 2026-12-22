@@ -41,9 +41,10 @@ export function screenShareSentence(
 }
 
 /**
- * naru (docs/specs/computer-screen.md §9): one computer's screen sharing in a list — its
- * state in a sentence and one button: [켜기] while it is off, [권한 창 열기] while a Mac still
- * waits for a person to allow it. Used by Settings › 컴퓨터 (this computer and each connected
+ * naru (docs/specs/computer-screen.md §9, §13): one computer's screen sharing in a list — its
+ * state in a sentence and its buttons: [켜기] while it is off, [권한 창 열기] while a Mac still
+ * waits for a person to allow it, [끄기] while naru runs it, and [로그인 항목 열기] on a Mac whose
+ * program still starts by itself at sign-in. Used by Settings › 컴퓨터 (this computer and each connected
  * one) and the first-run step.
  */
 export default function ScreenShareRow({ computerId, name }: { computerId: string | null; name: string }) {
@@ -52,6 +53,8 @@ export default function ScreenShareRow({ computerId, name }: { computerId: strin
   const { status, working } = share;
   const ready = status?.state === 'ready';
   const failed = !working && status?.setup?.state === 'failed';
+  // Off is offered wherever the program runs under naru (also while a Mac still waits for a permission).
+  const canTurnOff = !working && Boolean(status?.on) && (status?.state === 'ready' || status?.state === 'needs-action');
   const state = !status ? (share.loading ? 'checking' : share.problem ?? 'unreachable') : working ? 'working' : failed ? 'failed' : status.state;
 
   return (
@@ -64,6 +67,14 @@ export default function ScreenShareRow({ computerId, name }: { computerId: strin
         <div className={cn('text-xs', failed ? 'text-destructive' : 'text-muted-foreground')} data-naru="screen-share-sentence">
           {screenShareSentence(t, share)}
         </div>
+        {status?.selfStarts && !working ? (
+          <div className="mt-1 text-xs text-muted-foreground" data-naru="screen-share-self-starts">
+            {t('naru.screenShare.selfStarts')}{' '}
+            <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => void share.openLoginItems()} data-naru="screen-share-open-login-items">
+              {t('naru.screenShare.openLoginItems')}
+            </button>
+          </div>
+        ) : null}
       </div>
       {working ? (
         <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-hidden />
@@ -79,6 +90,11 @@ export default function ScreenShareRow({ computerId, name }: { computerId: strin
       ) : status?.permissionPane ? (
         <Button size="sm" variant="outline" className="shrink-0" onClick={() => void share.openPermissions()} data-naru="screen-share-open-permissions">
           {t('naru.screenShare.openPermissions')}
+        </Button>
+      ) : null}
+      {canTurnOff ? (
+        <Button size="sm" variant="ghost" className="shrink-0 text-muted-foreground" onClick={() => void share.turnOff()} data-naru="screen-share-turn-off">
+          {t('naru.screenShare.turnOff')}
         </Button>
       ) : null}
     </div>

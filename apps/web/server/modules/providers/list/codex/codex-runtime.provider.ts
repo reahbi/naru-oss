@@ -12,6 +12,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import fsSync from 'node:fs';
 import { readFile } from 'node:fs/promises';
 
 import TOML from '@iarna/toml';
@@ -34,6 +35,7 @@ import { tr } from '@/shared/i18n/index.js';
 import { getLocaleMeta } from '../../../../../shared/locales.js';
 import { wrapNaruContext } from '@/shared/naru-context.js';
 import { codexAutoCompactLimit, getAutoCompactOverride } from '@/modules/providers/services/auto-compact-limit.js';
+import { resolveWorktreeSandboxDirsSync } from '@/modules/worktrees/worktree-naru.tool.js';
 import {
   startCodexAppServerRun,
   toAppServerInput,
@@ -448,6 +450,9 @@ async function queryCodex(
     }
 
     const compactAt = getAutoCompactOverride('codex', resolvedModel);
+    const writableRootsConfig = sandboxMode === 'workspace-write'
+      ? codexWorktreeWritableRootsConfigSync(workingDirectory)
+      : undefined;
     run = await startRun({
       env: kitOptions?.env ?? process.env,
       threadId: providerSessionId || null,
@@ -461,6 +466,7 @@ async function queryCodex(
           ...(kitOptions ? { mcp_servers: kitOptions.config.mcp_servers } : {}),
           // naru (2026-12-07): where the user set this model to compact, from the context meter's panel.
           ...(compactAt ? { model_auto_compact_token_limit: compactAt } : {}),
+          ...(writableRootsConfig ?? {}),
           ...CODEX_NATIVE_MEMORY_OFF,
         },
       },
@@ -947,6 +953,42 @@ export const CODEX_NATIVE_MEMORY_OFF = {
   'memories.use_memories': false,
   'memories.generate_memories': false,
 } as const;
+
+/**
+ * naru (worktree-parity-and-defaults): merges naru's worktree sandbox dirs
+ * (`<mainRoot>/.git` inside a linked worktree, or `<repo>-worktrees` in an
+ * original checkout) with any `sandbox_workspace_write.writable_roots` already
+ * in `config.toml`, using a dotted key so sibling settings like `network_access`
+ * stay untouched.
+ */
+export function codexWorktreeWritableRootsConfigSync(
+  cwd: string | null | undefined,
+  configPath: string = codexHomePath('config.toml'),
+): Record<string, string[]> | undefined {
+  const extraDirs = resolveWorktreeSandboxDirsSync(cwd);
+  if (extraDirs.length === 0) return undefined;
+  let existingRoots: string[] = [];
+  try {
+    const parsed = TOML.parse(fsSync.readFileSync(configPath, 'utf8')) as {
+      sandbox_workspace_write?: { writable_roots?: unknown };
+    };
+    const raw = parsed.sandbox_workspace_write?.writable_roots;
+    if (Array.isArray(raw)) {
+      existingRoots = raw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+    }
+  } catch {
+    // Missing or unreadable config.toml: use naru's extra dirs alone.
+  }
+  const merged = [...new Set([...existingRoots, ...extraDirs])];
+  return { 'sandbox_workspace_write.writable_roots': merged };
+}
+
+export async function codexWorktreeWritableRootsConfig(
+  cwd: string | null | undefined,
+  configPath: string = codexHomePath('config.toml'),
+): Promise<Record<string, string[]> | undefined> {
+  return codexWorktreeWritableRootsConfigSync(cwd, configPath);
+}
 
 export async function codexOptionsForKit(kit: NaruKitBag | null, configPath: string = codexHomePath('config.toml')) {
   if (!kit) return undefined;

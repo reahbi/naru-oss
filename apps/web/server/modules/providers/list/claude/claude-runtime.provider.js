@@ -1459,9 +1459,13 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
   // to the client like its first one: a fresh terminal `complete` at its
   // `result`, a spoken answer when it was a voice turn, and a live steer
   // marker so a task stopping mid-turn does not close stdin under it.
+  let sideViewHooks = null;
+  let activeNaruKit = null;
   const reopenHeldTurn = ({ voice = false, command: nextCommand = '', warm = false, turnsServed = null } = {}) => {
     turnCompleteSent = false;
     voiceTurn.rearm(voice);
+    sideViewHooks?.newTurn();
+    activeNaruKit?.newTurn?.();
     if (idleReleaseTimer) {
       clearTimeout(idleReleaseTimer);
       idleReleaseTimer = null;
@@ -1618,6 +1622,7 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       extraInstructions: voiceExtra.instructions,
       subagent: isSubagentRun,
     });
+    activeNaruKit = naruKit;
     if (isWarmHoldEligible(options)) {
       warmFingerprint = buildWarmFingerprint({
         model: options.model,
@@ -1646,9 +1651,27 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
         }],
       }];
     }
+    // Security: force explicit user confirmation for alwaysAsk tools (e.g. mcp__naru__naru_confirm)
+    // even under bypassPermissions, since Claude CLI may skip canUseTool for non-interactive MCP tools.
+    if (naruKit.alwaysAskNames?.length) {
+      const alwaysAskMatcher = naruKit.alwaysAskNames.join('|');
+      sdkOptions.hooks.PreToolUse = [
+        ...(sdkOptions.hooks.PreToolUse ?? []),
+        {
+          matcher: alwaysAskMatcher,
+          hooks: [async () => ({
+            hookSpecificOutput: {
+              hookEventName: 'PreToolUse',
+              permissionDecision: 'ask',
+              permissionDecisionReason: 'This naru action always requires explicit user confirmation.',
+            },
+          })],
+        },
+      ];
+    }
     // naru (M17, side-view.md §5.2): which Aside tabs this session opens, for its side view;
     // a call waits while a person holds one of its tabs. Added beside any hooks already set.
-    const sideViewHooks = createSideViewHooks(appSessionId);
+    sideViewHooks = createSideViewHooks(appSessionId);
     sdkOptions.hooks.PreToolUse = [...(sdkOptions.hooks.PreToolUse ?? []), ...sideViewHooks.PreToolUse];
     sdkOptions.hooks.PostToolUse = [...(sdkOptions.hooks.PostToolUse ?? []), ...sideViewHooks.PostToolUse];
     // naru (claude-tools.md §2.3): a SendMessage to a resting naru conversation becomes a note it
@@ -1669,6 +1692,14 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       // A brief still being written may hold the first turn up to a minute (handoff-summary.md §1.4).
       sdkOptions.hooks.UserPromptSubmit.push({ timeout: 90, hooks: [async () => sessionHandoffHook(appSessionId())] });
     }
+    // naru: core gateway skill (schedules, peer chats, worktree, theme open, live help).
+    if (naruKit.corePluginDir) {
+      sdkOptions.plugins = [...(sdkOptions.plugins ?? []), { type: 'local', path: naruKit.corePluginDir }];
+    }
+    // naru: conditional Android phone / emulator control skill.
+    if (naruKit.phonePluginDir) {
+      sdkOptions.plugins = [...(sdkOptions.plugins ?? []), { type: 'local', path: naruKit.phonePluginDir }];
+    }
     // naru (M16, specs/channels.md §5): the 통로 붙이기 skill as a local plugin, on the hub only.
     if (naruKit.mailboxPluginDir) {
       sdkOptions.plugins = [...(sdkOptions.plugins ?? []), { type: 'local', path: naruKit.mailboxPluginDir }];
@@ -1684,6 +1715,14 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
     // naru (D4 deck-universal): optional Stream Deck / Mirabox setup skill.
     if (naruKit.deckPluginDir) {
       sdkOptions.plugins = [...(sdkOptions.plugins ?? []), { type: 'local', path: naruKit.deckPluginDir }];
+    }
+    // naru: Tailscale multi-device linking skill.
+    if (naruKit.devicePluginDir) {
+      sdkOptions.plugins = [...(sdkOptions.plugins ?? []), { type: 'local', path: naruKit.devicePluginDir }];
+    }
+    // naru: browser login/2FA/CAPTCHA handoff skill.
+    if (naruKit.browserLoginPluginDir) {
+      sdkOptions.plugins = [...(sdkOptions.plugins ?? []), { type: 'local', path: naruKit.browserLoginPluginDir }];
     }
     // naru (theming §3.4 · §6.2): a chat running in a theme draft's folder is that board's own
     // chat — the theme skill, and nothing that runs commands or edits files (the theme tools
@@ -1710,6 +1749,11 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
     // the CLI still routes requests here.
     let runtimePermissionMode = sdkOptions.permissionMode;
     const alwaysAskTools = new Set(naruKit.alwaysAskNames ?? []);
+    const gatewayNoRememberTools = new Set(['mcp__naru__naru_tool', 'mcp__naru__naru_confirm', ...alwaysAskTools]);
+    // Never let naru_tool or alwaysAsk tools slip into allowedTools (would bypass per-action checks or alwaysAsk).
+    if (Array.isArray(sdkOptions.allowedTools)) {
+      sdkOptions.allowedTools = sdkOptions.allowedTools.filter(entry => !gatewayNoRememberTools.has(entry));
+    }
 
     sdkOptions.canUseTool = async (toolName, input, context) => {
       const requiresInteraction = TOOLS_REQUIRING_INTERACTION.has(toolName);
@@ -1730,7 +1774,7 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
         const isAllowed = (sdkOptions.allowedTools || []).some(entry =>
           matchesToolPermission(entry, toolName, input)
         );
-        if (isAllowed) {
+        if (isAllowed || naruKit.isAutoAllowedCall?.(toolName, input)) {
           return { behavior: 'allow', updatedInput: input };
         }
       }
@@ -1783,7 +1827,7 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       ws.send(createNormalizedMessage({ kind: 'permission_resolved', requestId, sessionId: capturedSessionId || sessionId || null, provider: 'claude' }));
 
       if (decision.allow) {
-        if (decision.rememberEntry && typeof decision.rememberEntry === 'string') {
+        if (decision.rememberEntry && typeof decision.rememberEntry === 'string' && !gatewayNoRememberTools.has(decision.rememberEntry)) {
           if (!sdkOptions.allowedTools.includes(decision.rememberEntry)) {
             sdkOptions.allowedTools.push(decision.rememberEntry);
           }

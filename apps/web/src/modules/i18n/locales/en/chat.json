@@ -1102,8 +1102,7 @@
     "cannotAdjust": "This AI's compaction point can't be changed.",
     "details": "Show detailed token usage",
     "compactAtEstimate": "Auto-compacts at (est.)",
-    "explainEstimate": "When the conversation gets this full, the AI summarises the earlier part. agy doesn't say when it compacts, so this is the point other users measured (about 512K).",
-    "cannotAdjustGemini": "agy doesn't accept this setting in the way naru connects to it yet, so it can't be changed."
+    "explainEstimate": "When the conversation gets this full, the AI summarises the earlier part. agy doesn't say when it compacts, so this is the point other users measured (about 512K)."
   },
   "memory": {
     "chip": {

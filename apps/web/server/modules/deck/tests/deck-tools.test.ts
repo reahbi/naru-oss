@@ -214,13 +214,17 @@ test('D4 security guard #2: external mailbox conversations NEVER receive deck wr
       userId: 1,
       runOptions: {},
       aside: false,
+      deckActive: true,
     });
     const normalNames = normalKit.tools.map((t) => t.name);
-    assert.ok(normalNames.includes('deck_detect'));
-    assert.ok(normalNames.includes('deck_setup'));
-    assert.ok(normalNames.includes('deck_key_upsert'));
-    assert.ok(normalKit.alwaysAskNames.includes('mcp__naru__deck_setup'));
-    assert.ok(!normalKit.autoAllowNames.includes('mcp__naru__deck_setup'));
+    assert.ok(normalNames.includes('naru_tool'));
+    assert.ok(normalNames.includes('naru_confirm'));
+    assert.ok(normalKit.alwaysAskNames.includes('mcp__naru__naru_confirm'));
+    assert.ok(!normalKit.autoAllowNames.includes('mcp__naru__naru_confirm'));
+    const normalHelp = JSON.parse((await normalKit.tools.find((t) => t.name === 'naru_tool')!.handler({ action: 'help' }, {})).content[0].text);
+    assert.ok(normalHelp.groups.deck.includes('deck.detect'));
+    assert.ok(normalHelp.confirmActions.includes('deck.setup'));
+    assert.ok(normalHelp.confirmActions.includes('deck.key_upsert'));
 
     const externalKit = await buildNaruKit({
       provider: 'claude',
@@ -229,12 +233,14 @@ test('D4 security guard #2: external mailbox conversations NEVER receive deck wr
       userId: 1,
       runOptions: { mailboxItemId: 'mb-1' },
       aside: false,
+      deckActive: true,
     });
     const extNames = externalKit.tools.map((t) => t.name);
-    assert.ok(extNames.includes('deck_detect'), 'read tools may remain available');
-    for (const writeName of ['deck_setup', 'deck_config_patch', 'deck_key_upsert', 'deck_key_remove']) {
-      assert.ok(!extNames.includes(writeName), `${writeName} MUST be stripped from external mailbox conversations`);
-    }
+    assert.ok(extNames.includes('naru_tool'), 'read tools may remain available via naru_tool');
+    assert.ok(!extNames.includes('naru_confirm'), 'naru_confirm MUST NOT exist when deck write tools are stripped');
+    const extHelp = JSON.parse((await externalKit.tools.find((t) => t.name === 'naru_tool')!.handler({ action: 'help' }, {})).content[0].text);
+    assert.ok(extHelp.groups.deck.includes('deck.detect'), 'read tools remain available');
+    assert.equal(extHelp.confirmActions, undefined, 'all deck write actions MUST be stripped from external mailbox conversations');
   });
 });
 

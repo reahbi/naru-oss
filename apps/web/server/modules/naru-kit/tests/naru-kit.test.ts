@@ -7,17 +7,18 @@ import test from 'node:test';
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
+import { BROWSER_LOGIN_PLUGIN_DIR, BROWSER_LOGIN_SKILL_FILE } from '@/modules/browser-live/index.js';
 import { browserUseService } from '@/modules/browser-use/index.js';
+import { DECK_PLUGIN_DIR, DECK_SKILL_FILE } from '@/modules/deck/index.js';
 import { readAgyUserRequest } from '@/modules/flow/work-log.parse.agy.js';
+import { NARU_CONFIRM_TOOL, NARU_GATEWAY_TOOL } from '@/modules/naru-kit/naru-gateway.js';
 import { createKitBridge } from '@/modules/naru-kit/naru-kit.bridge.js';
 import { isLocalBridgeRequest } from '@/modules/naru-kit/naru-kit.routes.js';
-import { buildNaruKit } from '@/modules/naru-kit/naru-kit.tools.js';
-import { PEER_NOTE_INSTRUCTIONS, PEER_TOOL_INSTRUCTIONS } from '@/modules/peer-notes/index.js';
+import { buildNaruKit, CORE_PLUGIN_DIR, CORE_SKILL_FILE } from '@/modules/naru-kit/naru-kit.tools.js';
 import { codexOptionsForKit } from '@/modules/providers/list/codex/codex-runtime.provider.js';
-import { SCHEDULE_INSTRUCTIONS, SCHEDULE_INSTRUCTIONS_COMMON } from '@/modules/scheduled-messages/scheduled-messages.tool.js';
 import { SEND_FILE_INSTRUCTIONS } from '@/modules/send-file/index.js';
-import { SCREEN_INSTRUCTIONS_CLAUDE, SCREEN_INSTRUCTIONS_OTHER, SCREEN_PLUGIN_DIR } from '@/modules/side-view/computer-screen.skill.js';
-import { PREVIEW_INSTRUCTIONS_CLAUDE, PREVIEW_INSTRUCTIONS_OTHER, PREVIEW_PLUGIN_DIR, PREVIEW_SKILL_FILE } from '@/modules/side-view/side-view.skill.js';
+import { SCREEN_PLUGIN_DIR, SCREEN_SKILL_FILE } from '@/modules/side-view/computer-screen.skill.js';
+import { PREVIEW_PLUGIN_DIR, PREVIEW_SKILL_FILE } from '@/modules/side-view/side-view.skill.js';
 import { handleSendFileMcpMessage, readBridgeTarget } from '@/modules/send-file/send-file-mcp.js';
 import { stripNaruContext, wrapNaruContext } from '@/shared/naru-context.js';
 
@@ -146,58 +147,94 @@ test('naru’s context in front of a prompt is taken out wherever a transcript i
   assert.equal(readAgyUserRequest(`<USER_REQUEST>\n${wrapped}\n</USER_REQUEST>`), '사이드바 고쳐 줘');
 });
 
-test('the kit: Claude keeps its SendMessage and full schedule text; the others get conversation tools and the common text', async () => {
-  const base = { cwd: '/tmp/none', appSessionId: () => 'app-1', userId: 1, runOptions: {}, aside: false };
+test('the kit: 1st-class UI card tools + single naru_tool gateway; Claude uses SendMessage while Codex/Gemini route peer.* via naru_tool', async () => {
+  const base = { cwd: '/tmp/none', appSessionId: () => 'app-1', userId: 1, runOptions: {}, aside: false, deckActive: false };
   const claude = await buildNaruKit({ ...base, provider: 'claude' });
   const codex = await buildNaruKit({ ...base, provider: 'codex' });
   assert.equal(claude.instructions[0], SEND_FILE_INSTRUCTIONS);
-  assert.ok(claude.instructions.includes(PEER_NOTE_INSTRUCTIONS));
-  assert.ok(claude.instructions.includes(SCHEDULE_INSTRUCTIONS));
-  assert.ok(!claude.tools.some((t) => t.name === 'send_to_conversation'));
-  assert.ok(codex.instructions.includes(PEER_TOOL_INSTRUCTIONS));
-  assert.ok(codex.instructions.includes(SCHEDULE_INSTRUCTIONS_COMMON));
+  assert.equal(claude.corePluginDir, CORE_PLUGIN_DIR);
+  assert.ok(claude.instructions.join('\n').includes('SendMessage'));
+  assert.ok(claude.instructions.join('\n').includes('schedule.add'));
+  assert.ok(codex.instructions.join('\n').includes('peer.send'));
+  assert.ok(codex.instructions.join('\n').includes(CORE_SKILL_FILE));
   assert.ok(!codex.instructions.join(' ').includes('ScheduleWakeup'), 'no Claude tool names for Codex');
-  assert.ok(codex.tools.some((t) => t.name === 'send_to_conversation'));
-  assert.ok(codex.autoAllowNames.includes('mcp__naru__send_to_conversation'));
-  // Same tools otherwise, same order.
-  const shared = (names: string[]) => names.filter((n) => !['list_conversations', 'send_to_conversation'].includes(n));
-  assert.deepEqual(shared(codex.tools.map((t) => t.name)), claude.tools.map((t) => t.name));
-  assert.ok(claude.tools.map((t) => t.name).slice(0, 2).join() === 'send_file,request_browser_login');
+  // 1st-class UI card tools + naru_tool gateway (no deck/phone => no naru_confirm).
+  assert.deepEqual(claude.tools.map((t) => t.name), ['send_file', 'request_browser_login', 'run_agent', 'naru_tool']);
+  assert.deepEqual(codex.tools.map((t) => t.name), ['send_file', 'request_browser_login', 'run_agent', 'naru_tool']);
+  // Peer actions exist on Codex gateway, not Claude.
+  const codexGateway = codex.tools.find((t) => t.name === 'naru_tool')!;
+  const codexHelp = JSON.parse((await codexGateway.handler({ action: 'help' }, {})).content[0].text);
+  assert.deepEqual(codexHelp.groups.peer, ['peer.list', 'peer.send']);
+  assert.equal(codex.isAutoAllowedCall(NARU_GATEWAY_TOOL, { action: 'peer.send' }), true);
+  assert.equal(codex.isAutoAllowedCall(NARU_GATEWAY_TOOL, { action: 'schedule.add' }), true);
+  const claudeGateway = claude.tools.find((t) => t.name === 'naru_tool')!;
+  const claudeHelp = JSON.parse((await claudeGateway.handler({ action: 'help' }, {})).content[0].text);
+  assert.equal(claudeHelp.groups.peer, undefined);
 });
 
-test('the test-server skill comes with a browser to show it: a plugin for Claude, its file for the others (side-view §15.13)', async (t) => {
+test('the test-server skill comes with a browser to show it: native plugin for Claude, compact catalog entry for the others (side-view §15.13)', async (t) => {
   const base = { cwd: '/tmp/none', appSessionId: () => 'app-1', userId: 1, runOptions: {}, aside: false };
   t.mock.method(browserUseService, 'isEnabled', () => true);
   const claude = await buildNaruKit({ ...base, provider: 'claude' });
   const gemini = await buildNaruKit({ ...base, provider: 'gemini' });
   assert.equal(claude.previewPluginDir, PREVIEW_PLUGIN_DIR);
-  assert.ok(claude.instructions.includes(PREVIEW_INSTRUCTIONS_CLAUDE));
+  assert.equal(claude.browserLoginPluginDir, BROWSER_LOGIN_PLUGIN_DIR);
+  assert.ok(!claude.instructions.join('\n').includes('# naru skills'), 'Claude discovers local plugins natively with 0 skill lines in instructions');
   assert.equal(gemini.previewPluginDir, null);
-  assert.ok(gemini.instructions.includes(PREVIEW_INSTRUCTIONS_OTHER));
-  assert.ok(PREVIEW_INSTRUCTIONS_OTHER.includes(PREVIEW_SKILL_FILE));
-  // The plugin and skill names make the "naru-preview:test-server" the instructions name.
+  assert.equal(gemini.browserLoginPluginDir, null);
+  const geminiText = gemini.instructions.join('\n');
+  assert.ok(geminiText.includes('# naru skills'));
+  assert.ok(geminiText.includes(PREVIEW_SKILL_FILE));
+  assert.ok(geminiText.includes(BROWSER_LOGIN_SKILL_FILE));
+  // The plugin and skill names make the "naru-preview:test-server" plugin valid.
   assert.equal(JSON.parse(readFileSync(path.join(PREVIEW_PLUGIN_DIR, '.claude-plugin', 'plugin.json'), 'utf8')).name, 'naru-preview');
   const skill = readFileSync(PREVIEW_SKILL_FILE, 'utf8');
   assert.match(skill, /^---\nname: test-server\n/);
   assert.match(skill, /AskUserQuestion/);
   t.mock.method(browserUseService, 'isEnabled', () => false);
   const none = await buildNaruKit({ ...base, provider: 'claude' });
+  const noneGemini = await buildNaruKit({ ...base, provider: 'gemini' });
   assert.equal(none.previewPluginDir, null);
-  assert.ok(!none.instructions.includes(PREVIEW_INSTRUCTIONS_CLAUDE));
+  assert.equal(none.browserLoginPluginDir, null);
+  assert.ok(!noneGemini.instructions.join('\n').includes(PREVIEW_SKILL_FILE));
 });
 
-test('the computer-screen skill is on every turn: a plugin for Claude, its file for the others (specs/computer-screen.md)', async () => {
+test('the computer-screen skill is on every turn: native plugin for Claude, compact catalog entry for the others (specs/computer-screen.md)', async () => {
   const base = { cwd: '/tmp/none', appSessionId: () => 'app-1', userId: 1, runOptions: {}, aside: false };
   const claude = await buildNaruKit({ ...base, provider: 'claude' });
   const codex = await buildNaruKit({ ...base, provider: 'codex' });
   assert.equal(claude.screenPluginDir, SCREEN_PLUGIN_DIR);
-  assert.ok(claude.instructions.includes(SCREEN_INSTRUCTIONS_CLAUDE));
   assert.equal(codex.screenPluginDir, null);
-  assert.ok(codex.instructions.includes(SCREEN_INSTRUCTIONS_OTHER));
+  assert.ok(codex.instructions.join('\n').includes(SCREEN_SKILL_FILE));
   // A sub-agent gets neither.
   const sub = await buildNaruKit({ ...base, provider: 'claude', subagent: true });
   assert.equal(sub.screenPluginDir, null);
-  assert.ok(!sub.instructions.includes(SCREEN_INSTRUCTIONS_CLAUDE));
+  assert.equal(sub.devicePluginDir, null);
+  assert.equal(sub.browserLoginPluginDir, null);
+  assert.ok(!sub.instructions.join('\n').includes('# naru skills'));
+});
+
+test('deck tools and plugin load only when a deck is active on the host (prompt/schema diet)', async () => {
+  const base = { cwd: '/tmp/none', appSessionId: () => 'app-1', userId: 1, runOptions: {}, aside: false };
+  const offClaude = await buildNaruKit({ ...base, provider: 'claude', deckActive: false });
+  const offGemini = await buildNaruKit({ ...base, provider: 'gemini', deckActive: false });
+  assert.equal(offClaude.deckPluginDir, null);
+  assert.ok(!offClaude.tools.some((t) => t.name === 'naru_confirm'));
+  assert.ok(!offGemini.tools.some((t) => t.name === 'naru_confirm'));
+  const offHelp = JSON.parse((await offClaude.tools.find((t) => t.name === 'naru_tool')!.handler({ action: 'help' }, {})).content[0].text);
+  assert.equal(offHelp.groups.deck, undefined);
+  assert.ok(!offGemini.instructions.join('\n').includes(DECK_SKILL_FILE));
+
+  const onClaude = await buildNaruKit({ ...base, provider: 'claude', deckActive: true });
+  const onGemini = await buildNaruKit({ ...base, provider: 'gemini', deckActive: true });
+  assert.equal(onClaude.deckPluginDir, DECK_PLUGIN_DIR);
+  assert.ok(onClaude.tools.some((t) => t.name === 'naru_confirm'));
+  assert.ok(onClaude.alwaysAskNames.includes(NARU_CONFIRM_TOOL));
+  const onHelp = JSON.parse((await onClaude.tools.find((t) => t.name === 'naru_tool')!.handler({ action: 'help' }, {})).content[0].text);
+  assert.deepEqual(onHelp.groups.deck, ['deck.detect', 'deck.config_read', 'deck.preview']);
+  assert.deepEqual(onHelp.confirmActions, ['deck.setup', 'deck.config_patch', 'deck.key_upsert', 'deck.key_remove']);
+  assert.ok(onGemini.instructions.join('\n').includes(DECK_SKILL_FILE));
+  assert.ok(!onClaude.instructions.join('\n').includes('Stream Deck'), 'Claude loads deck-setup via plugin with 0 global instruction chars');
 });
 
 test('a Gemini run gets naru\'s tools (and Aside) as its own conversation\'s MCP servers, the token in the environment', async () => {

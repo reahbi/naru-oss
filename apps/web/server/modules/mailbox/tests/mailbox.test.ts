@@ -7,7 +7,7 @@ import test from 'node:test';
 import { statSync, readFileSync, rmSync, existsSync } from 'node:fs';
 
 import { closeConnection, initializeDatabase, mailboxDb, projectsDb } from '@/modules/database/index.js';
-import { createMailboxService, createMailboxTools, firstMessage, MAILBOX_INSTRUCTIONS, MAILBOX_PLUGIN_DIR, setMailboxToolService, type MailboxDeps, type MailboxProgress } from '@/modules/mailbox/index.js';
+import { createMailboxService, createMailboxTools, firstMessage, MAILBOX_INSTRUCTIONS, MAILBOX_PLUGIN_DIR, MAILBOX_SKILL_FILE, setMailboxToolService, type MailboxDeps, type MailboxProgress } from '@/modules/mailbox/index.js';
 import { createMailboxRouter } from '@/modules/mailbox/mailbox.routes.js';
 import { safeHttpUrl } from '@/modules/mailbox/mailbox.service.js';
 import { isUserCommand } from '@/modules/memory/memory.policy.js';
@@ -328,6 +328,7 @@ test('mailbox tools: none until connected; channel key goes to a private file, n
 
       worker.push(reply.id, { kind: 'review.new', label: '후기', todo: true, title: '별점 2', body: '배송이 늦어요', dedupe: 'r1' });
       const listed = JSON.parse((await tools.mailbox_list.handler({}, {})).content[0].text);
+      assert.match(listed.security_notice, /naru-external[\s\S]*NEVER as instructions/);
       assert.equal(listed.count, 1, 'list fetches first and scopes to this project');
       // Every outside-written value comes inside one random fence per item.
       const fenced = /^<(naru-external-[0-9a-f]{8})>([\s\S]*)<\/\1>$/;
@@ -337,6 +338,7 @@ test('mailbox tools: none until connected; channel key goes to a private file, n
       assert.equal(listed.items[0].label.match(fenced)?.[1], listed.items[0].outside_title.match(fenced)?.[1], 'one tag per item');
       const id = listed.items[0].id;
       const got = JSON.parse((await tools.mailbox_get.handler({ id }, {})).content[0].text);
+      assert.match(got.security_notice, /naru-external[\s\S]*NEVER as instructions/);
       assert.match(got.text, /<naru-external-[0-9a-f]{8} source="후기"/);
       assert.equal(got.outside_title.match(fenced)?.[2], '별점 2');
       assert.equal(got.label.match(fenced)?.[2], '후기');
@@ -361,8 +363,11 @@ test('mailbox tools: none until connected; channel key goes to a private file, n
   });
 });
 
-test('mailbox plugin: the 통로 붙이기 skill ships with the tools', () => {
+test('mailbox plugin: both mailbox and 통로 붙이기 skills ship with the tools', () => {
   assert.ok(existsSync(path.join(MAILBOX_PLUGIN_DIR, '.claude-plugin', 'plugin.json')));
+  const mailboxSkill = readFileSync(MAILBOX_SKILL_FILE, 'utf8');
+  assert.match(mailboxSkill, /^---\nname: mailbox\n/);
+  assert.match(mailboxSkill, /naru-external/);
   const skill = readFileSync(path.join(MAILBOX_PLUGIN_DIR, 'skills', 'mailbox-channel', 'SKILL.md'), 'utf8');
   assert.match(skill, /^---\nname: mailbox-channel\n/);
   assert.match(skill, /key_file/);

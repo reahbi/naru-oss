@@ -18,6 +18,7 @@ import {
   settleComputerScreenSetupForTests,
   settleScreenPermissionWatchForTests,
   startComputerScreenSetup,
+  windowsInstallScript,
   windowsSignerOk,
   type ScreenSetupDeps,
   type ScreenSetupStep,
@@ -36,12 +37,14 @@ const MAC_SIGNED = [
 const WIN_SIGNED = 'Valid\nCN="Shanghai Resu Information Technology Co., Ltd.", O="Shanghai Resu Information Technology Co., Ltd.", L=Shanghai, C=CN\n';
 
 const status = (state: ComputerScreenStatus['state'], platform: NodeJS.Platform): ComputerScreenStatus =>
-  ({ state, platform, url: null, version: null, needs: state === 'needs-action' ? ['screen-recording'] : [] });
+  ({ state, platform, url: null, version: null, needs: state === 'needs-action' ? ['screen-recording'] : [], selfStarts: false });
 
 type Fake = {
   deps: ScreenSetupDeps;
   runs: string[];
-  launched: string[];
+  started: number;
+  windows: boolean[];
+  chosen: number;
   steps: ScreenSetupStep[];
   read: string[];
 };
@@ -51,7 +54,7 @@ function fake(platform: 'darwin' | 'win32', overrides: Partial<ScreenSetupDeps> 
   const app = platform === 'darwin' ? '/Applications/TailRemote.app' : 'C:\\Program Files\\TailRemote\\TailRemote.exe';
   let installed = false;
   let started = false;
-  const record: Fake = { runs: [], launched: [], steps: [], read: [], deps: undefined as unknown as ScreenSetupDeps };
+  const record: Fake = { runs: [], started: 0, windows: [], chosen: 0, steps: [], read: [], deps: undefined as unknown as ScreenSetupDeps };
   record.deps = {
     platform,
     arch: platform === 'darwin' ? 'arm64' : 'x64',
@@ -60,16 +63,18 @@ function fake(platform: 'darwin' | 'win32', overrides: Partial<ScreenSetupDeps> 
       record.read.push(file);
       return fs.readFile(path.join(SCREEN_HOST_DIR, file));
     },
-    run: async (file, args) => {
-      record.runs.push([path.basename(file), ...args.slice(0, 2)].join(' '));
+    run: async (file, args, options) => {
+      const elevated = file === 'powershell.exe' && args.at(-1)?.includes('-Verb RunAs');
+      record.runs.push(elevated ? `powershell.exe RunAs ${path.basename(options?.env?.NARU_SCREEN_INSTALL ?? '')}` : [path.basename(file), ...args.slice(0, 2)].join(' '));
       if (file.endsWith('codesign') && args[0] === '-dv') return { code: 0, out: overrides.signer ?? MAC_SIGNED };
+      // The elevated batch file installs, then ends the tray copy the setup started.
+      if (elevated) { installed = true; return { code: 0, out: '' }; }
       if (file === 'powershell.exe') return { code: 0, out: overrides.signer ?? WIN_SIGNED };
       if (file.endsWith('ditto')) installed = true;
-      if (file.endsWith('setup.exe')) { installed = true; started = overrides.started ?? true; }
-      if (file.endsWith('open')) started = overrides.started ?? true;
       return { code: 0, out: '' };
     },
-    launch: (file) => { record.launched.push(file); started = overrides.started ?? true; },
+    chooseOn: async () => { record.chosen += 1; },
+    startHost: async (showWindow) => { record.started += 1; record.windows.push(showWindow); started = overrides.started ?? true; return started; },
     exists: (file) => installed && file === app,
     installPaths: [app],
     tempDir: () => fs.mkdtemp(path.join(os.tmpdir(), 'naru-screen-test-')),
@@ -108,18 +113,36 @@ test('a Mac is installed from the verified image and started by its full path', 
   const mac = fake('darwin');
   assert.equal(await runScreenSetup(mac.deps), null);
   assert.deepEqual(mac.steps, ['verify', 'install', 'start']);
-  assert.deepEqual(mac.read, ['TailRemote-2.2.0-arm64.dmg']);
+  assert.deepEqual(mac.read, ['TailRemote-2.4.0-arm64.dmg']);
   const order = mac.runs.map((line) => line.split(' ')[0]);
-  assert.deepEqual(order, ['hdiutil', 'codesign', 'spctl', 'codesign', 'ditto', 'hdiutil', 'open']);
-  assert.ok(mac.runs.at(-1)?.endsWith('/Applications/TailRemote.app'));
+  assert.deepEqual(order, ['hdiutil', 'codesign', 'spctl', 'codesign', 'ditto', 'hdiutil']);
+  assert.deepEqual([mac.chosen, mac.started], [1, 1], 'the choice is kept, and naru starts it its own way');
+  assert.deepEqual(mac.windows, [true], 'just installed: its window once, for the [Grant] buttons');
 });
 
-test('Windows runs the signed setup without the unlock service; the setup starts the program', async () => {
+test('Windows runs the signed setup with one permission prompt, ends its tray copy, then naru starts it', async () => {
   const pc = fake('win32');
   assert.equal(await runScreenSetup(pc.deps), null);
   assert.deepEqual(pc.steps, ['verify', 'install', 'start']);
-  assert.deepEqual(pc.runs, ['powershell.exe -NoProfile -NonInteractive', 'TailRemote-2.2.0-windows-x64-setup.exe /VERYSILENT --no-remote-unlock']);
-  assert.deepEqual(pc.launched, []);
+  assert.deepEqual(pc.runs, [
+    'powershell.exe -NoProfile -NonInteractive',
+    // Its own start at sign-in is marked as done before its setup ever starts it.
+    'reg.exe add HKCU\\Software\\TailRemote',
+    'reg.exe query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run',
+    'reg.exe delete HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run',
+    'powershell.exe RunAs install.cmd',
+  ]);
+  assert.deepEqual([pc.chosen, pc.started, pc.windows], [1, 1, [false]]);
+
+  const script = windowsInstallScript('TailRemote-2.4.0-windows-x64-setup.exe').split('\r\n');
+  assert.deepEqual(script.slice(1, 7), [
+    '"%~dp0TailRemote-2.4.0-windows-x64-setup.exe" /VERYSILENT --no-remote-unlock',
+    'set naru_code=%ERRORLEVEL%',
+    'taskkill /IM TailRemote.exe >nul 2>&1',
+    'ping -n 2 127.0.0.1 >nul',
+    'taskkill /IM TailRemote.exe /F >nul 2>&1',
+    'exit /b %naru_code%',
+  ]);
 });
 
 test('a changed or missing file, or a stranger\'s signature, installs nothing', async () => {
@@ -150,11 +173,12 @@ test('a program that is already there is only started, and a running one is left
   stopped.deps.exists = () => true;
   assert.equal(await runScreenSetup(stopped.deps), null);
   assert.deepEqual(stopped.read, []);
-  assert.deepEqual(stopped.launched, ['C:\\Program Files\\TailRemote\\TailRemote.exe']);
+  assert.equal(stopped.started, 1);
 
+  // Already running: nothing installed, but naru takes it over from now on.
   const up = fake('darwin', { status: async () => status('needs-action', 'darwin') });
   assert.equal(await runScreenSetup(up.deps), null);
-  assert.deepEqual([up.read, up.runs, up.steps], [[], [], []]);
+  assert.deepEqual([up.read, up.runs, up.steps, up.chosen, up.started], [[], [], [], 1, 1]);
 });
 
 test('other computers are refused, and a program that never answers is reported', async () => {
@@ -177,7 +201,7 @@ test('one setup runs at a time and its failure stays readable', async () => {
 });
 
 test('the permission pages are opened on a Mac that still misses one: accessibility, then screen recording', async () => {
-  const mac = (needs: ComputerScreenStatus['needs'], state: ComputerScreenStatus['state'] = 'needs-action'): ComputerScreenStatus => ({ state, platform: 'darwin', url: null, version: '2.2.0', needs });
+  const mac = (needs: ComputerScreenStatus['needs'], state: ComputerScreenStatus['state'] = 'needs-action'): ComputerScreenStatus => ({ state, platform: 'darwin', url: null, version: '2.4.0', needs, selfStarts: false });
   // Screen Recording is only noticed after the program reopens, so it is asked for last.
   assert.match(screenPermissionPane(mac(['screen-recording', 'accessibility'])) ?? '', /Privacy_Accessibility$/);
   assert.match(screenPermissionPane(mac(['screen-recording', 'network'])) ?? '', /Privacy_ScreenCapture$/);
@@ -211,7 +235,7 @@ test('the permission pages are opened on a Mac that still misses one: accessibil
 
 test('a Mac that was just installed gets the permission page without being asked', async () => {
   await settleComputerScreenSetupForTests();
-  const needs: ComputerScreenStatus = { state: 'needs-action', platform: 'darwin', url: null, version: '2.2.0', needs: ['screen-recording', 'accessibility'] };
+  const needs: ComputerScreenStatus = { state: 'needs-action', platform: 'darwin', url: null, version: '2.4.0', needs: ['screen-recording', 'accessibility'], selfStarts: false };
   const answers: ComputerScreenStatus[] = [needs, needs, needs, { ...needs, state: 'ready', needs: [] }];
   const ran: string[] = [];
   startComputerScreenSetup({
@@ -220,7 +244,8 @@ test('a Mac that was just installed gets the permission page without being asked
     status: async () => answers.shift() ?? { ...needs, state: 'ready', needs: [] },
     readBundled: async () => { throw new Error('not needed: the program is already there'); },
     run: async (file, args) => { ran.push(`${path.basename(file)} ${args[0]}`); return { code: 0, out: '' }; },
-    launch: () => undefined,
+    chooseOn: async () => undefined,
+    startHost: async () => true,
     exists: () => true,
     installPaths: ['/Applications/TailRemote.app'],
     tempDir: async () => os.tmpdir(),

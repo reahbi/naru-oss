@@ -35,6 +35,11 @@ export type UiPreferences = {
   simpleMode: boolean;
   /** naru (T7-1): quiet next-step hint in an empty composer (`→` or click to fill). */
   showPromptHints: boolean;
+  /**
+   * naru (worktree-parity-and-defaults): open the "new worktree" chip already
+   * switched on when starting a new chat in a git repository. Off by default.
+   */
+  defaultStartInWorktree: boolean;
 };
 
 export type UiPreferenceKey = keyof UiPreferences;
@@ -54,6 +59,7 @@ const DEFAULTS: UiPreferences = {
   sidebarRailNames: false,
   simpleMode: false,
   showPromptHints: true,
+  defaultStartInWorktree: false,
 };
 
 const PREFERENCE_KEYS = Object.keys(DEFAULTS) as UiPreferenceKey[];

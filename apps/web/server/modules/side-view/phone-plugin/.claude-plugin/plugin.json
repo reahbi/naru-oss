@@ -1,0 +1,5 @@
+{
+  "name": "naru-phone",
+  "description": "Control connected Android phones and AVD emulators via naru_tool and naru_confirm.",
+  "version": "1.0.0"
+}

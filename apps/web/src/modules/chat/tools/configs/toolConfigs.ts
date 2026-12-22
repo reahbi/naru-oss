@@ -884,6 +884,50 @@ export const TOOL_CONFIGS: Record<string, ToolDisplayConfig> = {
     }
   },
 
+  mcp__naru__naru_tool: {
+    input: {
+      type: 'collapsible',
+      title: (input) => (typeof input?.action === 'string' && input.action.trim() ? input.action.trim() : summarizeToolInput(input)),
+      defaultOpen: false,
+      contentType: 'text',
+      getContentProps: (input) => ({
+        content: typeof input === 'string' ? input : JSON.stringify(input, null, 2),
+        format: 'code'
+      })
+    },
+    result: {
+      type: 'collapsible',
+      title: 'Output',
+      contentType: 'text',
+      getContentProps: (result) => ({
+        content: typeof result?.content === 'string' ? result.content : JSON.stringify(result?.content ?? '', null, 2),
+        format: 'plain'
+      })
+    }
+  },
+
+  mcp__naru__naru_confirm: {
+    input: {
+      type: 'collapsible',
+      title: (input) => (typeof input?.action === 'string' && input.action.trim() ? input.action.trim() : summarizeToolInput(input)),
+      defaultOpen: false,
+      contentType: 'text',
+      getContentProps: (input) => ({
+        content: typeof input === 'string' ? input : JSON.stringify(input, null, 2),
+        format: 'code'
+      })
+    },
+    result: {
+      type: 'collapsible',
+      title: 'Output',
+      contentType: 'text',
+      getContentProps: (result) => ({
+        content: typeof result?.content === 'string' ? result.content : JSON.stringify(result?.content ?? '', null, 2),
+        format: 'plain'
+      })
+    }
+  },
+
   // ============================================================================
   // DEFAULT FALLBACK
   // ============================================================================

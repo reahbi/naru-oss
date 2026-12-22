@@ -43,16 +43,9 @@ export const NARU_DISALLOWED_TOOLS = ['CronCreate'];
 
 /** naru-kit (provider-parity step 3): the part every AI gets; Claude also gets the line about its own tools. */
 export const SCHEDULE_INSTRUCTIONS_COMMON = [
-  'naru scheduling: when the user asks for something to happen later, at a time, or repeatedly',
-  '(e.g. "in 5 minutes", "tomorrow at 8 AM", "daily", "weekdays", "every 30 minutes", "5분 뒤에", "내일 아침 8시에", "매일"), call the schedule_message tool and end the turn.',
-  'Do not wait, sleep, or loop in this turn for it, and do not do the task now.',
-  'Give the time as in_minutes, or as the local clock time in `at` ("HH:MM" or "YYYY-MM-DD HH:MM"); never compute timestamps yourself — you do not know the current time.',
-  '`content` is sent to this same session as a new user message at that time, so write it as the request to carry out then in the user\'s language (e.g. "Read the first line of README and tell me").',
-  'Give a short `title` in the user\'s language (e.g. "Daily YouTube upload"); it is what the schedule list shows.',
-  'If the user names an AI or a model for that work (e.g. "소넷으로", "제미나이 네온으로", "with Codex"), pass their words in `model`; otherwise leave it out (naru then uses Settings › Schedules, or this conversation\'s model).',
-  'Write `content` so it stands on its own: it may run in a new conversation of another AI, which cannot see this one.',
-  'Then tell the user the time the tool returned (its `local` field, the repeat if any, and `runsOn` when it names a model).',
-  'Use list_scheduled and cancel_scheduled to show or cancel this session\'s schedules.',
+  'naru scheduling: for later or repeating requests, call `schedule_message` and end the turn — do not wait, sleep, loop, or run the task now.',
+  'Use `in_minutes` or local `at` (never compute timestamps yourself). Write standalone `content` and a short `title` in the user\'s language, pass `model` only if named, and report the returned `local` time (plus repeat/`runsOn`).',
+  'Use `list_scheduled` / `cancel_scheduled` to manage schedules.',
 ].join(' ');
 
 export const SCHEDULE_INSTRUCTIONS = [
@@ -203,7 +196,7 @@ export function listFromTool(context: ToolContext, now: Date = new Date()) {
 export function cancelFromTool(id: string, context: ToolContext) {
   const row = ownRows(context).find((candidate) => candidate.id === id);
   if (!row || row.serverCreated) {
-    throw new ScheduleTimeError(`No schedule ${id} in this session. Call list_scheduled for the ids.`);
+    throw new ScheduleTimeError(`No schedule ${id} in this session. Call naru_tool({ action: "schedule.list" }) for the ids.`);
   }
   scheduledMessagesService.cancel(context.userId, id);
   return { cancelled: true, id };

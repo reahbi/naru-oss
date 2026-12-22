@@ -7,10 +7,15 @@ import test from 'node:test';
 import Database from 'better-sqlite3';
 
 import {
+  agyAutoCompactField,
   createProviderTokenUsageService,
   rememberGeminiContextWindow,
   summarizeClaudeTokenUsage,
 } from '@/modules/providers/services/provider-token-usage.service.js';
+import {
+  recordAutoCompactOverrideFromTurn,
+  resetAutoCompactLimitCache,
+} from '@/modules/providers/services/auto-compact-limit.js';
 import { AppError } from '@/shared/utils.js';
 
 function createSessionRow(overrides: Record<string, unknown> = {}) {
@@ -601,5 +606,36 @@ test('Gemini token usage falls back to the whole file when the tail has no usage
     assert.equal(usage.total, 1_000_000);
   } finally {
     await rm(tempDirectory, { recursive: true, force: true });
+  }
+});
+
+test('Gemini auto-compact field uses the user override (clamped at 75%) and falls back to the ~512K estimate when cleared', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'provider-token-usage-gemini-override-'));
+  const previous = process.env.DATABASE_PATH;
+  process.env.DATABASE_PATH = path.join(dir, 'auth.db');
+  try {
+    resetAutoCompactLimitCache();
+    assert.deepEqual(agyAutoCompactField(1_048_576, 'gemini-4-neon', {}), {
+      autoCompactAt: 512_000,
+      autoCompactEstimated: true,
+    });
+
+    recordAutoCompactOverrideFromTurn('gemini', { model: 'gemini-4-neon', autoCompactAt: 300_000 });
+    assert.deepEqual(agyAutoCompactField(1_048_576, 'gemini-4-neon', {}), { autoCompactAt: 300_000 });
+    assert.deepEqual(agyAutoCompactField(1_048_576, 'gemini-4-neon-high', {}), { autoCompactAt: 300_000 });
+
+    recordAutoCompactOverrideFromTurn('gemini', { model: 'gemini-4-neon', autoCompactAt: 950_000 });
+    assert.deepEqual(agyAutoCompactField(1_048_576, 'gemini-4-neon', {}), { autoCompactAt: 786_432 });
+
+    recordAutoCompactOverrideFromTurn('gemini', { model: 'gemini-4-neon', autoCompactAt: 0 });
+    assert.deepEqual(agyAutoCompactField(1_048_576, 'gemini-4-neon', {}), {
+      autoCompactAt: 512_000,
+      autoCompactEstimated: true,
+    });
+  } finally {
+    if (previous === undefined) delete process.env.DATABASE_PATH;
+    else process.env.DATABASE_PATH = previous;
+    resetAutoCompactLimitCache();
+    await rm(dir, { recursive: true, force: true });
   }
 });

@@ -15,6 +15,7 @@ const CHAT_TOGGLES = [
   { key: 'showRawParameters', labelKey: 'quickSettings.showRawParameters', descriptionKey: 'chatSettings.showRawParametersHint', fallback: 'Show the raw input each tool call was given.' },
   { key: 'sendByCtrlEnter', labelKey: 'quickSettings.sendByCtrlEnter', descriptionKey: 'quickSettings.sendByCtrlEnterDescription', fallback: '' },
   { key: 'showPromptHints', labelKey: 'chatSettings.showPromptHints', descriptionKey: 'chatSettings.showPromptHintsHint', fallback: 'Show a suggested follow-up in an empty composer. Press → or click to fill it.' },
+  { key: 'defaultStartInWorktree', labelKey: 'chatSettings.defaultStartInWorktree', descriptionKey: 'chatSettings.defaultStartInWorktreeHint', fallback: 'Start new chats in a git worktree by default. You can still dismiss the worktree chip before sending.' },
 ] as const;
 
 /**

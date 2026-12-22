@@ -1147,11 +1147,14 @@
         "signature": "The file's publisher signature could not be confirmed, so nothing was installed.",
         "install": "It could not be installed.",
         "installWindows": "The install did not finish. Someone must press [Yes] on the \"Do you want to allow\" prompt on that PC. Try again and press it within 3 minutes.",
-        "start": "It was installed but did not start. Open TailRemote once on that computer."
+        "start": "It was installed but did not start. Try again in a moment."
       },
-      "caution": "Any device on the same Tailscale network opens that screen with no password. Do not turn it on for a computer whose screen others must not see. To turn it off, quit TailRemote on that computer.",
+      "caution": "Any device on the same Tailscale network opens that screen with no password. Do not turn it on for a computer whose screen others must not see. The screen can be opened only while naru runs on that computer, and it stops when naru stops. To stop using it, press [Turn off].",
       "openPermissions": "Open the permission page",
-      "needHintMacPane": "The settings pages open on that Mac one after the other. Switch TailRemote on in each list (add it with + if it is missing), and when macOS asks to \"Quit & Reopen\", accept: that finishes it. No page in sight? Press [Open the permission page]."
+      "needHintMacPane": "The settings pages open on that Mac one after the other. Switch TailRemote on in each list (add it with + if it is missing), and when macOS asks to \"Quit & Reopen\", accept: that finishes it. No page in sight? Press [Open the permission page].",
+      "turnOff": "Turn off",
+      "selfStarts": "TailRemote on this Mac is set to start by itself at sign-in, without naru. Switch TailRemote off in Login Items. Once is enough.",
+      "openLoginItems": "Open Login Items"
     },
     "connections": {
       "title": "Connected computers",
@@ -1621,6 +1624,8 @@
     "displayTitle": "Display & input",
     "showPromptHints": "Next-prompt hints",
     "showPromptHintsHint": "Show a suggested follow-up in an empty composer. Press → or click to fill it.",
+    "defaultStartInWorktree": "Start new chats in a worktree by default",
+    "defaultStartInWorktreeHint": "Turns on the worktree chip automatically when opening a new chat in a Git project. Click × on the chip before sending when you do not need one.",
     "showThinkingHint": "Show what Claude thought before answering.",
     "showRawParametersHint": "Show the raw input each tool call was given."
   },

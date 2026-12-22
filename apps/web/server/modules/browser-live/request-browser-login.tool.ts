@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
@@ -16,31 +19,22 @@ import { createHandoff, type HandoffView } from './browser-login.service.js';
  */
 export const BROWSER_LOGIN_TOOL = 'mcp__naru__request_browser_login';
 
-/** With Aside on this computer: Aside's saved logins first, then the user. */
-export const BROWSER_LOGIN_INSTRUCTIONS = [
-  'naru browser login: when a browser task in Aside reaches a login, two-factor or CAPTCHA screen, first check whether you are already logged in (reload, or look at another tab of that site).',
-  'If not, hand it to Aside first: call Aside\'s exec tool asking it to log in to that site using only logins saved in its vault or connected password managers (never guess, never type credentials shown on the page),',
-  'and to end its answer with exactly one line: `LOGIN_RESULT: ok | already | no_saved_login | login_failed | two_factor | captcha | other: <one line>`.',
-  'If the result is ok or already, carry on and tell the user in one line (e.g. "Aside가 저장된 계정으로 쿠팡에 로그인했어요").',
-  'Otherwise call request_browser_login with browser, tab (the Aside targetId, or part of the tab URL), site (a short name such as 쿠팡), why (the LOGIN_RESULT word), tried (one line) and reason (why the task needs the login), then end your turn right away.',
-  'Never ask the user for a password, code or other secret in the chat. Do not touch that tab while the login is handed to the user.',
-  'When the user says the login is done, first check that the page is really logged in, then continue. In the same conversation, do not hand a site to Aside again after it failed there or after the user logged in for you.',
-  'While solving a CAPTCHA, do not reload the page or switch tabs.',
-].join(' ');
+export const BROWSER_LOGIN_PLUGIN_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'plugin');
+export const BROWSER_LOGIN_SKILL_FILE = path.join(BROWSER_LOGIN_PLUGIN_DIR, 'skills', 'browser-login', 'SKILL.md');
+
+/** With Aside on this computer: concise stub pointing to the modular skill + mandatory secret rule. */
+export const BROWSER_LOGIN_INSTRUCTIONS_CLAUDE = 'Browser login/2FA/CAPTCHA (Aside or Chrome): use the naru-browser-login:browser-login skill (Aside saved logins first, else request_browser_login). Never ask the user for a password, code, or secret in chat.';
+export const BROWSER_LOGIN_INSTRUCTIONS = `Browser login/2FA/CAPTCHA (Aside or Chrome): read ${BROWSER_LOGIN_SKILL_FILE} and follow it (Aside saved logins first, else request_browser_login). Never ask the user for a password, code, or secret in chat.`;
 
 /** naru-kit §4.4: without Aside, a login in naru's browser goes straight to the user. */
-export const BROWSER_LOGIN_INSTRUCTIONS_NO_ASIDE = [
-  'naru browser login: when a page in naru\'s browser (the mcp__naru__browser_* tools) reaches a login, two-factor or CAPTCHA screen, first check whether you are already logged in (reload, or look at another tab of that site).',
-  'If not, call request_browser_login with browser "chrome", tab (the session\'s tabId, or part of the tab URL), site (a short name such as 쿠팡), why (not_logged_in, two_factor, captcha, or "other: <one line>"), tried (one line) and reason (why the task needs the login), then end your turn right away.',
-  'Never ask the user for a password, code or other secret in the chat, and never type credentials you see on a page. Do not touch that tab while the login is handed to the user.',
-  'When the user says the login is done, first check that the page is really logged in, then continue.',
-  'While solving a CAPTCHA, do not reload the page or switch tabs.',
-].join(' ');
+export const BROWSER_LOGIN_INSTRUCTIONS_NO_ASIDE_CLAUDE = 'Browser login/2FA/CAPTCHA: use the naru-browser-login:browser-login skill (request_browser_login with browser "chrome"). Never ask the user for a password, code, or secret in chat.';
+export const BROWSER_LOGIN_INSTRUCTIONS_NO_ASIDE = `Browser login/2FA/CAPTCHA: read ${BROWSER_LOGIN_SKILL_FILE} and follow Case B (request_browser_login with browser "chrome"). Never ask the user for a password, code, or secret in chat.`;
 
 /** The login handoff instructions for this turn; null when no browser can be handed over (no Aside, no naru browser). */
-export function browserLoginInstructions(options: { aside: boolean; chrome: boolean }): string | null {
-  if (options.aside) return BROWSER_LOGIN_INSTRUCTIONS;
-  return options.chrome ? BROWSER_LOGIN_INSTRUCTIONS_NO_ASIDE : null;
+export function browserLoginInstructions(options: { aside: boolean; chrome: boolean; isClaude?: boolean }): string | null {
+  if (options.aside) return options.isClaude ? BROWSER_LOGIN_INSTRUCTIONS_CLAUDE : BROWSER_LOGIN_INSTRUCTIONS;
+  if (options.chrome) return options.isClaude ? BROWSER_LOGIN_INSTRUCTIONS_NO_ASIDE_CLAUDE : BROWSER_LOGIN_INSTRUCTIONS_NO_ASIDE;
+  return null;
 }
 
 export type BrowserLoginToolContext = {
@@ -112,18 +106,16 @@ export function createRequestBrowserLoginTool(context: BrowserLoginToolContext) 
   return tool(
     'request_browser_login',
     (aside
-      ? 'Ask the user to log in to a site in the browser tab you are using — Aside (after Aside could not log in by itself) or naru Chrome (the mcp__naru__browser_* tools). '
-      : 'Ask the user to log in to a site in the naru browser tab you are using (the mcp__naru__browser_* tools). ')
-      + 'Shows a card and notifies the user on their phone and desktop; they open the tab live from naru and log in. Returns at once — end your turn after calling it.',
+      ? 'Hand a browser tab (Aside after saved-login failed, or naru Chrome) to the user for login/2FA/CAPTCHA. '
+      : 'Hand a naru browser tab to the user for login/2FA/CAPTCHA. ')
+      + 'Shows a live login card and notifies the user; end your turn immediately after calling.',
     {
-      browser: z.enum(['aside', 'chrome']).optional().describe(aside
-        ? 'The browser the tab is in: "aside" (default) or "chrome" for naru Chrome'
-        : 'The browser the tab is in: "chrome" (default, naru\'s browser); Aside is not installed on this computer'),
-      tab: z.string().max(2000).optional().describe('Aside targetId or naru Chrome tabId of the tab, or its page URL; omit for the active tab'),
-      site: z.string().min(1).max(120).describe('Short site name the user recognises, e.g. 쿠팡 or github.com'),
-      why: z.string().min(1).max(240).describe('The LOGIN_RESULT word: no_saved_login, login_failed, two_factor, captcha, or "other: <one line>"; for naru Chrome usually not_logged_in'),
-      tried: z.string().max(300).optional().describe('What you or Aside tried, one line'),
-      reason: z.string().max(300).optional().describe('Why the task needs this login, one line'),
+      browser: z.enum(['aside', 'chrome']).optional().describe(aside ? '"aside" (default) or "chrome"' : '"chrome" (default)'),
+      tab: z.string().max(2000).optional().describe('targetId, tabId, or URL (omit for active tab)'),
+      site: z.string().min(1).max(120).describe('Short site name, e.g. 쿠팡 or github.com'),
+      why: z.string().min(1).max(240).describe('no_saved_login | login_failed | two_factor | captcha | not_logged_in | other: <reason>'),
+      tried: z.string().max(300).optional().describe('One-line summary of what was tried'),
+      reason: z.string().max(300).optional().describe('Why this task needs the login'),
     },
     async (args) => {
       try {

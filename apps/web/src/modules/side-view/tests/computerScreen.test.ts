@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import i18n from '@/modules/i18n/config';
-import { canTurnOnScreen, readScreenStatus, screenGuideOs, screenPermissionsPath, screenSetupPath, screenStatusPath, watchingOwnScreen } from '@/modules/side-view/computerScreen';
+import { canTurnOnScreen, readScreenStatus, screenGuideOs, screenLoginItemsPath, screenOffPath, screenPermissionsPath, screenSetupPath, screenStatusPath, watchingOwnScreen } from '@/modules/side-view/computerScreen';
 import { remoteRowState } from '@/modules/side-view/RemoteScreenButton';
 import { openComputerScreen, remoteScreenBridge, SHOW_SIDE_BROWSER_EVENT } from '@/modules/side-view/remoteScreen';
 import { screenShareSentence } from '@/modules/side-view/ScreenShareRow';
@@ -23,7 +23,12 @@ describe('computer screen helpers', () => {
 
   it('reads a ready answer and shows only a tailnet viewer address', () => {
     const ready = readScreenStatus({ state: 'ready', platform: 'darwin', url: 'https://my-mac.tail1234.ts.net:7443', version: '2.0.0', needs: [] });
-    expect(ready).toEqual({ state: 'ready', platform: 'darwin', url: 'https://my-mac.tail1234.ts.net:7443', version: '2.0.0', needs: [], setup: null, permissionPane: false });
+    expect(ready).toEqual({ state: 'ready', platform: 'darwin', url: 'https://my-mac.tail1234.ts.net:7443', version: '2.0.0', needs: [], setup: null, permissionPane: false, on: false, selfStarts: false });
+    // That computer's naru runs it with itself, and (a Mac) it still starts by itself at sign-in.
+    const managed = readScreenStatus({ state: 'ready', platform: 'darwin', url: 'https://my-mac.tail1234.ts.net:7443', needs: [], on: true, selfStarts: true });
+    expect([managed?.on, managed?.selfStarts]).toEqual([true, true]);
+    expect(screenOffPath('rm')).toBe('/c/rm/api/side-view/screen/off');
+    expect(screenLoginItemsPath(LOCAL_COMPUTER_ID)).toBe('/api/side-view/screen/login-items');
     // "ready" with an address that will not be opened is not ready.
     const odd = readScreenStatus({ state: 'ready', platform: 'darwin', url: 'https://example.com/', needs: [] });
     expect(odd?.state).toBe('needs-action');

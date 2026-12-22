@@ -11,7 +11,7 @@ Button and screen names below are naru's English labels, with the Korean label i
 
 ## naru's own button comes first
 
-naru can turn this on by itself: **Settings › Computers › "Computer screen sharing"** (설정 › 컴퓨터 › "컴퓨터 화면 공유") has a [Turn on] ([켜기]) button for this computer and for each connected computer (the first-run screen offers the same once). It takes the official release file that naru carries, checks it the way step 2 does, installs and starts it. When the user only wants it on, point them to that button. Do the steps below yourself when the button is missing (an older naru on that computer), when it failed and the user asks you, or when what is left needs explaining (the Mac permissions — the row's [Open the permission page] ([권한 창 열기]) puts the right settings page on that Mac's screen — HTTPS on the tailnet, a Windows "Yes" prompt nobody pressed).
+naru can turn this on by itself: **Settings › Computers › "Computer screen sharing"** (설정 › 컴퓨터 › "컴퓨터 화면 공유") has a [Turn on] ([켜기]) button for this computer and for each connected computer (the first-run screen offers the same once). It takes the official release file that naru carries, checks it the way step 2 does, installs and starts it. From then on **naru starts TailRemote when naru starts and stops it when naru stops** (no tray or menu bar window of its own, no start of its own at sign-in); the row's [Turn off] ([끄기]) turns sharing off for that computer. When the user only wants it on or off, point them to those buttons. Do the steps below yourself when the button is missing (an older naru on that computer), when it failed and the user asks you, or when what is left needs explaining (the Mac permissions — the row's [Open the permission page] ([권한 창 열기]) puts the right settings page on that Mac's screen — HTTPS on the tailnet, a Windows "Yes" prompt nobody pressed).
 
 ## How it works (say this in one or two sentences when asked)
 
@@ -28,9 +28,9 @@ naru can turn this on by itself: **Settings › Computers › "Computer screen s
 ## 1. Check this computer
 
 - Supported: **Mac with Apple Silicon, macOS 13 or newer**, and **Windows 10 / 11, 64-bit (x64)**. Anything else (Intel Mac, Linux server, ARM Windows): tell the user it is not supported yet and stop.
-- Ask the running program first: `GET http://127.0.0.1:17581/api/status` (loopback only). An answer means TailRemote is already running: read `url`, `networkError`, `displays`, and on macOS `screenRecording` / `accessibility`, then go to step 4.
+- Ask the running program first: `GET http://127.0.0.1:17581/api/status` (loopback only; TailRemote v2.3.0+ requires the `X-TailRemote-Local` header from `~/Library/Application Support/TailRemote/local.key` on Mac or `%ProgramData%\TailRemote\local.key` on Windows — or run the program's own `status` CLI). An answer means TailRemote is already running: read `url`, `networkError`, `displays`, and on macOS `screenRecording` / `accessibility`, then go to step 4.
 - No answer: look for the program — Mac `/Applications/TailRemote.app`; Windows `%ProgramFiles%\TailRemote\TailRemote.exe`. Found but not running: start it (step 3). Not found: install (step 2).
-- Tailscale must be running and signed in (`tailscale status`). naru's own devices tools (`devices_status`) tell you. If Tailscale is not set up, do that first with the devices tools; never sign in for the user.
+- Tailscale must be running and signed in (`tailscale status`). naru's own devices action (`naru_tool({ action: "devices.status" })`) tells you. If Tailscale is not set up, do that first with the devices skill; never sign in for the user.
 
 ## 2. Install (the files naru carries)
 
@@ -38,16 +38,16 @@ naru ships TailRemote's official release files, unmodified, in its own folder �
 
 | Computer | File in `screen-host/` |
 |---|---|
-| Mac | `TailRemote-2.2.0-arm64.dmg` |
-| Windows | `TailRemote-2.2.0-windows-x64-setup.exe` |
+| Mac | `TailRemote-2.4.0-arm64.dmg` |
+| Windows | `TailRemote-2.4.0-windows-x64-setup.exe` |
 
 Copy the file to a new empty temp folder and work on the copy. Do not download another version from the internet: the version here is the one naru was checked with.
 
 Before running anything, verify both, and **stop if either fails** (tell the user the file could not be verified):
 
 - **Checksum:** the file's SHA-256 equals the one in `screen-host/README.md`.
-- **Signature — Mac:** mount the dmg, then `codesign --verify --deep --strict` and `spctl --assess --type execute` on `TailRemote.app` both pass (Developer ID, notarized), and `codesign -dv --verbose=2` names the project's signer (version 2.2.0: "Developer ID Application: Red Dawn Digital LLC (SM85ZMALZ9)" — verified on the real file 2026-12-19). A valid signature from an unrelated team is a failure.
-- **Signature — Windows:** `Get-AuthenticodeSignature` on the setup file says `Valid`, and the signer is the one the project names for its Windows releases (version 2.2.0: "Shanghai Resu Information Technology Co., Ltd.", an EV certificate — verified on the real file 2026-12-19). A valid signature from an unrelated name is a failure.
+- **Signature — Mac:** mount the dmg, then `codesign --verify --deep --strict` and `spctl --assess --type execute` on `TailRemote.app` both pass (Developer ID, notarized), and `codesign -dv --verbose=2` names the project's signer (version 2.4.0: "Developer ID Application: Red Dawn Digital LLC (SM85ZMALZ9)" — verified on the real file 2026-12-22). A valid signature from an unrelated team is a failure.
+- **Signature — Windows:** `Get-AuthenticodeSignature` on the setup file says `Valid`, and the signer is the one the project names for its Windows releases (version 2.4.0: "Shanghai Resu Information Technology Co., Ltd.", an EV certificate — verified on the real file 2026-12-22). A valid signature from an unrelated name is a failure.
 
 Then install:
 
@@ -59,15 +59,16 @@ Then install:
 
 ## 3. Start it and hand over what only a person can do
 
-- **Mac:** `open -a TailRemote`. Its window shows [Grant] buttons for **Screen Recording** (화면 기록) and **Accessibility** (손쉬운 사용). A person must press them on that Mac and switch TailRemote on in System Settings. Tell the user exactly that, in two short steps, and that the Mac may ask to quit and reopen TailRemote once.
+- Before its first start, stop it from adding itself to the sign-in programs (naru starts it): Mac `defaults write com.reddawn.tailremote ConfiguredLoginItem -bool true`; Windows `reg add HKCU\Software\TailRemote /v ConfiguredLoginItem /t REG_DWORD /d 1 /f`.
+- **Mac:** `open -a /Applications/TailRemote.app` (its window, this once). Its window shows [Grant] buttons for **Screen Recording** (화면 기록) and **Accessibility** (손쉬운 사용). A person must press them on that Mac and switch TailRemote on in System Settings. Tell the user exactly that, in two short steps, and that the Mac may ask to quit and reopen TailRemote once.
   - A Mac with no monitor attached and `displays` empty: add a virtual display with `/Applications/TailRemote.app/Contents/MacOS/TailRemote display add --width 1920 --height 1080 --hidpi`.
-- **Windows:** start `TailRemote.exe` from its install folder if it is not running. No permission buttons are needed.
+- **Windows:** the setup starts a copy with a tray icon. naru replaces it with its own window-less start (`TailRemote.exe --host`) the next time naru starts; you may end the tray copy and start `TailRemote.exe --host` yourself. No permission buttons are needed.
 - Both: the program adds its own private address on the Tailscale network (HTTPS on port 7443 through `tailscale serve`). **Never use `tailscale funnel`**, never open a router port, and do not switch on TailRemote's "Direct / LAN" mode: naru is reachable on localhost and Tailscale only.
 - If it says HTTPS is not enabled on the tailnet: the user turns on "HTTPS Certificates" once in the Tailscale admin page (DNS tab). Give them that one sentence and the link `https://login.tailscale.com/admin/dns`.
 
 ## 4. Check, then tell the user it is ready
 
-- Ask `http://127.0.0.1:17581/api/status` again. Ready means: `url` is an `https://….ts.net:7443` address, no `networkError`, at least one display, and on macOS both permissions true.
+- Ask `http://127.0.0.1:17581/api/status` again (with the `X-TailRemote-Local` key header on v2.3.0+, or via the program's own `status` CLI). Ready means: `url` is an `https://….ts.net:7443` address, no `networkError`, at least one display, and on macOS both permissions true.
 - Do not open, capture or describe the screen yourself. The side view is for the person; you only confirm the status.
 - Reply in two or three plain lines: it is ready, press [Remote] at the top of naru and then this computer's name, and what they still have to do themselves if anything is left.
 - If something is still missing, say which one thing, and what the user does about it. One thing at a time.
@@ -94,5 +95,6 @@ Say the three paragraphs below in the user's language, keeping every step.
 
 ## Turning it off or removing it
 
-- Stop: Mac `/Applications/TailRemote.app/Contents/MacOS/TailRemote stop`; Windows `"%ProgramFiles%\TailRemote\tailremote.com" stop` (its command-line helper; or quit it from the tray).
+- Off: the row's [Turn off] ([끄기]) in Settings › Computers. It stops the program and naru no longer starts it. Stopping the program by hand is not enough: while sharing is on, naru starts it again the next time the screen is asked for.
+- A Mac whose TailRemote still starts by itself at sign-in (installed before naru looked after it): the row says so and its [Open Login Items] ([로그인 항목 열기]) opens the settings page; the person switches TailRemote off there once.
 - Remove: Mac — quit it and move `TailRemote.app` to the Trash; Windows — uninstall "TailRemote" from Windows Settings › Apps (설정 › 앱). Ask before removing.

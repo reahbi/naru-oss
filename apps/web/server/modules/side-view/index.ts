@@ -4,3 +4,5 @@
 export { afterChromeCall, beforeChromeCall, createSideViewHooks, createSideViewMessageTracker, setSideViewSender, stopSideView } from './side-view.service.js';
 // /api/side-view (server entrypoint).
 export { createSideViewRouter } from './side-view.routes.js';
+export { startScreenHostWithNaru, stopScreenHostWithNaru } from './computer-screen.lifecycle.js';
+export { computerScreenSetupState } from './computer-screen.setup.js';

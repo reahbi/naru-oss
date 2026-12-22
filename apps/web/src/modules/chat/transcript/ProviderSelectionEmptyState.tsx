@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Folder as FolderIcon, GitBranch, Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -26,12 +26,14 @@ import ModelGroupList, { type ModelGroup } from "@/modules/chat/composer/ModelGr
 import ModelLibraryPanel from "@/modules/chat/modals/ModelLibraryPanel";
 import { useWorkspaceCommands } from '@/shared/context/WorkspaceCommandsContext';
 import { writeSelectedProvider } from '@/shared/selectedProvider';
+import { useUiPreferenceOr } from '@/shared/context/UiPreferencesContext';
 import {
   canStartInWorktree,
   isBranchSafeWorktreeName,
   setStartInWorktree,
   setStartInWorktreeName,
   useStartInWorktree,
+  useStartInWorktreeExplicit,
   useStartInWorktreeName,
 } from '@/shared/startInWorktree';
 
@@ -138,9 +140,18 @@ export default function ProviderSelectionEmptyState({
   // The look's words (docs/specs/theming.md §2.4).
   const words = useThemeWords();
   // naru: the next conversation may start in a git worktree of its own.
-  const startsInWorktree = useStartInWorktree();
+  const defaultStartInWorktree = useUiPreferenceOr('defaultStartInWorktree', false);
+  const startsInWorktree = useStartInWorktree(defaultStartInWorktree);
+  const explicitWorktreeOpen = useStartInWorktreeExplicit();
   const worktreeName = useStartInWorktreeName();
   const offersWorktree = canStartInWorktree(selectedProject, provider);
+  const worktreeNameInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (offersWorktree && startsInWorktree && explicitWorktreeOpen) {
+      worktreeNameInputRef.current?.focus();
+    }
+  }, [explicitWorktreeOpen, offersWorktree, startsInWorktree]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [modelLibraryOpen, setModelLibraryOpen] = useState(false);
 
@@ -254,7 +265,7 @@ export default function ProviderSelectionEmptyState({
                 <button
                   type="button"
                   data-naru="new-chat-worktree"
-                  onClick={() => setStartInWorktree(true)}
+                  onClick={() => setStartInWorktree(true, { explicit: true })}
                   className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[13px] text-foreground transition-colors hover:bg-accent focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                   <GitBranch className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -273,12 +284,12 @@ export default function ProviderSelectionEmptyState({
                     {t("worktree.newLabel", { defaultValue: "New worktree" })}
                   </label>
                   <input
+                    ref={worktreeNameInputRef}
                     id="new-chat-worktree-name"
                     data-naru="new-chat-worktree-name"
                     type="text"
                     value={worktreeName}
                     maxLength={60}
-                    autoFocus
                     autoComplete="off"
                     spellCheck={false}
                     placeholder={t("worktree.namePlaceholder", { defaultValue: "Name (blank = automatic)" })}

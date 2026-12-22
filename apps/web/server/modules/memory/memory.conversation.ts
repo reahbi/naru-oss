@@ -40,7 +40,7 @@ export const MEMORY_INDEX_HEADER = [
   'A line "[기억 바뀜]" before the user\'s message means memories changed after this index was taken: use the new ones and do not use the ones listed under 지움.',
 ].join('\n');
 
-const LAYERS_NOTE = 'Memories the user wants in every conversation are listed with their description; the others only by name. Before working on a device, server, account, release or anything you have not touched in this project, open the ones whose name fits (memory_read) or search by a few words (memory_search). naru also puts the ones that clearly match the user\'s message before it as "[관련 기억]".';
+const LAYERS_NOTE = 'Always-loaded memories show descriptions; the others only by name. Before working on a device, server, account, or release, open matching ones with memory_read(name) or search with memory_read(query). Relevant matches are also attached as "[관련 기억]".';
 
 const hashOf = (m: Memory) => crypto.createHash('sha1').update(`${m.description}\n${m.body}`).digest('hex').slice(0, 12);
 

@@ -73,10 +73,12 @@ export function limitIsAutoCompact(usage: Record<string, unknown> | null | undef
 }
 
 /**
- * naru (2026-12-07): the range the compaction point can move in for each AI, in
- * tokens. Claude Code takes a compaction window of 100K–1M and compacts 33K
- * below it; Codex compacts at most at 90% of its resolved window (the window it
- * reports is 95% of that).
+ * naru (2026-12-07, updated 2026-12-22): the range the compaction point can
+ * move in for each AI, in tokens. Claude Code takes a compaction window of
+ * 100K–1M and compacts 33K below it; Gemini (`agy acp` 1.6.0+) honours
+ * `AGY_CLI_AUTO_COMPACT_OVERRIDE` up to 75% of its window (786,432 on 1M);
+ * Codex compacts at most at 90% of its resolved window (the window it reports
+ * is 95% of that).
  */
 const STEP = 10_000;
 export function autoCompactRange(provider: string | null | undefined, window: number): { min: number; max: number } | null {
@@ -86,6 +88,11 @@ export function autoCompactRange(provider: string | null | undefined, window: nu
     // 70K, not 67K, so the slider's 10K steps land on round numbers.
     const max = Math.min(1_000_000, window) - 33_000;
     return max > 70_000 ? { min: 70_000, max } : null;
+  }
+  if (provider === 'gemini') {
+    const max = floorTo(window * 0.75);
+    const min = Math.min(50_000, floorTo(max / 2));
+    return max > min ? { min, max } : null;
   }
   const max = floorTo((window * 0.9) / 0.95);
   const min = Math.min(50_000, floorTo(max / 2));
@@ -319,7 +326,7 @@ function ContextPanel({
         <p className="pt-1 leading-relaxed text-muted-foreground">
           {canAdjustAutoCompact(provider)
             ? t('contextPanel.notYet')
-            : provider === 'gemini' ? t('contextPanel.cannotAdjustGemini') : t('contextPanel.cannotAdjust')}
+            : t('contextPanel.cannotAdjust')}
         </p>
       )}
 

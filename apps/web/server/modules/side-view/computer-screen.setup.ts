@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { realScreenHostDeps, startScreenHost, stopSelfStart } from '@/modules/side-view/computer-screen.lifecycle.js';
 import {
   getComputerScreenStatus,
   isSupportedScreenHost,
@@ -36,25 +37,24 @@ export type ScreenSetupState = {
 
 /** The Windows setup waits for the person's "Yes" on the permission prompt; give them time. */
 const INSTALL_TIMEOUT_MS = 180_000;
-const START_TRIES = 20;
 
 /** Where the official release files live inside naru (see its README.md for where they came from). */
 export const SCREEN_HOST_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'screen-host');
-export const SCREEN_HOST_VERSION = '2.2.0';
+export const SCREEN_HOST_VERSION = '2.4.0';
 
 type Release = { file: string; sha256: string; signer: string };
 /** The shipped file per platform, its SHA-256, and who must have signed it. */
 export const SCREEN_HOST_RELEASE: Partial<Record<NodeJS.Platform, Release>> = {
   darwin: {
-    file: 'TailRemote-2.2.0-arm64.dmg',
-    sha256: '181ae427ca632c908def38787fabd0f18744af87a6139a345270bdd4ce88fa24',
-    // Developer ID team of "Red Dawn Digital LLC" (verified on 2.2.0 image, 2026-12-19).
+    file: 'TailRemote-2.4.0-arm64.dmg',
+    sha256: 'cdb451530676cd4165689255e458a2f9115ac8e3b100227eefc77e3224fec451',
+    // Developer ID team of "Red Dawn Digital LLC" (verified on 2.4.0 image, 2026-12-22).
     signer: 'SM85ZMALZ9',
   },
   win32: {
-    file: 'TailRemote-2.2.0-windows-x64-setup.exe',
-    sha256: '5acc26de6377715678486f65c8c29720ed065f49fdd35fcec156954139b1bed7',
-    // The EV certificate on the 2.2.0 setup file (verified on a real PC, 2026-12-19).
+    file: 'TailRemote-2.4.0-windows-x64-setup.exe',
+    sha256: 'e62eebdcd6314278667229d4e99cbd71392ff0af0b0996fd119c39541d6c85b9',
+    // The EV certificate on the 2.4.0 setup file (Authenticode chain verified on Windows, 2026-12-22).
     signer: 'Shanghai Resu Information Technology Co., Ltd.',
   },
 };
@@ -81,8 +81,13 @@ export type ScreenSetupDeps = {
   readBundled: (file: string) => Promise<Buffer>;
   /** Runs a program to its end; never throws (a failure is a non-zero code). */
   run: (file: string, args: string[], options?: { timeoutMs?: number; env?: Record<string, string> }) => Promise<RunResult>;
-  /** Starts a program and lets it go on by itself. */
-  launch: (file: string, args: string[]) => void;
+  /** Records that the person turned sharing on for this computer (naru then starts it with itself). */
+  chooseOn: () => Promise<void>;
+  /**
+   * Starts the installed program naru's way and waits until it answers (computer-screen.lifecycle).
+   * `showWindow`: a Mac that was just installed shows TailRemote's window once, for its [Grant] buttons.
+   */
+  startHost: (showWindow: boolean) => Promise<boolean>;
   exists: (file: string) => boolean;
   /** Where the program lives on this computer, in the order to try. */
   installPaths: string[];
@@ -122,10 +127,33 @@ async function installOnWindows(deps: ScreenSetupDeps, release: Release, setup: 
   ], { env: { NARU_SCREEN_SETUP_FILE: setup } });
   if (signature.code !== 0 || !windowsSignerOk(signature.out, release.signer)) return 'signature';
   deps.onStep('install');
+  // Before the setup's own first start: it must not add itself to the sign-in programs.
+  await stopSelfStart(deps);
+  // One Windows permission prompt ([예]) for two things done with administrator rights: the setup,
+  // and ending the copy with a tray icon that the setup starts by itself (it runs with those rights,
+  // so naru could not end it afterwards). naru then starts the program its own way, without a tray.
   // No "Remote Unlock" service: that helper runs with system rights and is the person's own choice.
-  // The setup asks Windows for permission itself (the person presses [예]) and starts the program.
-  const installed = await deps.run(setup, ['/VERYSILENT', '--no-remote-unlock'], { timeoutMs: INSTALL_TIMEOUT_MS });
+  const script = path.join(path.dirname(setup), 'install.cmd');
+  await fs.writeFile(script, windowsInstallScript(path.basename(setup)));
+  const installed = await deps.run('powershell.exe', [
+    '-NoProfile', '-NonInteractive', '-Command',
+    '$p = Start-Process -FilePath $env:NARU_SCREEN_INSTALL -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode',
+  ], { timeoutMs: INSTALL_TIMEOUT_MS, env: { NARU_SCREEN_INSTALL: script } });
   return installed.code === 0 ? null : 'install';
+}
+
+/** The batch file run with administrator rights on Windows: the setup beside it, then the tray copy ended. */
+export function windowsInstallScript(setupFile: string): string {
+  return [
+    '@echo off',
+    `"%~dp0${setupFile}" /VERYSILENT --no-remote-unlock`,
+    'set naru_code=%ERRORLEVEL%',
+    'taskkill /IM TailRemote.exe >nul 2>&1',
+    'ping -n 2 127.0.0.1 >nul',
+    'taskkill /IM TailRemote.exe /F >nul 2>&1',
+    'exit /b %naru_code%',
+    '',
+  ].join('\r\n');
 }
 
 /**
@@ -136,8 +164,11 @@ async function installOnWindows(deps: ScreenSetupDeps, release: Release, setup: 
 export async function runScreenSetup(deps: ScreenSetupDeps): Promise<ScreenSetupError | null> {
   const release = SCREEN_HOST_RELEASE[deps.platform];
   if (!release || !isSupportedScreenHost(deps.platform, deps.arch)) return 'platform';
+  // The person chose this: from now on naru starts the program with itself and stops it with itself.
+  await deps.chooseOn();
   let status = await deps.status();
-  if (running(status)) return null;
+  if (running(status)) return (await deps.startHost(false)) ? null : 'start';
+  const fresh = status.state === 'not-installed';
 
   if (status.state === 'not-installed') {
     deps.onStep('verify');
@@ -159,19 +190,8 @@ export async function runScreenSetup(deps: ScreenSetupDeps): Promise<ScreenSetup
   }
 
   deps.onStep('start');
-  status = await deps.status();
-  if (!running(status)) {
-    const program = deps.installPaths.find((file) => deps.exists(file));
-    if (!program) return 'install';
-    // By its full path, never through a symlink (fixed in 2.1.0, full path stays safer).
-    if (deps.platform === 'darwin') await deps.run('/usr/bin/open', ['-a', program]);
-    else deps.launch(program, ['--tray']);
-  }
-  for (let attempt = 0; attempt < START_TRIES; attempt += 1) {
-    if (running(await deps.status())) return null;
-    await deps.wait(1000);
-  }
-  return 'start';
+  if (!deps.installPaths.some((file) => deps.exists(file))) return 'install';
+  return (await deps.startHost(fresh && deps.platform === 'darwin')) ? null : 'start';
 }
 
 function run(file: string, args: string[], options: { timeoutMs?: number; env?: Record<string, string> } = {}): Promise<RunResult> {
@@ -188,20 +208,16 @@ function run(file: string, args: string[], options: { timeoutMs?: number; env?: 
   });
 }
 
-function launch(file: string, args: string[]): void {
-  const child = spawn(file, args, { detached: true, stdio: 'ignore', windowsHide: false });
-  child.on('error', () => undefined);
-  child.unref();
-}
-
 export function realScreenSetupDeps(): Omit<ScreenSetupDeps, 'onStep'> {
+  const host = realScreenHostDeps();
   return {
     platform: process.platform,
     arch: process.arch,
     status: () => getComputerScreenStatus(),
     readBundled: (file) => fs.readFile(path.join(SCREEN_HOST_DIR, file)),
     run,
-    launch,
+    chooseOn: () => host.writeChoice(true),
+    startHost: (showWindow) => startScreenHost(host, { showWindow }),
     exists: existsSync,
     installPaths: screenHostInstallPaths(process.platform),
     tempDir: () => fs.mkdtemp(path.join(os.tmpdir(), 'naru-screen-')),
@@ -266,6 +282,15 @@ export async function openScreenPermissionPane(
     permissionWatch = null;
   });
   return true;
+}
+
+/** The macOS Login Items page, where a person switches TailRemote's own start at sign-in off (§13). */
+export const LOGIN_ITEMS_PANE = 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension';
+
+/** Opens Login Items on this Mac's screen; false anywhere else. */
+export async function openLoginItemsPane(deps: Pick<ScreenSetupDeps, 'run'> & { platform?: NodeJS.Platform } = { run }): Promise<boolean> {
+  if ((deps.platform ?? process.platform) !== 'darwin') return false;
+  return (await deps.run('/usr/bin/open', [LOGIN_ITEMS_PANE])).code === 0;
 }
 
 /** Tests only: waits for the background watch to end. */

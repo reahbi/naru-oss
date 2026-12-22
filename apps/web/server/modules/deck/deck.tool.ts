@@ -45,19 +45,28 @@ export const DECK_WRITE_TOOL_NAMES = [
 export const DECK_TOOL_NAMES = [...DECK_READ_TOOL_NAMES, ...DECK_WRITE_TOOL_NAMES] as const;
 
 export const DECK_PLUGIN_DIR = path.join(getModuleDirectory(import.meta.url), 'plugin');
-const DECK_SKILL_FILE = path.join(DECK_PLUGIN_DIR, 'skills', 'deck-setup', 'SKILL.md');
+export const DECK_SKILL_FILE = path.join(DECK_PLUGIN_DIR, 'skills', 'deck-setup', 'SKILL.md');
 
-export const DECK_INSTRUCTIONS_CLAUDE = [
-  'naru deck (optional physical Stream Deck / Mirabox controller): most users do not have a deck — never push deck setup unprompted.',
-  'When the user asks to set up, check, or customize a Stream Deck / Mirabox (e.g. "내 덱 세팅해 줘", "스트림덱 연결해 줘", "버튼 추가해 줘"), use the naru-deck:deck-setup skill first, then use deck_* tools (pass computerId when targeting another computer on the hub).',
-  'Keep the strict 2-zone main-screen boundary: only naru keys (home, usage, strip, internal screen) follow naru themes; PC shortcut keys (app, desktop, window) stay isolated.',
-].join(' ');
+/**
+ * True only when a Stream Deck / Mirabox plugin, host app, or recent connection exists on this computer
+ * (or forced via NARU_DECK_TOOLS=1). Avoids loading 7 deck_* tool schemas (~6k chars) on hosts without a deck.
+ */
+export function isDeckActiveOnHost(): boolean {
+  if (process.env.NARU_DECK_TOOLS === '1') return true;
+  if (process.env.NARU_DECK_TOOLS === '0') return false;
+  try {
+    const st = deckStatus();
+    if (st.pluginInstalled || st.connected || Boolean(st.seenAt)) return true;
+    const detected = detectLocalDeck();
+    return detected.hosts.elgatoApp.installed || detected.hosts.openDeck.installed || detected.hosts.deckBridge.installed;
+  } catch {
+    return false;
+  }
+}
 
-export const DECK_INSTRUCTIONS_OTHER = [
-  'naru deck (optional physical Stream Deck / Mirabox controller): most users do not have a deck — never push deck setup unprompted.',
-  `When the user asks to set up, check, or customize a Stream Deck / Mirabox (e.g. "내 덱 세팅해 줘", "스트림덱 연결해 줘", "버튼 추가해 줘"), read ${DECK_SKILL_FILE} and follow it, then use deck_* tools (pass computerId when targeting another computer on the hub).`,
-  'Keep the strict 2-zone main-screen boundary: only naru keys (home, usage, strip, internal screen) follow naru themes; PC shortcut keys (app, desktop, window) stay isolated.',
-].join(' ');
+export const DECK_INSTRUCTIONS_CLAUDE = 'Stream Deck / Mirabox (optional hardware — never push unprompted): only when asked, use the naru-deck:deck-setup skill and deck_* tools.';
+
+export const DECK_INSTRUCTIONS_OTHER = `Stream Deck / Mirabox (optional hardware — never push unprompted): only when asked, read ${DECK_SKILL_FILE} and follow it with deck_* tools.`;
 
 const ok = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] });
 const fail = (message: string) => ({ content: [{ type: 'text' as const, text: JSON.stringify({ error: message }) }], isError: true });

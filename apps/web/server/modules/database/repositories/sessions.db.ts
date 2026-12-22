@@ -21,6 +21,9 @@ type SessionRow = {
   is_draft: number;
   /** naru (cross-model-subagents): the conversation that handed this one its work; such a child is in no list. */
   subagent_parent_session_id: string | null;
+  /** naru (worktree-parity-and-defaults): worktree prepared mid-session for Codex/Gemini. */
+  prepared_worktree_path?: string | null;
+  prepared_worktree_branch?: string | null;
   isArchived: number;
   created_at: string;
   updated_at: string;
@@ -40,7 +43,7 @@ type RecentSessionsPage = {
 export type SessionNameSource = 'manual' | 'card' | 'auto';
 
 const SESSION_ROW_COLUMNS =
-  'session_id, provider, provider_session_id, project_path, jsonl_path, custom_name, name_source, model, effort, forked_from_session_id, is_draft, subagent_parent_session_id, isArchived, created_at, updated_at';
+  'session_id, provider, provider_session_id, project_path, jsonl_path, custom_name, name_source, model, effort, forked_from_session_id, is_draft, subagent_parent_session_id, prepared_worktree_path, prepared_worktree_branch, isArchived, created_at, updated_at';
 
 const SQLITE_UTC_TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
@@ -590,6 +593,55 @@ export const sessionsDb = {
       | { custom_name: string | null; name_source: string | null }
       | undefined;
     return row ? { name: row.custom_name, source: row.name_source } : null;
+  },
+
+  /** naru (worktree-parity-and-defaults): persist a mid-session prepared worktree for one conversation. */
+  setPreparedWorktree(sessionIdOrProviderSessionId: string, worktreePath: string, branch: string | null): boolean {
+    if (!sessionIdOrProviderSessionId || !worktreePath) return false;
+    const db = getConnection();
+    const row = db
+      .prepare(
+        `SELECT session_id FROM sessions
+         WHERE session_id = ? OR provider_session_id = ?
+         ORDER BY session_id = ? DESC
+         LIMIT 1`
+      )
+      .get(sessionIdOrProviderSessionId, sessionIdOrProviderSessionId, sessionIdOrProviderSessionId) as
+      | { session_id: string }
+      | undefined;
+    if (!row) return false;
+    db.prepare(
+      `UPDATE sessions SET prepared_worktree_path = ?, prepared_worktree_branch = ? WHERE session_id = ?`
+    ).run(normalizeProjectPath(worktreePath), branch, row.session_id);
+    return true;
+  },
+
+  /** naru (worktree-parity-and-defaults): reads the prepared worktree recorded on one conversation. */
+  getPreparedWorktree(sessionIdOrProviderSessionId: string): { path: string; branch: string | null } | null {
+    if (!sessionIdOrProviderSessionId) return null;
+    const db = getConnection();
+    const row = db
+      .prepare(
+        `SELECT prepared_worktree_path, prepared_worktree_branch FROM sessions
+         WHERE session_id = ? OR provider_session_id = ?
+         ORDER BY session_id = ? DESC
+         LIMIT 1`
+      )
+      .get(sessionIdOrProviderSessionId, sessionIdOrProviderSessionId, sessionIdOrProviderSessionId) as
+      | { prepared_worktree_path: string | null; prepared_worktree_branch: string | null }
+      | undefined;
+    if (!row?.prepared_worktree_path) return null;
+    return { path: row.prepared_worktree_path, branch: row.prepared_worktree_branch ?? null };
+  },
+
+  /** naru (worktree-parity-and-defaults): clears a stale prepared worktree mapping. */
+  clearPreparedWorktree(sessionIdOrProviderSessionId: string): void {
+    if (!sessionIdOrProviderSessionId) return;
+    const db = getConnection();
+    db.prepare(
+      `UPDATE sessions SET prepared_worktree_path = NULL, prepared_worktree_branch = NULL
+       WHERE session_id = ? OR provider_session_id = ?`
+    ).run(sessionIdOrProviderSessionId, sessionIdOrProviderSessionId);
   },
 
   /**

@@ -1,0 +1,6 @@
+{
+  "name": "naru-devices",
+  "version": "1.0.0",
+  "description": "naru devices: share naru over the user's private Tailscale network and connect other computers or phones.",
+  "author": { "name": "naru" }
+}

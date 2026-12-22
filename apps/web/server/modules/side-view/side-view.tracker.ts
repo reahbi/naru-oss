@@ -49,10 +49,12 @@ export type AsideCall =
     borrowLast: boolean;
     /** How many tabs the code opens (`openTab(` calls), or null when the code is not known (a shell file that does not exist yet). */
     opens: number | null;
-    /** The addresses written in its `openTab('…')` calls: a new tab on one of these sites is shown while the call still runs. */
+    /** The addresses written in its `openTab('…')` calls (or URLs in a tab-opening snippet): a new tab on one of these sites is shown while the call still runs. */
     openTargets: string[];
     /** `aside repl` in a shell: its tabs close when the command exits. */
     shell: boolean;
+    /** True when the snippet drives an existing page (click, goto, type…) without opening or borrowing a new tab. */
+    pageWork?: true;
   }
   | { kind: 'agent'; background: boolean };
 
@@ -96,8 +98,8 @@ const LATE_START_MS = 2_000;
 /** A shell REPL's code file bigger than this is not read (the call is then watched as if it opens tabs). */
 const MAX_CODE_FILE_BYTES = 512 * 1024;
 
-/** Flags of the `aside` CLI that take a value (aside help exec, 1.26.1115). */
-const VALUE_FLAGS = new Set(['--account', '--effort', '-m', '--model', '-p', '--provider', '--permission', '--profile', '-s', '--speed', '--timeout', '--host', '--file']);
+/** Flags of the `aside` CLI that take a value (aside help exec, 2.26.1215). */
+const VALUE_FLAGS = new Set(['--account', '--agent', '--effort', '-m', '--model', '-p', '--provider', '--permission', '--profile', '-s', '--speed', '--timeout', '--title', '--host', '--file']);
 const OTHER_SUBCOMMANDS = new Set(['mcp', 'session', 'host', 'account', 'login', 'logout', 'help', 'update']);
 
 /** Splits a shell fragment into words, keeping quoted strings whole (enough to find the subcommand). */
@@ -116,14 +118,33 @@ export function countTabOpens(code: string): number {
   return (code.match(/\bopenTab\s*\(/g) ?? []).length;
 }
 
-/** The literal addresses a REPL snippet opens (`openTab('https://…')`; a shell-escaped quote is fine). */
+/** The literal addresses a REPL snippet opens (`openTab('https://…')`; falls back to any http(s) URL in a tab-opening snippet, e.g. `const u = '…'; openTab(u)` or `openTab(); page.goto('…')`). */
 export function readOpenTargets(code: string): string[] {
   const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (url: string) => {
+    if (!seen.has(url)) {
+      seen.add(url);
+      out.push(url);
+    }
+  };
   const re = /\bopenTab\s*\(\s*\\?(["'`])(https?:\/\/[^"'`\\\s]+)/g;
   let match: RegExpExecArray | null;
-  while ((match = re.exec(code))) out.push(match[2]);
+  while ((match = re.exec(code))) add(match[2]);
+  if (out.length === 0 && countTabOpens(code) > 0) {
+    const anyUrl = /\\?(["'`])(https?:\/\/[^"'`\\\s)]+)\1/g;
+    while ((match = anyUrl.exec(code))) add(match[2]);
+  }
   return out;
 }
+
+/** True when a REPL snippet interacts with an already-open page (`page.click`, `tabs[0].goto`, …), not Gmail/memory/listing. */
+function codeWorksPage(code: string): boolean {
+  return /\b(?:page|tabs\s*\[\s*\d+\s*\])\s*\.\s*(?:goto|click|dblclick|fill|type|press|hover|check|uncheck|selectOption|setInputFiles|locator|getBy\w+|mouse|keyboard|evaluate|waitFor\w*|goBack|goForward|reload|screenshot|scroll\w*)\b/.test(code)
+    || /\b(?:click|fill|type|press|snapshot|navigate)\s*\(\s*(?:page|tabs\s*\[)/.test(code);
+}
+
+const isNavigableUrl = (url: string): boolean => /^https?:\/\//i.test(url);
 
 const siteOf = (url: string): string | null => {
   try {
@@ -145,32 +166,97 @@ function onTargetSite(url: string, targets: string[]): boolean {
  * Not `grep -n aside "src"`, nor a backticked "`aside repl`" in a commit message or a
  * code comment (2026-11-22: a heredoc writing code that mentioned it opened a side view).
  */
-const ASIDE_COMMAND = /(?:^|[;&|(\n]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:time|nohup|env|command|timeout\s+\S+)\s+)*(?:[\w./~-]*\/)?aside(?:\.exe|\.cmd)?(?=\s|$)([^;&|\n]*)/g;
+const ASIDE_COMMAND = /(?:^|[;&|(\n]|\$\()\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:time|nohup|env|command|timeout\s+\S+)\s+)*(?:["'](?:[^"';&|\n]*\/)?aside(?:\.exe|\.cmd)?["']|(?:[\w./~-]*\/)?aside(?:\.exe|\.cmd)?)(?=\s|$)([^;&|\n]*)/g;
 
-/** The code a shell `aside repl` runs: inline (the rest of the command) or `--file <path>`; null when the file cannot be read. */
-function shellReplCode(args: string[], rest: string, cwd: string | null): string | null {
-  const flag = args.indexOf('--file');
-  if (flag < 0) return rest;
-  const file = args[flag + 1] ? unquote(args[flag + 1]) : '';
-  if (!file) return null;
-  try {
-    const full = path.isAbsolute(file) ? file : path.resolve(cwd ?? process.cwd(), file);
-    if (fs.statSync(full).size > MAX_CODE_FILE_BYTES) return null;
-    return fs.readFileSync(full, 'utf8');
-  } catch {
-    // Written by the same command (a heredoc), or gone: not known yet.
-    return null;
+const HEREDOC_RE = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*\n([\s\S]*?)(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g;
+
+/** Removes heredoc bodies so text written to files is not read as shell commands, while keeping each body with its header line index. */
+function stripHeredocsWithBodies(command: string): { stripped: string; bodiesByLine: Map<number, string[]> } {
+  const bodiesByLine = new Map<number, string[]>();
+  let stripped = '';
+  let last = 0;
+  const re = new RegExp(HEREDOC_RE.source, 'g');
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(command))) {
+    const headerEnd = match[0].indexOf('\n');
+    const beforeHeaderEnd = command.slice(last, match.index + headerEnd);
+    stripped += beforeHeaderEnd;
+    const lineIndex = stripped.split('\n').length - 1;
+    const list = bodiesByLine.get(lineIndex) ?? [];
+    list.push(match[3] ?? '');
+    bodiesByLine.set(lineIndex, list);
+    last = match.index + match[0].length;
   }
+  stripped += command.slice(last);
+  return { stripped, bodiesByLine };
 }
 
 /** A heredoc's body is file text, not commands: `cat > x.js <<'EOF' … EOF` → `cat > x.js`. */
 export function withoutHeredocs(command: string): string {
-  return command.replace(/<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, (whole) => whole.slice(0, whole.indexOf('\n')));
+  return stripHeredocsWithBodies(command).stripped;
+}
+
+/** Extracts the REPL code passed via stdin pipe (e.g. `echo "…" | aside repl`), or null when dynamic. */
+function pipedReplCode(beforePipe: string, cwd: string | null): string | null {
+  const segment = beforePipe.split(/[;&\n]/).pop()?.trim() ?? '';
+  const tokens = words(segment);
+  if (tokens.length === 0) return null;
+  const cmd = path.basename(tokens[0]);
+  if (cmd === 'echo' || cmd === 'printf') {
+    const text = tokens.slice(1).filter((token) => !token.startsWith('-')).map(unquote).join(' ');
+    return text || null;
+  }
+  if (cmd === 'cat' && tokens.length >= 2 && !tokens[1].startsWith('-')) {
+    const file = unquote(tokens[1]);
+    try {
+      const full = path.isAbsolute(file) ? file : path.resolve(cwd ?? process.cwd(), file);
+      if (fs.statSync(full).size > MAX_CODE_FILE_BYTES) return null;
+      return fs.readFileSync(full, 'utf8');
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** The code a shell `aside repl` runs: `--file <path>`, a heredoc on the same line, a piped stdin, or inline; null when unknown. */
+function shellReplCode(
+  args: string[],
+  rest: string,
+  cwd: string | null,
+  context: { stripped: string; matchIndex: number; matchText: string; bodiesByLine: Map<number, string[]> },
+): string | null {
+  const flag = args.indexOf('--file');
+  if (flag >= 0) {
+    const file = args[flag + 1] ? unquote(args[flag + 1]) : '';
+    if (!file) return null;
+    try {
+      const full = path.isAbsolute(file) ? file : path.resolve(cwd ?? process.cwd(), file);
+      if (fs.statSync(full).size > MAX_CODE_FILE_BYTES) return null;
+      return fs.readFileSync(full, 'utf8');
+    } catch {
+      // Written by the same command (a heredoc), or gone: not known yet.
+      return null;
+    }
+  }
+  const lineIndex = context.stripped.slice(0, context.matchIndex).split('\n').length - 1;
+  const lineBodies = context.bodiesByLine.get(lineIndex);
+  const lineStart = context.stripped.lastIndexOf('\n', context.matchIndex) + 1;
+  const beforeOnLine = context.stripped.slice(lineStart, context.matchIndex);
+  const piped = /^\s*\|/.test(context.matchText) || /\|\s*$/.test(beforeOnLine);
+  const hasHeredoc = /<<-?/.test(rest) || (piped && /<<-?/.test(beforeOnLine));
+  if (hasHeredoc && lineBodies && lineBodies.length > 0) {
+    return lineBodies.join('\n');
+  }
+  if (piped) {
+    return pipedReplCode(beforeOnLine.replace(/\|\s*$/, ''), cwd);
+  }
+  return rest;
 }
 
 /** What one `aside …` invocation in a shell command is, or null when it does not drive the browser. */
 export function classifyAsideShell(fullCommand: string, cwd: string | null = null): AsideCall | null {
-  const command = withoutHeredocs(fullCommand);
+  const { stripped: command, bodiesByLine } = stripHeredocsWithBodies(fullCommand);
   const re = new RegExp(ASIDE_COMMAND.source, 'g');
   let found: AsideCall | null = null;
   let match: RegExpExecArray | null;
@@ -195,8 +281,18 @@ export function classifyAsideShell(fullCommand: string, cwd: string | null = nul
       if (!found) {
         // The inline code runs past `;` inside its quotes: read to the end of the command.
         const rest = command.slice(match.index + match[0].length - (match[1] ?? '').length);
-        const code = shellReplCode(args, rest, cwd);
-        found = { kind: 'repl', borrowIds: [], borrowActive: false, borrowLast: false, opens: code === null ? null : countTabOpens(code), openTargets: code === null ? [] : readOpenTargets(code), shell: true };
+        const code = shellReplCode(args, rest, cwd, { stripped: command, matchIndex: match.index, matchText: match[0], bodiesByLine });
+        const borrows = code === null ? { borrowIds: [], borrowActive: false, borrowLast: false } : readReplBorrows(code);
+        const opens = code === null ? null : countTabOpens(code);
+        const pageWork = code !== null && opens === 0 && !borrows.borrowActive && borrows.borrowIds.length === 0 && codeWorksPage(code);
+        found = {
+          kind: 'repl',
+          ...borrows,
+          opens,
+          openTargets: code === null ? [] : readOpenTargets(code),
+          shell: true,
+          ...(pageWork ? { pageWork: true } : {}),
+        };
       }
       continue;
     }
@@ -213,7 +309,7 @@ const TAB_ID = /^(?:tab:)?([A-Fa-f0-9]{16,64})$/;
 /** The tabs a REPL snippet attaches (borrows) instead of opening. */
 export function readReplBorrows(code: string): { borrowIds: string[]; borrowActive: boolean; borrowLast: boolean } {
   const borrowIds: string[] = [];
-  const re = /attachBrowserTab\(\s*(["'`])([^"'`]{1,80})\1/g;
+  const re = /attachBrowserTab\(\s*\\?(["'`])([^"'`\\]{1,80})\\?\1/g;
   let match: RegExpExecArray | null;
   let lastAttach = -1;
   while ((match = re.exec(code))) {
@@ -235,14 +331,16 @@ export function classifyToolCall(toolName: string, input: unknown, cwd: string |
   const fields = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   if (toolName === 'mcp__aside__repl') {
     const code = typeof fields.code === 'string' ? fields.code : '';
-    return { kind: 'repl', ...readReplBorrows(code), opens: countTabOpens(code), openTargets: readOpenTargets(code), shell: false };
+    const borrows = readReplBorrows(code);
+    const opens = countTabOpens(code);
+    const pageWork = opens === 0 && !borrows.borrowActive && borrows.borrowIds.length === 0 && codeWorksPage(code);
+    return { kind: 'repl', ...borrows, opens, openTargets: readOpenTargets(code), shell: false, ...(pageWork ? { pageWork: true } : {}) };
   }
   if (toolName === 'mcp__aside__exec') return { kind: 'agent', background: false };
   if (toolName === 'Bash' && typeof fields.command === 'string') {
     const call = classifyAsideShell(fields.command, cwd);
     if (!call) return null;
     if (call.kind === 'agent') return { kind: 'agent', background: fields.run_in_background === true };
-    // `aside repl --file x.js` / "code": borrows are not worth reading out of shell quoting.
     return call;
   }
   return null;
@@ -304,6 +402,8 @@ type AgentRun = {
   turn: Turn;
   seen: Set<string>;
   known: Set<string>;
+  /** True once an initial tab list baseline exists (a failed initial list recovers on the first successful poll). */
+  hasBaseline: boolean;
   startedAt: number;
   timer: NodeJS.Timeout | null;
   background: boolean;
@@ -409,11 +509,18 @@ export class SideViewTracker {
     const knownBefore = this.firstListAt !== null && this.firstListAt < began;
     const before = await this.list();
     const sinceStart = new Set<string>();
-    if (!wait && before && knownBefore && call.kind === 'repl') {
+    const earlyAgentIds: string[] = [];
+    if (!wait && before && knownBefore) {
       for (const [id, tab] of before) {
         if ((this.firstSeen.get(id) ?? 0) < began) continue;
-        if (onTargetSite(tab.url, call.openTargets)) before.delete(id);
-        else sinceStart.add(id);
+        if (call.kind === 'repl') {
+          if (onTargetSite(tab.url, call.openTargets)) before.delete(id);
+          else sinceStart.add(id);
+        } else if (call.kind === 'agent' && !tab.active && !this.claimedElsewhere(sessionId, id)) {
+          // A background tab that appeared right as an unheld agent call started is the agent's own.
+          before.delete(id);
+          earlyAgentIds.push(id);
+        }
       }
     }
     const pending: Pending = { sessionId, call, before, unsureBefore: !wait && !knownBefore, sinceStart, startedAt: this.now(), turn, watched: new Map(), pictures: new Map(), early: new Set(), timer: null, stopped: false };
@@ -421,8 +528,38 @@ export class SideViewTracker {
     // Work started (the handle's dot); the side view itself opens only once there is a tab.
     this.deps.announce({ sessionId, reason: 'work', turnStart: false, focus: null, agent: call.kind === 'agent' });
 
-    if (call.kind === 'agent') this.startAgentRun(toolUseId, sessionId, before, call.background, turn);
+    if (call.kind === 'agent') this.startAgentRun(toolUseId, sessionId, before, call.background, turn, earlyAgentIds);
     else if (before && call.opens !== 0) this.watchRepl(pending, before);
+  }
+
+  /**
+   * Updates a running REPL call once its arguments arrive late (Gemini ACP sends an empty
+   * `tool_call` first and fills `code` in a `tool_call_update`): starts live watching if
+   * the code turns out to open tabs.
+   */
+  updateCall(toolUseId: string, nextCall: AsideCall): void {
+    const pending = this.pending.get(toolUseId);
+    if (!pending || pending.stopped || pending.call.kind !== 'repl' || nextCall.kind !== 'repl') return;
+    pending.call = nextCall;
+    if (!pending.before) return;
+    if (nextCall.openTargets.length > 0 && pending.sinceStart.size > 0) {
+      let focus: string | null = null;
+      for (const id of [...pending.sinceStart]) {
+        const tab = pending.before.get(id);
+        if (!tab || !onTargetSite(tab.url, nextCall.openTargets)) continue;
+        pending.before.delete(id);
+        pending.sinceStart.delete(id);
+        if (!pending.early.has(id) && !this.claimedElsewhere(pending.sessionId, id)) {
+          pending.early.add(id);
+          this.deps.recordTab(pending.sessionId, id, 'claude');
+          focus = id;
+        }
+      }
+      if (focus) {
+        this.deps.announce({ sessionId: pending.sessionId, reason: 'tabs', turnStart: this.opens(pending.turn, true), focus, agent: false });
+      }
+    }
+    if (!pending.timer && nextCall.opens !== 0) this.watchRepl(pending, pending.before);
   }
 
   /**
@@ -431,19 +568,23 @@ export class SideViewTracker {
    * shell `aside repl` — whose tabs close when it exits — keeps their pictures.
    */
   private watchRepl(pending: Pending, before: Map<string, ListedTab>): void {
-    const call = pending.call;
-    if (call.kind !== 'repl') return;
     const poll = async () => {
       if (pending.stopped) return;
+      const call = pending.call;
+      if (call.kind !== 'repl') return;
       const now = await this.list();
       if (pending.stopped) return;
       if (now) {
         let focus: string | null = null;
+        const limit = call.opens ?? Number.POSITIVE_INFINITY;
         for (const [id, tab] of now) {
           if (before.has(id)) continue;
           if (!pending.watched.has(id)) pending.watched.set(id, tab);
           // Its address can still be about:blank at first sight: look again each round.
-          if (!pending.early.has(id) && onTargetSite(tab.url, call.openTargets) && !this.claimedElsewhere(pending.sessionId, id)) {
+          const matchesEarly = call.openTargets.length > 0
+            ? onTargetSite(tab.url, call.openTargets)
+            : (!tab.active && isNavigableUrl(tab.url) && pending.early.size < limit);
+          if (!pending.early.has(id) && matchesEarly && !this.claimedElsewhere(pending.sessionId, id)) {
             pending.early.add(id);
             this.deps.recordTab(pending.sessionId, id, 'claude');
             focus = id;
@@ -583,6 +724,17 @@ export class SideViewTracker {
         lastTouched = id;
       }
     }
+    // A REPL call that clicked/typed/scrolled on an already-open session tab without changing its
+    // URL or title still counts as screen work for this turn.
+    if (!got && call.kind === 'repl' && call.pageWork) {
+      const openKnown = [...known].find((id) => after.has(id)) ?? null;
+      if (openKnown) {
+        this.deps.touchTab(sessionId, openKnown);
+        focus ??= openKnown;
+        got = true;
+        lastTouched = openKnown;
+      }
+    }
     // The shown tab stays the newest: another tab that also changed in this call (one Claude
     // put back on the way) must not pass it in the session's newest-first order.
     if (focus && lastTouched && lastTouched !== focus && after.has(focus)) this.deps.touchTab(sessionId, focus);
@@ -597,47 +749,75 @@ export class SideViewTracker {
     this.deps.announce({ sessionId, reason: 'tabs', turnStart: this.opens(turn, got), focus, agent: call.kind === 'agent' });
   }
 
-  private startAgentRun(key: string, sessionId: string, before: Map<string, ListedTab> | null, background: boolean, turn: Turn): void {
+  private startAgentRun(
+    key: string,
+    sessionId: string,
+    before: Map<string, ListedTab> | null,
+    background: boolean,
+    turn: Turn,
+    earlyAgentIds: string[] = [],
+  ): void {
     const run: AgentRun = {
       key,
       sessionId,
       turn,
       seen: new Set(),
       known: new Set(before ? before.keys() : []),
+      hasBaseline: before !== null,
       startedAt: this.now(),
       timer: null,
       background,
       stopped: false,
     };
     this.agentRun = run;
+    if (earlyAgentIds.length > 0) {
+      let focus: string | null = null;
+      for (const id of earlyAgentIds) {
+        run.known.add(id);
+        run.seen.add(id);
+        this.deps.recordTab(sessionId, id, 'agent');
+        focus = id;
+      }
+      if (focus) {
+        void this.keepLastScene(sessionId, focus);
+        this.deps.announce({ sessionId, reason: 'tabs', turnStart: this.opens(run.turn, true), focus, agent: true });
+      }
+    }
     const poll = async () => {
       if (run.stopped) return;
       const now = await this.list();
       if (run.stopped) return;
       if (now) {
-        let focus: string | null = null;
-        for (const id of now.keys()) {
-          if (!run.known.has(id)) {
-            run.known.add(id);
-            // A tab another conversation took (its REPL named it) is not the agent's.
-            if (before && !this.claimedElsewhere(sessionId, id)) {
-              run.seen.add(id);
-              this.deps.recordTab(sessionId, id, 'agent');
-              focus = id;
+        if (!run.hasBaseline) {
+          // The initial tab list failed before the run started; adopt the first successful list
+          // as the baseline so tabs opened afterwards are still caught without taking user tabs.
+          for (const id of now.keys()) run.known.add(id);
+          run.hasBaseline = true;
+        } else {
+          let focus: string | null = null;
+          for (const id of now.keys()) {
+            if (!run.known.has(id)) {
+              run.known.add(id);
+              // A tab another conversation took (its REPL named it) is not the agent's.
+              if (!this.claimedElsewhere(sessionId, id)) {
+                run.seen.add(id);
+                this.deps.recordTab(sessionId, id, 'agent');
+                focus = id;
+              }
             }
           }
-        }
-        let closed = false;
-        for (const id of run.seen) {
-          if (!now.has(id)) {
-            this.deps.closeTab(sessionId, id);
-            closed = true;
+          let closed = false;
+          for (const id of run.seen) {
+            if (!now.has(id)) {
+              this.deps.closeTab(sessionId, id);
+              closed = true;
+            }
           }
+          // The agent closes its tabs itself before its call returns: keep a picture while it works.
+          const working = [...run.seen].reverse().find((id) => now.has(id));
+          if (working) await this.keepLastScene(sessionId, working);
+          if (focus || closed) this.deps.announce({ sessionId, reason: 'tabs', turnStart: this.opens(run.turn, Boolean(focus)), focus, agent: true });
         }
-        // The agent closes its tabs itself before its call returns: keep a picture while it works.
-        const working = [...run.seen].reverse().find((id) => now.has(id));
-        if (working) await this.keepLastScene(sessionId, working);
-        if (focus || closed) this.deps.announce({ sessionId, reason: 'tabs', turnStart: this.opens(run.turn, Boolean(focus)), focus, agent: true });
         // A background run has no PostToolUse to end it: stop when its tabs are gone,
         // when none came within a minute, or after ten minutes.
         if (run.background) {

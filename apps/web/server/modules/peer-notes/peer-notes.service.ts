@@ -35,11 +35,8 @@ const NEW_CONVERSATION = /^naru:new\/(.+)$/;
 
 /** What Claude is told, every turn, about notes and hand-offs (systemPrompt.append). */
 export const PEER_NOTE_INSTRUCTIONS = [
-  'naru conversations: SendMessage to another naru conversation (ListAgents also lists the resting ones as naru:… names) works even when it has no Claude process.',
-  'A plain message to a resting one is kept as a note it reads on its next turn; it is not woken.',
-  'When the user asks you to hand work over to another conversation, start the message with [work] (or [일]) — naru then starts that conversation on it right away (or after its current turn).',
-  'To start a new conversation in a registered project, send to "naru:new/<project folder name>" (also with the task as the message).',
-  'After handing work over, do not wait for it; end your turn.',
+  'naru conversations: SendMessage to a resting naru:… conversation (listed by ListAgents) leaves a note for its next turn without waking it.',
+  'Prefix with [work] (or [일]) to wake and hand off work, or send to "naru:new/<project folder>" to start a new conversation. End your turn after handing off; do not wait.',
 ].join(' ');
 
 /** How many resting conversations `ListAgents` is told about. */

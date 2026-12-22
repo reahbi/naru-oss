@@ -34,6 +34,7 @@ import {
   normalizeAttachmentDescriptors,
 } from '@/shared/image-attachments.js';
 import { createCompleteMessage, createNormalizedMessage, stripAnsiSequences } from '@/shared/utils.js';
+import { resolveWorktreeSandboxDirs } from '@/modules/worktrees/worktree-naru.tool.js';
 import { readFile } from 'node:fs/promises';
 
 /**
@@ -134,7 +135,7 @@ export function buildAcpMcpServers(kit, localNaru = resolveAgySendFileCommand())
  * user's text is kept; naru's note in front also stops agy expanding the command
  * (agy only takes a prompt that starts with `/` as a command, measured).
  */
-export const AGY_SCHEDULE_CONTEXT = 'The user typed agy\'s /schedule command. Do not use your own schedule tool (it stops when this run ends): set it up with naru\'s schedule_message tool (repeat/every_minutes for repeating ones), or show them with list_scheduled when nothing follows /schedule.';
+export const AGY_SCHEDULE_CONTEXT = 'The user typed agy\'s /schedule command. Do not use your own schedule tool (it stops when this run ends): set it up with naru_tool({ action: "schedule.add", params: { ... } }) (repeat/every_minutes for repeating ones), or list them with naru_tool({ action: "schedule.list" }) when nothing follows /schedule.';
 
 export function isAgySlashCommand(command) {
   return /^\s*\/[A-Za-z][\w:.-]*(?:\s|$)/.test(String(command ?? ''));
@@ -523,10 +524,8 @@ async function runGemini(command, options = {}, ws, context) {
   }
 
   const kit = context?.naru?.kit ?? null;
-  // The bridge's address and token in agy's own environment too: agy hands it to the MCP
-  // servers it starts, so a `naru` entry still in agy's config (an older naru put one
-  // there) also reaches this run's tools rather than its file tool alone.
-  if (kit) Object.assign(env, kit.bridge.env);
+  // Security: kit.bridge.env (NARU_MCP_TOKEN) is scoped strictly to the `naru` MCP server entry
+  // inside buildAcpMcpServers(kit), never exposed to agy's main process / shell tool environment.
   // Plan mode never auto-allows: "skip permissions" does not reach it (codex-parity G23).
   const bypassing = permissionMode !== 'plan'
     && Boolean(skipPermissions || toolsSettings?.skipPermissions || permissionMode === 'bypassPermissions');
@@ -614,6 +613,9 @@ async function runGemini(command, options = {}, ws, context) {
       failure = null;
       result = null;
       try {
+        const worktreeDirs = await resolveWorktreeSandboxDirs(workingDir).catch(() => []);
+        const attachmentDirs = collectAttachmentDirs(images, files, workingDir);
+        const additionalDirectories = [...new Set([...attachmentDirs, ...worktreeDirs])];
         const run = await startAcpRun({
           cliPath,
           env,
@@ -621,7 +623,7 @@ async function runGemini(command, options = {}, ws, context) {
           resumeId: capturedSessionId || null,
           mcpServers: buildAcpMcpServers(kit),
           systemAppend: kit?.instructions || null,
-          additionalDirectories: collectAttachmentDirs(images, files, workingDir),
+          additionalDirectories,
           modeId: acpModeFor(permissionMode, bypassing),
           modelIds: acpModelIdsFor(resolvedModel, effort),
           prompt: retryText ? promptBlocks(retryText, [], []) : promptBlocks(promptText, images, files),

@@ -38,6 +38,6 @@ The user is usually not a developer: they want to see their site. You choose com
 
 ## 4. Show it
 
-- Open the address in the side browser with the `mcp__naru__browser_*` tools (`browser_list_sessions` or `browser_create_session`, then `browser_navigate`). If a tab already shows the address that did not answer, reload or navigate that tab instead of opening another.
-- Several sites started ("Start all"): give each site its own tab in the side browser — the first in the current tab, each other with `browser_tabs` (`action: "new"`, `url`) — then `browser_tabs` `select` the main one so it is in front. Only sites get tabs, never helpers (API, database).
+- Open the address in the side browser via `naru_tool` (`browser.list_sessions` or `browser.create_session`, then `browser.navigate`). If a tab already shows the address that did not answer, reload or navigate that tab instead of opening another.
+- Several sites started ("Start all"): give each site its own tab in the side browser — the first in the current tab, each other with `browser.tabs` (`action: "new"`, `url`) — then `browser.tabs` `select` the main one so it is in front. Only sites get tabs, never helpers (API, database).
 - Reply in one or two plain lines: what is showing (and, with several, that the others are in the tabs above), and that it stays on after this reply.

@@ -411,3 +411,151 @@ test('with no earlier list, a call not held back takes only the one tab at the a
   assert.equal(closed.rows.size, 0);
   closed.tracker.stop();
 });
+
+test('shell `aside repl` reads heredoc, piped input, and borrowed tabs', () => {
+  const heredoc = classifyAsideShell("aside repl <<'EOF'\nconst p = await openTab('https://docs.example/a');\nEOF");
+  assert.deepEqual(heredoc, {
+    kind: 'repl',
+    borrowIds: [],
+    borrowActive: false,
+    borrowLast: false,
+    opens: 1,
+    openTargets: ['https://docs.example/a'],
+    shell: true,
+  });
+
+  const pipedHeredoc = classifyAsideShell("cat <<'EOF' | aside repl\nawait openTab('https://wiki.example/b')\nEOF");
+  assert.deepEqual(pipedHeredoc, {
+    kind: 'repl',
+    borrowIds: [],
+    borrowActive: false,
+    borrowLast: false,
+    opens: 1,
+    openTargets: ['https://wiki.example/b'],
+    shell: true,
+  });
+
+  const pipedEcho = classifyAsideShell(`echo "await openTab('https://shop.example/c')" | aside repl`);
+  assert.equal(pipedEcho?.kind === 'repl' && pipedEcho.opens, 1);
+  assert.deepEqual(pipedEcho?.kind === 'repl' && pipedEcho.openTargets, ['https://shop.example/c']);
+
+  const dynamicPipe = classifyAsideShell('node build-script.js | aside repl');
+  assert.equal(dynamicPipe?.kind === 'repl' && dynamicPipe.opens, null);
+
+  const shellBorrow = classifyAsideShell(`aside repl "const p = await attachBrowserTab('${A.toLowerCase()}'); await p.click('button')"`);
+  assert.deepEqual(shellBorrow?.kind === 'repl' && shellBorrow.borrowIds, [A]);
+
+  const quotedPath = classifyAsideShell(`"/Users/me/.aside/cli/Aside CLI.app/Contents/MacOS/aside" repl <<'EOF'\nawait openTab('https://quoted.example/')\nEOF`);
+  assert.equal(quotedPath?.kind === 'repl' && quotedPath.opens, 1);
+  assert.deepEqual(quotedPath?.kind === 'repl' && quotedPath.openTargets, ['https://quoted.example/']);
+
+  assert.deepEqual(classifyAsideShell('aside --agent antigravity --title "check" "Open example.com"'), { kind: 'agent', background: false });
+});
+
+test('variable URLs and blank openTab + goto still watch and show the tab while running', async () => {
+  const fromVar = repl("const url = 'https://var.example/item'; await openTab(url); await sleep(5000)");
+  assert.deepEqual(fromVar.kind === 'repl' && fromVar.openTargets, ['https://var.example/item']);
+
+  const fromGoto = repl("const p = await openTab(); await p.goto('https://goto.example/page')");
+  assert.deepEqual(fromGoto.kind === 'repl' && fromGoto.openTargets, ['https://goto.example/page']);
+
+  // Dynamic URL (no literal http(s) in code): still shows a newly opened background tab live, never a user's active tab.
+  const h = harness([tab(U, 'https://mail.example/', true)]);
+  const dynamic = repl('const p = await openTab(buildUrl()); await sleep(5000)');
+  assert.deepEqual(dynamic.kind === 'repl' && dynamic.openTargets, []);
+  await h.tracker.before('t1', 's1', dynamic, { announced: false });
+  h.set([tab(U, 'https://mail.example/', true), tab(C, 'https://user-opened.example/', true), tab(A, 'https://dynamic.example/page', false)]);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  const opened = h.events.find((event) => event.turnStart);
+  assert.equal(opened?.focus, A);
+  assert.equal(h.rows.has(A), true);
+  assert.equal(h.rows.has(C), false);
+  await h.tracker.after('t1', openedLine('https://dynamic.example/page'));
+  h.tracker.stop();
+});
+
+test('an unheld agent call (Gemini/Codex) catches a background tab opened just before its first list', async () => {
+  const h = harness([tab(U, 'https://mail.example/', true)]);
+  h.advance(10_000);
+  await h.tracker.before('t0', 's1', repl('console.log(1)'), { announced: false }, { wait: false });
+  await h.tracker.after('t0');
+  h.advance(60_000);
+  // Agent opened background tab B just before naru saw the tool_use; user opened active tab C.
+  h.set([tab(U, 'https://mail.example/', false), tab(B, 'https://agent-work.example/', false), tab(C, 'https://user-tab.example/', true)]);
+  await h.tracker.before('x1', 's1', { kind: 'agent', background: false }, { announced: false }, { wait: false });
+  assert.equal(h.rows.get(B)?.owner, 'agent');
+  assert.equal(h.rows.has(C), false);
+  assert.equal(h.events.some((event) => event.turnStart && event.agent && event.focus === B), true);
+  await h.tracker.after('x1');
+  h.tracker.stop();
+});
+
+test('an agent run recovers if the initial tab list fails before it starts', async () => {
+  let failOnce = true;
+  let tabs: ListedTab[] = [tab(U, 'https://mail.example/', true)];
+  const rows = new Map<string, SessionTabOwner>();
+  const events: Array<{ turnStart: boolean; focus: string | null; agent: boolean }> = [];
+  const tracker = new SideViewTracker({
+    listTabs: async () => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('transient timeout');
+      }
+      return tabs.map((item) => ({ ...item }));
+    },
+    recordTab: (_s, id, owner) => { rows.set(id, owner); },
+    touchTab: () => undefined,
+    closeTab: () => undefined,
+    sessionTabIds: () => new Set(rows.keys()),
+    isHeld: () => false,
+    announce: (e) => events.push({ turnStart: e.turnStart, focus: e.focus, agent: e.agent }),
+    pollMs: 5,
+  });
+  await tracker.before('x1', 's1', { kind: 'agent', background: false }, { announced: false });
+  // First poll establishes the baseline (user's tab U is not taken).
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(rows.size, 0);
+  // Next poll catches the tab the agent opens afterwards.
+  tabs = [tab(U, 'https://mail.example/', true), tab(B, 'https://agent.example/', false)];
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(rows.get(B), 'agent');
+  assert.equal(events.some((event) => event.turnStart && event.agent && event.focus === B), true);
+  await tracker.after('x1');
+  tracker.stop();
+});
+
+test('updateCall starts live watching when Gemini fills REPL code after the initial empty tool_use', async () => {
+  const h = harness([tab(U, 'https://mail.example/', true)]);
+  const empty = classifyToolCall('mcp__aside__repl', {})!;
+  await h.tracker.before('g1', 's1', empty, { announced: false }, { wait: false });
+  // Arguments arrive on the next update: watcher starts and catches the tab while still running.
+  h.tracker.updateCall('g1', repl("await openTab('https://late.example/page'); await sleep(5000)"));
+  h.set([tab(U, 'https://mail.example/', true), tab(A, 'https://late.example/page', false)]);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(h.rows.get(A)?.owner, 'claude');
+  assert.equal(h.events.some((event) => event.turnStart && event.focus === A), true);
+  await h.tracker.after('g1', openedLine('https://late.example/page'));
+  h.tracker.stop();
+});
+
+test('clicking or scrolling an already-open session tab opens the side view on a new turn, while Gmail calls still do not', async () => {
+  const h = harness([tab(U, 'https://mail.example/', true)]);
+  await h.tracker.before('t1', 's1', repl(), { announced: false });
+  h.set([tab(U, 'https://mail.example/', true), tab(A, 'https://example.com/AA')]);
+  await h.tracker.after('t1', openedLine('https://example.com/AA'));
+
+  // New turn: Gmail call does not reopen the side view even though tab A is still open.
+  const gmailTurn = { announced: false };
+  await h.tracker.before('t2', 's1', repl("await gmail.getThread(1, 'x')"), gmailTurn);
+  await h.tracker.after('t2', [{ type: 'text', text: 'ok' }]);
+  assert.equal(gmailTurn.announced, false);
+
+  // New turn: clicking on the existing page reopens the side view even without URL/title change.
+  const clickTurn = { announced: false };
+  await h.tracker.before('t3', 's1', repl("await page.click('button.submit')"), clickTurn);
+  await h.tracker.after('t3', [{ type: 'text', text: 'clicked' }]);
+  assert.equal(clickTurn.announced, true);
+  assert.equal(h.events.at(-1)?.turnStart, true);
+  assert.equal(h.events.at(-1)?.focus, A);
+  h.tracker.stop();
+});

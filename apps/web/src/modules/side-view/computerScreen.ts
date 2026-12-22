@@ -26,6 +26,10 @@ export type ScreenStatus = {
   setup: ScreenSetup | null;
   /** That Mac can put the settings page for a missing permission on its own screen ([권한 창 열기]). */
   permissionPane: boolean;
+  /** naru starts and stops the program with itself on that computer (§13); [끄기] turns it off. */
+  on: boolean;
+  /** A Mac whose TailRemote still starts by itself at sign-in: the person switches it off once (§13). */
+  selfStarts: boolean;
 };
 
 const STATES: ScreenState[] = ['unsupported', 'not-installed', 'stopped', 'needs-action', 'ready'];
@@ -37,7 +41,9 @@ const SETUP_STATES: ScreenSetup['state'][] = ['idle', 'working', 'failed'];
 const SETUP_STEPS: NonNullable<ScreenSetup['step']>[] = ['download', 'verify', 'install', 'start'];
 const SETUP_ERRORS: NonNullable<ScreenSetup['error']>[] = ['platform', 'download', 'checksum', 'signature', 'install', 'start'];
 
-function screenPath(computerId: string | null | undefined, action: 'status' | 'setup' | 'permissions'): string {
+type ScreenAction = 'status' | 'setup' | 'permissions' | 'off' | 'login-items';
+
+function screenPath(computerId: string | null | undefined, action: ScreenAction): string {
   return computerId && computerId !== LOCAL_COMPUTER_ID
     ? `/c/${encodeURIComponent(computerId)}/api/side-view/screen/${action}`
     : `/api/side-view/screen/${action}`;
@@ -56,6 +62,16 @@ export function screenSetupPath(computerId: string | null | undefined): string {
 /** Where [권한 창 열기] is sent (POST): that Mac opens the settings page on its own screen. */
 export function screenPermissionsPath(computerId: string | null | undefined): string {
   return screenPath(computerId, 'permissions');
+}
+
+/** Where [끄기] is sent (POST): that computer stops the program and naru no longer starts it. */
+export function screenOffPath(computerId: string | null | undefined): string {
+  return screenPath(computerId, 'off');
+}
+
+/** Where [로그인 항목 열기] is sent (POST): that Mac opens Login Items on its own screen. */
+export function screenLoginItemsPath(computerId: string | null | undefined): string {
+  return screenPath(computerId, 'login-items');
 }
 
 function readScreenSetup(value: unknown): ScreenSetup | null {
@@ -86,6 +102,8 @@ export function readScreenStatus(body: unknown): ScreenStatus | null {
     needs: state === 'needs-action' && needs.length === 0 ? ['network'] : needs,
     setup: readScreenSetup(raw.setup),
     permissionPane: state === 'needs-action' && raw.permissionPane === true,
+    on: raw.on === true,
+    selfStarts: raw.selfStarts === true,
   };
 }
 

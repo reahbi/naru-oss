@@ -208,6 +208,7 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
     return () => window.removeEventListener(SHOW_SIDE_BROWSER_EVENT, show);
   }, [sessionId]);
   const seenTarget = useRef(target);
+  const seenWorkAt = useRef(entry.lastWorkAt);
   // Claude started working in the real pane: show it, unless the person chose to watch the Aside work.
   const streamedWorkRef = useRef(streamedWork);
   useEffect(() => {
@@ -223,11 +224,14 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
     });
   }, [bridge, sessionId]);
   useEffect(() => {
-    if (seenTarget.current === target) return;
+    const targetChanged = seenTarget.current !== target;
+    const workChanged = entry.lastWorkAt !== null && seenWorkAt.current !== entry.lastWorkAt;
+    if (!targetChanged && !workChanged) return;
     seenTarget.current = target;
+    seenWorkAt.current = entry.lastWorkAt;
     if (!bridge || !entry.follow || !streamedWork) return;
     setReal((now) => sourceOnAsideWork({ current: now ? 'real' : 'stream', hand: handSource(sessionId), pages: pages.current }) === 'real');
-  }, [bridge, target, entry.follow, streamedWork, sessionId]);
+  }, [bridge, target, entry.follow, entry.lastWorkAt, streamedWork, sessionId]);
   const targetClosed = Boolean(targetRow?.closed);
   const lingering = useLinger(Boolean(targetRow) && !targetClosed && !real, targetClosed);
   // The Aside work shown is over and the person has a page of their own open: back to it.

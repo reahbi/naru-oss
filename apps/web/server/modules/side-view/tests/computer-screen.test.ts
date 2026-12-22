@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 
 import {
+  SCREEN_HOST_LOCAL_KEY_HEADER,
   getComputerScreenStatus,
   isSupportedScreenHost,
+  probeScreenHost,
+  readScreenHostLocalKey,
   readScreenHostStatus,
   screenHostInstallPaths,
+  screenHostLocalKeyPath,
 } from '@/modules/side-view/computer-screen.service.js';
 import { SCREEN_INSTRUCTIONS_CLAUDE, SCREEN_INSTRUCTIONS_OTHER, SCREEN_PLUGIN_DIR, SCREEN_SKILL_FILE } from '@/modules/side-view/computer-screen.skill.js';
 
@@ -32,7 +37,10 @@ test('only Apple Silicon Macs and x64 Windows can host the screen', () => {
 });
 
 test('a ready Mac answer gives the viewer address and nothing left to do', () => {
-  assert.deepEqual(readScreenHostStatus(READY_MAC, 'darwin'), { url: 'https://my-mac.tail1234.ts.net:7443', version: '2.0.0', needs: [] });
+  assert.deepEqual(readScreenHostStatus(READY_MAC, 'darwin'), { url: 'https://my-mac.tail1234.ts.net:7443', version: '2.0.0', needs: [], selfStarts: false });
+  // A Mac whose TailRemote is still a login item says so; Windows never does (naru clears it there).
+  assert.equal(readScreenHostStatus({ ...READY_MAC, launchAtLogin: true }, 'darwin')?.selfStarts, true);
+  assert.equal(readScreenHostStatus({ ...READY_MAC, launchAtLogin: true }, 'win32')?.selfStarts, false);
   // A trailing slash is dropped, so the pane and the test page see one address.
   assert.equal(readScreenHostStatus({ ...READY_MAC, url: 'https://my-mac.tail1234.ts.net:7443/' }, 'darwin')?.url, 'https://my-mac.tail1234.ts.net:7443');
 });
@@ -45,7 +53,7 @@ test('a Mac lists what a person still has to allow, in the order they meet it', 
 
 test('Windows reports no Mac permissions, so they are not asked for', () => {
   const reading = readScreenHostStatus({ name: 'PC', url: 'https://pc.tail1234.ts.net:7443', displays: [{}], update: { currentVersion: '2.0.0' } }, 'win32');
-  assert.deepEqual(reading, { url: 'https://pc.tail1234.ts.net:7443', version: '2.0.0', needs: [] });
+  assert.deepEqual(reading, { url: 'https://pc.tail1234.ts.net:7443', version: '2.0.0', needs: [], selfStarts: false });
 });
 
 test('only a tailnet HTTPS address on the viewer port is passed on', () => {
@@ -81,7 +89,7 @@ test('the status names the state the guide shows', async () => {
   assert.equal(needs.state, 'needs-action');
   assert.deepEqual(needs.needs, ['accessibility']);
   const ready = await getComputerScreenStatus({ ...mac, probe: async () => READY_MAC });
-  assert.deepEqual(ready, { state: 'ready', platform: 'darwin', url: 'https://my-mac.tail1234.ts.net:7443', version: '2.0.0', needs: [] });
+  assert.deepEqual(ready, { state: 'ready', platform: 'darwin', url: 'https://my-mac.tail1234.ts.net:7443', version: '2.0.0', needs: [], selfStarts: false });
 });
 
 test('the computer-screen skill: a plugin for Claude, its file for the others, steps for Mac and Windows', () => {
@@ -96,4 +104,37 @@ test('the computer-screen skill: a plugin for Claude, its file for the others, s
   assert.match(skill, /Do not create a `tailremote` symlink/);
   assert.match(skill, /Never use `tailscale funnel`/);
   assert.match(skill, /no extra password/);
+});
+
+test('local capability key paths and parser match TailRemote v2.3.0+ on macOS and Windows', () => {
+  assert.equal(screenHostLocalKeyPath('darwin', {}, '/Users/me'), '/Users/me/Library/Application Support/TailRemote/local.key');
+  assert.equal(screenHostLocalKeyPath('darwin', { TAILREMOTE_SETTINGS_PATH: '/tmp/custom/settings.json' }, '/Users/me'), '/tmp/custom/local.key');
+  assert.equal(screenHostLocalKeyPath('win32', { ProgramData: 'C:\\ProgramData' }, 'C:\\Users\\me'), 'C:\\ProgramData\\TailRemote\\local.key');
+  assert.equal(screenHostLocalKeyPath('linux', {}, '/home/me'), null);
+
+  const valid = '0123456789abcdef'.repeat(4);
+  assert.equal(readScreenHostLocalKey('darwin', {}, '/Users/me', () => `${valid}\n`), valid);
+  assert.equal(readScreenHostLocalKey('darwin', {}, '/Users/me', () => 'not-a-hex-key'), null);
+  assert.equal(readScreenHostLocalKey('darwin', {}, '/Users/me', () => { throw new Error('ENOENT'); }), null);
+});
+
+test('probeScreenHost sends the X-TailRemote-Local header when a key is present', async () => {
+  const valid = 'a'.repeat(64);
+  const server = http.createServer((req, res) => {
+    if (req.headers[SCREEN_HOST_LOCAL_KEY_HEADER.toLowerCase()] !== valid) {
+      res.writeHead(403, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unknown host.' }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(READY_MAC));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as { port: number };
+  try {
+    assert.equal(await probeScreenHost(`http://127.0.0.1:${port}/api/status`, null), null);
+    assert.deepEqual(await probeScreenHost(`http://127.0.0.1:${port}/api/status`, valid), READY_MAC);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

@@ -54,7 +54,7 @@ import { createDeckRouter, setDeckAppRoot, startDeckPluginSync } from './modules
 import { addComputerToHub, AGGREGATE_DEADLINE_MS, answering, createHubAdminRouter, createHubAssetsFallback, createHubAggregateMiddleware, createHubRelayRouter, createHubSearchMiddleware, mergeComputerStatus, createHubRoutingMiddleware, dispatchRemoteQueuedMessages, findRemoteComputer, indexFromPayload, listRemoteComputers, remoteProjectFolder, listUpdateComputers, ownerOfPath, refreshRemoteNames, remoteJson, remoteRequest, setRemoteComputersListener, startHubNotifications, warmHubIndex } from '@/modules/hub/index.js';
 import { claimDueSnoozes, createNotificationSnoozeRouter } from '@/modules/notification-snooze/index.js';
 import { closeBrowserLive, createBrowserLoginRouter, setHandoffQueueKick, startHandoffExpiry, stopHandoffExpiry } from '@/modules/browser-live/index.js';
-import { createSideViewRouter, setSideViewSender, stopSideView } from '@/modules/side-view/index.js';
+import { computerScreenSetupState, createSideViewRouter, setSideViewSender, startScreenHostWithNaru, stopScreenHostWithNaru, stopSideView } from '@/modules/side-view/index.js';
 import { createNotificationEvent, notifyUserIfEnabled, resendNotificationPayload } from '@/modules/notifications/index.js';
 
 import { getConnectableHost } from '../shared/networkHosts.js';
@@ -1077,6 +1077,9 @@ async function startServer() {
             console.log(`${terminalTextStyles.tip('[TIP]')}  Check this computer: node scripts/naru-doctor.mjs (repository root)`);
             console.log('');
 
+            // naru (computer-screen §13): where screen sharing is on, its program starts with naru.
+            startScreenHostWithNaru(() => computerScreenSetupState().state === 'working');
+
             // Start watching the projects folder for changes
             await initializeSessionsWatcher();
             // naru (M10): prune and backfill the work log in the background.
@@ -1224,6 +1227,8 @@ async function startServer() {
             // naru (M13): stop live captures and the Aside process.
             stopHandoffExpiry();
             stopSideView();
+            // naru (computer-screen §13): the screen sharing program stops with naru.
+            await stopScreenHostWithNaru().catch(() => undefined);
             closeBrowserLive();
             try {
                 await browserUseService.stopAllSessions();

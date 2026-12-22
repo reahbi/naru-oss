@@ -1,0 +1,6 @@
+{
+  "name": "naru-browser-login",
+  "version": "1.0.0",
+  "description": "naru browser login: hand off logins, 2FA, and CAPTCHA screens safely without ever asking for secrets in chat.",
+  "author": { "name": "naru" }
+}

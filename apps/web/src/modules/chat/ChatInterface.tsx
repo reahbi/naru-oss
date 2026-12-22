@@ -481,7 +481,7 @@ function ChatInterface({
     // the session keeps that mode for its later turns.
     quickAskSessionPendingRef.current = true;
     window.setTimeout(() => {
-      void submitComposerText(text, { permissionMode: QUICK_ASK_PERMISSION_MODE }).finally(() => {
+      void submitComposerText(text, { permissionMode: QUICK_ASK_PERMISSION_MODE, skipWorktree: true }).finally(() => {
         quickAskSessionPendingRef.current = false;
       });
     }, 0);

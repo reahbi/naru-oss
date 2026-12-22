@@ -97,4 +97,4 @@ export async function shareFile(
   };
 }
 
-export const SEND_FILE_INSTRUCTIONS = 'To give the user a file you made or found (report, image, archive, log), call the send_file tool with its path; it appears in the chat as a card the user can open or download on any device. Use it instead of only printing the path.';
+export const SEND_FILE_INSTRUCTIONS = 'To share a file you made or found with the user, call `send_file` with its path (shows as a downloadable card) instead of only printing the path.';

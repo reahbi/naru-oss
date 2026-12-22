@@ -7,7 +7,7 @@ import test, { after, before } from 'node:test';
 
 import { closeConnection, initializeDatabase } from '@/modules/database/index.js';
 import { browserUseService, claimSession } from '@/modules/browser-use/browser-use.service.js';
-import { BROWSER_TOOL_INSTRUCTIONS, BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE, browserToolInstructions, createBrowserTools, pageView } from '@/modules/browser-use/browser-use.tools.js';
+import { BROWSER_TOOL_INSTRUCTIONS, BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE, PANE_TOOL_INSTRUCTIONS, browserToolInstructions, createBrowserTools, pageView } from '@/modules/browser-use/browser-use.tools.js';
 
 // naru (M13, docs/specs/browser-login.md §6.3): browser tools on the naru SDK MCP server, not in ~/.claude.json.
 
@@ -79,19 +79,22 @@ test('the tool list matches upstream\'s, and each call on a session checks it be
     'navigate https://example.com',
     'list conv-1',
   ]);
-  assert.match(BROWSER_TOOL_INSTRUCTIONS, /request_browser_login with browser "chrome"/);
+  assert.match(BROWSER_TOOL_INSTRUCTIONS, /`request_browser_login` with `browser: "chrome"`/);
 });
 
-test('with Aside the browser is the test browser; without it, it is the browser for web work (naru-kit §4.4)', () => {
+test('with Aside the browser is the test browser; without it, it is the browser for web work; with a pane it switches cleanly (naru-kit §4.4)', () => {
   assert.equal(browserToolInstructions({ aside: true }), BROWSER_TOOL_INSTRUCTIONS);
   assert.equal(browserToolInstructions({ aside: false }), BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE);
-  assert.match(BROWSER_TOOL_INSTRUCTIONS, /use it only when the user asks for it/);
-  assert.match(BROWSER_TOOL_INSTRUCTIONS, /such as Aside/);
-  assert.doesNotMatch(BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE, /use it only when the user asks/);
-  assert.match(BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE, /Aside is not installed here, so this is your browser for web work/);
-  assert.match(BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE, /Chrome or Edge/);
-  assert.match(BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE, /request_browser_login with browser "chrome"/);
+  assert.equal(browserToolInstructions({ aside: true, hasPane: true }), PANE_TOOL_INSTRUCTIONS);
+  assert.equal(browserToolInstructions({ aside: false, hasPane: true }), PANE_TOOL_INSTRUCTIONS);
+  assert.match(BROWSER_TOOL_INSTRUCTIONS, /test browser only/);
+  assert.match(BROWSER_TOOL_INSTRUCTIONS, /Aside/);
+  assert.doesNotMatch(BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE, /test browser only/);
+  assert.match(BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE, /`request_browser_login` with `browser: "chrome"`/);
   assert.match(BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE, /browser_create_session/);
+  assert.match(BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE, /Never ask for a password/);
+  assert.match(PANE_TOOL_INSTRUCTIONS, /side-view browser/i);
+  assert.match(PANE_TOOL_INSTRUCTIONS, /browser_inspect/);
 });
 
 test('a session made before the conversation had an id is adopted by it; others stay out', () => {

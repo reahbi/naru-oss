@@ -7,29 +7,58 @@ import type { Project } from '@/shared/types';
  *
  * The button and its name box sit in the chips above the new-chat box while
  * the send happens in the composer's state hook, and the two share no parent
- * that owns state for them. It is deliberately not persisted: a worktree is
- * something to ask for each time, and a choice left on would quietly move
- * every later conversation out of the original checkout.
+ * that owns state for them.
+ *
+ * `override` is a 3-state value:
+ * - `null`: follow Settings › Chat ("defaultStartInWorktree")
+ * - `true`: explicitly turned on for this new chat
+ * - `false`: explicitly turned off for this new chat (one-shot cancel)
+ *
+ * `explicitOpen` records whether the person pressed the chip themselves so the
+ * name box is focused only on manual click, never stealing focus from the
+ * message composer when a worktree starts on by default.
  */
-let startInWorktree = false;
+let override: boolean | null = null;
 /** The name typed for the worktree; empty leaves the naming to naru. */
 let worktreeName = '';
+/** True only when the person clicked the chip to open the name box. */
+let explicitOpen = false;
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
 
-export function getStartInWorktree(): boolean {
-  return startInWorktree;
+export function getStartInWorktreeOverride(): boolean | null {
+  return override;
+}
+
+export function getStartInWorktree(defaultOn = false): boolean {
+  return override ?? defaultOn;
 }
 
 export function getStartInWorktreeName(): string {
   return worktreeName;
 }
 
+export function getStartInWorktreeExplicit(): boolean {
+  return explicitOpen;
+}
+
 /** Turning it off also forgets the name: the next worktree is a different piece of work. */
-export function setStartInWorktree(next: boolean): void {
-  if (startInWorktree === next && (next || worktreeName === '')) return;
-  startInWorktree = next;
-  if (!next) worktreeName = '';
+export function setStartInWorktree(next: boolean, options?: { explicit?: boolean }): void {
+  const nextExplicit = next ? Boolean(options?.explicit) : false;
+  const nextName = next ? worktreeName : '';
+  if (override === next && worktreeName === nextName && explicitOpen === nextExplicit) return;
+  override = next;
+  worktreeName = nextName;
+  explicitOpen = nextExplicit;
+  notify();
+}
+
+/** Clears any one-shot override and typed name so the next new chat follows the saved default. */
+export function resetStartInWorktree(): void {
+  if (override === null && worktreeName === '' && !explicitOpen) return;
+  override = null;
+  worktreeName = '';
+  explicitOpen = false;
   notify();
 }
 
@@ -44,12 +73,17 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function useStartInWorktree(): boolean {
-  return useSyncExternalStore(subscribe, getStartInWorktree, getStartInWorktree);
+export function useStartInWorktree(defaultOn = false): boolean {
+  const currentOverride = useSyncExternalStore(subscribe, getStartInWorktreeOverride, getStartInWorktreeOverride);
+  return currentOverride ?? defaultOn;
 }
 
 export function useStartInWorktreeName(): string {
   return useSyncExternalStore(subscribe, getStartInWorktreeName, getStartInWorktreeName);
+}
+
+export function useStartInWorktreeExplicit(): boolean {
+  return useSyncExternalStore(subscribe, getStartInWorktreeExplicit, getStartInWorktreeExplicit);
 }
 
 /**

@@ -10,15 +10,12 @@ import { isUserCommand, looksLikeProgressLog, overlap, OVERLAP_LIMIT } from './m
 import { localDay, SAVE_CAPS, type MemoryScope, type MemoryStore } from './memory.store.js';
 import { emitMemoryEvent } from './memory.turns.js';
 
-export const MEMORY_TOOL_NAMES = ['memory_save', 'memory_forget', 'memory_read', 'memory_search'] as const;
+export const MEMORY_TOOL_NAMES = ['memory_save', 'memory_forget', 'memory_read'] as const;
 
 export const MEMORY_TOOL_INSTRUCTIONS = [
   '# Saving memories (naru)',
-  'memory_save keeps one fact for later conversations in this project (Claude, Gemini and Codex all read it). Save only what a new conversation would otherwise get wrong and cannot learn from the code, git, docs or the instruction files every conversation already loads (the project\'s AGENTS.md / CLAUDE.md / GEMINI.md and the user\'s global instructions): the user\'s instructions and corrections, a decision and its reason, a trap learned the hard way, a fact about a device or the outside world, a question still waiting for the user\'s answer (open: true).',
-  'Do not save progress logs (what shipped, finished or was fixed, commit lists — those go in docs/STATUS.md and git), your own answers, tool output, research results, or secrets.',
-  'One fact per memory. description: one line a later reader can judge it by. body: the fact, then **Why:** and **How to apply:**. To change a memory, save it again under the same name; to replace one, pass replaces.',
-  'When the user says to remember, forget or "from now on", call memory_save or memory_forget in that same turn. If it sounds like a preference for every project (tone, how many choices), ask once: this project only, or all projects (scope "global").',
-  'memory_forget moves a memory to 지운 기억 (it can be brought back). memory_read opens a memory\'s full text, or lists them with no name. memory_search finds memories by a few words (also ones not in the index).',
+  'Use memory_save only for durable facts a new conversation cannot learn from code, git, docs, or AGENTS.md (user instructions/corrections, decisions and why, hard-won traps, device/outside facts, or open questions with open: true). Never save progress logs, commits, your own answers, tool output, or secrets.',
+  'One fact per memory (body: fact, **Why:**, **How to apply:**); update via the same name or replaces. When the user says to remember, forget, or "from now on", call memory_save/memory_forget in the same turn (ask once project vs scope "global" if cross-project).',
 ].join('\n');
 
 type OutsideLookup = (appSessionId: string) => string | null;
@@ -167,7 +164,10 @@ export function createMemoryActions(ctx: MemoryToolContext) {
     return reply(`Moved "${args.name}" to 지운 기억. Do not use it from now on.`);
   }
 
-  function read(args: { name?: string; scope?: 'project' | 'global' }) {
+  function read(args: { name?: string; query?: string; scope?: 'project' | 'global' }) {
+    if (args.query && args.query.trim()) {
+      return search({ query: args.query.trim() });
+    }
     if (!args.name) {
       const parts: string[] = [];
       if (ctx.projectId) parts.push('## This project', ctx.store.index({ kind: 'project', projectId: ctx.projectId }).text || '(none)');
@@ -209,39 +209,48 @@ export function createMemoryActions(ctx: MemoryToolContext) {
 
 export function createMemoryTools(ctx: MemoryToolContext) {
   const actions = createMemoryActions(ctx);
-  const scopeArg = z.enum(['project', 'global']).optional().describe('"project" (default) or "global" (a preference for every project; only when the user asks)');
+  const scopeArg = z.enum(['project', 'global']).optional().describe('"project" (default) or "global" (only when the user asks)');
   return [
     tool(
       'memory_save',
-      'Save or update one memory for later conversations in this project (shared by Claude, Gemini and Codex). Rules, decisions with reasons, traps, device facts, open questions — not progress logs, answers or secrets.',
+      'Save or update one durable project memory (shared across Claude/Gemini/Codex). Not for progress logs, answers, or secrets.',
       {
-        name: z.string().min(1).max(LIMITS.name).describe('kebab-case name, e.g. "worktree-node-modules-trap"; the same name updates that memory'),
-        description: z.string().min(1).max(LIMITS.description).describe('one line a later reader can judge it by'),
-        body: z.string().min(1).max(LIMITS.body).describe('the fact, then **Why:** and **How to apply:**'),
-        type: z.enum(MEMORY_TYPES).describe('user (who the user is) · feedback (how to work, from the user) · project (decisions, traps, constraints) · reference (where things are)'),
+        name: z.string().min(1).max(LIMITS.name).describe('kebab-case name (reusing updates it)'),
+        description: z.string().min(1).max(LIMITS.description).describe('one-line summary'),
+        body: z.string().min(1).max(LIMITS.body).describe('fact, then **Why:** and **How to apply:**'),
+        type: z.enum(MEMORY_TYPES).describe('user | feedback | project | reference'),
         scope: scopeArg,
-        open: z.boolean().optional().describe('true when it is a question still waiting for the user\'s answer'),
-        replaces: z.string().optional().describe('the name of a memory this one replaces (it moves to 지운 기억)'),
+        open: z.boolean().optional().describe('true if waiting for the user\'s answer'),
+        replaces: z.string().optional().describe('older memory name to replace'),
       },
       async (args) => actions.save(args as SaveArgs),
     ),
     tool(
       'memory_forget',
-      'Move a memory to 지운 기억 (it can be brought back). Use it when the user says to forget something, or a memory you saved turned out wrong.',
-      { name: z.string().min(1).describe('the memory\'s name'), scope: scopeArg, reason: z.string().optional().describe('a few words on why') },
+      'Move a memory to 지운 기억 (recoverable) when asked or when a saved memory is wrong.',
+      { name: z.string().min(1).describe('memory name'), scope: scopeArg, reason: z.string().optional().describe('brief reason') },
       async (args) => actions.forget(args as { name: string; scope?: 'project' | 'global'; reason?: string }),
     ),
     tool(
       'memory_read',
-      'Open one memory\'s full text by name, or with no name list this project\'s memories and the user\'s preferences.',
-      { name: z.string().optional().describe('the memory\'s name; leave out for the list'), scope: scopeArg },
-      async (args) => actions.read(args as { name?: string; scope?: 'project' | 'global' }),
-    ),
-    tool(
-      'memory_search',
-      'Find memories of this project (and the user\'s global ones) by a few words — a device, server, tool, error or topic. Finds memories that are not in the index too. Use it before working on devices, servers, accounts or releases.',
-      { query: z.string().min(1).max(200).describe('a few words, e.g. "note20 adb 잠금" or "release windows"') },
-      async (args) => actions.search(args as { query: string }),
+      'Open one memory by name, search all project/global memories by keywords (query), or list all memories when omitted.',
+      {
+        name: z.string().optional().describe('memory name to open'),
+        query: z.string().max(200).optional().describe('keywords to search memories (including ones not in the index)'),
+        scope: scopeArg,
+      },
+      async (args) => actions.read(args as { name?: string; query?: string; scope?: 'project' | 'global' }),
     ),
   ];
+}
+
+/** Optional gateway-only search alias so `naru_tool({ action: "memory.search", params: { query } })` works too. */
+export function createMemorySearchTool(ctx: MemoryToolContext) {
+  const actions = createMemoryActions(ctx);
+  return tool(
+    'memory_search',
+    'Search project and global memories by keywords (same as memory_read with query).',
+    { query: z.string().min(1).max(200).describe('keywords to search') },
+    async (args) => actions.search(args as { query: string }),
+  );
 }

@@ -46,8 +46,8 @@ test('the compaction point can move within what each AI accepts', () => {
   assert.deepEqual(autoCompactRange('claude', 1_000_000), { min: 70_000, max: 967_000 });
   // Codex: up to 90% of the resolved window, which the reported one is 95% of.
   assert.deepEqual(autoCompactRange('codex', 258_400), { min: 50_000, max: 240_000 });
-  // agy acp ignores the override (antigravity-cli#1812): not adjustable.
-  assert.equal(autoCompactRange('gemini', 1_048_576), null);
+  // Gemini: agy 1.6.0+ honours AGY_CLI_AUTO_COMPACT_OVERRIDE in ACP up to 75% of the window.
+  assert.deepEqual(autoCompactRange('gemini', 1_048_576), { min: 50_000, max: 780_000 });
   assert.equal(autoCompactRange('cursor', 200_000), null);
   assert.equal(autoCompactRange('claude', 0), null);
 });
@@ -93,12 +93,14 @@ test('an AI that cannot move its compaction point says so', async () => {
   assert.equal(panel.querySelector('input[type="range"]'), null);
 });
 
-test('Gemini shows agy\'s estimated compaction point and says why it cannot move', async () => {
+test('Gemini shows agy\'s estimated default and lets the user move the compaction point up to 75%', async () => {
+  writeUserPreference('autoCompactOverrides', {});
   const { getByRole, findByRole } = render(
     <TokenUsageSummary
       usage={{ used: 493_000, total: 1_048_576, autoCompactAt: 512_000, autoCompactEstimated: true }}
       provider="gemini"
       model="gemini-4-neon"
+      modelLabel="Gemini 4 Neon"
     />,
   );
   const button = getByRole('button');
@@ -106,7 +108,17 @@ test('Gemini shows agy\'s estimated compaction point and says why it cannot move
   fireEvent.click(button);
   const panel = await findByRole('menu');
   assert.match(panel.textContent ?? '', /Auto-compacts at \(est\.\)\s*~512K/);
-  assert.match(panel.textContent ?? '', /doesn't accept this setting/);
-  assert.equal(panel.querySelector('input[type="range"]'), null);
-  assert.equal(autoCompactSendOption('gemini', 'gemini-4-neon'), undefined);
+
+  const slider = getByRole('slider');
+  assert.equal(slider.getAttribute('min'), '50000');
+  assert.equal(slider.getAttribute('max'), '780000');
+  fireEvent.change(slider, { target: { value: '600000' } });
+  assert.deepEqual(readAutoCompactOverrides(), { 'gemini:gemini-4-neon': 600_000 });
+  assert.match(button.textContent ?? '', /493K \/ 600K/);
+  assert.doesNotMatch(button.textContent ?? '', /~600K/);
+  assert.equal(autoCompactSendOption('gemini', 'gemini-4-neon'), 600_000);
+
+  fireEvent.click(getByRole('button', { name: 'Use default' }));
+  assert.deepEqual(readAutoCompactOverrides(), {});
+  assert.equal(autoCompactSendOption('gemini', 'gemini-4-neon'), 0);
 });

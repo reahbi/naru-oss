@@ -22,7 +22,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const alive = (pid) => {
@@ -55,9 +55,10 @@ function spawnHiddenDetached(command, args, options = {}) {
     const cwd = typeof options.cwd === 'string' ? options.cwd : undefined;
     const psCommand = buildWindowsHeadlessPsCommand(command, args, cwd);
     try {
-      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCommand], {
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '-'], {
         cwd,
         env: options.env ?? process.env,
+        input: `${psCommand}\n`,
         encoding: 'utf8',
         windowsHide: true,
         timeout: 15_000,
@@ -69,6 +70,30 @@ function spawnHiddenDetached(command, args, options = {}) {
   const child = spawn(command, args, { ...options, detached: true, windowsHide: true });
   child.unref();
   return child.pid;
+}
+
+/**
+ * Whether `naru-update.json` belongs to a different, still-live update run.
+ * On Windows, `Start-Process conhost.exe --headless` returns the conhost wrapper's PID (this
+ * process's `ppid`), not node's PID; matching `ppid` or `runId` prevents the updater from
+ * mistaking its own wrapper/placeholder for another running update and exiting with code 3.
+ */
+export function isOtherUpdateRunning(
+  previous,
+  {
+    pid = process.pid,
+    ppid = process.ppid,
+    parentPid = Number(process.env.NARU_UPDATE_PARENT),
+    runId = process.env.NARU_UPDATE_RUN_ID,
+    isAlive = alive,
+  } = {},
+) {
+  if (!previous || previous.state !== 'running' || !previous.pid) return false;
+  if (previous.pid === pid) return false;
+  if (ppid && previous.pid === ppid) return false;
+  if (Number.isInteger(parentPid) && parentPid > 0 && previous.pid === parentPid) return false;
+  if (runId && previous.runId === runId) return false;
+  return Boolean(isAlive(previous.pid));
 }
 
 /**
@@ -182,15 +207,21 @@ async function main() {
   // server's tree no longer reaches it, while every grandchild inherits an invisible console.
   const serverPidFromEnv = Number(process.env.NARU_SERVER_PID);
   if (process.platform === 'win32' && !process.env.NARU_LEFT_TREE && !process.argv.includes('--resume') && Number.isInteger(serverPidFromEnv) && serverPidFromEnv > 0) {
+    const runId = process.env.NARU_UPDATE_RUN_ID || randomUUID();
     const childPid = spawnHiddenDetached(process.execPath, process.argv.slice(1), {
       cwd: process.cwd(),
       stdio: 'ignore',
-      env: { ...process.env, NARU_LEFT_TREE: '1' },
+      env: { ...process.env, NARU_LEFT_TREE: '1', NARU_UPDATE_RUN_ID: runId },
     });
     try {
       const dir = process.env.NARU_UPDATE_DATA_DIR || path.join(os.homedir(), '.cloudcli');
+      const file = path.join(dir, 'naru-update.json');
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, 'naru-update.json'), JSON.stringify({ state: 'running', step: 'start', pid: childPid, startedAt: new Date().toISOString(), log: [] }, null, 2));
+      let existing = null;
+      try { existing = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* fresh */ }
+      if (existing?.runId !== runId) {
+        fs.writeFileSync(file, JSON.stringify({ state: 'running', step: 'start', pid: childPid, runId, startedAt: new Date().toISOString(), log: [] }, null, 2));
+      }
     } catch { /* best effort */ }
     process.exit(0);
   }
@@ -210,8 +241,9 @@ async function main() {
   const env = { ...process.env, PATH: `${nodeDir}${path.delimiter}${process.env.PATH ?? ''}`, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  const runId = process.env.NARU_UPDATE_RUN_ID || undefined;
   fs.mkdirSync(dataDir, { recursive: true });
-  let state = { state: 'running', step: 'start', pid: process.pid, startedAt: new Date().toISOString(), from: null, to: null, error: null, log: [] };
+  let state = { state: 'running', step: 'start', pid: process.pid, ...(runId ? { runId } : {}), startedAt: new Date().toISOString(), from: null, to: null, error: null, log: [] };
   const save = (patch = {}) => {
     state = { ...state, ...patch };
     fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
@@ -428,12 +460,9 @@ $ids | Select-Object -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
   // One update at a time.
   try {
     const previous = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    if (previous.state === 'running' && previous.pid && previous.pid !== process.pid && previous.pid !== Number(process.env.NARU_UPDATE_PARENT)) {
-      try {
-        process.kill(previous.pid, 0);
-        console.error(`another update is running (pid ${previous.pid})`);
-        process.exit(3);
-      } catch { /* that process is gone */ }
+    if (isOtherUpdateRunning(previous, { runId })) {
+      console.error(`another update is running (pid ${previous.pid})`);
+      process.exit(3);
     }
   } catch { /* no earlier update */ }
 

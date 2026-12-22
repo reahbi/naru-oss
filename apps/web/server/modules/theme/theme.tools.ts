@@ -13,6 +13,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import sharp from 'sharp';
@@ -40,13 +41,11 @@ export const THEME_TOOL_NAMES = [
   'mcp__naru__theme_asset', 'mcp__naru__theme_apply', 'mcp__naru__theme_undo',
 ];
 
-export const THEME_OPEN_INSTRUCTIONS = [
-  'naru themes: when the user asks to change how naru looks from a photo or a concept (e.g. "change naru to this style", "make a theme", "이 느낌으로 바꿔 줘", "테마 만들어 줘"), call theme_board_open with their words and the photo file they attached, then answer in one line that the theme board is open (give the link).',
-  'Do not design the theme in this chat; the board has its own chat for that.',
-].join(' ');
+export const THEME_OPEN_INSTRUCTIONS = 'Themes ("테마 만들어 줘", change naru look): call `theme_board_open` with the user\'s words and attached photo, then reply with the board link in one line — do not design the theme here.';
 
 /** The skill the board chat runs (plugin/skills/naru-theme). */
-export const THEME_PLUGIN_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), 'plugin');
+export const THEME_PLUGIN_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'plugin');
+export const THEME_SKILL_FILE = path.join(THEME_PLUGIN_DIR, 'skills', 'naru-theme', 'SKILL.md');
 
 export const THEME_CHAT_INSTRUCTIONS = [
   'This conversation is a naru theme board\'s own chat. Follow the naru-theme skill (read its SKILL.md first, then the references it names).',
@@ -79,7 +78,7 @@ function readImageFile(file: string): Buffer {
 export function createThemeOpenTool(options: { publicBase?: () => string; language?: string } = {}) {
   return tool(
     'theme_board_open',
-    'Open naru\'s theme board with the user\'s photo and/or concept as materials. The board fills itself and has its own chat that designs the theme. Returns the board link.',
+    'Open naru\'s theme board with the user\'s photo and/or concept when they ask to change how naru looks or make a theme. Do not design the theme in this chat — call this tool and reply in one line with the returned board link.',
     {
       concept: z.string().max(600).optional().describe('The user\'s concept in their own words (any language).'),
       photo_path: z.string().optional().describe('Absolute path of a photo the user attached in this chat, if any.'),

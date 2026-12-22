@@ -1,11 +1,11 @@
 # Customizing naru Deck
 
 ## Shared vs. Per-Device Settings
-- **Shared settings (`shared` in `deck_config_patch`):** Synced on the hub across every connected deck — look (`theme` / `sumuk` / `plain`), night dark mode (`nightInk`), key order (`recent` / `urgent`), seat keeping (`keepSeats`), scope (`all` / `local`), seen retention (`seenHours`), finish banner & sheet stay (`finishBanner`, `noteStay`, `finishSummary`).
-- **Per-device local settings (`local` in `deck_config_patch`):** Stored on the computer the deck is plugged into — `summaryMode`, `pcToastOnPick` (optional non-focusing desktop summary toast when picking on a small deck), `knobs` (up to 6 knob actions: `screen-bright`, `volume`, `sessions`, `naru-nav`, `none`), and `customKeys`.
+- **Shared settings (`shared` in `naru_confirm` `deck.config_patch`):** Synced on the hub across every connected deck — `style` (`theme` / `sumuk` / `plain`), night dark mode (`nightInk`), key order (`recent` / `urgent`), seat keeping (`keepSeats`), scope (`all` / `local`), seen retention (`seenHours`), finish banner & sheet stay (`finishBanner`, `noteStay`, `finishSummary`).
+- **Per-device local settings (`local` in `naru_confirm` `deck.config_patch`):** Stored on the computer the deck is plugged into — `summaryMode`, `pcToastOnPick` (optional non-focusing desktop summary toast when picking on a small deck), `knobs` (up to 6 knob actions: `screen-bright`, `volume`, `sessions`, `naru-nav`, `none`), and `customKeys`.
 
-## Allowed Custom Key Kinds (`deck_key_upsert`)
-1. **`app`** (User PC Shortcut Surface): Launches or brings forward an installed desktop application. Must match an entry in `deck_config_read`'s `installedApps`. Shell/script interpreters (`cmd`, `powershell`, `bash`, terminals) are strictly blocked.
+## Allowed Custom Key Kinds (`naru_confirm` `deck.key_upsert`)
+1. **`app`** (User PC Shortcut Surface): Launches or brings forward an installed desktop application. Must match an entry in `naru_tool` `deck.config_read`'s `installedApps`. Shell/script interpreters (`cmd`, `powershell`, `bash`, terminals) are strictly blocked.
 2. **`window`** (User PC Shortcut Surface): Visible only while `target` process is running; stays neutral (isolated from naru themes) unless an explicit `#rrggbb` `bg` is provided.
 3. **`desktop`** (User PC Shortcut Surface): Shows the desktop cleanly.
 4. **`naru-usage`** (Naru Surface): Displays AI plan usage across Claude · Gemini · Codex.

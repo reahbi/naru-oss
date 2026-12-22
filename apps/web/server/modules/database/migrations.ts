@@ -862,6 +862,12 @@ export const runMigrations = (db: Database) => {
       addColumnToTableIfNotExists(db, 'naru_subagent_runs', subCols, 'worktree_diff_stat', 'TEXT');
       addColumnToTableIfNotExists(db, 'naru_subagent_runs', subCols, 'worktree_commits', 'INTEGER NOT NULL DEFAULT 0');
     }
+    // naru (worktree-parity-and-defaults): persisted mid-session worktree mapping for Codex / Gemini.
+    {
+      const sessionCols = (db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[]).map((c) => c.name);
+      addColumnToTableIfNotExists(db, 'sessions', sessionCols, 'prepared_worktree_path', 'TEXT');
+      addColumnToTableIfNotExists(db, 'sessions', sessionCols, 'prepared_worktree_branch', 'TEXT');
+    }
 
     db.exec('CREATE INDEX IF NOT EXISTS idx_session_ids_lookup ON sessions(session_id)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_provider_session_id ON sessions(provider_session_id)');

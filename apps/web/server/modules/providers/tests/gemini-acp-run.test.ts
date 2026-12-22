@@ -67,7 +67,7 @@ test('a run: opens the conversation with naru\'s instructions, sets mode and mod
 test('a permission request is answered with the option naru picks; a steer is a second prompt the run then follows', async () => {
   let answered: Line | null = null;
   const prompts: number[] = [];
-  const { spawnServer } = fakeAgy((message, say) => {
+  const { spawnServer, written } = fakeAgy((message, say) => {
     if (message.method === 'initialize') say({ id: message.id, result: {} });
     if (message.method === 'session/resume') say({ id: message.id, result: {} });
     if (message.method === 'session/set_mode') say({ id: message.id, result: {} });
@@ -85,6 +85,8 @@ test('a permission request is answered with the option naru picks; a steer is a 
   });
   const run = await startAcpRun({ ...base, modelIds: [], resumeId: 's1', onUpdate: () => {}, onPermission: async (request) => (request.toolCall.name === 'run_command' ? 'deny' : null), spawnServer });
   await new Promise((resolve) => setTimeout(resolve, 20));
+  const resumed = written.find((line) => line.method === 'session/resume');
+  assert.equal(resumed?.params._meta, undefined, 'session/resume must not resend systemPrompt.append and duplicate instructions');
   assert.deepEqual((answered as Line | null)?.result, { outcome: { outcome: 'selected', optionId: 'deny' } });
   assert.equal(await run.steer([{ type: 'text', text: 'also this' }]), true);
   assert.equal((await run.done).stopReason, 'end_turn');

@@ -3,22 +3,19 @@ import { useSyncExternalStore } from 'react';
 import { readUserPreference, subscribeToUserPreferences, writeUserPreference } from '@/shared/userSettings';
 
 /**
- * naru (2026-12-07): where the user set each AI model to compact (summarise) a
- * conversation, in tokens, picked in the context meter's panel. Kept with the
- * user's other settings so every screen shows the same point, and sent with
- * each turn (`autoCompactAt`) so the computer running it compacts there:
- * Claude through its compaction window, Codex through
- * `model_auto_compact_token_limit`. Keyed `provider:model`.
- *
- * Not Gemini: `agy acp`, which naru runs, ignores AGY_CLI_AUTO_COMPACT_OVERRIDE
- * and compacts near 512K (google-antigravity/antigravity-cli#1812, open on
- * 2026-12-07). The server still passes a pick on, so adding 'gemini' here is
- * all it takes once agy honours it.
+ * naru (2026-12-07, updated 2026-12-22): where the user set each AI model to
+ * compact (summarise) a conversation, in tokens, picked in the context meter's
+ * panel. Kept with the user's other settings so every screen shows the same
+ * point, and sent with each turn (`autoCompactAt`) so the computer running it
+ * compacts there: Claude through its compaction window, Codex through
+ * `model_auto_compact_token_limit`, Gemini (`agy acp` 1.6.0+) through
+ * `AGY_CLI_AUTO_COMPACT_OVERRIDE` (clamped at 75% of the window). Keyed
+ * `provider:model`.
  */
 export type AutoCompactOverrides = Record<string, number>;
 
 /** The AIs whose compaction point can be moved. */
-export const AUTO_COMPACT_ADJUSTABLE = ['claude', 'codex'] as const;
+export const AUTO_COMPACT_ADJUSTABLE = ['claude', 'codex', 'gemini'] as const;
 
 const EMPTY: AutoCompactOverrides = {};
 

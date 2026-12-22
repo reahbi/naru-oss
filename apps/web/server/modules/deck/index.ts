@@ -6,8 +6,10 @@ export {
   DECK_INSTRUCTIONS_OTHER,
   DECK_PLUGIN_DIR,
   DECK_READ_TOOL_NAMES,
+  DECK_SKILL_FILE,
   DECK_TOOL_NAMES,
   DECK_WRITE_TOOL_NAMES,
+  isDeckActiveOnHost,
   isExternalDeckConversation,
   resolveDeckTarget,
 } from './deck.tool.js';

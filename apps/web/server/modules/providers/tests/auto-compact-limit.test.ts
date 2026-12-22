@@ -29,14 +29,14 @@ test('Claude honours the compaction env the CLI reads', () => {
   assert.equal(claudeAutoCompactThreshold(200_000, { DISABLE_AUTO_COMPACT: '1' }), 200_000);
 });
 
-test('agy states a compaction point only through its override', () => {
+test('agy states a compaction point only through its override, clamped at 75% of the window', () => {
   assert.deepEqual(agyAutoCompactLimit(1_048_576, {}), { limit: 1_048_576, known: false });
   assert.deepEqual(agyAutoCompactLimit(1_048_576, { AGY_CLI_AUTO_COMPACT_OVERRIDE: '700000' }), { limit: 700_000, known: true });
-  assert.deepEqual(agyAutoCompactLimit(1_048_576, { AGY_CLI_AUTO_COMPACT_OVERRIDE: '800K' }), { limit: 800_000, known: true });
+  // Clamped at 75% of 1,048,576 (786,432), matching agy 1.6.1.
+  assert.deepEqual(agyAutoCompactLimit(1_048_576, { AGY_CLI_AUTO_COMPACT_OVERRIDE: '800K' }), { limit: 786_432, known: true });
   assert.deepEqual(agyAutoCompactLimit(1_000_000, { AGY_CLI_AUTO_COMPACT_OVERRIDE: '0.5M' }), { limit: 500_000, known: true });
-  assert.deepEqual(agyAutoCompactLimit(1_000_000, { AGY_CLI_AUTO_COMPACT_OVERRIDE: '80%' }), { limit: 800_000, known: true });
-  // Capped at the window, like agy does.
-  assert.deepEqual(agyAutoCompactLimit(200_000, { AGY_CLI_AUTO_COMPACT_OVERRIDE: '800K' }), { limit: 200_000, known: true });
+  assert.deepEqual(agyAutoCompactLimit(1_000_000, { AGY_CLI_AUTO_COMPACT_OVERRIDE: '80%' }), { limit: 750_000, known: true });
+  assert.deepEqual(agyAutoCompactLimit(200_000, { AGY_CLI_AUTO_COMPACT_OVERRIDE: '800K' }), { limit: 150_000, known: true });
   assert.deepEqual(agyAutoCompactLimit(200_000, { AGY_CLI_AUTO_COMPACT_OVERRIDE: 'soon' }), { limit: 200_000, known: false });
 });
 
@@ -129,8 +129,9 @@ test('the compaction point picked on screen is kept per AI and model, and reache
     assert.equal(codexAutoCompactLimit('gpt-5.6-terra', 950_000, { CODEX_HOME: dir }), 300_000);
     assert.equal(codexAutoCompactLimit('gpt-5.6-terra', 190_000, { CODEX_HOME: dir }), 180_000);
 
-    // agy: the pick goes out as AGY_CLI_AUTO_COMPACT_OVERRIDE.
+    // agy: the pick goes out as AGY_CLI_AUTO_COMPACT_OVERRIDE (and matches effort-suffixed transcript model ids).
     assert.equal(withAgyAutoCompactOverride('gemini-3.5-pro', {}).AGY_CLI_AUTO_COMPACT_OVERRIDE, '500000');
+    assert.equal(withAgyAutoCompactOverride('gemini-3.5-pro-high', {}).AGY_CLI_AUTO_COMPACT_OVERRIDE, '500000');
     assert.deepEqual(agyAutoCompactLimit(1_048_576, withAgyAutoCompactOverride('gemini-3.5-pro', {})), { limit: 500_000, known: true });
     assert.equal(withAgyAutoCompactOverride('gemini-3.5-flash', {}).AGY_CLI_AUTO_COMPACT_OVERRIDE, undefined);
   } finally {

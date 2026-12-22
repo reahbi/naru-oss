@@ -17,6 +17,7 @@
 // checks that the new version answers; if it does not within 3 minutes, it switches back.
 // Progress goes to ~/.cloudcli/naru-update.json (Settings > Update reads it) and naru-update.log.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -161,7 +162,7 @@ while ($true) {
   return file;
 }
 
-const powershell = (script) => spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { encoding: 'utf8', windowsHide: true });
+const powershell = (script) => spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'], { input: `${script}\n`, encoding: 'utf8', windowsHide: true });
 
 /** Which kind of service this computer can use. */
 function serviceKind() {
@@ -239,17 +240,27 @@ Start-ScheduledTask -TaskName $name
 const psSingleQuote = (value) => `'${String(value).replace(/'/g, "''")}'`;
 const winArgQuote = (value) => `"${String(value).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
 
+export function buildWindowsHeadlessPsCommand(
+  command,
+  args,
+  cwd,
+  systemRoot = process.env.SystemRoot || 'C:\\Windows',
+) {
+  const conhost = path.win32.join(systemRoot, 'System32', 'conhost.exe');
+  const argString = ['--headless', winArgQuote(command), ...args.map(winArgQuote)].join(' ');
+  const cwdPart = cwd ? ` -WorkingDirectory ${psSingleQuote(cwd)}` : '';
+  return `(Start-Process -FilePath ${psSingleQuote(conhost)} -ArgumentList ${psSingleQuote(argString)}${cwdPart} -WindowStyle Hidden -PassThru).Id`;
+}
+
 function spawnHiddenDetached(command, args, options = {}) {
   if (isWindows) {
     const cwd = typeof options.cwd === 'string' ? options.cwd : undefined;
-    const conhost = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'conhost.exe');
-    const argString = ['--headless', winArgQuote(command), ...args.map(winArgQuote)].join(' ');
-    const cwdPart = cwd ? ` -WorkingDirectory ${psSingleQuote(cwd)}` : '';
-    const psCommand = `(Start-Process -FilePath ${psSingleQuote(conhost)} -ArgumentList ${psSingleQuote(argString)}${cwdPart} -WindowStyle Hidden -PassThru).Id`;
+    const psCommand = buildWindowsHeadlessPsCommand(command, args, cwd);
     try {
-      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCommand], {
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '-'], {
         cwd,
         env: options.env ?? process.env,
+        input: `${psCommand}\n`,
         encoding: 'utf8',
         windowsHide: true,
         timeout: 15_000,
@@ -261,6 +272,24 @@ function spawnHiddenDetached(command, args, options = {}) {
   const child = spawn(command, args, { ...options, detached: true, windowsHide: true });
   child.unref();
   return child.pid;
+}
+
+export function isOtherReleaseUpdateRunning(
+  previous,
+  {
+    pid = process.pid,
+    ppid = process.ppid,
+    parentPid = Number(process.env.NARU_UPDATE_PARENT),
+    runId = process.env.NARU_UPDATE_RUN_ID,
+    isAlive = alive,
+  } = {},
+) {
+  if (!previous || (previous.state !== 'running' && previous.state !== 'restarting') || !previous.pid) return false;
+  if (previous.pid === pid) return false;
+  if (ppid && previous.pid === ppid) return false;
+  if (Number.isInteger(parentPid) && parentPid > 0 && previous.pid === parentPid) return false;
+  if (runId && previous.runId === runId) return false;
+  return Boolean(isAlive(previous.pid));
 }
 
 function startDetached(root) {
@@ -530,10 +559,11 @@ const canWrite = (dir) => {
 
 // ── commands ───────────────────────────────────────────────────────────────
 
+const currentRunId = () => process.env.NARU_UPDATE_RUN_ID || undefined;
+
 function lockOrExit() {
   const previous = readJson(stateFile);
-  const parent = Number(process.env.NARU_UPDATE_PARENT);
-  if (previous && (previous.state === 'running' || previous.state === 'restarting') && previous.pid && previous.pid !== process.pid && previous.pid !== parent && alive(previous.pid)) {
+  if (isOtherReleaseUpdateRunning(previous, { runId: currentRunId() })) {
     console.error(`another update is running (pid ${previous.pid})`);
     process.exit(3);
   }
@@ -545,7 +575,8 @@ async function cmdUpdate() {
   const from = readText(dirs.current);
   if (!from) { console.error(`${root} is not a naru release install`); process.exit(2); }
   lockOrExit();
-  save({ state: 'running', step: 'check', kind: 'release', pid: process.pid, startedAt: new Date().toISOString(), from, to: null, error: null, errorCode: null, log: [], progress: null, desktop: undefined });
+  const runId = currentRunId();
+  save({ state: 'running', step: 'check', kind: 'release', pid: process.pid, ...(runId ? { runId } : {}), startedAt: new Date().toISOString(), from, to: null, error: null, errorCode: null, log: [], progress: null, desktop: undefined });
   log(`naru update on ${os.hostname()} (${platformKey()}), ${from}`);
   let fetched;
   try {
@@ -717,7 +748,8 @@ async function cmdMigrate() {
   const root = rootArg();
   const dirs = layout(root);
   lockOrExit();
-  save({ state: 'running', step: 'check', kind: 'migrate', pid: process.pid, startedAt: new Date().toISOString(), from: null, to: null, error: null, errorCode: null, log: [], progress: null });
+  const runId = currentRunId();
+  save({ state: 'running', step: 'check', kind: 'migrate', pid: process.pid, ...(runId ? { runId } : {}), startedAt: new Date().toISOString(), from: null, to: null, error: null, errorCode: null, log: [], progress: null });
   log(`naru: moving the git install in ${repo} to a release install in ${root}`);
   if (readText(dirs.current)) fail('already-migrated', `${root} already holds a release install`);
   const oldEnv = path.join(repo, 'apps', 'web', '.env');
@@ -840,16 +872,20 @@ function leaveServerTree() {
   const serverPidFromEnv = Number(process.env.NARU_SERVER_PID);
   if (!isWindows || process.env.NARU_LEFT_TREE || !['update', 'migrate'].includes(command)) return;
   if (!Number.isInteger(serverPidFromEnv) || serverPidFromEnv <= 0) return;
+  const runId = process.env.NARU_UPDATE_RUN_ID || randomUUID();
   const childPid = spawnHiddenDetached(process.execPath, process.argv.slice(1), {
     cwd: process.cwd(),
     stdio: 'ignore',
-    env: { ...process.env, NARU_LEFT_TREE: '1' },
+    env: { ...process.env, NARU_LEFT_TREE: '1', NARU_UPDATE_RUN_ID: runId },
   });
   // Settings > Update follows this pid until the new process writes its own.
+  // Never clobber progress if the child already started and wrote under the same runId.
   try {
     const previous = readJson(stateFile) ?? {};
-    fs.mkdirSync(dataDir, { recursive: true });
-    writeAtomic(stateFile, JSON.stringify({ ...previous, state: 'running', step: 'start', pid: childPid }, null, 2));
+    if (previous.runId !== runId) {
+      fs.mkdirSync(dataDir, { recursive: true });
+      writeAtomic(stateFile, JSON.stringify({ ...previous, state: 'running', step: 'start', pid: childPid, runId }, null, 2));
+    }
   } catch { /* best effort */ }
   process.exit(0);
 }

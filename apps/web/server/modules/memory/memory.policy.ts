@@ -37,7 +37,7 @@ const OUTSIDE_TOOL_RE = /(?:^|[_\W])(?:web|fetch|browser|browse|url|http|aside|c
 
 export function isOutsideTool(canonicalName: string): boolean {
   const name = canonicalName || '';
-  if (/^mcp__naru__/.test(name)) return /^mcp__naru__(?:browser_|mailbox_)/.test(name);
+  if (/^mcp__naru__/.test(name)) return /^mcp__naru__(?:browser_|mailbox_|phone_)/.test(name);
   if (/^mcp__/.test(name)) return true;
   return OUTSIDE_TOOL_RE.test(name) || /^(?:WebFetch|WebSearch)$/.test(name);
 }

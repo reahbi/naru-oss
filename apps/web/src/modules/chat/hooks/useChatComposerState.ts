@@ -21,7 +21,14 @@ import {
 } from '@/shared/constants';
 import { readUserPreference, subscribeToUserPreferences, writeUserPreference } from '@/shared/userSettings';
 import { PROJECTS_CHANGED_EVENT } from '@/shared/naruComputer';
-import { canStartInWorktree, getStartInWorktree, getStartInWorktreeName, setStartInWorktree } from '@/shared/startInWorktree';
+import { useUiPreferenceOr } from '@/shared/context/UiPreferencesContext';
+import {
+  canStartInWorktree,
+  getStartInWorktree,
+  getStartInWorktreeName,
+  getStartInWorktreeOverride,
+  resetStartInWorktree,
+} from '@/shared/startInWorktree';
 import { filesFromDropEvent } from '@/shared/droppedFiles';
 import { providerCanSteer } from '@/shared/utils';
 import type { CommandModalPayload, CostCommandData, HelpCommandData, MarkSessionProcessing, ModelCommandData, QueuedDraft, StatusCommandData,QueuedSendOptions,ChatAttachment,ChatMessage,PendingPermissionRequest,PermissionMode,SessionEstablishedContext,Project,ProjectSession,LLMProvider,SlashCommand } from '@/shared/types';
@@ -339,7 +346,9 @@ export function useChatComposerState({
   const inputHighlightRef = useRef<HTMLDivElement>(null);
   const textareaLineHeightRef = useRef<number | null>(null);
   const lastAutosizedInputRef = useRef<string | null>(null);
+  const defaultStartInWorktree = useUiPreferenceOr('defaultStartInWorktree', false);
   const permissionModeOverrideRef = useRef<PermissionMode | null>(null);
+  const skipWorktreeOverrideRef = useRef(false);
   const handleSubmitRef = useRef<
     ((
       event: FormEvent<HTMLFormElement> | MouseEvent | TouchEvent | KeyboardEvent<HTMLTextAreaElement>,
@@ -1253,10 +1262,16 @@ export function useChatComposerState({
       let targetSessionId = selectedSession?.id || currentSessionId || null;
       if (!targetSessionId) {
         let createdSessionName = sessionSummary;
-        // naru: with "work in a worktree" switched on, the conversation gets a
-        // git worktree of its own first and is created inside it. The worktree
-        // is a project underneath, so from here on nothing is special about it.
-        if (getStartInWorktree() && canStartInWorktree(selectedProject, provider)) {
+        // naru: with "work in a worktree" switched on (or enabled by default in
+        // Settings › Chat), the conversation gets a git worktree of its own first
+        // and is created inside it. Quick-Ask (`skipWorktree`) and read-only plan
+        // mode do not auto-create a worktree unless explicitly toggled on.
+        const effectiveModeForWorktree = permissionModeOverrideRef.current
+          ?? resolvePermissionModeForProvider(provider, permissionMode);
+        const wantsWorktree = !skipWorktreeOverrideRef.current
+          && getStartInWorktree(defaultStartInWorktree)
+          && (effectiveModeForWorktree !== 'plan' || getStartInWorktreeOverride() === true);
+        if (wantsWorktree && canStartInWorktree(selectedProject, provider)) {
           try {
             const response = await api.worktrees.start(
               selectedProject.projectId,
@@ -1283,7 +1298,7 @@ export function useChatComposerState({
               computerName: selectedProject.computerName,
             };
             resolvedProjectPath = worktreeProject.fullPath;
-            setStartInWorktree(false);
+            resetStartInWorktree();
           } catch (error) {
             const message = error instanceof Error ? error.message : 'Unknown error';
             console.error('Worktree creation failed:', error);
@@ -1763,16 +1778,27 @@ export function useChatComposerState({
   // and sends it straight away, replacing whatever draft the composer held.
   // `permissionMode` applies to this send only (the composer's own choice and
   // the per-provider default are left alone).
-  const submitComposerText = useCallback(async (text: string, options?: { permissionMode?: PermissionMode }) => {
+  const submitComposerText = useCallback(async (
+    text: string,
+    options?: { permissionMode?: PermissionMode; skipWorktree?: boolean },
+  ) => {
     setInput(text);
     inputValueRef.current = text;
     permissionModeOverrideRef.current = options?.permissionMode ?? null;
+    skipWorktreeOverrideRef.current = Boolean(options?.skipWorktree);
     try {
       await handleSubmitRef.current?.(createFakeSubmitEvent());
     } finally {
       permissionModeOverrideRef.current = null;
+      skipWorktreeOverrideRef.current = false;
     }
   }, [setInput]);
+
+  // naru: clear any one-shot worktree chip override or typed name whenever the
+  // composer moves to another project or session so state never leaks across.
+  useEffect(() => {
+    resetStartInWorktree();
+  }, [selectedProjectId, sessionKey]);
 
   useEffect(() => {
     inputValueRef.current = input;

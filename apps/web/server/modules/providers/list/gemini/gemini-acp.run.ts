@@ -244,17 +244,22 @@ export async function startAcpRun(options: AcpRunOptions): Promise<AcpRun> {
       },
       clientInfo: { name: 'naru', version: '1' },
     });
-    const sessionParams: AnyRecord = {
+    const baseSessionParams: AnyRecord = {
       cwd: options.cwd,
       mcpServers: options.mcpServers,
       ...(options.additionalDirectories?.length ? { additionalDirectories: options.additionalDirectories } : {}),
-      ...(options.systemAppend ? { _meta: { antigravity: { systemPrompt: { append: options.systemAppend } } } } : {}),
     };
     if (options.resumeId) {
-      await call('session/resume', { sessionId: options.resumeId, ...sessionParams });
+      // agy appends `_meta.antigravity.systemPrompt.append` to the session's
+      // persisted system prompt rather than replacing it, duplicating naru's
+      // full instruction block on resume. Send it on `session/new` only.
+      await call('session/resume', { sessionId: options.resumeId, ...baseSessionParams });
       sessionId = options.resumeId;
     } else {
-      const created = await call('session/new', sessionParams);
+      const created = await call('session/new', {
+        ...baseSessionParams,
+        ...(options.systemAppend ? { _meta: { antigravity: { systemPrompt: { append: options.systemAppend } } } } : {}),
+      });
       sessionId = String(created?.sessionId ?? '');
       if (!sessionId) throw new Error('Antigravity CLI did not open a conversation.');
     }

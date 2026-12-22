@@ -32,6 +32,8 @@ export type KitRun = {
   autoAllowNames: string[];
   /** Full `mcp__naru__…` names that MUST ask the user even in bypassPermissions / skipPermissions. */
   alwaysAskNames?: string[];
+  /** Optional per-call auto-allow resolver (used by naru_tool gateway so safe actions auto-allow while browser/device writes ask in default mode). */
+  isAutoAllowedCall?: (toolName: string, input: unknown) => boolean;
   /** The run's writer: approval cards go out on the run's own stream. */
   writer: ProviderRuntimeWriter;
   /** The run's permission mode; `bypassPermissions` (or the global skip switch) never asks. */
@@ -143,7 +145,10 @@ export function createKitBridge(options: { now?: () => number; graceMs?: number;
       if (!parsed.success) return fail(`Invalid arguments for ${name}: ${parsed.error.message}`);
       const alwaysAsk = Boolean(run.alwaysAskNames?.includes(fullName(tool)));
       const bypass = !alwaysAsk && (run.skipPermissions || run.permissionMode === 'bypassPermissions');
-      if (alwaysAsk || (!bypass && !run.autoAllowNames.includes(fullName(tool)))) {
+      const autoAllowed = run.isAutoAllowedCall
+        ? run.isAutoAllowedCall(fullName(tool), parsed.data)
+        : run.autoAllowNames.includes(fullName(tool));
+      if (alwaysAsk || (!bypass && !autoAllowed)) {
         const decision = await ask(run, tool, parsed.data);
         if (!decision) return fail('The user did not answer the approval request; not done.');
         if (!decision.allow) return fail(decision.message || 'The user declined this action.');

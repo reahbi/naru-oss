@@ -69,25 +69,34 @@ export const memoryConversations = createMemoryConversations({
  * provider. Empty outside a naru project, or with memory switched off there.
  */
 export async function buildMemoryKit(input: { provider: string; cwd: string | null | undefined; appSessionId: () => string | null }) {
-  const [{ createMemoryTools, MEMORY_TOOL_INSTRUCTIONS, MEMORY_TOOL_NAMES }, { currentTurnPrompt }] = await Promise.all([
+  const [{ createMemoryTools, createMemorySearchTool, MEMORY_TOOL_INSTRUCTIONS, MEMORY_TOOL_NAMES }, { currentTurnPrompt }] = await Promise.all([
     import('./memory.tools.js'),
     import('./memory.turns.js'),
   ]);
   const projectId = await resolveMemoryProject(input.cwd);
-  if (!projectId || !memoryEnabledFor(projectId)) return { instructions: [] as string[], tools: [] as ReturnType<typeof createMemoryTools>, toolNames: [] as string[] };
+  if (!projectId || !memoryEnabledFor(projectId)) {
+    return {
+      instructions: [] as string[],
+      tools: [] as ReturnType<typeof createMemoryTools>,
+      gatewayTools: [] as ReturnType<typeof createMemorySearchTool>[],
+      toolNames: [] as string[],
+    };
+  }
   const index = await memoryConversations.instructionsFor({ appSessionId: input.appSessionId(), cwd: input.cwd });
-  const tools = createMemoryTools({
+  const toolCtx = {
     store: memoryStore,
     conversations: memoryConversations,
     appSessionId: input.appSessionId,
     provider: input.provider,
     projectId,
     turnPrompt: () => currentTurnPrompt(input.appSessionId()),
-    outside: (sessionId) => memorySnapshotsDb.outside(sessionId),
-  });
+    outside: (sessionId: string) => memorySnapshotsDb.outside(sessionId),
+  };
+  const tools = createMemoryTools(toolCtx);
   return {
     instructions: [...(index ? [index] : []), MEMORY_TOOL_INSTRUCTIONS],
     tools,
+    gatewayTools: [createMemorySearchTool(toolCtx)],
     toolNames: MEMORY_TOOL_NAMES.map((name) => `mcp__naru__${name}`),
   };
 }

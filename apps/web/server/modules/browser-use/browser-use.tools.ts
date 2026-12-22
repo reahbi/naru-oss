@@ -17,40 +17,32 @@ import { browserUseService } from './browser-use.service.js';
 
 export const BROWSER_TOOL_PREFIX = 'mcp__naru__browser_';
 
-const SESSION_USE = 'Start with browser_create_session, then pass its sessionId to the other tools; use browser_snapshot or browser_take_screenshot to see the page, and close sessions you are done with.';
-const SIDE_VIEW_TABS = 'The user can also open pages themselves in the side view next to this chat; those tabs belong to this conversation: find them with browser_list_sessions and read them with browser_snapshot (do not create a new session to see them).';
-
-/** With Aside on this computer (the owner's setup): naru Chrome is the test browser, web work goes to Aside. */
+/** With Aside on this computer: naru Chrome is for test/localhost or side-view tabs; other web work goes to Aside. */
 export const BROWSER_TOOL_INSTRUCTIONS = [
-  'naru Chrome: the mcp__naru__browser_* tools drive naru\'s own Chrome on this computer (its own profile, which keeps logins between sessions).',
-  'It is the user\'s test browser: use it only when the user asks for it (a test browser, "open localhost", naru Chrome) or to read a page they opened in the side view; for other web work use the other tools, such as Aside.',
-  SESSION_USE,
-  SIDE_VIEW_TABS,
-  'If a page there needs a login you are not in, do not hand it to Aside (it is a different browser): call request_browser_login with browser "chrome", tab = the session\'s tabId, why "not_logged_in" (or two_factor / captcha), then end your turn.',
+  'naru Chrome (`mcp__naru__browser_*`): test browser only (when asked, localhost, or pages opened in the side view; use Aside for other web work).',
+  'Check existing tabs with `browser_list_sessions` before `browser_create_session`, read via `browser_snapshot`/`browser_take_screenshot`, and close sessions you opened.',
+  'Never hand a Chrome tab login to Aside — call `request_browser_login` with `browser: "chrome"`.',
 ].join(' ');
 
 /** naru-kit §4.4: without Aside, naru's browser is the browser for web work. */
 export const BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE = [
-  'naru browser: the mcp__naru__browser_* tools drive naru\'s own browser on this computer (Chrome or Edge on a profile of naru\'s own, which keeps logins between sessions).',
-  'Aside is not installed here, so this is your browser for web work: use it for sites that need a login, pages a plain web fetch cannot read, clicking or filling in forms, and screenshots. An official API or CLI, or a plain web fetch of a public page, still comes first when it does the job.',
-  SESSION_USE,
-  SIDE_VIEW_TABS,
-  'If a page needs a login you are not in, a two-factor code or a CAPTCHA: call request_browser_login with browser "chrome", tab = the session\'s tabId, why "not_logged_in" (or two_factor / captcha), then end your turn. Never ask for a password in the chat.',
+  'naru browser (`mcp__naru__browser_*`): use for sites needing login, JS rendering, forms, or screenshots (prefer official APIs/CLIs or plain fetch first).',
+  'Check existing tabs with `browser_list_sessions` before `browser_create_session`, read via `browser_snapshot`/`browser_take_screenshot`, and close sessions you opened.',
+  'For login/2FA/CAPTCHA, call `request_browser_login` with `browser: "chrome"` and end the turn. Never ask for a password in chat.',
 ].join(' ');
 
-/** The browser tools' instructions for this computer: with or without Aside. */
-export function browserToolInstructions(options: { aside: boolean }): string {
+/** naru (M17 §15.6): replaces naru Chrome instructions when the desktop side-view browser is attached. */
+export const PANE_TOOL_INSTRUCTIONS = [
+  'Side view browser (`mcp__naru__browser_*`): currently attached to the user\'s live desktop side-view browser (not separate naru Chrome); `localhost` is tunnelled to this computer.',
+  'Use `browser_list_sessions` or `browser_create_session`, never close tabs you did not open, and for side-view memos ("[옆 화면 메모 N]") locate the element with `browser_inspect` and verify edits in the same tab.',
+  'For login/2FA/CAPTCHA there, call `request_browser_login` with `browser: "chrome"`.',
+].join(' ');
+
+/** The browser tools' instructions for this computer: single unified block (no pane vs Chrome contradiction). */
+export function browserToolInstructions(options: { aside: boolean; hasPane?: boolean }): string {
+  if (options.hasPane) return PANE_TOOL_INSTRUCTIONS;
   return options.aside ? BROWSER_TOOL_INSTRUCTIONS : BROWSER_TOOL_INSTRUCTIONS_NO_ASIDE;
 }
-
-/** naru (M17 §15.6): added when the user's desktop app lends this conversation its side-view browser. */
-export const PANE_TOOL_INSTRUCTIONS = [
-  'Side view browser: the user has this conversation open in the naru desktop app, whose side view is a real browser they use themselves.',
-  'Right now the mcp__naru__browser_* tools work in that browser, not in naru Chrome: browser_create_session or browser_list_sessions gives you its session, and the page is exactly what the user sees beside the chat.',
-  'localhost there is this computer\'s localhost (it is tunnelled), so open test servers by their usual http://localhost:<port> address.',
-  'The tabs are the user\'s: do not close tabs you did not open. When the user clicks or types in it, your next action waits until they stop.',
-  'A message may carry side-view memos ("[옆 화면 메모 N] …" with a page, a target and a picture): the user pointed at that spot in this browser. Find it with browser_inspect (the target\'s selector) in the side view session, then change the code; check the result in the same tab.',
-].join(' ');
 
 type ToolContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 type ToolResult = { content: ToolContent[]; isError?: boolean };

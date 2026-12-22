@@ -11,7 +11,7 @@ You decide **what**: the colours in a few seeds, names, wording, which pictures 
 
 **You are the art director, not the painter.** You read the photo and the words, decide which pictures to make and write their prompts; the pixels come from the picture service naru's server calls (`theme_asset status` names it — Antigravity or Google Vertex), whichever AI you are. When there is none, you draw SVG yourself (`draw`) and treat the photo (`from_photo` with `treat`). Be generous: the user picks from many beautiful, clearly different options, and tokens spent on more options are well spent.
 
-Tools (naru MCP, only in the board's own chat): `theme_board_read`, `theme_board_add`, `theme_board_pick`, `theme_draft`, `theme_asset`, `theme_apply`, `theme_undo`, `theme_list`. An ordinary chat has only `theme_board_open`.
+Tools (naru MCP, only in the board's own chat): `theme_board_read`, `theme_board_add`, `theme_board_pick`, `theme_draft`, `theme_asset`, `theme_apply`, `theme_undo`, `theme_list`. An ordinary chat opens a board via `naru_tool({ action: "theme.open", params: { concept?, photo_path? } })`.
 
 Option values for `theme_board_add` (the server refuses anything else and says why):
 - concept: `{ base: "sumuk"|"warm"|"classic", seed: { ground, ink, primary, accent, first: "light"|"dark", corners: "square"|"soft"|"round", surface: "paper"|"glass" }, scenes: { …only the scenes you change }, fonts?: { heading?, brush?, body? } }` — font ids from `references/slots.md` §Fonts
@@ -28,7 +28,7 @@ References in this folder, read before the step that needs them: `references/slo
 
 ## 1. Start from the board, not from memory
 
-1. `theme_board_read`: the draft, the inputs (photo and/or concept words; the photo comes back as a picture), pinned slots and board notes. The server has already filled a first version from the photo's colours — build on it. If you are in an ordinary chat (no board yet): `theme_board_open` with the user's photo and words, tell them the board is open with the link, and stop — the board's own chat continues from there.
+1. `theme_board_read`: the draft, the inputs (photo and/or concept words; the photo comes back as a picture), pinned slots and board notes. The server has already filled a first version from the photo's colours — build on it. If you are in an ordinary chat (no board yet): call `naru_tool({ action: "theme.open", params: { concept?, photo_path? } })` with the user's photo and words, tell them the board is open with the link, and stop — the board's own chat continues from there.
 2. From the inputs, note for yourself: 5–7 colours and which is the ground, day or night first, texture (paper, glass, …), line (brush, thin, bold, round), mood words, one main subject that could become a picture or an icon.
    - Take the colours from the subject's real materials, light and place (a temple's dancheong and old timber, a cat's fur and nose, wet asphalt under shop lights), not from what such themes usually look like. Models drift to a cream or beige ground with rust or terracotta, or a dark slate ground with purple neon; use those only when the user asks for them or the photo really is that.
    - Choose fonts the same way, by the subject's character (`references/slots.md` §Fonts): a round friendly sans for something cute, a sharp or heavy face for something bold, a brush or pen hand for something handmade. Don't give every creative theme a serif heading.

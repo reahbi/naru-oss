@@ -363,3 +363,51 @@ test('naru update: installed packages are checked against package-lock.json', as
     fs.rmSync(web, { recursive: true, force: true });
   }
 });
+
+// 2026-12-22: on Windows Start-Process conhost.exe --headless writes conhost's PID (the child's
+// ppid) into naru-update.json before the script starts; the script must not lock itself out.
+test('naru update: does not lock itself out on its own parent wrapper PID or matching runId', async () => {
+  const { root, other } = setup();
+  const { spawn, spawnSync } = await import('node:child_process');
+  const otherProc = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+  try {
+    const data = path.join(root, 'lock-data');
+    const stateFile = path.join(data, 'naru-update.json');
+    fs.mkdirSync(data, { recursive: true });
+
+    // 1. State file holds our PID (= child's ppid, simulating Windows conhost.exe wrapper).
+    fs.writeFileSync(stateFile, JSON.stringify({ state: 'running', step: 'start', pid: process.pid, startedAt: new Date().toISOString(), log: [] }));
+    const ppidRun = spawnSync(process.execPath, [SCRIPT, '--ref', 'HEAD', '--code-only'], {
+      cwd: other,
+      env: { ...process.env, NARU_UPDATE_DATA_DIR: data },
+      encoding: 'utf8',
+    });
+    assert.equal(ppidRun.status, 0, ppidRun.stderr);
+    assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).state, 'done');
+
+    // 2. State file holds an unrelated live PID, but shares the same runId.
+    fs.writeFileSync(stateFile, JSON.stringify({ state: 'running', step: 'start', pid: otherProc.pid, runId: 'run-same', startedAt: new Date().toISOString(), log: [] }));
+    const runIdRun = spawnSync(process.execPath, [SCRIPT, '--ref', 'HEAD', '--code-only'], {
+      cwd: other,
+      env: { ...process.env, NARU_UPDATE_DATA_DIR: data, NARU_UPDATE_RUN_ID: 'run-same' },
+      encoding: 'utf8',
+    });
+    assert.equal(runIdRun.status, 0, runIdRun.stderr);
+    const afterSame = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    assert.equal(afterSame.state, 'done');
+    assert.equal(afterSame.runId, 'run-same');
+
+    // 3. State file holds an unrelated live PID and a different runId -> still blocked with exit 3.
+    fs.writeFileSync(stateFile, JSON.stringify({ state: 'running', step: 'code', pid: otherProc.pid, runId: 'run-other', startedAt: new Date().toISOString(), log: [] }));
+    const blocked = spawnSync(process.execPath, [SCRIPT, '--ref', 'HEAD', '--code-only'], {
+      cwd: other,
+      env: { ...process.env, NARU_UPDATE_DATA_DIR: data, NARU_UPDATE_RUN_ID: 'run-new' },
+      encoding: 'utf8',
+    });
+    assert.equal(blocked.status, 3);
+    assert.match(blocked.stderr, /another update is running/);
+  } finally {
+    otherProc.kill();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

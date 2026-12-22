@@ -5,17 +5,17 @@ sharing is [TailRemote](https://github.com/LewisOrton/tailremote), a separate pr
 folder holds its official release files so that naru can install it without downloading
 anything.
 
-The files are **TailRemote 2.2.0**, unmodified, exactly as published by its author:
+The files are **TailRemote 2.4.0**, unmodified, exactly as published by its author:
 
-- Project: https://github.com/LewisOrton/tailremote (tag `v2.2.0`)
+- Project: https://github.com/LewisOrton/tailremote (tag `v2.4.0`)
 - Licence: GNU Affero General Public License v3.0 — [`LICENSE`](LICENSE) in this folder
 - Source: the project's release page for that tag
 
 | File | What | SHA-256 |
 |---|---|---|
-| `TailRemote-2.2.0-arm64.dmg` | macOS (Apple Silicon). Signed "Developer ID Application: Red Dawn Digital LLC (SM85ZMALZ9)", notarized | `181ae427ca632c908def38787fabd0f18744af87a6139a345270bdd4ce88fa24` |
-| `TailRemote-2.2.0-windows-x64-setup.exe` | Windows x64 setup. Signed "Shanghai Resu Information Technology Co., Ltd." | `5acc26de6377715678486f65c8c29720ed065f49fdd35fcec156954139b1bed7` |
-| `tailremote-2.2.0-source.tar.gz` | The complete source of that version (GitHub's archive of tag `v2.2.0`) | `99fe7d5213b9554ca6e46dc3fa38094890e36f5399d80283020daec6e2cc781f` |
+| `TailRemote-2.4.0-arm64.dmg` | macOS (Apple Silicon, `2.4.0`). Signed "Developer ID Application: Red Dawn Digital LLC (SM85ZMALZ9)", notarized | `cdb451530676cd4165689255e458a2f9115ac8e3b100227eefc77e3224fec451` |
+| `TailRemote-2.4.0-windows-x64-setup.exe` | Windows x64 setup (`2.4.0`). Signed "Shanghai Resu Information Technology Co., Ltd." | `e62eebdcd6314278667229d4e99cbd71392ff0af0b0996fd119c39541d6c85b9` |
+| `tailremote-2.4.0-source.tar.gz` | The complete source of that version (GitHub's archive of tag `v2.4.0`) | `cb18e41458ad84ba39604c1ddb3c3c9b2c5162d65881bff6dd85a6d45dd10f4e` |
 
 To check a file yourself: `shasum -a 256 <file>` on macOS, `Get-FileHash <file>` in
 PowerShell on Windows.
@@ -45,7 +45,17 @@ screen. The server on that computer then does the following
    `~/Applications` when that is not writable. On Windows it runs the setup with
    `/VERYSILENT --no-remote-unlock`; Windows shows its permission prompt and a person has
    to press **Yes**. The optional "Remote Unlock" service is left out on purpose.
-4. **Starts it** and waits until it answers.
+4. **Starts it** and waits until it answers. On Windows the setup and the end of the tray copy
+   it starts run together under one permission prompt (a small batch file run with
+   administrator rights), because naru could not end that copy afterwards.
+
+From then on naru starts TailRemote when naru starts and stops it when naru stops
+([`../computer-screen.lifecycle.ts`](../computer-screen.lifecycle.ts)): macOS
+`open -g -a TailRemote.app --args --headless`, Windows `TailRemote.exe --host` (no window, no
+tray icon). TailRemote's own start at sign-in is turned off the way the program records it
+(its `ConfiguredLoginItem` setting, and on Windows its Run value removed). A small watcher
+process stops TailRemote when naru ends in any other way (killed for an update, a crash).
+**[Turn off]** in the same settings row turns sharing off for that computer.
 
 Supported computers: Apple Silicon Macs and 64-bit (x64) Windows PCs. On a Mac a person
 still has to allow Accessibility and Screen Recording for TailRemote; naru opens those two
@@ -54,12 +64,13 @@ settings pages (**[Open the permission page]**) but cannot flip the switches.
 After that, naru talks to TailRemote in two ways only
 ([`../computer-screen.service.ts`](../computer-screen.service.ts)):
 
-- It asks for status on loopback, `http://127.0.0.1:17581/api/status`, to know whether
-  sharing is ready and what is still missing.
+- It asks for status on loopback, `http://127.0.0.1:17581/api/status` (sending the per-boot
+  `X-TailRemote-Local` capability key from TailRemote's `local.key` file on v2.3.0+), to know
+  whether sharing is ready and what is still missing.
 - The **[Remote]** button at the top of naru opens the viewer page that TailRemote itself
   serves at `https://<computer>.ts.net:7443` on your tailnet, in its own window or tab. naru
   accepts only an address of that form and never embeds the page in a frame.
 
 naru never receives or relays the screen picture. Any device on the same Tailscale network
 can open a shared screen without a password, so leave sharing off on a computer whose
-screen others must not see. To turn it off, quit TailRemote on that computer.
+screen others must not see. To turn it off, press **[Turn off]** in that computer's row.
