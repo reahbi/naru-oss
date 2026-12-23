@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Crosshair, Expand, Globe, Hand, Loader2, Maximize2, Minimize2, Plus, RotateCw, X } from 'lucide-react';
 
@@ -40,12 +40,19 @@ import {
  * last worked on until one is picked by hand.
  */
 
-export const SIDE_MIN_WIDTH = 380;
-export const SIDE_DEFAULT_WIDTH = 500;
-/** With no width saved yet, the side view takes this share of the workspace (the page is easier to read). */
-const SIDE_DEFAULT_SHARE = 0.45;
-/** The chat keeps at least this much room. */
-const CHAT_MIN_WIDTH = 360;
+import {
+  clampSideWidth,
+  computeSideRatio,
+  readSideRatio,
+  resolveSideWidth,
+  SIDE_DEFAULT_WIDTH,
+  SIDE_MIN_WIDTH,
+  sideWidthBounds,
+  splitPercents,
+  writeSideRatio,
+} from '@/modules/side-view/sideViewResize';
+
+export { SIDE_DEFAULT_WIDTH, SIDE_MIN_WIDTH };
 
 type Props = {
   sessionId: string;
@@ -132,50 +139,177 @@ function useLinger(live: boolean, closed: boolean): boolean {
 export default function SideViewPanel({ sessionId, entry, computerId, computerName }: Props) {
   const { t } = useTranslation('chat');
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const [maxWidth, setMaxWidth] = useState<number | null>(null);
+  const [sharedWidth, setSharedWidth] = useState<number | null>(null);
   const [wide, setWide] = useState(false);
+  const [savedRatio, setSavedRatio] = useState<number | null>(() => readSideRatio(sessionId));
   const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const [resizing, setResizing] = useState(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
   // [+]: a new browser tab is being opened (the start screen over the current tab).
   const [starting, setStarting] = useState(false);
 
-  // Room left beside the chat.
   useEffect(() => {
-    const parent = panelRef.current?.parentElement;
-    if (!parent) return undefined;
-    const update = () => setMaxWidth(Math.max(SIDE_MIN_WIDTH, parent.clientWidth - CHAT_MIN_WIDTH));
+    setSavedRatio(readSideRatio(sessionId));
+  }, [sessionId]);
+
+  useEffect(() => () => {
+    dragCleanupRef.current?.();
+  }, []);
+
+  // Room shared between the chat column and this side view (excluding any other sibling like the code editor).
+  useEffect(() => {
+    const panel = panelRef.current;
+    const parent = panel?.parentElement;
+    if (!panel || !parent) return undefined;
+    const update = () => {
+      let otherSiblings = 0;
+      for (const child of Array.from(parent.children)) {
+        if (child === panel || child === parent.firstElementChild) continue;
+        otherSiblings += (child as HTMLElement).getBoundingClientRect().width;
+      }
+      const next = Math.max(0, Math.round(parent.clientWidth - otherSiblings));
+      setSharedWidth(next > 0 ? next : null);
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(parent);
-    return () => observer.disconnect();
+    const mutations = new MutationObserver(update);
+    mutations.observe(parent, { childList: true });
+    window.addEventListener('resize', update);
+    return () => {
+      observer.disconnect();
+      mutations.disconnect();
+      window.removeEventListener('resize', update);
+    };
   }, []);
 
-  const workspace = maxWidth ? maxWidth + CHAT_MIN_WIDTH : null;
-  const saved = entry.width ?? (workspace ? Math.round(workspace * SIDE_DEFAULT_SHARE) : SIDE_DEFAULT_WIDTH);
-  const wanted = dragWidth ?? (wide && maxWidth ? Math.round((maxWidth + CHAT_MIN_WIDTH) * 0.62) : saved);
-  const width = Math.max(SIDE_MIN_WIDTH, maxWidth ? Math.min(wanted, maxWidth) : wanted);
+  const bounds = sideWidthBounds(sharedWidth);
+  const width = resolveSideWidth({
+    sharedWidth,
+    dragWidth,
+    wide,
+    savedRatio,
+    savedWidth: entry.width,
+  });
+  const percents = splitPercents(width, sharedWidth);
+
+  const commitWidth = (nextWidth: number) => {
+    const clamped = clampSideWidth(nextWidth, sharedWidth);
+    const nextRatio = computeSideRatio(clamped, sharedWidth);
+    setWide(false);
+    if (nextRatio !== null) {
+      setSavedRatio(nextRatio);
+      writeSideRatio(sessionId, nextRatio);
+    }
+    setWidth(sessionId, clamped);
+  };
+
+  const resetRatio = () => {
+    if (sharedWidth) {
+      commitWidth(Math.round(sharedWidth * 0.5));
+    } else {
+      setWide(false);
+      setSavedRatio(0.5);
+      writeSideRatio(sessionId, 0.5);
+    }
+  };
 
   const onResizeStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (typeof event.button === 'number' && event.button !== 0) return;
     event.preventDefault();
+    event.stopPropagation();
+    dragCleanupRef.current?.();
+
     const startX = event.clientX;
     const startWidth = width;
+    const currentShared = sharedWidth;
     const target = event.currentTarget;
-    target.setPointerCapture(event.pointerId);
+    try {
+      target.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Synthetic events or browsers without capture support still work via window listeners.
+    }
+
     let latest = startWidth;
+    let pending: number | null = null;
+    let frame: number | null = null;
+    let finished = false;
+
+    const flush = () => {
+      frame = null;
+      if (pending !== null) {
+        const next = pending;
+        pending = null;
+        setDragWidth(next);
+      }
+    };
+
+    setResizing(true);
+    setDragWidth(startWidth);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
     const move = (moveEvent: PointerEvent) => {
-      latest = Math.max(SIDE_MIN_WIDTH, Math.min(maxWidth ?? 4000, startWidth + (startX - moveEvent.clientX)));
-      setDragWidth(latest);
+      latest = clampSideWidth(startWidth + (startX - moveEvent.clientX), currentShared);
+      pending = latest;
+      if (frame === null) {
+        const id = requestAnimationFrame(flush);
+        if (pending !== null) frame = id;
+      }
     };
-    const up = () => {
-      target.removeEventListener('pointermove', move);
-      target.removeEventListener('pointerup', up);
-      target.removeEventListener('pointercancel', up);
+
+    const cleanup = (commit: boolean) => {
+      if (finished) return;
+      finished = true;
+      dragCleanupRef.current = null;
+      if (frame !== null) cancelAnimationFrame(frame);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('blur', up);
+      try {
+        if (target.hasPointerCapture?.(event.pointerId)) {
+          target.releasePointerCapture(event.pointerId);
+        }
+      } catch {
+        // Ignore if already released.
+      }
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      setResizing(false);
       setDragWidth(null);
-      setWide(false);
-      setWidth(sessionId, latest);
+      if (commit) {
+        const nextRatio = computeSideRatio(latest, currentShared);
+        setWide(false);
+        if (nextRatio !== null) {
+          setSavedRatio(nextRatio);
+          writeSideRatio(sessionId, nextRatio);
+        }
+        setWidth(sessionId, latest);
+      }
     };
-    target.addEventListener('pointermove', move);
-    target.addEventListener('pointerup', up);
-    target.addEventListener('pointercancel', up);
+
+    const up = () => cleanup(true);
+    dragCleanupRef.current = () => cleanup(false);
+
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    window.addEventListener('blur', up);
+  };
+
+  const onResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 64 : 24;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      commitWidth(width + step);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      commitWidth(width - step);
+    } else if (event.key === 'Home' || event.key === '0') {
+      event.preventDefault();
+      resetRatio();
+    }
   };
 
   const target = useSteadyTab(sessionId, entry);
@@ -323,6 +457,7 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
         onToggleSide={close}
         onToggleWide={toggleWide}
         switcher={switcher}
+        resizing={resizing}
       />
     );
   } else if (starting || !target) {
@@ -361,20 +496,57 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
   return (
     <aside
       ref={panelRef}
-      className="relative flex h-full min-h-0 shrink-0 flex-col border-l border-border bg-background"
+      className="relative flex h-full min-h-0 shrink-0 flex-row bg-background"
       style={{ width }}
       data-naru="side-view"
       aria-label={t('naruSideView.title')}
     >
+      {resizing && (
+        <div
+          className="fixed inset-0 z-50 cursor-col-resize select-none"
+          data-naru="side-view-resize-shield"
+          aria-hidden
+        />
+      )}
       <div
         role="separator"
         aria-orientation="vertical"
         aria-label={t('naruSideView.resize')}
-        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-primary/20"
+        aria-valuemin={bounds.min}
+        aria-valuemax={bounds.max}
+        aria-valuenow={width}
+        tabIndex={0}
+        title={t('naruSideView.resizeHint')}
+        data-naru="side-view-resize"
+        data-dragging={resizing ? 'true' : 'false'}
+        className={cn(
+          'group relative z-20 flex w-2.5 shrink-0 cursor-col-resize touch-none select-none items-center justify-center border-l border-border bg-muted/30 transition-colors hover:bg-primary/15 focus-visible:bg-primary/15 focus-visible:outline-none',
+          resizing && 'bg-primary/20',
+        )}
         onPointerDown={onResizeStart}
-        onDoubleClick={() => setWide((value) => !value)}
-      />
-      {body}
+        onKeyDown={onResizeKeyDown}
+        onDoubleClick={resetRatio}
+      >
+        <span className="absolute inset-y-0 -left-1.5 right-0" aria-hidden />
+        <span
+          className={cn(
+            'pointer-events-none h-10 w-1 rounded-full transition-colors',
+            resizing ? 'bg-primary' : 'bg-muted-foreground/35 group-hover:bg-primary/80',
+          )}
+          aria-hidden
+        />
+      </div>
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        {body}
+        {resizing && percents && (
+          <div
+            className="pointer-events-none absolute left-1/2 top-24 z-30 -translate-x-1/2 rounded-full border border-border bg-background/95 px-3 py-1 text-xs font-medium text-foreground shadow-md backdrop-blur-sm"
+            data-naru="side-view-resize-ratio"
+          >
+            {t('naruSideView.resizeRatio', { chat: percents.chat, side: percents.side })}
+          </div>
+        )}
+      </div>
     </aside>
   );
 }

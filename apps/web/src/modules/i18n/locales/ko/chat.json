@@ -855,6 +855,8 @@
   "naruSideView": {
     "title": "옆 화면",
     "resize": "옆 화면 폭 바꾸기",
+    "resizeHint": "끌어서 채팅과 비율 조절 · 더블클릭으로 50:50",
+    "resizeRatio": "채팅 {{chat}}% · 옆 화면 {{side}}%",
     "close": "옆 화면 닫기",
     "closeHint": "옆 화면 닫기 ({{shortcut}})",
     "openHint": "옆 화면 열기 ({{shortcut}}) — 브라우저를 직접 열 수도 있어요",

@@ -882,6 +882,8 @@
   "naruSideView": {
     "title": "Side view",
     "resize": "Resize side view",
+    "resizeHint": "Drag to adjust split ratio · Double-click for 50:50",
+    "resizeRatio": "Chat {{chat}}% · Side {{side}}%",
     "close": "Close side view",
     "closeHint": "Close side view ({{shortcut}})",
     "openHint": "Open side view ({{shortcut}}) — you can also open a browser directly",

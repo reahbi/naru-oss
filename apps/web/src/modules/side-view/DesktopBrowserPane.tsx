@@ -43,6 +43,8 @@ type Props = {
   onToggleWide: () => void;
   /** Header content of the panel shared with the other views (the source switcher). */
   switcher: ReactNode;
+  /** True while the side-view divider is being dragged; hides the native WebContentsView so it cannot steal pointer events. */
+  resizing?: boolean;
 };
 
 const VIEWPORTS: Array<{ mode: Viewport; labelKey: string; icon: typeof Monitor }> = [
@@ -61,7 +63,7 @@ const tabLabel = (tab: PaneTab, fallback: string) => {
   }
 };
 
-export default function DesktopBrowserPane({ bridge, sessionId, computerId, computerName, panelTools, onToggleSide, onToggleWide, switcher }: Props) {
+export default function DesktopBrowserPane({ bridge, sessionId, computerId, computerName, panelTools, onToggleSide, onToggleWide, switcher, resizing = false }: Props) {
   const { t } = useTranslation('chat');
   const [state, setState] = useState<PaneState | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
@@ -130,10 +132,10 @@ export default function DesktopBrowserPane({ bridge, sessionId, computerId, comp
     if (showPage) setAsked(false);
   }, [showPage]);
 
-  // Keep the app's page exactly over the stage box (or hidden while a naru menu or Draw overlay covers it).
+  // Keep the app's page exactly over the stage box (or hidden while a naru menu, Draw overlay, or divider drag is active).
   const place = useCallback(() => {
     const stage = stageRef.current;
-    if (!stage || !showPage || drawStill || commentsOpen) {
+    if (!stage || !showPage || drawStill || commentsOpen || resizing) {
       sendRect(null);
       return;
     }
@@ -154,7 +156,7 @@ export default function DesktopBrowserPane({ bridge, sessionId, computerId, comp
       setStill(null);
     }
     if (!covered) sendRect(rect);
-  }, [bridge, sessionId, showPage, drawStill, commentsOpen, sendRect]);
+  }, [bridge, sessionId, showPage, drawStill, commentsOpen, resizing, sendRect]);
 
   const enterDrawMode = useCallback(async () => {
     if (!showPage) return;
@@ -616,6 +618,14 @@ export default function DesktopBrowserPane({ bridge, sessionId, computerId, comp
           </div>
         ) : null}
         {still && !drawStill && showPage ? <img src={still} alt="" className="absolute inset-0 h-full w-full object-contain object-top" /> : null}
+        {resizing && showPage ? (
+          <div className="flex h-full flex-col items-center justify-center gap-1.5 bg-muted/40 p-6 text-center" data-naru="side-view-real-resizing">
+            <Globe className="h-5 w-5 text-muted-foreground/70" aria-hidden />
+            <p className="max-w-xs truncate text-xs font-medium text-foreground/80">
+              {active ? tabLabel(active, t('naruSideView.browser')) : t('naruSideView.browser')}
+            </p>
+          </div>
+        ) : null}
         {!state && !attachError ? (
           <div className="flex h-full items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
         ) : attachError ? (
