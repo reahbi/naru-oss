@@ -792,7 +792,7 @@ const mailboxComputer = (projectPath: string) => {
 /** The permission mode the user last picked for this AI in the composer (shared settings), if it still applies to it. */
 const usualPermissionMode = (userId: number, provider: LLMProvider): string | undefined => {
     const saved = (userPreferencesDb.getPreferences(userId)?.permissionModeDefaults as Record<string, unknown> | undefined)?.[provider];
-    return typeof saved === 'string' && providerCapabilitiesService.getProviderCapabilities(provider).permissionModes.includes(saved) ? saved : undefined;
+    return typeof saved === 'string' && saved !== 'plan' && providerCapabilitiesService.getProviderCapabilities(provider).permissionModes.includes(saved) ? saved : undefined;
 };
 const mailbox = createMailboxService({
     startSession: async ({ projectPath, title, content, userId, permissionMode, usualMode }) => {

@@ -1671,9 +1671,13 @@
     "new": "새 테마 만들기",
     "fonts": "글씨체",
     "edit": "고치기",
+    "delete": "삭제",
+    "deleteConfirm": "정말 삭제?",
+    "deleteCancel": "취소",
+    "draftProgress": "{{filled}} / {{total}} 칸 채워짐",
     "newBannerTitleLine1": "가장 소중한 것으로",
     "newBannerTitleLine2": "나루를 꾸며 보세요",
-    "newBannerBody": "사진이든 말 한 줄이든, 테마 보드에서 바로 입혀 봐요.",
+    "newBannerBody": "사진 한 장이나 말 한 줄로, 색 · 그림 · 캐릭터 · 말투를 하나씩 채워 나루를 꾸며 보세요.",
     "newButton": "새 테마 만들기",
     "fontFollowTheme": "테마 따르기",
     "fontLoading": "받는 중…",
@@ -1769,37 +1773,119 @@
     "slots": {
       "concept": {
         "title": "컨셉 · 색",
-        "hint": "색 · 글씨 · 화면 배치"
+        "hint": "색 · 글씨 · 화면 배치",
+        "empty": "사진을 올리면 색감이 바로 뽑혀요. AI로 채우거나 아래에서 색을 직접 골라 보세요."
       },
       "landscape": {
         "title": "첫 화면 그림",
-        "hint": "첫 화면 · 로그인"
+        "hint": "첫 화면 · 로그인",
+        "empty": "사진을 올리거나 AI로 채우면 첫 화면 그림이 여기에 하나씩 들어와요."
       },
       "chat": {
         "title": "대화 배경",
-        "hint": "대화 뒤에 흐리게 (설정 › 테마에서 세기)"
+        "hint": "대화 뒤에 흐리게 (설정 › 테마에서 세기)",
+        "empty": "AI로 채우거나 내 사진을 올려 대화 뒤 배경을 넣을 수 있어요."
       },
       "character": {
         "title": "캐릭터",
-        "hint": "나루 글자 옆 · 아이콘"
+        "hint": "나루 글자 옆 · 아이콘",
+        "empty": "AI로 채우거나 내 그림을 올려 나루 옆 캐릭터를 채워 보세요."
       },
       "runner": {
         "title": "토큰 러너",
-        "hint": "답변 중 입력창 위에서 달리는 캐릭터 (추가하면 모두 전환 가능)"
+        "hint": "답변 중 입력창 위에서 달리는 캐릭터 (추가하면 모두 전환 가능)",
+        "empty": "AI로 채우거나 내 그림을 올려 답변 중 달리는 캐릭터를 넣을 수 있어요."
       },
       "icon": {
         "title": "앱 아이콘",
-        "hint": "Mac 독 · Windows 작업 표시줄 · 바탕화면"
+        "hint": "Mac 독 · Windows 작업 표시줄 · 바탕화면",
+        "empty": "AI로 채우거나 그림 · 도장으로 바탕화면 앱 아이콘을 만들어 보세요."
       },
       "words": {
         "title": "말투",
-        "hint": "글귀 · 목록 이름 · 빈 화면"
+        "hint": "글귀 · 목록 이름 · 빈 화면",
+        "empty": "AI로 채우거나 직접 고쳐서 첫 화면 글귀와 말투를 채워 보세요."
       }
     },
     "pin": "고정",
     "pinned": "고정됨",
     "moreOptions": "다른 안 더",
+    "fillSlotWithAi": "AI로 채우기",
     "moreOptionsDisabled": "만드는 AI를 고르면 쓸 수 있어요",
+    "slotEmptyBadge": "비어 있음",
+    "slotCountBadge": "{{count}}개 안",
+    "slotDrawingBadge": "{{count}}장 그리는 중",
+    "slotBuilding": "AI가 이 칸을 채우고 있어요…",
+    "progressLabel": "채워진 칸 {{filled}} / {{total}}",
+    "progressWorkingChip": "{{count}}장 그리는 중",
+    "nextStep": {
+      "title": "사진 색감과 첫 화면을 먼저 넣었어요",
+      "body": "이제 AI로 채우기를 누르면 이 사진 분위기에 맞춰 나머지 {{count}}칸(배경 · 캐릭터 · 러너 · 아이콘 · 말투)까지 채워 드려요.",
+      "action": "AI로 나머지 {{count}}칸 채우기"
+    },
+    "skeleton": {
+      "drawing": "{{name}} 그리는 중…",
+      "fallbackName": "새 그림",
+      "serviceNote": "{{label}}에서 생성 중",
+      "workingNote": "그림 생성 중",
+      "justArrived": "방금 도착"
+    },
+    "retry": {
+      "failedTitle": "{{name}} · 생성 실패",
+      "button": "이 그림 다시 그리기",
+      "retrying": "다시 요청 중…"
+    },
+    "lightbox": {
+      "zoom": "크게 보기",
+      "close": "닫기",
+      "pick": "이 안 고르기",
+      "picked": "선택됨"
+    },
+    "pip": {
+      "title": "실시간 미리 보기",
+      "scrollTop": "크게 보기",
+      "collapse": "접기",
+      "expand": "미리 보기 열기"
+    },
+    "iconDock": {
+      "title": "실제 독 · 작은 크기 미리 보기",
+      "light": "밝은 바탕",
+      "dark": "어두운 바탕",
+      "size32": "32px",
+      "size16": "16px"
+    },
+    "appliedSummary": {
+      "keepEditing": "방금 만든 테마 계속 고치기"
+    },
+    "startGuide": {
+      "title": "사진이나 원하는 분위기로 나만의 테마를 시작해 보세요",
+      "subtitle": "아직 만들어진 테마가 없어요. 사진을 올리거나 컨셉을 적으면 아래 칸이 하나씩 채워지며 미리 보기가 열려요.",
+      "photoGuideTitle": "어떤 사진을 넣으면 좋을까요?",
+      "petTitle": "반려동물 · 캐릭터 · 소품 사진",
+      "petBody": "주인공을 살려 캐릭터 · 토큰 러너 · 앱 아이콘까지 그려 드려요.",
+      "sceneTitle": "풍경 · 여행 · 기념일 사진",
+      "sceneBody": "사진에서 색감을 뽑고, 첫 화면 그림과 대화 배경을 여러 화풍으로 다시 그려요.",
+      "textOnlyTitle": "사진 없이 말로만 시작해도 돼요",
+      "textOnlyBody": "원하는 분위기만 한 줄 적어도 AI가 처음부터 색 · 그림 · 말투를 채워 드려요.",
+      "photoTip": "주인공이나 색감이 뚜렷한 사진 1장이면 충분해요 (가로 · 세로 사진, 아이폰 HEIC 모두 가능).",
+      "dropTitle": "사진을 끌어다 놓거나 눌러서 올려 주세요",
+      "dropHint": "JPG · PNG · WebP · HEIC",
+      "examplesLabel": "예시 컨셉",
+      "examples": [
+        "따뜻한 수채화 감성",
+        "지브리풍 애니메이션",
+        "포근한 크림 파스텔",
+        "비 오는 밤 네온 거리"
+      ]
+    },
+    "wordsPreview": {
+      "title": "선택한 말투 전체 문구",
+      "versesLabel": "첫 화면 글귀",
+      "moreVerses": "+{{count}}개 글귀 더",
+      "defaultNote": "나루 기본 글귀와 화면 문구를 그대로 써요."
+    },
+    "fillNeedsInput": "먼저 사진을 올리거나 컨셉을 한 줄 적어 주세요",
+    "applyEmpty": "먼저 사진이나 컨셉으로 테마를 하나 이상 채워 주세요",
     "askPlaceholder": "이 칸만 말로 고치기 (예: 더 차분하게)",
     "askPlaceholderDisabled": "만드는 AI를 고르면 말로 고칠 수 있어요",
     "askButton": "AI에게",
@@ -1835,6 +1921,8 @@
       "myPhoto": "내 사진 넣기",
       "myImage": "내 그림 넣기",
       "noPicture": "그림 없이",
+      "chatSameAsLandscape": "첫 화면 그림 흐리게",
+      "chatNone": "배경 비우기",
       "noRunner": "숫자 배지만",
       "editWords": "직접 고치기",
       "ownColoursName": "내가 고친 색",

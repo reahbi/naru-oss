@@ -134,3 +134,67 @@ test('duplicate sequenced replay frames for the same runId are dropped, while a 
     vi.useRealTimers();
   }
 });
+
+test('complete retries history sync progressively (600ms -> 1500ms -> 3000ms) while settled live rows remain, stopping as soon as they retire', async () => {
+  vi.useFakeTimers();
+  try {
+    let listener: ((event: ServerEvent) => void) | null = null;
+    let settledRemaining = true;
+    let refreshCount = 0;
+
+    const sessionStore = {
+      appendRealtime: () => {},
+      updateStreaming: () => {},
+      finalizeStreaming: () => {},
+      markTurnCompleted: () => {},
+      hasSettledRealtime: () => settledRemaining,
+      getMessages: () => [],
+    } as unknown as SessionStore;
+
+    renderHook(() => useChatRealtimeHandlers({
+      isActive: true,
+      subscribe: (fn) => {
+        listener = fn;
+        return () => { listener = null; };
+      },
+      provider: 'gemini',
+      selectedSession: { id: 'active-s' } as ProjectSession,
+      currentSessionId: 'active-s',
+      setTokenBudget: () => {},
+      pendingPermissionRequests: [],
+      setPendingPermissionRequests: () => {},
+      streamTimerRef: { current: null },
+      accumulatedStreamRef: { current: '' },
+      lastSeqRef: { current: new Map() },
+      statusCheckSentAtRef: { current: new Map() },
+      requestLatestMessages: async () => {
+        refreshCount += 1;
+        // Simulate agy flushing transcript_full.jsonl on the 3rd sync (after 600ms + 1500ms).
+        if (refreshCount >= 3) {
+          settledRemaining = false;
+        }
+      },
+      sessionStore,
+    }));
+
+    const dispatch = (event: Record<string, unknown>) => listener?.(event as unknown as ServerEvent);
+    dispatch({ kind: 'complete', sessionId: 'active-s', provider: 'gemini', seq: 1, runId: 'run-1' });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(refreshCount, 1, 'initial sync fires right after complete');
+
+    // First retry at 600ms (still lagging)
+    await vi.advanceTimersByTimeAsync(600);
+    assert.equal(refreshCount, 2, 'first retry fires at 600ms');
+
+    // Second retry at +1500ms (retires settled rows)
+    await vi.advanceTimersByTimeAsync(1500);
+    assert.equal(refreshCount, 3, 'second retry fires at 1500ms and retires rows');
+
+    // Third retry at +3000ms must NOT fire because settled rows are now empty.
+    await vi.advanceTimersByTimeAsync(3500);
+    assert.equal(refreshCount, 3, 'no further retry once settled rows retired');
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
-import { buildNaruGateways, NARU_CONFIRM_TOOL, NARU_GATEWAY_TOOL } from '@/modules/naru-kit/naru-gateway.js';
+import { buildNaruGateways, CANONICAL_ACTION_MAP, NARU_CONFIRM_TOOL, NARU_GATEWAY_TOOL } from '@/modules/naru-kit/naru-gateway.js';
 import { createKitBridge } from '@/modules/naru-kit/naru-kit.bridge.js';
 import type { NaruTool } from '@/modules/naru-kit/naru-kit.tools.js';
 
@@ -235,4 +235,66 @@ test('naru_tool: buffers outside taint when appSessionId is null on turn 1 and r
   gw.newTurn();
   await naruTool.handler({ action: 'browser.snapshot', params: { sessionId: 's1' } }, {});
   assert.deepEqual(announcedStates, [false, true, false], 'newTurn() resets sideViewTurn.announced for warm-held turns');
+});
+
+test('naru_tool: tolerates JSON-stringified params and includes retryHint on validation errors (lightweight model resilience)', async () => {
+  const { calls, scheduleAdd } = sampleTools();
+  const gw = buildNaruGateways({
+    regularTools: [scheduleAdd],
+    confirmTools: [],
+    autoAllowToolNames: new Set(['mcp__naru__schedule_message']),
+    appSessionId: () => 'sess-lite',
+    deps: { beforeChromeCall: async () => {}, afterChromeCall: () => {}, markOutside: () => {} },
+  });
+  const naruTool = gw.tools[0];
+  const res = await naruTool.handler({ action: 'schedule.add', params: '{"content":"check build","in_minutes":5}' }, {});
+  assert.equal(res.isError, undefined);
+  assert.deepEqual(calls, ['schedule_message:5']);
+
+  const helpRes = JSON.parse((await naruTool.handler({ action: 'help', params: '{"group":"schedule"}' }, {})).content[0].text);
+  assert.equal(helpRes.group, 'schedule');
+
+  const bad = await naruTool.handler({ action: 'schedule.add', params: '{"content":"check build"}' }, {});
+  assert.equal(bad.isError, true);
+  const badBody = JSON.parse(bad.content[0].text);
+  assert.match(badBody.retryHint, /Do not give up/);
+  assert.ok(badBody.expected.paramsSchema.properties.in_minutes);
+});
+
+test('naru_tool: maps browser_highlight to browser.highlight with live help schema and Chrome hooks', async () => {
+  assert.equal(CANONICAL_ACTION_MAP.browser_highlight, 'browser.highlight');
+  const events: string[] = [];
+  const browserHighlight = tool(
+    'browser_highlight',
+    'Highlight an element for the user.',
+    { sessionId: z.string().min(1), selector: z.string().optional(), label: z.string().optional() },
+    async (args) => {
+      events.push(`highlight:${args.sessionId}:${args.selector ?? ''}`);
+      return { content: [{ type: 'text' as const, text: JSON.stringify({ activeCount: 1 }) }] };
+    },
+  ) as NaruTool;
+  const gw = buildNaruGateways({
+    regularTools: [browserHighlight],
+    confirmTools: [],
+    autoAllowToolNames: new Set(),
+    appSessionId: () => 'sess-hl',
+    deps: {
+      beforeChromeCall: async (sid) => { events.push(`beforeChrome:${sid}`); },
+      afterChromeCall: (sid, name) => { events.push(`afterChrome:${sid}:${name}`); },
+      markOutside: (sid, name) => { events.push(`outside:${sid}:${name}`); },
+    },
+  });
+  const naruTool = gw.tools[0];
+  const help = JSON.parse((await naruTool.handler({ action: 'help', params: { action: 'browser.highlight' } }, {})).content[0].text);
+  assert.equal(help.action, 'browser.highlight');
+  assert.ok(help.paramsSchema.properties.label);
+
+  const res = await naruTool.handler({ action: 'browser.highlight', params: { sessionId: 's1', selector: '#go', label: '클릭' } }, {});
+  assert.equal(res.isError, undefined);
+  assert.deepEqual(events, [
+    'outside:sess-hl:mcp__naru__browser_highlight',
+    'beforeChrome:sess-hl',
+    'highlight:s1:#go',
+    'afterChrome:sess-hl:mcp__naru__browser_highlight',
+  ]);
 });

@@ -319,18 +319,20 @@ export async function appendQueuedMessage(
 }
 
 /** Removes a scope's queued message (edited back into the composer or deleted). */
-export function clearQueuedMessage(scope: string): void {
+export function clearQueuedMessage(scope: string): Promise<boolean> {
   noteQueueChanged(scope);
   setLocalDraft(scope, { queuedMessage: null });
   // Sent at once unless an append is still being answered: editing or
   // cancelling must beat the server's next dispatcher poll.
-  queueClears.set(scope, sendQueueRequest(scope, async () => {
+  const clearPromise = sendQueueRequest(scope, async () => {
     const response = await api.user.clearQueuedMessage(scope);
     return response.ok;
   }).catch((error: unknown) => {
     console.error('Failed to clear queued chat message:', error);
     return false;
-  }));
+  });
+  queueClears.set(scope, clearPromise);
+  return clearPromise;
 }
 
 /**

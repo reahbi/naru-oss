@@ -19,19 +19,20 @@ const photo = async () => {
   return sharp(Buffer.from(svg)).png().toBuffer();
 };
 
-test('a draft from a few words starts from the built-in looks; every slot has a pick', async () => {
+test('a fresh draft without a photo starts empty with no pre-filled Sumuk cards', async () => {
   const dir = tmp();
   try {
     const draft = await createDraft({ concept: '비 오는 밤 네온' }, {}, dir);
-    for (const slot of ['concept', 'landscape', 'character', 'icon', 'words'] as const) assert.ok(draft.slots[slot].picked, slot);
-    assert.equal(draft.slots.concept.options.length, 3);
+    for (const slot of ['concept', 'landscape', 'chat', 'character', 'runner', 'icon', 'words'] as const) {
+      assert.equal(draft.slots[slot].options.length, 0, `${slot} starts empty`);
+      assert.equal(draft.slots[slot].picked, null, `${slot} starts unpicked`);
+    }
     assert.equal(draft.materials.photo, null);
-    assert.ok(!draft.slots.landscape.options.some((o) => o.name === '올린 사진'), 'no photo option without a photo');
     assert.ok(listDrafts(dir).some((d) => d.id === draft.id));
-    assert.ok(readPack(draft.packId, draftPackDir(draft.id, dir)), 'the picks compose a valid pack at once');
+    assert.ok(readPack(draft.packId, draftPackDir(draft.id, dir)), 'the draft still composes a valid preview pack');
     const empty = await createDraft({}, {}, dir);
     assert.equal(empty.materials.concept, '');
-    assert.equal(empty.slots.concept.options.length, 3, 'an empty board starts from the built-in looks');
+    assert.equal(empty.slots.concept.options.length, 0, 'an empty board starts with no built-in Sumuk options');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -141,9 +142,9 @@ test('apply: the composed pack with its pictures lands in the themes folder, and
     assert.deepEqual(names('icon'), ['쓰던 테마의 아이콘', '기본 나룻배']);
     assert.deepEqual(names('words'), ['쓰던 테마의 말투', '기본 말투']);
     for (const slot of ['character', 'icon', 'words'] as const) assert.equal(fresh.slots[slot].picked, fresh.slots[slot].options[0].id);
-    // A built-in look in use: nothing to carry, the defaults alone.
+    // A built-in look in use: fresh start with no Sumuk cards pre-populated.
     const plain = await createDraft({ startFrom: 'sumuk' }, {}, dir);
-    assert.deepEqual(plain.slots.character.options.map((o) => o.name), ['기본 선비']);
+    assert.deepEqual(plain.slots.character.options, []);
     assert.equal(plain.startedFrom, undefined);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -263,7 +264,7 @@ test('a board opened before the chat backdrop slot gets it, as it was (the first
 test('boards made before 2026-12-02 show the defaults by their new names', async () => {
   const dir = tmp();
   try {
-    const draft = await createDraft({ concept: 'x' }, {}, dir);
+    const draft = await createDraft({ basedOn: 'sumuk' }, {}, dir);
     const file = path.join(dir, '.drafts', draft.id, 'draft.json');
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
     for (const slot of ['character', 'icon', 'words', 'landscape']) raw.slots[slot].options[raw.slots[slot].options.length - 1].name = '지금 그대로';

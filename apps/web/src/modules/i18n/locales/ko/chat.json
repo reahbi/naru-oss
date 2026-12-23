@@ -147,8 +147,8 @@
     "send": "전송",
     "stop": "중지",
     "hintText": {
-      "ctrlEnter": "Ctrl+Enter로 전송 • Shift+Enter로 줄바꿈 • Tab으로 모드 변경 • /로 슬래시 명령어",
-      "enter": "Enter로 전송 • Shift+Enter로 줄바꿈 • Tab으로 모드 변경 • /로 슬래시 명령어",
+      "ctrlEnter": "Ctrl+Enter로 전송 • Shift+Enter로 줄바꿈 • Shift+Tab으로 모드 변경 • /로 슬래시 명령어",
+      "enter": "Enter로 전송 • Shift+Enter로 줄바꿈 • Shift+Tab으로 모드 변경 • /로 슬래시 명령어",
       "queue": "Enter로 다음 메시지 대기열에 추가",
       "appendQueued": "Enter로 대기 중인 메시지에 추가",
       "sendModes": "Enter · 턴 끝난 뒤 — Ctrl+Enter · 다음 도구 호출 뒤 — Ctrl+Shift+Enter · 지금",
@@ -156,7 +156,7 @@
       "sendModesNoSteer": "Enter · 턴 끝난 뒤 — Ctrl+Shift+Enter · 지금",
       "sendModesNoSteerCtrlEnter": "Ctrl+Enter · 턴 끝난 뒤 — Ctrl+Alt+Enter · 지금"
     },
-    "clickToChangeMode": "클릭하여 권한 모드 변경 (또는 입력창에서 Tab)",
+    "clickToChangeMode": "클릭하여 권한 모드 변경 (또는 입력창에서 Shift+Tab)",
     "showAllCommands": "모든 명령어 보기",
     "clearInput": "입력 지우기",
     "scrollToBottom": "맨 아래로 스크롤",
@@ -190,7 +190,7 @@
     "loadingModels": "모델 불러오는 중…",
     "modelMenu": "모델과 추론 강도 선택",
     "permissionHeading": "{{provider}} 작업을 어떻게 승인할까요?",
-    "permissionCycleHint": "입력창에서 Tab을 누르면 모드를 전환할 수 있습니다",
+    "permissionCycleHint": "입력창에서 Shift+Tab을 누르면 모드를 전환할 수 있습니다",
     "permissionTriggerLabel": "{{mode}}: {{heading}}",
     "editing": {
       "title": "이전 메시지를 교체하는 중",

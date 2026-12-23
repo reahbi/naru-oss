@@ -1,6 +1,6 @@
 ---
 name: browser-login
-description: Drive naru's side-view / naru Chrome browser (`naru_tool` `browser.*` & `page_comments.*`) and safely handle login, 2FA, or CAPTCHA screens in Aside or naru Chrome using saved logins first or `request_browser_login`. Use when the user asks to open/inspect/click/screenshot a page in naru's browser or side view ("옆 화면 봐 줘", "사이드 뷰 확인해 줘", "옆 화면 메모", "localhost 열어 줘", "naru Chrome"), or when any browser task hits a login, 2FA, or CAPTCHA screen ("로그인 해 줘", "로그인 대신 해 줘", "캡차", "2단계 인증", "log in", "CAPTCHA").
+description: Drive naru's side-view / naru Chrome browser (`naru_tool` `browser.*` & `page_comments.*`) and safely handle login, 2FA, or CAPTCHA screens in Aside or naru Chrome using saved logins first or `request_browser_login`. Use when the user asks to open/inspect/click/highlight/screenshot a page in naru's browser or side view ("옆 화면 봐 줘", "사이드 뷰 확인해 줘", "어디 눌러야 돼", "누를 곳 표시해 줘", "옆 화면 메모", "localhost 열어 줘", "naru Chrome"), or when any browser task hits a login, 2FA, or CAPTCHA screen ("로그인 해 줘", "로그인 대신 해 줘", "캡차", "2단계 인증", "log in", "CAPTCHA").
 ---
 
 # naru Browser Control & Login / 2FA / CAPTCHA Handoff
@@ -8,6 +8,7 @@ description: Drive naru's side-view / naru Chrome browser (`naru_tool` `browser.
 ## Part 1 — Driving naru Chrome / Side View (`naru_tool`)
 - Use `naru_tool({ action: "browser.*", params })` for test/localhost pages, side-view tabs, or web work when Aside is not installed (call `naru_tool({ action: "help", params: { group: "browser" } })` for exact parameters).
 - Check existing tabs with `browser.list_sessions` before `browser.create_session`; read pages with `browser.snapshot` or `browser.take_screenshot` (returns a native image block directly).
+- When the user asks where to click or look in the side view, point it out directly on the page with `browser.highlight` (`selector`/`text`/`x`+`y` + short `label`; `append: true` for numbered steps, `clear: true` to remove) instead of only describing it in text.
 - Never close tabs you did not open in the side view; close sessions you created in standalone naru Chrome when done.
 - For side-view memos (`"[옆 화면 메모 N]"`), inspect the target element with `browser.inspect` and verify edits in the same tab. Reply/resolve comments via `page_comments.list`, `page_comments.reply`, `page_comments.resolve`.
 

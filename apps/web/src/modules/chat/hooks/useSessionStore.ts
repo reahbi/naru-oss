@@ -565,9 +565,44 @@ function reconcileSlotRealtimeWithServer(slot: SessionSlot): NormalizedMessage[]
   const prunedSettledOutputCount = settledOutputs.filter(
     (message) => !remainingIds.has(message.id),
   ).length;
-  const finalOutputConfirmedOnServer = lastSettledAssistantText
+  let finalOutputConfirmedOnServer = lastSettledAssistantText
     ? !remainingIds.has(lastSettledAssistantText.id)
     : prunedSettledOutputCount > 0;
+
+  // Fallback for runs whose persisted transcript includes an extra internal
+  // user turn (e.g. Gemini quota-limit rotation sending "이어서") or reordered
+  // timestamps around a steered prompt, shifting `turnOrdinal` away from the
+  // final reply. Guarded by every settled local user echo already being matched
+  // on the server (or trimmed by pagination), so an unpersisted second turn
+  // with identical reply text can never match an earlier turn.
+  if (
+    !finalOutputConfirmedOnServer
+    && lastSettledAssistantText
+    && (!hasUnmatchedSettledLocalUser || userTrimmedByPagination)
+  ) {
+    const expectedText = normalizeCompareText(lastSettledAssistantText.content);
+    let lastServerUserIdx = -1;
+    for (let index = slot.serverMessages.length - 1; index >= 0; index -= 1) {
+      const candidate = slot.serverMessages[index];
+      if (candidate.kind === 'text' && candidate.role === 'user') {
+        lastServerUserIdx = index;
+        break;
+      }
+    }
+    const tailTurn = lastServerUserIdx >= 0
+      ? slot.serverMessages.slice(lastServerUserIdx + 1)
+      : slot.serverMessages;
+    if (
+      tailTurn.some(
+        (serverMessage) =>
+          serverMessage.kind === 'text'
+          && serverMessage.role === 'assistant'
+          && normalizeCompareText(serverMessage.content) === expectedText,
+      )
+    ) {
+      finalOutputConfirmedOnServer = true;
+    }
+  }
 
   const serverOwnsSettledTurn =
     (!hasUnmatchedSettledLocalUser || userTrimmedByPagination)
@@ -773,8 +808,17 @@ async function refreshLatestSlotFromServer(
   }
 
   if (!nextServerMessages) {
-    console.warn(`[SessionStore] Could not bridge latest history for ${sessionId}; retaining cached suffix.`);
-    return { applied: false, changed, deferred: false };
+    // When a huge turn (>200 rows) could not bridge back to the old cached
+    // suffix, adopt the authoritative latest tail page if completed live rows
+    // are still waiting to be retired so the conversation does not stay stuck
+    // with duplicated live rows (docs/specs/gemini-duplicate-fix.md S4-4).
+    if (slot.settledRealtimeIds.size > 0 && latestPage.messages.length > 0) {
+      nextServerMessages = latestPage.messages;
+      nextHasMore = latestPage.hasMore;
+    } else {
+      console.warn(`[SessionStore] Could not bridge latest history for ${sessionId}; retaining cached suffix.`);
+      return { applied: false, changed, deferred: false };
+    }
   }
 
   slot.serverMessages = nextServerMessages;
@@ -1026,6 +1070,26 @@ export function useSessionStore() {
       msg.sessionId === sessionId
         ? msg
         : { ...msg, sessionId };
+
+    // Deduplicate overlapping optimistic user echoes (e.g. `local_run_started_`
+    // arriving alongside the composer's `local_` echo or a replayed `local_steer_`
+    // fallback echo on another tab) so only one optimistic row competes for 1:1
+    // matching against the persisted user turn.
+    const isLocalUserRow = (row: NormalizedMessage) =>
+      row.kind === 'text'
+      && row.role === 'user'
+      && typeof row.id === 'string'
+      && row.id.startsWith('local_');
+    const sameRecentUserText = (left: NormalizedMessage, right: NormalizedMessage) => {
+      const leftText = normalizeCompareText(left.content);
+      const rightText = normalizeCompareText(right.content);
+      if (!leftText || leftText !== rightText) return false;
+      const leftTime = readMessageTime(left);
+      const rightTime = readMessageTime(right);
+      if (leftTime === null || rightTime === null) return true;
+      return Math.abs(leftTime - rightTime) <= 60_000;
+    };
+
     let updated: NormalizedMessage[];
     if (normalizedMessage.id) {
       const existingIdx = slot.realtimeMessages.findIndex(
@@ -1034,6 +1098,27 @@ export function useSessionStore() {
       if (existingIdx >= 0) {
         updated = [...slot.realtimeMessages];
         updated[existingIdx] = normalizedMessage;
+      } else if (
+        isLocalUserRow(normalizedMessage)
+        && normalizedMessage.id.startsWith('local_run_started_')
+        && slot.realtimeMessages.some(
+          (existing) => isLocalUserRow(existing) && sameRecentUserText(existing, normalizedMessage),
+        )
+      ) {
+        return;
+      } else if (isLocalUserRow(normalizedMessage)) {
+        const runStartedIdx = slot.realtimeMessages.findIndex(
+          (existing) =>
+            isLocalUserRow(existing)
+            && existing.id.startsWith('local_run_started_')
+            && sameRecentUserText(existing, normalizedMessage),
+        );
+        if (runStartedIdx >= 0) {
+          updated = [...slot.realtimeMessages];
+          updated[runStartedIdx] = normalizedMessage;
+        } else {
+          updated = [...slot.realtimeMessages, normalizedMessage];
+        }
       } else {
         updated = [...slot.realtimeMessages, normalizedMessage];
       }
@@ -1154,13 +1239,30 @@ export function useSessionStore() {
     const idx = slot.realtimeMessages.findIndex(m => m.id === streamId);
     if (idx >= 0) {
       const stream = slot.realtimeMessages[idx];
-      const canUseFinalId = Boolean(
-        finalId && !slot.realtimeMessages.some((m, i) => i !== idx && m.id === finalId),
-      );
+      if (finalId) {
+        const existingFinalIdx = slot.realtimeMessages.findIndex((m, i) => i !== idx && m.id === finalId);
+        if (existingFinalIdx >= 0) {
+          // Same provider message id already exists (e.g. replayed stream):
+          // update it in place and drop the temporary streaming row instead of
+          // minting a second bubble with a random `text_*` id.
+          const next = slot.realtimeMessages.filter((_, i) => i !== idx);
+          const targetIdx = existingFinalIdx > idx ? existingFinalIdx - 1 : existingFinalIdx;
+          next[targetIdx] = {
+            ...stream,
+            id: finalId,
+            kind: 'text',
+            role: 'assistant',
+          };
+          slot.realtimeMessages = next;
+          recomputeMergedIfNeeded(slot);
+          notify(sessionId);
+          return;
+        }
+      }
       slot.realtimeMessages = [...slot.realtimeMessages];
       slot.realtimeMessages[idx] = {
         ...stream,
-        id: canUseFinalId ? finalId! : `text_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        id: finalId || `text_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         kind: 'text',
         role: 'assistant',
       };

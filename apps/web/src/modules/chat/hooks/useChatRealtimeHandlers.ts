@@ -276,7 +276,13 @@ export function useChatRealtimeHandlers({
               if (staleBuf.timer !== null) clearTimeout(staleBuf.timer);
               streamBuffersRef.current.delete(msg.sessionId);
             }
-            if (typeof msg.content === 'string' && msg.content.trim()) {
+            const startedContent = typeof msg.content === 'string' ? msg.content : '';
+            if (
+              startedContent.trim()
+              && !(sessionStore.getMessages?.(msg.sessionId) ?? []).some(
+                (row) => row.kind === 'text' && row.role === 'user' && (row.content || '').trim() === startedContent.trim(),
+              )
+            ) {
               // A `local_` id like the composer's own echo, so the transcript's copy of
               // this message retires it (removeOptimisticUserEchoes). Under any other id
               // both stayed: the scheduled message showed twice until a reload.
@@ -287,7 +293,7 @@ export function useChatRealtimeHandlers({
                 provider,
                 kind: 'text',
                 role: 'user',
-                content: msg.content,
+                content: startedContent,
               } as NormalizedMessage);
             }
             onWebSocketReconnect?.();
@@ -319,7 +325,9 @@ export function useChatRealtimeHandlers({
             const promptText = typeof prompt?.content === 'string' ? prompt.content : '';
             if (
               promptText.trim()
-              && !sessionStore.getMessages(sid).some((row) => row.kind === 'text' && row.role === 'user' && row.content === promptText)
+              && !(sessionStore.getMessages?.(sid) ?? []).some(
+                (row) => row.kind === 'text' && row.role === 'user' && (row.content || '').trim() === promptText.trim(),
+              )
             ) {
               sessionStore.appendRealtime(sid, {
                 id: `local_run_started_${Date.now()}`,
@@ -643,27 +651,36 @@ export function useChatRealtimeHandlers({
               clearTimeout(existingRetry);
               settledRefreshTimersRef.current.delete(sid);
             }
-            void requestLatestMessages(sid, isActiveRef.current).finally(() => {
-              // If the provider's transcript file lagged behind `complete`,
-              // schedule one short follow-up sync so settled live rows are
-              // retired as soon as disk catches up.
+            // Providers like agy can take 1-2s to flush `transcript_full.jsonl`
+            // after `complete`, so retry in progressive steps until settled live
+            // rows retire (docs/specs/gemini-duplicate-fix.md S3).
+            const SETTLED_RETRY_DELAYS_MS = [600, 1500, 3000];
+            const scheduleSettledRetry = (attempt: number) => {
               if (
-                sid === activeViewSessionIdRef.current
-                && isActiveRef.current
-                && sessionStore.hasSettledRealtime?.(sid)
+                attempt >= SETTLED_RETRY_DELAYS_MS.length
+                || sid !== activeViewSessionIdRef.current
+                || !isActiveRef.current
+                || !sessionStore.hasSettledRealtime?.(sid)
               ) {
-                const retryTimer = window.setTimeout(() => {
-                  settledRefreshTimersRef.current.delete(sid);
-                  if (
-                    sid === activeViewSessionIdRef.current
-                    && isActiveRef.current
-                    && sessionStore.hasSettledRealtime?.(sid)
-                  ) {
-                    void requestLatestMessages(sid, isActiveRef.current);
-                  }
-                }, 600);
-                settledRefreshTimersRef.current.set(sid, retryTimer);
+                return;
               }
+              const retryTimer = window.setTimeout(() => {
+                settledRefreshTimersRef.current.delete(sid);
+                if (
+                  sid !== activeViewSessionIdRef.current
+                  || !isActiveRef.current
+                  || !sessionStore.hasSettledRealtime?.(sid)
+                ) {
+                  return;
+                }
+                void requestLatestMessages(sid, isActiveRef.current).finally(() => {
+                  scheduleSettledRetry(attempt + 1);
+                });
+              }, SETTLED_RETRY_DELAYS_MS[attempt]);
+              settledRefreshTimersRef.current.set(sid, retryTimer);
+            };
+            void requestLatestMessages(sid, isActiveRef.current).finally(() => {
+              scheduleSettledRetry(0);
             });
           }
 

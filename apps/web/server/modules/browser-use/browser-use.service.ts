@@ -12,6 +12,7 @@ import { tr } from '@/shared/i18n/index.js';
 import { findApplicationRoot, getModuleDirectory } from '@/shared/utils.js';
 
 import { getBrowserUseRuntime } from './browser-use-runtime.js';
+import { highlightInPage, type HighlightInput } from './browser-highlight.js';
 import { BROWSER_TEXT, findChromeExecutable, NARU_CHROME_VIEWPORT, NaruChromeRuntime, PANE_KEY_PREFIX } from './naru-chrome.runtime.js';
 import { onPaneLinkChange, paneLinkFor, waitForPaneIdle, type PaneLink } from '@/modules/side-view/side-view.pane-link.js';
 
@@ -1118,6 +1119,34 @@ export const browserUseService = {
         };
       });
       return { matches: count, ...detail };
+    });
+  },
+
+  /**
+   * naru: visually guides the user on the live side-view / Chrome page with a non-blocking
+   * pulsing ring and optional label (or clears existing guide highlights).
+   */
+  async agentHighlight(sessionId: string, input: HighlightInput) {
+    return withSessionLock(sessionId, async () => {
+      const session = await this.getAgentSession(sessionId);
+      const handle = handles.get(sessionId);
+      if (!handle?.page) {
+        throw new Error('Browser runtime handle is not available.');
+      }
+      const result = await highlightInPage(handle.page, input);
+      session.lastAction = result.cleared && !result.target ? 'highlight:clear' : 'highlight';
+      session.cursor = result.target
+        ? {
+          x: Math.round(result.target.rect.x + result.target.rect.width / 2),
+          y: Math.round(result.target.rect.y + result.target.rect.height / 2),
+          actor: 'agent',
+        }
+        : null;
+      await captureSession(session, handle.page);
+      return {
+        session: publicSession(session),
+        ...result,
+      };
     });
   },
 

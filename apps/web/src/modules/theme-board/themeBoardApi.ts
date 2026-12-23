@@ -28,8 +28,10 @@ export type Draft = {
 export type AssetNote = { id: string; file: string; small?: string; kind: string; width: number; height: number; source: string; check?: unknown };
 export type ConceptChip = { background: string; foreground: string; primary: string; accent: string; readable: boolean; scenes: Record<string, string> };
 export type ColorVariant = { index: number; name: string; line: string; chip: ConceptChip };
-/** theme-pictures §4-D/F: pictures being made, ones that failed, and which service draws them. */
-export type BoardPictures = { running: number; failed?: { name: string; why: string; at: string }[]; service?: { service: string | null; label: string | null } };
+/** theme-pictures §4-D/F + journey upgrade: per-slot active jobs, retryable failures, and picture service. */
+export type PictureJob = { id: number; slot?: SlotName; name?: string; startedAt: number };
+export type PictureFailure = { id: string; slot?: SlotName; name: string; why: string; at: string; canRetry: boolean };
+export type BoardPictures = { running: number; jobs?: PictureJob[]; failed?: PictureFailure[]; service?: { service: string | null; label: string | null } };
 export type DraftView = { draft: Draft; assets: Record<string, AssetNote>; concepts: Record<string, ConceptChip>; variants?: ColorVariant[]; basedOnName?: { ko: string; en: string } | null; pictures?: BoardPictures };
 export type ChatLine = { role: 'user' | 'assistant'; kind: string; text: string; at: string };
 export type BoardChat = { sessionId: string | null; running: boolean; messages: ChatLine[] };
@@ -52,7 +54,7 @@ export type DeckPreview = {
   usageKeyIndex?: number;
   usagePages: number;
 };
-export type DraftSummary = { id: string; name: { ko: string; en: string }; packId: string; basedOn: string | null; basedOnName?: { ko: string; en: string } | null; from?: string | null; updatedAt: string };
+export type DraftSummary = { id: string; name: { ko: string; en: string }; packId: string; basedOn: string | null; basedOnName?: { ko: string; en: string } | null; from?: string | null; filledSlots?: number; totalSlots?: number; photoFile?: string | null; updatedAt: string };
 
 async function call<T>(path: string, init?: Parameters<typeof authenticatedFetch>[1]): Promise<T> {
   const response = await authenticatedFetch(`/api/theme${path}`, init);
@@ -85,7 +87,9 @@ export const boardApi = {
   /** Optional button-triggered deck artwork generation or reset back to 0-cost auto derivation. */
   generateDeckArt: (id: string, kind: 'strip' | 'tiles' | 'reset') => post<DraftView>(`/drafts/${id}/deck-art`, { kind }),
   apply: (id: string) => post<{ id: string }>(`/drafts/${id}/apply`),
+  retryPicture: (id: string, failureId: string) => post<DraftView>(`/drafts/${id}/retry-picture`, { failureId }),
   remove: (id: string) => call<{ deleted: boolean }>(`/drafts/${id}`, { method: 'DELETE' }),
+  deletePack: (packId: string) => call<{ deleted: boolean; switchedTo: string | null }>(`/packs/${encodeURIComponent(packId)}`, { method: 'DELETE' }),
   /** Editing a slot by hand (no AI): the user's own value, picture or seal goes on and pins the slot. */
   own: (id: string, slot: SlotName, name: string, value: unknown) => post<DraftView>(`/drafts/${id}/own`, { slot, name, value }),
   upload: (id: string, slot: SlotName, photo: string) => post<DraftView>(`/drafts/${id}/upload`, { slot, photo }),

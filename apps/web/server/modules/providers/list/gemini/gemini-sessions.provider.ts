@@ -622,6 +622,18 @@ async function getGeminiJsonlSessionMessages(
   const pendingToolNames: string[] = [];
   const conversationId = readAgyConversationId(sessionFilePath);
   const readablePath = resolveReadableAgyTranscriptPath(sessionFilePath);
+  // Guard against transcripts where overlapping runs wrote colliding step_index
+  // numbers: keep `agy_step_<n>` for the first occurrence and disambiguate
+  // collisions so every row keeps a unique ID (docs/specs/gemini-duplicate-fix.md S2).
+  const seenStepIndices = new Map<number, number>();
+  const allocateStepId = (stepIndex: unknown): string | undefined => {
+    if (typeof stepIndex !== 'number') {
+      return undefined;
+    }
+    const seen = seenStepIndices.get(stepIndex) ?? 0;
+    seenStepIndices.set(stepIndex, seen + 1);
+    return seen === 0 ? `agy_step_${stepIndex}` : `agy_step_${stepIndex}_dup_${seen}`;
+  };
 
   try {
     const fileStream = fsSync.createReadStream(readablePath);
@@ -667,7 +679,7 @@ async function getGeminiJsonlSessionMessages(
         if (textContent) {
           messages.push({
             type: 'message',
-            uuid: typeof entry.step_index === 'number' ? `agy_step_${entry.step_index}` : undefined,
+            uuid: allocateStepId(entry.step_index),
             message: { role: 'user', content: textContent },
             timestamp: entry.created_at || entry.timestamp || null,
           });
@@ -676,7 +688,7 @@ async function getGeminiJsonlSessionMessages(
       }
 
       if (entry.type === 'PLANNER_RESPONSE') {
-        const stepId = typeof entry.step_index === 'number' ? `agy_step_${entry.step_index}` : generateMessageId('agy');
+        const stepId = allocateStepId(entry.step_index) ?? generateMessageId('agy');
         const ts = entry.created_at || entry.timestamp || null;
 
         if (typeof entry.thinking === 'string' && entry.thinking.trim()) {
@@ -736,7 +748,7 @@ async function getGeminiJsonlSessionMessages(
         const rawOutput = typeof entry.content === 'string' ? entry.content : extractGeminiTextContent(entry.content);
         // D-2 / Bash: strip agy's timing preamble from shell output and send-file descriptors.
         const output = formatAgyToolOutput(toolName, rawOutput);
-        const stepId = typeof entry.step_index === 'number' ? `agy_step_${entry.step_index}` : undefined;
+        const stepId = allocateStepId(entry.step_index);
         const ts = entry.created_at || entry.timestamp || null;
         messages.push({
           type: 'tool_result',

@@ -437,3 +437,74 @@ process.stdin.on('data', (data) => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('geminiRuntime.abort waits for agy cancel and child process exit before returning', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-agy-abort-wait-'));
+  const script = path.join(dir, 'agy');
+  const exitMarker = path.join(dir, 'exited.txt');
+  fs.writeFileSync(script, `#!/usr/bin/env node
+const fs = require('fs');
+if (process.argv[2] !== 'acp') process.exit(1);
+const say = (line) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...line }) + '\\n');
+let buffer = '';
+let promptId = null;
+process.on('SIGTERM', () => {
+  setTimeout(() => {
+    fs.writeFileSync(${JSON.stringify(exitMarker)}, 'exited');
+    process.exit(0);
+  }, 80);
+});
+process.stdin.on('data', (data) => {
+  buffer += data;
+  let at;
+  while ((at = buffer.indexOf('\\n')) >= 0) {
+    const message = JSON.parse(buffer.slice(0, at));
+    buffer = buffer.slice(at + 1);
+    if (message.method === 'initialize') {
+      say({ id: message.id, result: { protocolVersion: 1 } });
+    } else if (message.method === 'session/new') {
+      say({ id: message.id, result: { sessionId: 'conv-abort-wait' } });
+    } else if (message.method === 'session/prompt') {
+      promptId = message.id;
+      say({ method: 'session/update', params: { sessionId: 'conv-abort-wait', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'working' } } } });
+    } else if (message.method === 'session/cancel') {
+      setTimeout(() => {
+        if (promptId !== null) say({ id: promptId, result: { stopReason: 'cancelled' } });
+      }, 60);
+    } else if (message.id !== undefined) {
+      say({ id: message.id, result: {} });
+    }
+  }
+});
+`);
+  fs.chmodSync(script, 0o755);
+
+  const previous = process.env.AGY_PATH;
+  process.env.AGY_PATH = script;
+  let sawChunk = false;
+  try {
+    const runPromise = geminiRuntime.run(
+      'long task',
+      { sessionId: 'app-abort-wait', projectPath: dir, cwd: dir, model: 'gemini-4-neon' },
+      { send: (m: any) => { if (m.kind === 'stream_delta') sawChunk = true; } },
+      {
+        resolveProviderSessionId: () => null,
+        resolveResumeModel: async () => 'gemini-4-neon',
+      } as any,
+    );
+    const deadline = Date.now() + 3000;
+    while (!sawChunk && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    assert.equal(sawChunk, true, 'first run must have started streaming before abort');
+
+    const aborted = await geminiRuntime.abort('app-abort-wait');
+    assert.equal(aborted, true);
+    assert.equal(fs.existsSync(exitMarker), true, 'abort must wait until the previous agy process actually exits');
+    await runPromise;
+  } finally {
+    if (previous === undefined) delete process.env.AGY_PATH;
+    else process.env.AGY_PATH = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

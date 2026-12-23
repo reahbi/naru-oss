@@ -172,7 +172,7 @@ function ComposerPermissionMenu({
             );
           })}
           <ComposerMenuHeading>
-            {t('composer.permissionCycleHint', { defaultValue: 'Press Tab in the message box to switch modes' })}
+            {t('composer.permissionCycleHint', { defaultValue: 'Press Shift+Tab in the message box to switch modes' })}
           </ComposerMenuHeading>
         </ComposerMenuSurface>,
         document.body,

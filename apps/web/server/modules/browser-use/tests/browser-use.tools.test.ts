@@ -53,11 +53,15 @@ test('the tool list matches upstream\'s, and each call on a session checks it be
     listAgentSessions: async (owner: string | null) => { calls.push(`list ${owner}`); return [session]; },
     agentSnapshot: async () => ({ session, text: 'page' }),
     agentNavigate: async (_id: string, url: string) => { calls.push(`navigate ${url}`); return session; },
+    agentHighlight: async (_id: string, input: unknown) => {
+      calls.push(`highlight ${JSON.stringify(input)}`);
+      return { session, activeCount: 1, target: { index: 1, tag: 'button', label: '여기', rect: { x: 10, y: 20, width: 80, height: 32 }, viewport: { width: 1280, height: 720 } } };
+    },
   } as unknown as typeof browserUseService;
   const tools = createBrowserTools({ ownerId: () => 'conv-1' }, fake);
   assert.deepEqual(tools.map((item) => item.name), [
     'browser_create_session', 'browser_list_sessions', 'browser_snapshot', 'browser_take_screenshot', 'browser_navigate',
-    'browser_history', 'browser_inspect', 'browser_click', 'browser_type', 'browser_fill_form', 'browser_press_key', 'browser_select_option', 'browser_upload_file',
+    'browser_history', 'browser_inspect', 'browser_highlight', 'browser_click', 'browser_type', 'browser_fill_form', 'browser_press_key', 'browser_select_option', 'browser_upload_file',
     'browser_wait_for', 'browser_tabs', 'browser_close_session',
   ]);
   const byName = Object.fromEntries(tools.map((item) => [item.name, item])) as Record<string, any>;
@@ -70,6 +74,9 @@ test('the tool list matches upstream\'s, and each call on a session checks it be
   assert.equal(refused.isError, true);
   assert.match(refused.content[0].text, /not found/);
   await byName.browser_navigate.handler({ sessionId: 's1', url: 'https://example.com' }, {});
+  const highlighted = await byName.browser_highlight.handler({ sessionId: 's1', selector: '#save', label: '여기' }, {});
+  assert.equal(highlighted.isError, undefined);
+  assert.equal(JSON.parse(highlighted.content[0].text).activeCount, 1);
   await byName.browser_list_sessions.handler({}, {});
   assert.deepEqual(calls, [
     'create {"profileName":null,"ownerId":"conv-1"}',
@@ -77,6 +84,8 @@ test('the tool list matches upstream\'s, and each call on a session checks it be
     'owner someone-elses conv-1',
     'owner s1 conv-1',
     'navigate https://example.com',
+    'owner s1 conv-1',
+    'highlight {"selector":"#save","label":"여기"}',
     'list conv-1',
   ]);
   assert.match(BROWSER_TOOL_INSTRUCTIONS, /`request_browser_login` with `browser: "chrome"`/);

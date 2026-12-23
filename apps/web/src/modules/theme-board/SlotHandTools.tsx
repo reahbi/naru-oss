@@ -1,4 +1,4 @@
-import { Ban, ImagePlus, Palette, PenLine, Stamp } from 'lucide-react';
+import { Ban, Image as ImageIcon, ImagePlus, Palette, PenLine, Stamp } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -37,7 +37,13 @@ export function SlotHandTools({ view, slot, busy, run }: { view: DraftView; slot
   } else if (slot === 'landscape') {
     tools = <>{upload(t('themeBoard.hand.myPhoto'))}<Tool icon={<Ban className="h-3.5 w-3.5" />} label={t('themeBoard.hand.noPicture')} busy={busy} onClick={() => run(() => boardApi.own(id, 'landscape', t('themeBoard.hand.noPicture'), { kind: 'none' }))} hand="none" /></>;
   } else if (slot === 'chat') {
-    tools = upload(t('themeBoard.hand.myPhoto'));
+    tools = (
+      <>
+        {upload(t('themeBoard.hand.myPhoto'))}
+        <Tool icon={<ImageIcon className="h-3.5 w-3.5" />} label={t('themeBoard.hand.chatSameAsLandscape')} busy={busy} onClick={() => run(() => boardApi.own(id, 'chat', t('themeBoard.hand.chatSameAsLandscape'), { kind: 'landscape' }))} hand="landscape" />
+        <Tool icon={<Ban className="h-3.5 w-3.5" />} label={t('themeBoard.hand.chatNone')} busy={busy} onClick={() => run(() => boardApi.own(id, 'chat', t('themeBoard.hand.chatNone'), { kind: 'none' }))} hand="none" />
+      </>
+    );
   } else if (slot === 'character') {
     tools = upload(t('themeBoard.hand.myImage'));
   } else if (slot === 'runner') {
@@ -104,12 +110,22 @@ function TileTool({ view, busy, picked, run }: { view: DraftView; busy: boolean;
 
 const SEED_FIELD_KEYS = ['ground', 'ink', 'primary', 'accent'] as const;
 
+const DEFAULT_SEED: Record<string, string> = {
+  ground: '#f8f6f2',
+  ink: '#1f1d1a',
+  primary: '#3b6ea5',
+  accent: '#d97b4a',
+  first: 'light',
+  corners: 'soft',
+  surface: 'paper',
+};
+
 function ColourEditor({ view, busy, onSave }: { view: DraftView; busy: boolean; onSave: (value: unknown) => void }) {
   const { t } = useTranslation('settings');
   const concept = view.draft.slots.concept;
   const picked = (concept.options.find((option) => option.id === concept.picked) ?? concept.options[0])?.value as { base: string; seed: Record<string, string>; scenes?: unknown; fonts?: unknown } | undefined;
-  const [seed, setSeed] = useState<Record<string, string>>(() => ({ first: 'light', corners: 'soft', surface: 'paper', ...(picked?.seed ?? {}) }));
-  if (!picked) return null;
+  const [seed, setSeed] = useState<Record<string, string>>(() => ({ ...DEFAULT_SEED, ...(picked?.seed ?? {}) }));
+  const base = picked?.base ?? 'warm';
   return (
     <div className="mt-2 flex flex-wrap items-end gap-3 rounded-lg border border-border bg-background/60 p-2.5" data-naru="board-colours">
       {SEED_FIELD_KEYS.map((key) => (
@@ -122,7 +138,7 @@ function ColourEditor({ view, busy, onSave }: { view: DraftView; busy: boolean; 
       <Choice label={t('themeBoard.hand.firstMode')} value={seed.first} onChange={(first) => setSeed({ ...seed, first })} options={[['light', t('themeBoard.hand.modeLight')], ['dark', t('themeBoard.hand.modeDark')]]} />
       <Choice label={t('themeBoard.hand.corners')} value={seed.corners} onChange={(corners) => setSeed({ ...seed, corners })} options={[['square', t('themeBoard.hand.cornerSquare')], ['soft', t('themeBoard.hand.cornerSoft')], ['round', t('themeBoard.hand.cornerRound')]]} />
       <Choice label={t('themeBoard.hand.surface')} value={seed.surface} onChange={(surface) => setSeed({ ...seed, surface })} options={[['paper', t('themeBoard.hand.surfacePaper')], ['glass', t('themeBoard.hand.surfaceGlass')]]} />
-      <button type="button" disabled={busy} data-naru="board-colours-save" onClick={() => onSave({ base: picked.base, seed, scenes: picked.scenes ?? {}, ...(picked.fonts ? { fonts: picked.fonts } : {}) })}
+      <button type="button" disabled={busy} data-naru="board-colours-save" onClick={() => onSave({ base, seed, scenes: picked?.scenes ?? {}, ...(picked?.fonts ? { fonts: picked.fonts } : {}) })}
         className="ml-auto rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground disabled:opacity-50">{t('themeBoard.hand.saveColours')}</button>
       <p className="w-full text-[11px] text-muted-foreground">{t('themeBoard.hand.coloursHint')}</p>
     </div>
@@ -141,7 +157,7 @@ function Choice({ label, value, onChange, options }: { label: string; value: str
 }
 
 /** The words a theme changes (shared/themeSlots WORD_KEYS), in plain names. */
-const WORD_FIELDS: [string, number][] = [
+export const WORD_FIELDS: [string, number][] = [
   ['emptyDescription', 60], ['listLabel', 20], ['quiet', 60], ['chatEmptyTitle', 30],
   ['flowOnRiver', 16], ['flowJournal', 16], ['flowQuiet', 12], ['flowQuietCount', 24],
 ];

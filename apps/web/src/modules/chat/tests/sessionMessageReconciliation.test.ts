@@ -107,3 +107,29 @@ test('a realtime row without an id is kept and does not throw', () => {
   const idless = { kind: 'card_updated', sessionId: 'session-1' } as unknown as NormalizedMessage;
   assert.deepEqual(removeOptimisticUserEchoes(server, [idless]), [idless]);
 });
+
+test('deduplicates Gemini optimistic prompt when agy plan mode prepends /plan', () => {
+  const local = createUserMessage('local_plan_1', '2026-12-22T08:04:18.000Z', {
+    provider: 'gemini',
+    content: '진행해.',
+  });
+  const persisted = createUserMessage('agy_step_63', '2026-12-22T08:04:19.000Z', {
+    provider: 'gemini',
+    content: '/plan 진행해.',
+  });
+
+  assert.deepEqual(removeOptimisticUserEchoes([persisted], [local]), []);
+});
+
+test('does not match /plan prefix echo for non-Gemini providers', () => {
+  const local = createUserMessage('local_claude_1', '2026-12-22T08:04:18.000Z', {
+    provider: 'claude',
+    content: '진행해.',
+  });
+  const persisted = createUserMessage('claude_1', '2026-12-22T08:04:19.000Z', {
+    provider: 'claude',
+    content: '/plan 진행해.',
+  });
+
+  assert.deepEqual(removeOptimisticUserEchoes([persisted], [local]), [local]);
+});

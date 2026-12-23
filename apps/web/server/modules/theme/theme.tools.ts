@@ -21,7 +21,7 @@ import { z } from 'zod';
 
 import { resolveOwnerLanguage } from '@/modules/user/user-language.js';
 import { tr } from '@/shared/i18n/index.js';
-import { addOption, applyDraft, assetPath, createDraft, describeDraft, listDrafts, pickOption, readAsset, readDraft, storeAsset, updateDraftInfo } from './theme.drafts.js';
+import { addOption, applyDraft, assetPath, createDraft, describeDraft, draftHasOptions, listDrafts, pickOption, readAsset, readDraft, storeAsset, updateDraftInfo } from './theme.drafts.js';
 import type { AssetNote, Slot } from './theme.drafts.js';
 import { download, find } from './theme.find.js';
 import { generate, generationStatus, splitSheet } from './theme.generate.js';
@@ -306,7 +306,7 @@ export function createThemeTools(context: { cwd: string | null | undefined; user
             try {
               const draft = readDraft(draftId);
               if (draft.applied) throw new Error('the board was applied meanwhile');
-              const select = Boolean(add.select) && index === 0 && draft.slots[add.slot].picked === pickedAtStart;
+              const select = Boolean(add.select) && index === 0 && !draft.slots[add.slot].pinned && (draft.slots[add.slot].picked === pickedAtStart || pickedAtStart === null);
               const { option } = addOption(draftId, add.slot, { name, line: add.line, value: optionValueFor(add.slot, note, args.mode, add.tile), source: 'ai', select, undoable: false });
               added.push({ asset: note.id, option: option.id });
             } catch (error) {
@@ -395,17 +395,24 @@ export function createThemeTools(context: { cwd: string | null | undefined; user
           }
           if (args.add && (args.action === 'generate' || args.action === 'from_found')) {
             // Slow pictures with `add` are made in the background: the reply comes at once, the board fills
-            // as each finishes, a failure is named on the board. (A Gemini board's tool calls end after 300 s.)
-            const endJob = startPictureJob(draftId);
-            void make()
-              .then((notes) => {
-                for (const entry of putOnBoard(notes)) if (entry.refused) notePictureFailure(draftId, args.add!.name, entry.refused);
-              })
-              .catch((error) => notePictureFailure(draftId, args.add!.name, errorText(error)))
-              .finally(endJob);
+            // as each finishes, a failure is named on the board with one-click retry. (A Gemini board's tool calls end after 300 s.)
+            const targetSlot = args.add.slot;
+            const targetName = args.add.name;
+            const launch = () => {
+              const endJob = startPictureJob(draftId, { slot: targetSlot, name: targetName });
+              void make()
+                .then((notes) => {
+                  for (const entry of putOnBoard(notes)) {
+                    if (entry.refused) notePictureFailure(draftId, targetName, entry.refused, { slot: targetSlot });
+                  }
+                })
+                .catch((error) => notePictureFailure(draftId, targetName, errorText(error), { slot: targetSlot, retry: launch }))
+                .finally(endJob);
+            };
+            launch();
             return ok({ queued: true, say: 'Being made now; it goes on the board by itself when ready (the board shows how many are in progress). Do not wait for it or add it again.' });
           }
-          const endJob = startPictureJob(draftId);
+          const endJob = startPictureJob(draftId, args.add ? { slot: args.add.slot, name: args.add.name } : undefined);
           try {
             const notes = await make();
             const added = putOnBoard(notes);
@@ -421,6 +428,7 @@ export function createThemeTools(context: { cwd: string | null | undefined; user
 
     tool('theme_apply', 'Put the board\'s current picks on as the user\'s theme (every computer follows) and close the board. Only when the user asked to apply.', {}, async () => {
       try {
+        if (!draftHasOptions(readDraft(draftId))) return fail('The board has no options yet. Fill the slots before applying.');
         // theme-pictures §3-4: not while pictures for this board are still being made.
         const running = runningPictures(draftId);
         if (running > 0) return fail(`${running} picture(s) are still being made. Tell the user it can be applied once they are on the board (the board's [이대로 바꾸기] opens then), and do not apply now.`);

@@ -176,6 +176,7 @@
   "theme.hubOffline": "The hub is offline, so the theme board cannot be opened right now.",
   "theme.boardOpened": "Theme board opened: {{link}}",
   "theme.picturesInProgress": "Pictures are still being made ({{count}}). You can apply once they are done.",
+  "theme.emptyDraftApply": "Add a photo, concept, or at least one option before applying this theme.",
   "theme.applied": "Theme applied. You can switch back in Settings › Theme.",
   "theme.defaultChatLandscape": "Same as first screen",
   "theme.defaultChatLandscapeLine": "Softened first-screen picture behind chat",

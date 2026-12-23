@@ -1674,9 +1674,13 @@
     "new": "New theme",
     "fonts": "Fonts",
     "edit": "Edit",
+    "delete": "Delete",
+    "deleteConfirm": "Confirm delete?",
+    "deleteCancel": "Cancel",
+    "draftProgress": "{{filled}} / {{total}} slots filled",
     "newBannerTitleLine1": "Dress naru with",
     "newBannerTitleLine2": "what matters most to you",
-    "newBannerBody": "Start from a photo or a single line and try it on in the theme board right away.",
+    "newBannerBody": "Start with a photo or a short phrase, and build colours, art, character and wording one piece at a time.",
     "newButton": "Create a theme",
     "fontFollowTheme": "Follow theme",
     "fontLoading": "Downloading…",
@@ -1772,37 +1776,119 @@
     "slots": {
       "concept": {
         "title": "Concept & colours",
-        "hint": "Colours, type, and layout"
+        "hint": "Colours, type, and layout",
+        "empty": "Upload a photo to extract palettes right away, fill with AI, or pick colours by hand below."
       },
       "landscape": {
         "title": "First-screen art",
-        "hint": "First screen and login"
+        "hint": "First screen and login",
+        "empty": "Upload a photo or fill with AI — first-screen artwork appears here one by one."
       },
       "chat": {
         "title": "Chat backdrop",
-        "hint": "Softly behind chats (strength in Settings › Theme)"
+        "hint": "Softly behind chats (strength in Settings › Theme)",
+        "empty": "Fill with AI or upload a photo to set a subtle backdrop behind chats."
       },
       "character": {
         "title": "Character",
-        "hint": "Next to the wordmark and icon"
+        "hint": "Next to the wordmark and icon",
+        "empty": "Fill with AI or upload your own artwork for the character beside naru."
       },
       "runner": {
         "title": "Token runner",
-        "hint": "Character running above chat while AI works (add more to switch between them)"
+        "hint": "Character running above chat while AI works (add more to switch between them)",
+        "empty": "Fill with AI or upload a sprite sheet for the running character above chat."
       },
       "icon": {
         "title": "App icon",
-        "hint": "Mac Dock, Windows taskbar, and desktop"
+        "hint": "Mac Dock, Windows taskbar, and desktop",
+        "empty": "Fill with AI, upload an image, or stamp a seal for the desktop app icon."
       },
       "words": {
         "title": "Voice & wording",
-        "hint": "Verses, list titles, and empty states"
+        "hint": "Verses, list titles, and empty states",
+        "empty": "Fill with AI or write your own verses and screen wording below."
       }
     },
     "pin": "Pin",
     "pinned": "Pinned",
     "moreOptions": "More ideas",
+    "fillSlotWithAi": "Fill with AI",
     "moreOptionsDisabled": "Pick a Maker AI first",
+    "slotEmptyBadge": "Empty",
+    "slotCountBadge": "{{count}} options",
+    "slotDrawingBadge": "Drawing {{count}}",
+    "slotBuilding": "AI is filling this slot…",
+    "progressLabel": "Filled {{filled}} / {{total}}",
+    "progressWorkingChip": "{{count}} drawing",
+    "nextStep": {
+      "title": "Photo colours and first screen are ready",
+      "body": "Click Fill with AI to build the remaining {{count}} slot(s) (backdrop, character, runner, icon, wording) to match your photo.",
+      "action": "Fill remaining {{count}} with AI"
+    },
+    "skeleton": {
+      "drawing": "Drawing {{name}}…",
+      "fallbackName": "New picture",
+      "serviceNote": "Generating in {{label}}",
+      "workingNote": "Generating picture",
+      "justArrived": "Just arrived"
+    },
+    "retry": {
+      "failedTitle": "{{name}} · Failed",
+      "button": "Retry this picture",
+      "retrying": "Retrying…"
+    },
+    "lightbox": {
+      "zoom": "Zoom",
+      "close": "Close",
+      "pick": "Choose this",
+      "picked": "Selected"
+    },
+    "pip": {
+      "title": "Live preview",
+      "scrollTop": "Full view",
+      "collapse": "Hide",
+      "expand": "Show preview"
+    },
+    "iconDock": {
+      "title": "Dock & small-size preview",
+      "light": "Light dock",
+      "dark": "Dark dock",
+      "size32": "32px",
+      "size16": "16px"
+    },
+    "appliedSummary": {
+      "keepEditing": "Keep tweaking this theme"
+    },
+    "startGuide": {
+      "title": "Start your own theme with a photo or a mood",
+      "subtitle": "Nothing is built yet. Add a photo or describe the mood you want — each slot fills in one by one and the live preview opens automatically.",
+      "photoGuideTitle": "What kind of photo works best?",
+      "petTitle": "Pets · characters · favourite objects",
+      "petBody": "Turns your subject into the sidebar character, token runner, and desktop app icon.",
+      "sceneTitle": "Landscapes · trips · special moments",
+      "sceneBody": "Extracts matching palettes and redraws first-screen and chat artwork in multiple styles.",
+      "textOnlyTitle": "No photo? Words alone work great",
+      "textOnlyBody": "Describe the mood in one line and AI will create colours, artwork, character and wording from scratch.",
+      "photoTip": "One clear photo with strong colours or a clear subject is plenty (landscape, portrait, or iPhone HEIC).",
+      "dropTitle": "Drop a photo here or click to upload",
+      "dropHint": "JPG · PNG · WebP · HEIC",
+      "examplesLabel": "Try a mood",
+      "examples": [
+        "Warm watercolour journal",
+        "Cozy anime illustration",
+        "Soft cream pastel",
+        "Rainy night neon street"
+      ]
+    },
+    "wordsPreview": {
+      "title": "Full wording preview",
+      "versesLabel": "First-screen verses",
+      "moreVerses": "+{{count}} more verse(s)",
+      "defaultNote": "Uses naru's default verses and screen wording."
+    },
+    "fillNeedsInput": "Add a photo or write a short concept first",
+    "applyEmpty": "Add a photo, concept, or at least one option before applying",
     "askPlaceholder": "Tweak just this slot (e.g., calmer colours)",
     "askPlaceholderDisabled": "Pick a Maker AI to tweak with words",
     "askButton": "Ask AI",
@@ -1838,6 +1924,8 @@
       "myPhoto": "Use my photo",
       "myImage": "Use my image",
       "noPicture": "No picture",
+      "chatSameAsLandscape": "Blur first-screen art",
+      "chatNone": "Clear background",
       "noRunner": "Speed badge only",
       "editWords": "Edit wording",
       "ownColoursName": "My colours",

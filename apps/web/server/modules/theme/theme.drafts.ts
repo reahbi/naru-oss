@@ -240,7 +240,7 @@ export function undoDraft(id: string, dir?: string): Draft | null {
   return restored;
 }
 
-export function listDrafts(dir?: string): { id: string; name: { ko: string; en: string }; packId: string; basedOn: string | null; basedOnName: { ko: string; en: string } | null; from: BuiltinLook | null; updatedAt: string }[] {
+export function listDrafts(dir?: string): { id: string; name: { ko: string; en: string }; packId: string; basedOn: string | null; basedOnName: { ko: string; en: string } | null; from: BuiltinLook | null; filledSlots: number; totalSlots: number; photoFile: string | null; updatedAt: string }[] {
   let entries: fs.Dirent[] = [];
   try { entries = fs.readdirSync(draftsDir(dir), { withFileTypes: true }); } catch { return []; }
   const drafts = [];
@@ -249,7 +249,12 @@ export function listDrafts(dir?: string): { id: string; name: { ko: string; en: 
     try {
       const draft = readDraft(entry.name, dir);
       if (draft.applied) continue;
-      drafts.push({ id: draft.id, name: draft.name, packId: draft.packId, basedOn: draft.basedOn, basedOnName: packName(draft.basedOn, dir), from: draft.from ?? null, updatedAt: draft.updatedAt });
+      const filledSlots = SLOTS.filter((slot) => draft.slots[slot].options.length > 0).length;
+      let photoFile: string | null = null;
+      if (draft.materials.photo) {
+        try { photoFile = readAsset(draft.id, draft.materials.photo, dir).file; } catch { /* gone */ }
+      }
+      drafts.push({ id: draft.id, name: draft.name, packId: draft.packId, basedOn: draft.basedOn, basedOnName: packName(draft.basedOn, dir), from: draft.from ?? null, filledSlots, totalSlots: SLOTS.length, photoFile, updatedAt: draft.updatedAt });
     } catch { /* half-written: skip */ }
   }
   return drafts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -257,6 +262,16 @@ export function listDrafts(dir?: string): { id: string; name: { ko: string; en: 
 
 export function deleteDraft(id: string, dir?: string) {
   fs.rmSync(draftFolder(id, dir), { recursive: true, force: true });
+}
+
+/** Removes any applied kept board(s) attached to a deleted custom pack. */
+export function deleteKeptBoardsForPack(packId: string, dir?: string): void {
+  for (const seen = new Set<string>(); ;) {
+    const board = keptBoard(packId, dir);
+    if (!board || seen.has(board.id)) break;
+    seen.add(board.id);
+    deleteDraft(board.id, dir);
+  }
 }
 
 // ── assets ────────────────────────────────────────────────────────────────
@@ -495,6 +510,9 @@ export function updateDraftInfo(id: string, input: { name?: { ko?: string; en?: 
 
 export const pickedOption = (draft: Draft, slot: Slot) => draft.slots[slot].options.find((option) => option.id === draft.slots[slot].picked) ?? null;
 
+/** True once at least one slot has an option (a fresh blank board starts with none). */
+export const draftHasOptions = (draft: Draft) => SLOTS.some((slot) => draft.slots[slot].options.length > 0);
+
 // ── composing the pack ────────────────────────────────────────────────────
 
 const packFolderOf = (draft: Draft, dir?: string) => path.join(draftFolder(draft.id, dir), 'pack');
@@ -502,7 +520,7 @@ const packFolderOf = (draft: Draft, dir?: string) => path.join(draftFolder(draft
 /** The pack the current picks make, written to the draft's pack folder; returns its id. */
 export function composeDraftPack(draft: Draft, dir?: string): string {
   const concept = (pickedOption(draft, 'concept')?.value ?? { base: 'sumuk', seed: BUILTIN_THEMES.sumuk.seed, scenes: {} }) as ConceptValue;
-  const landscape = (pickedOption(draft, 'landscape')?.value ?? { kind: 'base' }) as LandscapeValue;
+  const landscape = (pickedOption(draft, 'landscape')?.value ?? { kind: 'none' }) as LandscapeValue;
   const chat = (pickedOption(draft, 'chat')?.value ?? { kind: 'landscape' }) as ChatValue;
   const character = (pickedOption(draft, 'character')?.value ?? { kind: 'current' }) as CharacterValue;
   const runnerOption = pickedOption(draft, 'runner');
@@ -860,7 +878,11 @@ export async function createDraft(
   fs.mkdirSync(path.join(draftFolder(id, dir), 'assets'), { recursive: true });
   const option = (value: SlotValue, name: string, line?: string): DraftOption => ({ id: `o${hex(4)}`, name, ...(line ? { line } : {}), value, source: 'server', createdAt: now() });
 
-  // Concept: the pack being edited first, then the photo's colours or the built-ins.
+  // Fresh new themes start empty — no pre-filled sumuk/builtin cards until the user adds a photo,
+  // picks by hand, or fills with AI. Editing or copying an existing/built-in theme keeps its pieces.
+  const fresh = !own && !fromTheme;
+
+  // Concept: the pack being edited first, then the photo's colours (or built-ins only when editing a look).
   if (own) {
     draft.slots.concept.options.push(option({ base: own.base, seed: own.seed, scenes: own.scenes, ...(Object.keys(own.fonts).length ? { fonts: own.fonts } : {}), ...(own.colors ? { colors: own.colors } : {}) },
       based ? tr(lang, 'theme.keepTheme') : tr(lang, 'theme.keepCurrentTheme'),
@@ -875,10 +897,10 @@ export async function createDraft(
     const photo = await storeAsset(id, { kind: 'photo', file: await sharp(input.photo).png().toBuffer(), source: 'user' }, dir);
     draft.materials.photo = photo.id;
     for (const seed of seedsFromPalette(await photoPalette(input.photo), lang)) draft.slots.concept.options.push(option(seed.value, seed.name, seed.line));
-  } else if (!based) {
+  } else if (!based && !fresh) {
     for (const seed of seedsFromBuiltins(lang)) draft.slots.concept.options.push(option(seed.value, seed.name, seed.line));
   }
-  draft.slots.concept.picked = draft.slots.concept.options[0].id;
+  draft.slots.concept.picked = draft.slots.concept.options[0]?.id ?? null;
 
   // Editing a pack: its own pictures come in first and stay picked (2026-12-01: a draft made
   // from a pack started from the base's art, and applying it dropped the pack's pictures).
@@ -926,33 +948,35 @@ export async function createDraft(
     const note = await storeAsset(id, { kind: 'landscape-photo', file: made.file, source: 'user', check: made.check }, dir);
     draft.slots.landscape.options.push(option({ kind: 'asset', assetId: note.id, mode: 'photo' }, tr(lang, 'theme.uploadedPhoto'), tr(lang, 'theme.uploadedPhotoLine')));
   }
-  if (!ownLandscape || started) {
+  if (!fresh && (!ownLandscape || started)) {
     const def = defaultOptionFor('landscape', lang);
     draft.slots.landscape.options.push(option({ kind: 'base' }, def.name, def.line));
   }
-  draft.slots.landscape.picked = draft.slots.landscape.options[0].id;
+  draft.slots.landscape.picked = draft.slots.landscape.options[0]?.id ?? null;
 
-  // The chat's backdrop: the theme's own when editing one that has it, else the first-screen picture; or nothing.
+  // The chat's backdrop: only pre-filled when editing/copying an existing look; fresh themes start blank.
   const ownChat = own?.art.chat;
   const ownChatBytes = ownChat && 'file' in ownChat ? ownFile(ownChat.file) : null;
   if (ownChatBytes) {
     const note = await storeAsset(id, { kind: 'chat-photo', file: ownChatBytes, source: 'server' }, dir);
     draft.slots.chat.options.push(option({ kind: 'asset', assetId: note.id }, tr(lang, 'theme.ownChatBackdrop', { prefix: ownWord }), tr(lang, 'theme.ownChatBackdropLine', { name: ownDisplayName })));
   }
-  draft.slots.chat.options.push(option({ kind: 'landscape' }, tr(lang, 'theme.defaultChatLandscape'), tr(lang, 'theme.defaultChatLandscapeLine')));
-  draft.slots.chat.options.push(option({ kind: 'none' }, tr(lang, 'theme.defaultChatNone'), tr(lang, 'theme.defaultChatNoneLine')));
+  if (!fresh) {
+    draft.slots.chat.options.push(option({ kind: 'landscape' }, tr(lang, 'theme.defaultChatLandscape'), tr(lang, 'theme.defaultChatLandscapeLine')));
+    draft.slots.chat.options.push(option({ kind: 'none' }, tr(lang, 'theme.defaultChatNone'), tr(lang, 'theme.defaultChatNoneLine')));
+  }
   draft.slots.chat.picked = (ownChat && 'none' in ownChat ? draft.slots.chat.options.find((o) => (o.value as ChatValue).kind === 'none') : draft.slots.chat.options[0])?.id ?? null;
 
-  // The base look's own pieces: the only option when the theme has none, and beside a started-from one.
-  const withDefault = (slot: DraftSlot) => !slot.options.length || Boolean(started);
+  // The base look's own pieces: only when editing/copying an existing look, never pre-populated in a fresh theme.
+  const withDefault = (slot: DraftSlot) => !fresh && (!slot.options.length || Boolean(started));
   if (withDefault(draft.slots.character)) {
     const def = defaultOptionFor('character', lang);
     draft.slots.character.options.push(option({ kind: 'current' }, def.name, def.line));
   }
-  draft.slots.character.picked = draft.slots.character.options[0].id;
+  draft.slots.character.picked = draft.slots.character.options[0]?.id ?? null;
 
   // Token runner: preserve any existing runner variants when editing/copying a theme pack,
-  // and always offer "speed badge only" beside them.
+  // and offer "speed badge only" beside them for non-fresh themes.
   let pickedRunnerId: string | null = null;
   if (own?.runner?.variants?.length) {
     for (const variant of own.runner.variants) {
@@ -983,21 +1007,25 @@ export async function createDraft(
       if (variant.id === own.runner.defaultVariant || !pickedRunnerId) pickedRunnerId = opt.id;
     }
   }
-  const noneRunner = option({ kind: 'none' }, tr(lang, 'theme.defaultRunnerNone'), tr(lang, 'theme.defaultRunnerNoneLine'));
-  draft.slots.runner.options.push(noneRunner);
-  draft.slots.runner.picked = pickedRunnerId ?? noneRunner.id;
+  if (!fresh) {
+    const noneRunner = option({ kind: 'none' }, tr(lang, 'theme.defaultRunnerNone'), tr(lang, 'theme.defaultRunnerNoneLine'));
+    draft.slots.runner.options.push(noneRunner);
+    draft.slots.runner.picked = pickedRunnerId ?? noneRunner.id;
+  } else {
+    draft.slots.runner.picked = null;
+  }
   if (own && Object.keys(own.words).length) draft.slots.words.options.push(option({ kind: 'own', words: own.words }, tr(lang, 'theme.ownWords', { prefix: ownWord }), tr(lang, 'theme.ownWordsLine', { name: ownDisplayName })));
   if (withDefault(draft.slots.words)) {
     const def = defaultOptionFor('words', lang);
     draft.slots.words.options.push(option({ kind: 'current' }, def.name, def.line));
   }
-  draft.slots.words.picked = draft.slots.words.options[0].id;
+  draft.slots.words.picked = draft.slots.words.options[0]?.id ?? null;
 
   if (withDefault(draft.slots.icon)) {
     const def = defaultOptionFor('icon', lang);
     draft.slots.icon.options.push(option({ mark: 'current' }, def.name, def.line));
   }
-  draft.slots.icon.picked = draft.slots.icon.options[0].id;
+  draft.slots.icon.picked = draft.slots.icon.options[0]?.id ?? null;
 
   // Preserve optional custom deck assets & preferences when editing or copying a pack.
   if (own?.deck) {
@@ -1054,6 +1082,8 @@ export function updateDraftDeck(id: string, patch: Partial<DraftDeckConfig> | nu
 export async function refillConcept(id: string, photo: Buffer | null, dir?: string): Promise<Draft> {
   const draft = readDraft(id, dir);
   if (draft.slots.concept.pinned) return draft;
+  // Never dump built-in Sumuk palettes into a fresh draft when there is no photo; AI refills from the concept words.
+  if (!photo && !draft.basedOn && !draft.from && !draft.startedFrom) return draft;
   const seeds = photo ? seedsFromPalette(await photoPalette(photo)) : seedsFromBuiltins();
   const added = seeds.map((seed) => ({ id: `o${hex(4)}`, name: seed.name, line: seed.line, value: seed.value, source: 'server' as const, createdAt: now() }));
   draft.slots.concept.options.push(...added);
@@ -1071,6 +1101,10 @@ export function describeDraft(draft: Draft): string {
   for (const slot of SLOTS) {
     const s = draft.slots[slot];
     lines.push(`\n[${slot}${s.pinned ? ', pinned by the user — do not change' : ''}]`);
+    if (!s.options.length) {
+      lines.push('(empty — nothing added yet)');
+      continue;
+    }
     for (const option of s.options) {
       lines.push(`${option.id === s.picked ? '*' : '-'} ${option.id} "${option.name}"${option.line ? ` — ${option.line}` : ''} (${option.source}) ${JSON.stringify(option.value)}`);
     }

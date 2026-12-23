@@ -176,6 +176,7 @@
   "theme.hubOffline": "허브가 꺼져 있어 지금은 테마 보드를 열 수 없어요.",
   "theme.boardOpened": "테마 보드를 열었어요: {{link}}",
   "theme.picturesInProgress": "그림을 아직 만들고 있어요({{count}}장). 다 나오면 바꿀 수 있어요.",
+  "theme.emptyDraftApply": "먼저 사진이나 컨셉으로 테마를 하나 이상 채운 뒤 바꿀 수 있어요.",
   "theme.applied": "테마를 바꿨어요. 되돌리기는 설정 › 테마에서 할 수 있어요.",
   "theme.defaultChatLandscape": "첫 화면 그림 그대로",
   "theme.defaultChatLandscapeLine": "첫 화면 그림을 흐리게",

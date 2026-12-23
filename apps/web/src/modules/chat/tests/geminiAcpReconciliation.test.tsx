@@ -657,4 +657,384 @@ describe('Gemini ACP realtime-to-history reconciliation', () => {
     assert.equal(toolUses.length, 1);
     assert.deepEqual(toolUses[0]?.toolInput, { file_path: '/tmp/hello.txt' });
   });
+
+  it('updates in place instead of creating a duplicate bubble when finalizeStreaming hits an existing finalId', async () => {
+    const sid = 'gemini-neon-final-id-collision';
+    const { result } = await createStore();
+
+    act(() => {
+      result.current.updateStreaming(sid, '첫 번째 스트림', 'gemini');
+      result.current.finalizeStreaming(sid, 'acp_r1_msg_0');
+      // A replayed stream with the same deterministic provider id must replace, not duplicate.
+      result.current.updateStreaming(sid, '첫 번째 스트림', 'gemini');
+      result.current.finalizeStreaming(sid, 'acp_r1_msg_0');
+    });
+
+    const replies = result.current.getMessages(sid).filter((m) => m.kind === 'text' && m.role === 'assistant');
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0]?.id, 'acp_r1_msg_0');
+  });
+
+  it('retires settled live rows when Gemini quota rotation appends an internal "이어서" turn on disk', async () => {
+    const sid = 'gemini-neon-quota-rotation';
+    const { result } = await createStore();
+
+    act(() => {
+      result.current.appendRealtime(sid, {
+        id: 'local_user_rot',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '코드 분석해 줘',
+        timestamp: '2026-12-22T06:00:00.000Z',
+      });
+      result.current.appendRealtime(sid, {
+        id: 'acp_rot_msg_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '⚠ Individual quota reached. Resets in 4h.',
+        timestamp: '2026-12-22T06:00:02.000Z',
+      });
+      result.current.appendRealtime(sid, {
+        id: 'acp_rot_msg_1',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '분석을 완료했습니다.',
+        timestamp: '2026-12-22T06:00:10.000Z',
+      });
+      result.current.markTurnCompleted(sid);
+    });
+
+    mockServerHistory([
+      {
+        id: 'agy_step_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '코드 분석해 줘',
+        timestamp: '2026-12-22T06:00:00Z',
+      },
+      {
+        id: 'agy_step_1',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '⚠ Individual quota reached. Resets in 4h.',
+        timestamp: '2026-12-22T06:00:01Z',
+      },
+      {
+        id: 'agy_step_2',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '이어서',
+        timestamp: '2026-12-22T06:00:04Z',
+      },
+      {
+        id: 'agy_step_3',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '분석을 완료했습니다.',
+        timestamp: '2026-12-22T06:00:09Z',
+      },
+    ]);
+
+    await act(async () => {
+      await result.current.refreshLatestFromServer(sid);
+    });
+
+    const merged = result.current.getMessages(sid);
+    assert.equal(
+      merged.filter((m) => m.kind === 'text' && m.role === 'assistant' && m.content === '분석을 완료했습니다.').length,
+      1,
+    );
+    assert.equal(result.current.getSessionSlot(sid)?.realtimeMessages.length, 0);
+  });
+
+  it('deduplicates attachmentless local_run_started_ echoes and overlapping local_steer_ echoes', async () => {
+    const sid = 'gemini-neon-cross-tab-attachments';
+    const { result } = await createStore();
+
+    act(() => {
+      // Another tab started a turn with an image; `session_run_started` carries text only.
+      result.current.appendRealtime(sid, {
+        id: 'local_run_started_1000',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '이 화면 확인해 줘',
+        timestamp: '2026-12-22T07:00:00.000Z',
+      });
+      // A steer fallback echo arrives with the same prompt and the uploaded image.
+      result.current.appendRealtime(sid, {
+        id: 'local_steer_abc',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '이 화면 확인해 줘',
+        images: [{ path: '/assets/shot.png', name: 'shot.png' }],
+        timestamp: '2026-12-22T07:00:00.500Z',
+      });
+      result.current.appendRealtime(sid, {
+        id: 'acp_ct_msg_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '확인했습니다.',
+        timestamp: '2026-12-22T07:00:05.000Z',
+      });
+      result.current.markTurnCompleted(sid);
+    });
+
+    // Only one optimistic user echo should exist before history lands.
+    assert.equal(
+      result.current.getMessages(sid).filter((m) => m.kind === 'text' && m.role === 'user').length,
+      1,
+    );
+
+    mockServerHistory([
+      {
+        id: 'agy_step_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '이 화면 확인해 줘',
+        images: [{ path: '/assets/shot.png', name: 'shot.png' }],
+        timestamp: '2026-12-22T07:00:01Z',
+      },
+      {
+        id: 'agy_step_1',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '확인했습니다.',
+        timestamp: '2026-12-22T07:00:04Z',
+      },
+    ]);
+
+    await act(async () => {
+      await result.current.refreshLatestFromServer(sid);
+    });
+
+    const merged = result.current.getMessages(sid);
+    assert.equal(merged.filter((m) => m.kind === 'text' && m.role === 'user').length, 1);
+    assert.equal(merged.filter((m) => m.kind === 'text' && m.role === 'assistant').length, 1);
+    assert.equal(result.current.getSessionSlot(sid)?.realtimeMessages.length, 0);
+  });
+
+  it('retires an attachmentless local_run_started_ echo against a persisted user turn with images', async () => {
+    const sid = 'gemini-neon-run-started-with-image';
+    const { result } = await createStore();
+
+    act(() => {
+      result.current.appendRealtime(sid, {
+        id: 'local_run_started_2000',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '사진 설명해 줘',
+        timestamp: '2026-12-22T07:05:00.000Z',
+      });
+      result.current.appendRealtime(sid, {
+        id: 'acp_img_msg_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '고양이 사진입니다.',
+        timestamp: '2026-12-22T07:05:05.000Z',
+      });
+      result.current.markTurnCompleted(sid);
+    });
+
+    mockServerHistory([
+      {
+        id: 'agy_step_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '사진 설명해 줘',
+        images: [{ path: '/assets/cat.png', name: 'cat.png' }],
+        timestamp: '2026-12-22T07:05:01Z',
+      },
+      {
+        id: 'agy_step_1',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '고양이 사진입니다.',
+        timestamp: '2026-12-22T07:05:04Z',
+      },
+    ]);
+
+    await act(async () => {
+      await result.current.refreshLatestFromServer(sid);
+    });
+
+    const merged = result.current.getMessages(sid);
+    assert.equal(merged.filter((m) => m.kind === 'text' && m.role === 'user').length, 1);
+    assert.equal(merged.filter((m) => m.kind === 'text' && m.role === 'assistant').length, 1);
+    assert.equal(result.current.getSessionSlot(sid)?.realtimeMessages.length, 0);
+  });
+
+  it('recovers settled live rows when a huge turn cannot bridge back to the old cached suffix', async () => {
+    const sid = 'gemini-neon-huge-turn-bridge';
+    const { result } = await createStore();
+
+    // Cached previous turn ends at 07:10:05Z.
+    mockServerHistory([
+      {
+        id: 'agy_step_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '이전 질문',
+        timestamp: '2026-12-22T07:10:00Z',
+      },
+      {
+        id: 'agy_step_1',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '이전 답변',
+        timestamp: '2026-12-22T07:10:05Z',
+      },
+    ], { hasMore: true, total: 50 });
+    await act(async () => {
+      await result.current.fetchFromServer(sid);
+    });
+
+    // Huge turn completes live.
+    act(() => {
+      result.current.appendRealtime(sid, {
+        id: 'local_user_huge',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '대규모 조사',
+        timestamp: '2026-12-22T07:11:00.000Z',
+      });
+      result.current.appendRealtime(sid, {
+        id: 'acp_huge_msg_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '대규모 조사 최종 결과입니다.',
+        timestamp: '2026-12-22T07:12:00.000Z',
+      });
+      result.current.markTurnCompleted(sid);
+    });
+
+    // Server latest tail has no overlap with cached agy_step_1 AND bridge hits time boundary
+    // (oldest timestamp <= cached newest timestamp), forcing bridge failure.
+    mockServerHistory([
+      {
+        id: 'agy_step_250',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'thinking',
+        content: 'final check',
+        timestamp: '2026-12-22T07:10:05Z',
+      },
+      {
+        id: 'agy_step_251',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '대규모 조사 최종 결과입니다.',
+        timestamp: '2026-12-22T07:12:00Z',
+      },
+    ], { hasMore: true, total: 260 });
+
+    await act(async () => {
+      await result.current.refreshLatestFromServer(sid);
+    });
+
+    const merged = result.current.getMessages(sid);
+    assert.equal(
+      merged.filter((m) => m.kind === 'text' && m.role === 'assistant' && m.content === '대규모 조사 최종 결과입니다.').length,
+      1,
+    );
+    assert.equal(result.current.getSessionSlot(sid)?.realtimeMessages.length, 0);
+  });
+
+  it('retires settled Gemini plan-mode turn cleanly when agy prepends /plan to the user prompt', async () => {
+    const sid = 'gemini-plan-echo-1';
+    const { result } = await createStore();
+
+    act(() => {
+      result.current.appendRealtime(sid, {
+        id: 'local_plan_user',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '시안부터 만들어봐.',
+        timestamp: '2026-12-22T04:59:29.000Z',
+      });
+      result.current.appendRealtime(sid, {
+        id: 'acp_plan_msg_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '계획을 먼저 정리하겠습니다.',
+        timestamp: '2026-12-22T04:59:35.000Z',
+      });
+      result.current.markTurnCompleted(sid);
+    });
+
+    mockServerHistory([
+      {
+        id: 'agy_step_171',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '/plan 시안부터 만들어봐.',
+        timestamp: '2026-12-22T04:59:30Z',
+      },
+      {
+        id: 'agy_step_172',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '계획을 먼저 정리하겠습니다.',
+        timestamp: '2026-12-22T04:59:35Z',
+      },
+    ]);
+
+    await act(async () => {
+      await result.current.refreshLatestFromServer(sid);
+    });
+
+    const merged = result.current.getMessages(sid);
+    assert.equal(merged.filter((m) => m.kind === 'text' && m.role === 'user').length, 1);
+    assert.equal(merged.filter((m) => m.kind === 'text' && m.role === 'assistant').length, 1);
+    assert.equal(result.current.getSessionSlot(sid)?.realtimeMessages.length, 0);
+  });
 });

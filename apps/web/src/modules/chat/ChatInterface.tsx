@@ -218,17 +218,22 @@ function ChatInterface({
   // creates remembers the bypass mode before the composer reads it back.
   const quickAskSessionPendingRef = useRef(false);
   const handleSessionEstablished = useCallback<NonNullable<ChatInterfaceProps['onSessionEstablished']>>((sessionId, context) => {
-    if (quickAskSessionPendingRef.current) {
+    const modeToPersist = quickAskSessionPendingRef.current
+      ? QUICK_ASK_PERMISSION_MODE
+      : permissionMode === 'plan'
+        ? 'plan'
+        : null;
+    if (modeToPersist) {
       try {
-        localStorage.setItem(`permissionMode-${sessionId}`, QUICK_ASK_PERMISSION_MODE);
+        localStorage.setItem(`permissionMode-${sessionId}`, modeToPersist);
       } catch {
-        // Storage blocked: only the first turn runs without prompts.
+        // Storage blocked: only the first turn runs in this mode.
       }
     }
     setCurrentSessionId(sessionId);
     onSessionEstablished?.(sessionId, context);
     onNavigateToSession?.(sessionId);
-  }, [setCurrentSessionId, onSessionEstablished, onNavigateToSession]);
+  }, [permissionMode, setCurrentSessionId, onSessionEstablished, onNavigateToSession]);
 
   const showPromptHints = useUiPreferenceOr('showPromptHints', true);
   const [sdkPromptSuggestions, setSdkPromptSuggestions] = useState<Map<string, string>>(new Map());

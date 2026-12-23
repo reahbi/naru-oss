@@ -59,6 +59,8 @@ export type AcpRunOptions = {
   onPermission(request: AcpPermissionRequest): Promise<string | null>;
   /** Answers an `elicitation/create` form request (agy's `ask_question`), or null to cancel. */
   onElicitation?: (request: AcpElicitationRequest) => Promise<AcpElicitationResponse | null>;
+  /** Aborts startup or an active turn immediately (kills the child process). */
+  signal?: AbortSignal;
   spawnServer?: () => ChildProcess;
 };
 
@@ -206,9 +208,17 @@ export async function startAcpRun(options: AcpRunOptions): Promise<AcpRun> {
     );
   };
 
+  let settleExit: () => void = () => {};
+  const exited = new Promise<void>((resolve) => {
+    settleExit = resolve;
+  });
+
+  let sessionId = '';
   const onExit = (reason: string) => {
     if (exitReason) return;
     exitReason = reason;
+    options.signal?.removeEventListener('abort', onSignalAbort);
+    settleExit();
     for (const resolve of pending.values()) resolve({ error: { message: `Antigravity CLI stopped (${reason})${lastStderrLine() ? `: ${lastStderrLine()}` : ''}` } });
     pending.clear();
     if (!finished) {
@@ -223,6 +233,7 @@ export async function startAcpRun(options: AcpRunOptions): Promise<AcpRun> {
 
   const close = () => {
     closed = true;
+    options.signal?.removeEventListener('abort', onSignalAbort);
     reader.close();
     if (!exitReason) {
       try {
@@ -233,7 +244,34 @@ export async function startAcpRun(options: AcpRunOptions): Promise<AcpRun> {
     }
   };
 
-  let sessionId = '';
+  const waitForExit = async () => {
+    if (exitReason) return;
+    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 1500).unref?.())]);
+    if (!exitReason) {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // Already gone.
+      }
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 1000).unref?.())]);
+    }
+  };
+
+  function onSignalAbort() {
+    if (sessionId && !exitReason) {
+      write({ method: 'session/cancel', params: { sessionId } });
+    }
+    close();
+  }
+  if (options.signal) {
+    if (options.signal.aborted) {
+      close();
+      await waitForExit();
+      throw new Error('cancelled');
+    }
+    options.signal.addEventListener('abort', onSignalAbort, { once: true });
+  }
+
   try {
     await call('initialize', {
       protocolVersion: 1,
@@ -292,6 +330,7 @@ export async function startAcpRun(options: AcpRunOptions): Promise<AcpRun> {
         settleDone({ stopReason: 'cancelled', usage: null });
       }
       close();
+      await waitForExit();
     },
     close,
   };

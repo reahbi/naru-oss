@@ -30,11 +30,11 @@ test('board: photo → server-filled draft → pick → preview style → apply 
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const { draft, assets } = created.body;
     assert.equal(draft.slots.landscape.options[0].name, '올린 사진');
-    // One existing option per picture slot; the board's AI adds the new ones (2026-12-01).
-    assert.deepEqual(draft.slots.landscape.options.map((o: { name: string }) => o.name), ['올린 사진', '기본 그림']);
-    assert.deepEqual(draft.slots.character.options.map((o: { name: string }) => o.name), ['기본 선비']);
-    assert.deepEqual(draft.slots.icon.options.map((o: { name: string }) => o.name), ['기본 나룻배']);
-    assert.deepEqual(draft.slots.words.options.map((o: { name: string }) => o.name), ['기본 말투']);
+    // Fresh draft with a photo: only the uploaded photo + photo palettes, no pre-filled Sumuk defaults.
+    assert.deepEqual(draft.slots.landscape.options.map((o: { name: string }) => o.name), ['올린 사진']);
+    assert.deepEqual(draft.slots.character.options, []);
+    assert.deepEqual(draft.slots.icon.options, []);
+    assert.deepEqual(draft.slots.words.options, []);
     const landscapeAsset = assets[draft.slots.landscape.options[0].value.assetId];
     assert.equal((await fetch(`${base}/drafts/${draft.id}/assets/${landscapeAsset.file}`)).status, 200);
     assert.equal((await fetch(`${base}/drafts/${draft.id}/assets/..%2Fdraft.json`)).status, 404);
@@ -75,6 +75,14 @@ test('board: photo → server-filled draft → pick → preview style → apply 
     const mac = await sharp(Buffer.from(await (await fetch(`${base}/app-icon/mac-1024.png`)).arrayBuffer())).metadata();
     assert.deepEqual([mac.width, mac.height, mac.hasAlpha], [1024, 1024, true]);
     assert.equal((await fetch(`${base}/app-icon/evil.exe`)).status, 404);
+
+    // Custom pack can be deleted (and switches active look back to sumuk); built-in/shipped cannot.
+    assert.equal((await fetch(`${base}/packs/sumuk`, { method: 'DELETE' })).status, 400);
+    assert.equal((await fetch(`${base}/packs/kitty-coding`, { method: 'DELETE' })).status, 400);
+    const del = await json(`/packs/${id}`, { method: 'DELETE' });
+    assert.equal(del.status, 200);
+    assert.deepEqual(del.body, { deleted: true, switchedTo: 'sumuk' });
+    assert.equal(fs.existsSync(path.join(dir, id)), false);
   } finally {
     server.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -92,7 +100,19 @@ test('board by hand: own colours, words, pictures for each picture slot (chat ba
   try {
     const created = await post('/drafts', { concept: '바다 마을' });
     const id = created.body.draft.id as string;
-    assert.deepEqual(created.body.draft.slots.chat.options.map((o: { name: string }) => o.name), ['첫 화면 그림 그대로', '비우기']);
+    assert.deepEqual(created.body.draft.slots.chat.options, [], 'fresh board starts with empty chat slot');
+    assert.equal((await post(`/drafts/${id}/apply`, {})).status, 409, 'cannot apply an empty board with no options');
+
+    // Uploading a photo later on a fresh board extracts palettes and picks the uploaded photo; removing clears them.
+    const firstPhoto = (await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#224466"/><circle cx="1100" cy="600" r="240" fill="#f0a040"/></svg>')).jpeg().toBuffer()).toString('base64');
+    const withPhoto = await post(`/drafts/${id}/photo`, { photo: firstPhoto });
+    assert.equal(withPhoto.status, 200);
+    assert.equal(picked(withPhoto.body.draft, 'landscape')?.name, '올린 사진');
+    assert.equal(withPhoto.body.draft.slots.concept.options.length, 3);
+    const cleared = await post(`/drafts/${id}/photo`, { photo: null });
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.body.draft.slots.landscape.options.length, 0);
+    assert.equal(cleared.body.draft.slots.concept.options.length, 0);
 
     const colours = await post(`/drafts/${id}/own`, { slot: 'concept', name: '내가 고친 색', value: { base: 'warm', seed: { ground: '#eef6fb', ink: '#10202c', primary: '#1f6f9a', accent: '#e0893a', first: 'light', corners: 'round', surface: 'paper' }, scenes: {} } });
     assert.equal(colours.status, 200, JSON.stringify(colours.body));
@@ -123,8 +143,8 @@ test('board by hand: own colours, words, pictures for each picture slot (chat ba
     assert.ok(style.art.chat.width >= 960, JSON.stringify(style.art.chat));
     assert.equal((await fetch(`${base}/drafts/${id}/art/chat`)).status, 200);
     assert.equal(style.words.ko.listLabel, '포구');
-    const none = chat.body.draft.slots.chat.options.find((o: { name: string }) => o.name === '비우기');
-    await post(`/drafts/${id}/pick`, { slot: 'chat', option: none.id });
+    const clearedChat = await post(`/drafts/${id}/own`, { slot: 'chat', name: '비우기', value: { kind: 'none' } });
+    assert.equal(clearedChat.status, 200);
     const emptied = await (await fetch(`${base}/drafts/${id}/style`)).json() as any; // eslint-disable-line @typescript-eslint/no-explicit-any
     assert.deepEqual(emptied.art.chat, { none: true });
   } finally {

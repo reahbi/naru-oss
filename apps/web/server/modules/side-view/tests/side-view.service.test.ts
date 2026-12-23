@@ -16,6 +16,8 @@ test('only naru Chrome calls that open or work a page open the side view', () =>
   assert.equal(chromeCallWorksPage('mcp__naru__browser_tabs', { action: 'new', url: 'http://localhost:5173' }), true);
   assert.equal(chromeCallWorksPage('mcp__naru__browser_tabs', { action: 'list' }), false);
   assert.equal(chromeCallWorksPage('mcp__naru__browser_tabs', { action: 'close' }), false);
+  assert.equal(chromeCallWorksPage('mcp__naru__browser_highlight', { selector: '#save', label: '여기' }), true);
+  assert.equal(chromeCallWorksPage('mcp__naru__browser_highlight', { clear: true }), false);
   assert.equal(chromeCallWorksPage('mcp__aside__repl', {}), false);
 });
 

@@ -120,9 +120,25 @@ export type PackSummary = {
   /** Missing from a server older than P1. */
   preview?: PackPreview;
   scenes?: Scenes;
+  /** Real art flags so theme cards can show actual first-screen & character thumbnails. */
+  hasLandscape?: boolean;
+  landscapeMode?: 'mask' | 'photo';
+  hasCharacter?: boolean;
+  characterMode?: 'mask' | 'colour';
   /** Comes with naru: shown with the built-in looks. */
   shipped?: boolean;
 };
+
+/** Fetches a theme pack's art file with auth headers as an object URL for Settings › Theme cards. */
+export async function fetchPackArtUrl(packId: string, slot: 'landscape' | 'character' | 'characterSmall'): Promise<string | null> {
+  try {
+    const response = await authenticatedFetch(`/api/theme/packs/${encodeURIComponent(packId)}/art/${slot}`);
+    if (!response.ok) return null;
+    return URL.createObjectURL(await response.blob());
+  } catch {
+    return null;
+  }
+}
 
 /**
  * naru (2026-12-01; requirement: optionally a faint picture behind the chat too): the theme's first-screen

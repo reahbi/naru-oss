@@ -463,6 +463,28 @@ test('readAgyTranscriptMessages drops a stopped tool call instead of shifting ev
   }
 });
 
+test('readAgyTranscriptMessages assigns unique uuids when overlapping runs collide on step_index', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'agy-dup-step-'));
+  try {
+    const logsDir = path.join(root, 'brain', 'conv-dup-1', '.system_generated', 'logs');
+    await mkdir(logsDir, { recursive: true });
+    const lines = [
+      { step_index: 379, type: 'USER_INPUT', source: 'USER_EXPLICIT', status: 'DONE', created_at: '2026-12-21T06:44:39Z', content: '<USER_REQUEST>second prompt</USER_REQUEST>' },
+      { step_index: 379, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', created_at: '2026-12-21T06:44:35Z', content: 'first reply' },
+      { step_index: 381, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', created_at: '2026-12-21T06:44:39Z', content: 'second pre-tool' },
+      { step_index: 381, type: 'PLANNER_RESPONSE', source: 'MODEL', status: 'DONE', created_at: '2026-12-21T06:44:47Z', content: 'first final reply' },
+    ];
+    await writeFile(path.join(logsDir, 'transcript.jsonl'), lines.map((line) => JSON.stringify(line)).join('\n'), 'utf8');
+
+    const result = await readAgyTranscriptMessages(path.join(logsDir, 'transcript.jsonl'));
+    const uuids = result.messages.map((m) => m.uuid);
+    assert.deepEqual(uuids, ['agy_step_379', 'agy_step_379_dup_1', 'agy_step_381', 'agy_step_381_dup_1']);
+    assert.equal(new Set(uuids).size, uuids.length, 'every message must receive a unique uuid');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('resolveGeminiCliPath discovers Windows %LOCALAPPDATA%\\agy\\bin\\agy.exe when omitted from PATH', () => {
   const expected = 'C:\\Users\\user.DESKTOP-XYZ5678\\AppData\\Local\\agy\\bin\\agy.exe';
   const resolved = resolveGeminiCliPath(undefined, {

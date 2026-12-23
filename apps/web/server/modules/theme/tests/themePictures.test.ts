@@ -9,7 +9,7 @@ import sharp from 'sharp';
 
 import { resetGenerationCache } from '../theme.generate.js';
 import { renderModelSvg, svgProblem, treatPhoto } from '../theme.images.js';
-import { runningPictures, startPictureJob } from '../theme.jobs.js';
+import { notePictureFailure, recentPictureFailures, retryPictureFailure, runningPictureJobs, runningPictures, startPictureJob } from '../theme.jobs.js';
 
 // docs/specs/theme-pictures.md §4-B..F (2026-12-10): the AI draws when no service can, photo
 // treatments, pictures go on the board as they finish, and the board waits for them.
@@ -60,15 +60,30 @@ test('treatPhoto: five treatments give pictures; duotone stays between the ink a
   }
 });
 
-test('picture jobs: counted per board, ended once, a forgotten one stops counting', () => {
-  const end1 = startPictureJob('dtest000001');
-  const end2 = startPictureJob('dtest000001');
+test('picture jobs: counted per board with slot metadata, retryable failures, ended once', () => {
+  const end1 = startPictureJob('dtest000001', { slot: 'landscape', name: '수채화 노을' });
+  const end2 = startPictureJob('dtest000001', { slot: 'character', name: '치즈 냥이' });
   assert.equal(runningPictures('dtest000001'), 2);
   assert.equal(runningPictures('dother00001'), 0);
+  const active = runningPictureJobs('dtest000001');
+  assert.equal(active.length, 2);
+  assert.deepEqual(active.map((j) => [j.slot, j.name]), [['landscape', '수채화 노을'], ['character', '치즈 냥이']]);
   end1(); end1();
   assert.equal(runningPictures('dtest000001'), 1);
   assert.equal(runningPictures('dtest000001', () => Date.now() + 41 * 60_000), 0, 'longer than any picture run');
   end2();
+
+  let retried = 0;
+  const fid = notePictureFailure('dtest000002', '달빛 정원', 'server busy', { slot: 'landscape', retry: () => { retried += 1; } });
+  const list = recentPictureFailures('dtest000002');
+  assert.equal(list.length, 1);
+  assert.equal(list[0].id, fid);
+  assert.equal(list[0].slot, 'landscape');
+  assert.equal(list[0].canRetry, true);
+  assert.equal(retryPictureFailure('dtest000002', fid), true);
+  assert.equal(retried, 1);
+  assert.equal(recentPictureFailures('dtest000002').length, 0);
+  assert.equal(retryPictureFailure('dtest000002', fid), false);
 });
 
 test('theme_asset: draw and from_photo+treat go on the board with `add`; no service says to draw; /apply waits for pictures', async () => {

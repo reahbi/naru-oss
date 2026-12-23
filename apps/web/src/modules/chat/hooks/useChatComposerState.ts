@@ -169,9 +169,12 @@ const writeStoredSendMode = (mode: ComposerSendMode): void => {
   writeUserPreference('composerSendMode', mode);
 };
 
+// Matches server `isImageAttachmentDescriptor`: SVG is routed as a file
+// attachment so client optimistic counts stay aligned with transcript rows.
 const isImageAttachment = (attachment: ChatAttachment) => {
+  if (attachment.mimeType === 'image/svg+xml') return false;
   if (attachment.mimeType?.startsWith('image/')) return true;
-  return /\.(gif|jpe?g|png|svg|webp)$/i.test(attachment.path || attachment.name || '');
+  return /\.(gif|jpe?g|png|webp)$/i.test(attachment.path || attachment.name || '');
 };
 
 
@@ -1627,10 +1630,20 @@ export function useChatComposerState({
       return;
     }
 
-    if (targetKey) {
-      clearQueuedMessage(targetKey);
-    }
     setQueuedDraft(null);
+    if (targetKey) {
+      const clearPromise = clearQueuedMessage(targetKey);
+      // For `interrupt`, wait briefly for the server queue delete to land before
+      // starting the replacement run so the server dispatcher cannot race it.
+      // `steer` keeps synchronous dispatch (a running turn will not wake the
+      // idle dispatcher while the delete is in flight).
+      if (mode === 'interrupt') {
+        await Promise.race([
+          clearPromise,
+          new Promise((resolve) => setTimeout(resolve, 1500)),
+        ]);
+      }
+    }
     void handleSubmit(createFakeSubmitEvent(), draft, { mode });
   }, [queuedDraft, sessionKey, handleSubmit]);
 
@@ -1916,14 +1929,22 @@ export function useChatComposerState({
         return;
       }
 
-      if (event.key === 'Tab' && !showFileDropdown && !showCommandMenu) {
+      if (
+        event.key === 'Tab'
+        && event.shiftKey
+        && !event.ctrlKey
+        && !event.metaKey
+        && !event.altKey
+        && !showFileDropdown
+        && !showCommandMenu
+      ) {
         event.preventDefault();
         cyclePermissionMode();
         return;
       }
 
       // naru (T7-1): accept next-step prompt hint with `→` in an empty composer
-      // (Tab stays bound to permission-mode cycling).
+      // (Shift+Tab stays bound to permission-mode cycling).
       if (
         event.key === 'ArrowRight'
         && !event.ctrlKey

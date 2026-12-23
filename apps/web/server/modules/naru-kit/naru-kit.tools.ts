@@ -162,7 +162,7 @@ function coreGuardrails(options: { isClaude: boolean; hasSchedule: boolean; hasS
 function buildSkillCatalog(entries: Array<{ trigger: string; file: string }>): string | null {
   if (!entries.length) return null;
   return [
-    '# naru skills (read the matching SKILL.md only when needed)',
+    '# naru skills (MUST read the matching SKILL.md BEFORE calling tools for these tasks)',
     ...entries.map((entry) => `- ${entry.trigger}: ${entry.file}`),
   ].join('\n');
 }

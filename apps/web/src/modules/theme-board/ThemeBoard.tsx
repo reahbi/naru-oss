@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Image as ImageIcon, Loader2, MessageSquare, Moon, Pin, PinOff, RefreshCw, Send, Shirt, Sparkles, Sun, Undo2, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, ImagePlus, Loader2, Maximize2, MessageSquare, Moon, Pin, PinOff, RefreshCw, RotateCcw, Send, Shirt, Smile, Sparkles, Sun, Undo2, Wand2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,9 +9,11 @@ import { endThemeTry, startThemeTry, themeTryId } from '@/shared/uiStyle';
 import { authenticatedFetch } from '@/shared/api';
 import { cn } from '@/shared/utils';
 import { MarkdownContent } from '@/modules/chat/tools/ContentRenderers/MarkdownContent';
-import { SlotHandTools } from '@/modules/theme-board/SlotHandTools';
+import { SlotHandTools, WORD_FIELDS } from '@/modules/theme-board/SlotHandTools';
+import { AssetLightboxModal, FloatingPipPreview, IconDockPreview } from '@/modules/theme-board/ThemeBoardExtras';
+import type { LightboxTarget } from '@/modules/theme-board/ThemeBoardExtras';
 import { MAKER_PROVIDERS, SLOT_ORDER, assetUrl, boardAiWorking, boardApi, fileToBase64, loadMakerChoices, splitMaker } from '@/modules/theme-board/themeBoardApi';
-import type { BoardChat, DeckPreview as DeckPreviewData, DraftOption, DraftSummary, DraftView, MakerChoice, PreviewDeviceId, PreviewState, SlotName } from '@/modules/theme-board/themeBoardApi';
+import type { BoardChat, DeckPreview as DeckPreviewData, DraftOption, DraftSummary, DraftView, MakerChoice, PictureFailure, PictureJob, PreviewDeviceId, PreviewState, SlotName } from '@/modules/theme-board/themeBoardApi';
 import { FONT_ROLES, FONT_ROLE_KEYS, fetchFontStatus, installCatalogFont, loadCatalogFont, readFontOverride } from '@/shared/fontChoice';
 import { FontPicker } from '@/modules/theme-board/FontPicker';
 import { findFont, fontFamilyName } from '@shared/fontCatalog';
@@ -92,7 +94,7 @@ function RunnerOptionPreview({
   const fastRef = useRef(false);
   const [fast, setFast] = useState(false);
 
-  const displayH = 52;
+  const displayH = 74;
   const displayW = Math.round(displayH * (frameWidth / Math.max(1, frameHeight)));
 
   useEffect(() => {
@@ -133,14 +135,14 @@ function RunnerOptionPreview({
     return () => window.cancelAnimationFrame(rafId);
   }, [url, frames, displayW, inkMask]);
 
-  if (!url) return <div className="h-16 w-full animate-pulse rounded-md border border-border bg-muted" />;
+  if (!url) return <div className="h-24 w-full animate-pulse rounded-md border border-border bg-muted" />;
 
   return (
     <div
       data-naru="board-runner-preview"
       onMouseEnter={() => setFast(true)}
       onMouseLeave={() => setFast(false)}
-      className="relative flex h-16 w-full items-center justify-center overflow-hidden rounded-md border border-border"
+      className="relative flex h-24 w-full items-center justify-center overflow-hidden rounded-md border border-border"
       style={{ background }}
     >
       <div
@@ -195,17 +197,17 @@ function OptionFace({ view, slot, option }: { view: DraftView; slot: SlotName; o
     );
   }
   if (slot === 'landscape') {
-    if (value.kind === 'asset') return <AssetThumb draftId={draft.id} file={assets[String(value.assetId)]?.file} className="h-16 w-full rounded-md border border-border bg-muted" />;
-    if (value.kind === 'base') return <div className="h-16 w-full rounded-md border border-border bg-[url('/brand-landscape.webp')] bg-contain bg-right-bottom bg-no-repeat" style={{ backgroundColor: pickedConcept?.background }} />;
-    return <div className="flex h-16 items-center justify-center rounded-md border border-dashed border-border text-xs text-muted-foreground">{t('themeBoard.option.noPicture')}</div>;
+    if (value.kind === 'asset') return <AssetThumb draftId={draft.id} file={assets[String(value.assetId)]?.file} className="h-24 w-full rounded-md border border-border bg-muted object-cover" />;
+    if (value.kind === 'base') return <div className="h-24 w-full rounded-md border border-border bg-[url('/brand-landscape.webp')] bg-contain bg-right-bottom bg-no-repeat" style={{ backgroundColor: pickedConcept?.background }} />;
+    return <div className="flex h-24 items-center justify-center rounded-md border border-dashed border-border text-xs text-muted-foreground">{t('themeBoard.option.noPicture')}</div>;
   }
   if (slot === 'chat') {
     if (value.kind === 'asset') {
       return (
-        <div className="relative h-16 w-full overflow-hidden rounded-md border border-border" style={{ background: pickedConcept?.background }}>
+        <div className="relative h-24 w-full overflow-hidden rounded-md border border-border" style={{ background: pickedConcept?.background }}>
           <AssetThumb draftId={draft.id} file={assets[String(value.assetId)]?.file} className="absolute -inset-2 h-[calc(100%+1rem)] w-[calc(100%+1rem)] object-cover opacity-60 blur-[3px]" />
-          <span className="absolute left-2 top-2 h-1.5 w-16 rounded-full" style={{ background: pickedConcept?.foreground, opacity: 0.55 }} />
-          <span className="absolute left-2 top-5 h-1.5 w-24 rounded-full" style={{ background: pickedConcept?.foreground, opacity: 0.35 }} />
+          <span className="absolute left-2 top-3 h-1.5 w-16 rounded-full" style={{ background: pickedConcept?.foreground, opacity: 0.55 }} />
+          <span className="absolute left-2 top-6 h-1.5 w-24 rounded-full" style={{ background: pickedConcept?.foreground, opacity: 0.35 }} />
         </div>
       );
     }
@@ -213,17 +215,17 @@ function OptionFace({ view, slot, option }: { view: DraftView; slot: SlotName; o
       const land = draft.slots.landscape.options.find((o) => o.id === draft.slots.landscape.picked)?.value as { kind?: string; assetId?: string } | undefined;
       const file = land?.kind === 'asset' && land.assetId ? assets[land.assetId]?.file : undefined;
       return (
-        <div className="relative h-16 w-full overflow-hidden rounded-md border border-border" style={{ background: pickedConcept?.background }}>
+        <div className="relative h-24 w-full overflow-hidden rounded-md border border-border" style={{ background: pickedConcept?.background }}>
           {file ? <AssetThumb draftId={draft.id} file={file} className="absolute inset-0 h-full w-full object-cover opacity-40 blur-[3px]" /> : <span className="absolute inset-0 flex items-center justify-center text-[11px] text-muted-foreground">{t('themeBoard.option.blurLandscape')}</span>}
         </div>
       );
     }
-    return <div className="flex h-16 items-center justify-center rounded-md border border-dashed border-border text-xs text-muted-foreground" style={{ background: pickedConcept?.background }}>{t('themeBoard.option.empty')}</div>;
+    return <div className="flex h-24 items-center justify-center rounded-md border border-dashed border-border text-xs text-muted-foreground" style={{ background: pickedConcept?.background }}>{t('themeBoard.option.empty')}</div>;
   }
   if (slot === 'character') {
-    if (value.kind === 'asset') return <AssetThumb draftId={draft.id} file={assets[String(value.assetId)]?.small ?? assets[String(value.assetId)]?.file} className="h-16 w-full rounded-md border border-border" tint={pickedConcept?.background} />;
+    if (value.kind === 'asset') return <AssetThumb draftId={draft.id} file={assets[String(value.assetId)]?.small ?? assets[String(value.assetId)]?.file} className="h-24 w-full rounded-md border border-border p-1" tint={pickedConcept?.background} />;
     const mark = 'url("/brand-mark.png") center / contain no-repeat';
-    return <div className="flex h-16 items-center justify-center rounded-md border border-border" style={{ background: pickedConcept?.background }}><span className="block h-[44px] w-[56px]" style={{ background: pickedConcept?.foreground, WebkitMask: mark, mask: mark }} data-naru="default-character" /></div>;
+    return <div className="flex h-24 items-center justify-center rounded-md border border-border" style={{ background: pickedConcept?.background }}><span className="block h-[56px] w-[72px]" style={{ background: pickedConcept?.foreground, WebkitMask: mark, mask: mark }} data-naru="default-character" /></div>;
   }
   if (slot === 'runner') {
     if (value.kind === 'asset') {
@@ -242,7 +244,7 @@ function OptionFace({ view, slot, option }: { view: DraftView; slot: SlotName; o
       );
     }
     return (
-      <div className="flex h-16 items-center justify-center rounded-md border border-dashed border-border" style={{ background: pickedConcept?.background }}>
+      <div className="flex h-24 items-center justify-center rounded-md border border-dashed border-border" style={{ background: pickedConcept?.background }}>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-card/90 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground shadow-sm">
           <span className="h-1.5 w-1.5 rounded-full" style={{ background: pickedConcept?.primary }} aria-hidden />
           96 tok/s
@@ -271,20 +273,90 @@ function OptionFace({ view, slot, option }: { view: DraftView; slot: SlotName; o
         })();
     return <div className="flex h-16 items-center justify-center gap-2 rounded-md border border-border bg-muted/40">{inner}</div>;
   }
-  // words
+  // words — show full verse & key phrases without truncation so users can read them before opening
   const wordMap = value.words as Record<string, Record<string, unknown>> | undefined;
   const lang = normalizeLocale(i18n.language);
   const words = wordMap?.[lang] ?? wordMap?.en ?? wordMap?.ko;
   const verses = Array.isArray(words?.verses) ? (words.verses as string[][]) : [];
-  const verse = verses[0]?.join(' / ') ?? null;
+  const firstVerse = verses[0] ?? null;
+  const extraVerseCount = Math.max(0, verses.length - 1);
   return (
-    <div className="flex h-16 flex-col justify-center rounded-md border border-border px-2 text-xs text-muted-foreground">
-      {value.kind === 'current' ? <span>{t('themeBoard.option.defaultWords')}</span> : (
+    <div className="flex min-h-[5.5rem] flex-col justify-center gap-1 rounded-md border border-border bg-background/60 px-2.5 py-2 text-xs text-muted-foreground">
+      {value.kind === 'current' ? (
+        <span className="whitespace-normal break-keep leading-relaxed">{t('themeBoard.option.defaultWords')}</span>
+      ) : (
         <>
-          {verse && <span className="truncate font-brush text-[13px] text-foreground">{verse}</span>}
-          {typeof words?.listLabel === 'string' && <span className="truncate">{t('themeBoard.option.listPrefix', { value: words.listLabel })}</span>}
-          {typeof words?.chatEmptyTitle === 'string' && <span className="truncate">{t('themeBoard.option.newChatPrefix', { value: words.chatEmptyTitle })}</span>}
+          {firstVerse && (
+            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 font-brush text-[15px] leading-snug text-foreground whitespace-normal break-keep">
+              <span>{firstVerse.join(' / ')}</span>
+              {extraVerseCount > 0 && (
+                <span className="inline-block rounded bg-muted px-1.5 py-0.5 font-sans text-[10px] font-medium text-muted-foreground">
+                  {t('themeBoard.wordsPreview.moreVerses', { count: extraVerseCount })}
+                </span>
+              )}
+            </div>
+          )}
+          {typeof words?.listLabel === 'string' && (
+            <span className="whitespace-normal break-keep leading-snug">{t('themeBoard.option.listPrefix', { value: words.listLabel })}</span>
+          )}
+          {typeof words?.chatEmptyTitle === 'string' && (
+            <span className="whitespace-normal break-keep leading-snug">{t('themeBoard.option.newChatPrefix', { value: words.chatEmptyTitle })}</span>
+          )}
         </>
+      )}
+    </div>
+  );
+}
+
+/** Full readable breakdown of all phrases in the selected wording option, shown right below the cards. */
+function WordsDetailPreview({ option }: { option: DraftOption | undefined }) {
+  const { t, i18n } = useTranslation('settings');
+  if (!option) return null;
+  const value = option.value as Record<string, unknown>;
+  const lang = normalizeLocale(i18n.language);
+  const wordMap = value.words as Record<string, Record<string, unknown>> | undefined;
+  const words = wordMap?.[lang] ?? wordMap?.en ?? wordMap?.ko;
+  const verses = Array.isArray(words?.verses) ? (words.verses as string[][]) : [];
+  const populatedFields = WORD_FIELDS
+    .map(([key]) => [key, typeof words?.[key] === 'string' ? String(words[key]).trim() : ''] as const)
+    .filter(([, text]) => text.length > 0);
+
+  return (
+    <div className="mt-2.5 rounded-lg border border-border bg-background/70 p-3 text-xs" data-naru="board-words-preview">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium text-foreground">
+          {option.name}
+          <span className="ml-1.5 font-normal text-muted-foreground">· {t('themeBoard.wordsPreview.title')}</span>
+        </span>
+      </div>
+      {value.kind === 'current' ? (
+        <p className="text-muted-foreground">{t('themeBoard.wordsPreview.defaultNote')}</p>
+      ) : (
+        <div className="space-y-2.5">
+          {verses.length > 0 && (
+            <div>
+              <div className="mb-1 text-[11px] text-muted-foreground">{t('themeBoard.wordsPreview.versesLabel')}</div>
+              <div className="flex flex-wrap gap-2">
+                {verses.map((pair, idx) => (
+                  <div key={idx} className="rounded-md border border-border/80 bg-card/80 px-3 py-1.5 font-brush text-[15px] leading-snug text-foreground break-keep">
+                    {pair[0]}
+                    {pair[1] ? <><br />{pair[1]}</> : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {populatedFields.length > 0 && (
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
+              {populatedFields.map(([key, text]) => (
+                <div key={key} className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
+                  <dt className="shrink-0 text-[11px] text-muted-foreground">{t(`themeBoard.hand.wordFields.${key}`)}</dt>
+                  <dd className="text-xs text-foreground break-keep">{text}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
       )}
     </div>
   );
@@ -314,49 +386,223 @@ function ColorVariants({ view, busy, onVariant }: { view: DraftView; busy: boole
   );
 }
 
-function SlotRow({ view, slot, busy, aiReady, onPick, onPin, onMore, onAsk, onVariant, run }: {
-  view: DraftView; slot: SlotName; busy: boolean; aiReady: boolean; run: (call: () => Promise<DraftView>) => void;
-  onPick: (slot: SlotName, option: string) => void; onPin: (slot: SlotName, pinned: boolean) => void;
-  onMore: (slot: SlotName) => void; onAsk: (slot: SlotName, text: string) => void; onVariant: (index: number) => void;
+function lightboxInfoFor(view: DraftView, slot: SlotName, option: DraftOption, picked: boolean): LightboxTarget | null {
+  if (slot !== 'landscape' && slot !== 'chat' && slot !== 'character' && slot !== 'runner') return null;
+  const { draft, assets, concepts } = view;
+  const value = option.value as Record<string, unknown>;
+  const chip = concepts[draft.slots.concept.picked ?? ''] ?? Object.values(concepts)[0];
+  if (value.kind === 'asset' && typeof value.assetId === 'string') {
+    const file = assets[value.assetId]?.file;
+    if (!file) return null;
+    return { slot, option, file, picked, tint: slot === 'character' || slot === 'runner' ? chip?.background : undefined };
+  }
+  if (slot === 'landscape' && value.kind === 'base') {
+    return { slot, option, staticUrl: '/brand-landscape.webp', picked, tint: chip?.background };
+  }
+  if (slot === 'character' && value.kind === 'current') {
+    return { slot, option, staticUrl: '/brand-mark.png', picked, tint: chip?.background };
+  }
+  return null;
+}
+
+function SlotRow({
+  view,
+  slot,
+  busy,
+  aiReady,
+  aiBuilding,
+  slotJobs,
+  slotFailures,
+  recentOptionIds,
+  pictureLabel,
+  retryingId,
+  onPick,
+  onPin,
+  onMore,
+  onAsk,
+  onVariant,
+  onZoom,
+  onRetryFailure,
+  run,
+}: {
+  view: DraftView;
+  slot: SlotName;
+  busy: boolean;
+  aiReady: boolean;
+  aiBuilding: boolean;
+  slotJobs: PictureJob[];
+  slotFailures: PictureFailure[];
+  recentOptionIds: Set<string>;
+  pictureLabel: string | null;
+  retryingId: string | null;
+  run: (call: () => Promise<DraftView>) => void;
+  onPick: (slot: SlotName, option: string) => void;
+  onPin: (slot: SlotName, pinned: boolean) => void;
+  onMore: (slot: SlotName) => void;
+  onAsk: (slot: SlotName, text: string) => void;
+  onVariant: (index: number) => void;
+  onZoom: (target: LightboxTarget) => void;
+  onRetryFailure: (failureId: string) => void;
 }) {
   const { t } = useTranslation('settings');
   const state = view.draft.slots[slot];
   const [text, setText] = useState('');
+  const isWords = slot === 'words';
+  const isPictureSlot = slot === 'landscape' || slot === 'chat' || slot === 'character' || slot === 'runner';
+  const isEmpty = state.options.length === 0;
+  const hasCards = !isEmpty || slotJobs.length > 0 || slotFailures.length > 0;
+  const pickedOption = state.options.find((o) => o.id === state.picked);
+  const pickedConcept = view.concepts[view.draft.slots.concept.picked ?? ''] ?? Object.values(view.concepts)[0];
   return (
-    <section className="rounded-xl border border-border bg-card/60 p-3" data-naru="board-slot" data-slot={slot}>
+    <section id={`board-slot-${slot}`} className="rounded-xl border border-border bg-card/60 p-3" data-naru="board-slot" data-slot={slot}>
       <header className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex items-baseline gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold text-foreground">{t(`themeBoard.slots.${slot}.title`)}</h3>
           <span className="text-xs text-muted-foreground">{t(`themeBoard.slots.${slot}.hint`)}</span>
+          <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-medium', isEmpty ? 'bg-muted text-muted-foreground' : 'bg-primary/10 text-primary')}>
+            {isEmpty ? t('themeBoard.slotEmptyBadge') : t('themeBoard.slotCountBadge', { count: state.options.length })}
+          </span>
+          {slotJobs.length > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300" data-naru="board-slot-drawing-badge">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              {t('themeBoard.slotDrawingBadge', { count: slotJobs.length })}
+            </span>
+          )}
         </div>
-        <button type="button" onClick={() => onPin(slot, !state.pinned)} data-naru="board-pin" aria-pressed={state.pinned}
-          className={cn('inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs', state.pinned ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent')}>
-          {state.pinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}{state.pinned ? t('themeBoard.pinned') : t('themeBoard.pin')}
-        </button>
+        {!isEmpty && (
+          <button type="button" onClick={() => onPin(slot, !state.pinned)} data-naru="board-pin" aria-pressed={state.pinned}
+            className={cn('inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs', state.pinned ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent')}>
+            {state.pinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}{state.pinned ? t('themeBoard.pinned') : t('themeBoard.pin')}
+          </button>
+        )}
       </header>
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {shownOrder(state.options).map((option) => {
-          const picked = option.id === state.picked;
-          return (
-            <button key={option.id} type="button" onClick={() => onPick(slot, option.id)} disabled={busy} data-naru="board-option" data-option={option.id} aria-pressed={picked}
-              className={cn('flex w-44 flex-shrink-0 flex-col gap-1.5 rounded-lg border p-1.5 text-left transition-colors', picked ? 'border-primary bg-accent/50' : 'border-border hover:border-foreground/30')}>
-              <OptionFace view={view} slot={slot} option={option} />
-              <span className="flex items-start justify-between gap-1 px-0.5">
-                <span className="min-w-0">
-                  <span className="block truncate text-[13px] font-medium text-foreground">{option.name}</span>
-                  {option.line && <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">{option.line}</span>}
+      <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1">
+        {!hasCards ? (
+          <div className="flex min-h-[5.5rem] flex-1 items-center gap-2.5 rounded-lg border border-dashed border-border bg-background/40 px-4 py-3 text-xs text-muted-foreground" data-naru="board-slot-empty">
+            {aiBuilding ? (
+              <>
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
+                <span>{t('themeBoard.slotBuilding')}</span>
+              </>
+            ) : (
+              <span className="leading-relaxed break-keep">{t(`themeBoard.slots.${slot}.empty`)}</span>
+            )}
+          </div>
+        ) : (
+          <>
+            {shownOrder(state.options).map((option) => {
+              const picked = option.id === state.picked;
+              const isNew = recentOptionIds.has(option.id);
+              const zoomTarget = lightboxInfoFor(view, slot, option, picked);
+              return (
+                <div
+                  key={option.id}
+                  className={cn(
+                    'group relative flex flex-shrink-0 flex-col rounded-lg border transition-all',
+                    isWords ? 'w-64 sm:w-72' : isPictureSlot ? 'w-48' : 'w-44',
+                    picked ? 'border-primary bg-accent/50' : 'border-border hover:border-foreground/30',
+                    isNew && 'ring-2 ring-amber-500/60',
+                  )}
+                >
+                  {isNew && (
+                    <span className="pointer-events-none absolute left-2.5 top-2.5 z-10 rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm" data-naru="board-option-new">
+                      {t('themeBoard.skeleton.justArrived')}
+                    </span>
+                  )}
+                  {zoomTarget && (
+                    <button
+                      type="button"
+                      onClick={(event) => { event.stopPropagation(); onZoom(zoomTarget); }}
+                      data-naru="board-option-zoom"
+                      title={t('themeBoard.lightbox.zoom')}
+                      className="absolute right-2.5 top-2.5 z-10 inline-flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white opacity-80 backdrop-blur-xs transition-opacity hover:opacity-100 group-hover:opacity-100"
+                    >
+                      <Maximize2 className="h-3 w-3" />
+                      {t('themeBoard.lightbox.zoom')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onPick(slot, option.id)}
+                    disabled={busy}
+                    data-naru="board-option"
+                    data-option={option.id}
+                    aria-pressed={picked}
+                    className={cn('flex flex-1 flex-col gap-1.5 text-left', isWords ? 'p-2' : 'p-1.5')}
+                  >
+                    <OptionFace view={view} slot={slot} option={option} />
+                    <span className="flex items-start justify-between gap-1 px-0.5">
+                      <span className="min-w-0">
+                        <span className={cn('block text-[13px] font-medium text-foreground', !isWords && 'truncate')}>{option.name}</span>
+                        {option.line && (
+                          <span className={cn('text-[11px] leading-snug text-muted-foreground', isWords ? 'mt-0.5 block whitespace-normal break-keep' : 'line-clamp-2')}>
+                            {option.line}
+                          </span>
+                        )}
+                      </span>
+                      {picked && <Check className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-primary" />}
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+            {slotJobs.map((job) => (
+              <div
+                key={`job-${job.id}`}
+                data-naru="board-slot-skeleton"
+                className={cn(
+                  'flex flex-shrink-0 flex-col gap-1.5 rounded-lg border border-dashed border-amber-500/60 bg-amber-500/5 p-1.5',
+                  isPictureSlot ? 'w-48' : 'w-44',
+                )}
+              >
+                <div className="flex h-24 flex-col items-center justify-center gap-1.5 rounded-md bg-amber-500/10 px-2 text-center animate-pulse">
+                  <Loader2 className="h-4 w-4 animate-spin text-amber-700 dark:text-amber-300" />
+                  <span className="line-clamp-2 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                    {t('themeBoard.skeleton.drawing', { name: job.name || t('themeBoard.skeleton.fallbackName') })}
+                  </span>
+                </div>
+                <span className="px-0.5 text-[11px] text-amber-700/90 dark:text-amber-300/90">
+                  {pictureLabel ? t('themeBoard.skeleton.serviceNote', { label: pictureLabel }) : t('themeBoard.skeleton.workingNote')}
                 </span>
-                {picked && <Check className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-primary" />}
-              </span>
-            </button>
-          );
-        })}
+              </div>
+            ))}
+            {slotFailures.map((failure) => (
+              <div
+                key={failure.id}
+                data-naru="board-slot-failure"
+                className={cn(
+                  'flex flex-shrink-0 flex-col justify-between gap-2 rounded-lg border border-dashed border-destructive/50 bg-destructive/5 p-2.5 text-left',
+                  isPictureSlot ? 'w-48' : 'w-44',
+                )}
+              >
+                <div>
+                  <div className="text-xs font-semibold text-destructive">{t('themeBoard.retry.failedTitle', { name: failure.name })}</div>
+                  <p className="mt-1 line-clamp-3 text-[11px] leading-snug text-muted-foreground break-keep">{failure.why}</p>
+                </div>
+                {failure.canRetry && (
+                  <button
+                    type="button"
+                    disabled={busy || retryingId === failure.id}
+                    onClick={() => onRetryFailure(failure.id)}
+                    data-naru="board-slot-retry"
+                    className="inline-flex w-full items-center justify-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-50"
+                  >
+                    <RotateCcw className={cn('h-3 w-3', retryingId === failure.id && 'animate-spin')} />
+                    {retryingId === failure.id ? t('themeBoard.retry.retrying') : t('themeBoard.retry.button')}
+                  </button>
+                )}
+              </div>
+            ))}
+          </>
+        )}
         <button type="button" onClick={() => onMore(slot)} disabled={!aiReady || busy} data-naru="board-more" title={aiReady ? '' : t('themeBoard.moreOptionsDisabled')}
-          className="flex w-28 flex-shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border text-xs text-muted-foreground hover:bg-accent/40 disabled:opacity-50">
-          <Sparkles className="h-4 w-4" />{t('themeBoard.moreOptions')}
+          className="flex w-28 flex-shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border px-2 text-center text-xs text-muted-foreground hover:bg-accent/40 disabled:opacity-50">
+          <Sparkles className="h-4 w-4" />{isEmpty ? t('themeBoard.fillSlotWithAi') : t('themeBoard.moreOptions')}
         </button>
       </div>
       {slot === 'concept' && <ColorVariants view={view} busy={busy} onVariant={onVariant} />}
+      {slot === 'icon' && <IconDockPreview view={view} option={pickedOption} chip={pickedConcept} />}
+      {isWords && <WordsDetailPreview option={pickedOption} />}
       <SlotHandTools view={view} slot={slot} busy={busy} run={run} />
       <form className="mt-2 flex gap-2" onSubmit={(event) => { event.preventDefault(); if (text.trim()) { onAsk(slot, text); setText(''); } }}>
         <input value={text} onChange={(event) => setText(event.target.value)} disabled={!aiReady} placeholder={aiReady ? t('themeBoard.askPlaceholder') : t('themeBoard.askPlaceholderDisabled')}
@@ -418,7 +664,7 @@ function FontSpecimen({ ids, base, chip, verse, listLabel, flash }: { ids: FontI
   );
 }
 
-function BoardFonts({ view, busy, onFont }: { view: DraftView; busy: boolean; onFont: (role: FontRole, id: string) => Promise<void> }) {
+function BoardFonts({ view, busy, showSpecimen = true, onFont }: { view: DraftView; busy: boolean; showSpecimen?: boolean; onFont: (role: FontRole, id: string) => Promise<void> }) {
   const { t, i18n } = useTranslation('settings');
   const [installed, setInstalled] = useState<Record<string, boolean>>({});
   const [working, setWorking] = useState<FontRole | null>(null);
@@ -470,7 +716,7 @@ function BoardFonts({ view, busy, onFont }: { view: DraftView; busy: boolean; on
         <h3 className="text-sm font-semibold text-foreground">{t('themeBoard.fonts.title')}</h3>
         <span className="text-xs text-muted-foreground">{t('themeBoard.fonts.hint')}</span>
       </header>
-      <FontSpecimen ids={ids} base={concept?.base} chip={chip} verse={verse} listLabel={words?.listLabel ?? t('themeBoard.fonts.specimenList')} flash={flash} />
+      {showSpecimen && <FontSpecimen ids={ids} base={concept?.base} chip={chip} verse={verse} listLabel={words?.listLabel ?? t('themeBoard.fonts.specimenList')} flash={flash} />}
       <div className="grid gap-3 sm:grid-cols-3">
         {FONT_ROLES.map((role) => (
           <div key={role} className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground" data-naru="board-font" data-role={role}>
@@ -777,7 +1023,15 @@ export function ThemeBoardRoute() {
   const [chatOpen, setChatOpen] = useState(true);
   const [models, setModels] = useState<MakerChoice[]>([]);
   const [concept, setConcept] = useState('');
+  const [draggingPhoto, setDraggingPhoto] = useState(false);
   const [applied, setApplied] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<LightboxTarget | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [previewOutOfView, setPreviewOutOfView] = useState(false);
+  const [recentOptionIds, setRecentOptionIds] = useState<Set<string>>(() => new Set());
+  const seenOptionIds = useRef<Set<string> | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const previewAnchorRef = useRef<HTMLDivElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const lastStamp = useRef<string>('');
   // theme-pictures §4-F: the AI's chat state, for keeping [이대로 바꾸기] shut until it is done.
@@ -786,6 +1040,23 @@ export function ThemeBoardRoute() {
   const emptySince = useRef<number | null>(null);
 
   const take = useCallback((next: DraftView) => {
+    const allIds = SLOT_ORDER.flatMap((slot) => next.draft.slots[slot].options.map((o) => o.id));
+    if (seenOptionIds.current === null) {
+      seenOptionIds.current = new Set(allIds);
+    } else {
+      const arrived = allIds.filter((id) => !seenOptionIds.current!.has(id));
+      for (const id of arrived) seenOptionIds.current.add(id);
+      if (arrived.length > 0) {
+        setRecentOptionIds((prev) => new Set([...prev, ...arrived]));
+        window.setTimeout(() => {
+          setRecentOptionIds((prev) => {
+            const copy = new Set(prev);
+            for (const id of arrived) copy.delete(id);
+            return copy;
+          });
+        }, 6500);
+      }
+    }
     setView(next);
     if (next.draft.updatedAt !== lastStamp.current) {
       lastStamp.current = next.draft.updatedAt;
@@ -813,6 +1084,21 @@ export function ThemeBoardRoute() {
   useEffect(() => {
     void loadMakerChoices().then(({ choices }) => setModels(choices));
   }, []);
+  const previewMounted = Boolean(view && SLOT_ORDER.some((slot) => view.draft.slots[slot].options.length > 0));
+  useEffect(() => {
+    const target = previewAnchorRef.current;
+    const root = mainRef.current;
+    if (!previewMounted || !target || typeof IntersectionObserver === 'undefined') {
+      setPreviewOutOfView(false);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => setPreviewOutOfView(!entry.isIntersecting),
+      { root, threshold: 0.15 },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [previewMounted]);
 
   const act = async (run: () => Promise<DraftView>) => {
     setBusy(true);
@@ -822,12 +1108,48 @@ export function ThemeBoardRoute() {
   const aiReady = Boolean(view?.draft.model);
 
   if (applied) {
+    const appliedChip = view ? (view.concepts[view.draft.slots.concept.picked ?? ''] ?? Object.values(view.concepts)[0]) : undefined;
+    const appliedName = view ? pickLocale(view.draft.name, i18n.language) : '';
     return (
-      <div className="flex h-screen flex-col items-center justify-center gap-3 bg-background text-foreground" data-naru="board-applied">
-        <Check className="h-8 w-8 text-primary" />
-        <p className="text-lg font-semibold">{t('themeBoard.appliedTitle')}</p>
-        <p className="text-sm text-muted-foreground">{t('themeBoard.appliedBody')}</p>
-        <button type="button" onClick={() => navigate('/')} className="mt-2 rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">{t('themeBoard.backToNaruFull')}</button>
+      <div className="flex h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-foreground" data-naru="board-applied">
+        <div className="flex w-full max-w-md flex-col items-center gap-3 rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <Check className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="text-lg font-semibold">{t('themeBoard.appliedTitle')}</p>
+            {appliedName && <p className="mt-0.5 text-sm font-medium text-foreground">{appliedName}</p>}
+            <p className="mt-1 text-sm text-muted-foreground">{t('themeBoard.appliedBody')}</p>
+          </div>
+          {appliedChip && (
+            <div className="flex items-center gap-2 rounded-full border border-border bg-background/80 px-3 py-1.5">
+              {[appliedChip.background, appliedChip.foreground, appliedChip.primary, appliedChip.accent].map((hex, i) => (
+                <span key={i} className="h-4 w-4 rounded-full border border-black/15" style={{ background: hex }} />
+              ))}
+            </div>
+          )}
+          <div className="mt-2 flex flex-wrap justify-center gap-2">
+            <button type="button" onClick={() => navigate('/')} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">{t('themeBoard.backToNaruFull')}</button>
+            <button
+              type="button"
+              onClick={() => {
+                const packId = applied;
+                void boardApi.create({ basedOn: packId, ai: false }).then((reopened) => {
+                  setApplied(null);
+                  setBusy(false);
+                  take(reopened);
+                }).catch(() => {
+                  setApplied(null);
+                  setBusy(false);
+                  void load();
+                });
+              }}
+              className="rounded-md border border-border px-4 py-2 text-sm text-foreground hover:bg-accent"
+            >
+              {t('themeBoard.appliedSummary.keepEditing')}
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -841,12 +1163,51 @@ export function ThemeBoardRoute() {
   }
   const { draft, assets } = view;
   const photoFile = draft.materials.photo ? assets[draft.materials.photo]?.file : undefined;
+  const filledCount = SLOT_ORDER.filter((slot) => draft.slots[slot].options.length > 0).length;
+  const hasAnyContent = filledCount > 0;
+  const hasMaterials = Boolean(photoFile || concept.trim() || draft.materials.concept.trim());
   const aiWorking = aiReady && boardAiWorking(boardChat, clock, emptySince.current);
   const picturesRunning = view.pictures?.running ?? 0;
   const applyLocked = aiWorking || picturesRunning > 0;
+  const pictureJobs = view.pictures?.jobs ?? [];
   const pictureLabel = view.pictures?.service?.label ?? null;
   const makerName = MAKER_PROVIDERS.find((provider) => provider.id === draft.provider)?.label ?? 'Claude';
   const failedPictures = view.pictures?.failed ?? [];
+  const remainingEmptySlots = SLOT_ORDER.length - filledCount;
+  const showPhotoNextBanner = !draft.chatSessionId && Boolean(photoFile) && aiReady && remainingEmptySlots > 0;
+  const exampleConcepts = t('themeBoard.startGuide.examples', { returnObjects: true }) as string[];
+
+  const retryFailure = async (failureId: string) => {
+    setRetryingId(failureId);
+    try {
+      take(await boardApi.retryPicture(draft.id, failureId));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRetryingId(null);
+    }
+  };
+
+  const uploadBoardPhoto = (file: File | undefined) => {
+    if (!file) return;
+    void act(async () => boardApi.photo(draft.id, await fileToBase64(file)));
+  };
+
+  const startFirstFill = () => {
+    void act(async () => {
+      const trimmed = concept.trim();
+      if (trimmed !== draft.materials.concept) await boardApi.patch(draft.id, { concept: trimmed });
+      return boardApi.first(draft.id);
+    });
+  };
+
+  const triggerRefill = () => {
+    void act(async () => {
+      const trimmed = concept.trim();
+      if (trimmed !== draft.materials.concept) await boardApi.patch(draft.id, { concept: trimmed });
+      return boardApi.refill(draft.id);
+    });
+  };
 
   const apply = async () => {
     setBusy(true);
@@ -878,10 +1239,10 @@ export function ThemeBoardRoute() {
           <span className="text-xs text-muted-foreground" data-naru="board-origin">{draft.basedOn ? t('themeBoard.origin.editing', { name: basedOnDisplay }) : draft.from ? t('themeBoard.origin.builtinCopy') : draft.startedFrom ? t('themeBoard.origin.startedFrom', { name: startedFromDisplay }) : t('themeBoard.origin.fresh')}</span>
         </Toolbar>
         <Toolbar>
-          <button type="button" onClick={() => void act(() => boardApi.undo(draft.id))} disabled={busy} data-naru="board-undo" className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm hover:bg-accent disabled:opacity-50"><Undo2 className="h-4 w-4" />{t('themeBoard.undo')}</button>
+          <button type="button" onClick={() => void act(() => boardApi.undo(draft.id))} disabled={busy || !hasAnyContent} data-naru="board-undo" className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm hover:bg-accent disabled:opacity-50"><Undo2 className="h-4 w-4" />{t('themeBoard.undo')}</button>
           <button type="button" onClick={() => setChatOpen((open) => !open)} className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm hover:bg-accent"><MessageSquare className="h-4 w-4" />{chatOpen ? t('themeBoard.closeChat') : t('themeBoard.openChat')}</button>
-          <button type="button" onClick={() => { startThemeTry(draft.id); navigate('/'); }} data-naru="board-try" title={t('themeBoard.tryOnTitle')}
-            className="inline-flex items-center gap-1 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent"><Shirt className="h-4 w-4" />{t('themeBoard.tryOn')}</button>
+          <button type="button" onClick={() => { startThemeTry(draft.id); navigate('/'); }} disabled={!hasAnyContent} data-naru="board-try" title={!hasAnyContent ? t('themeBoard.applyEmpty') : t('themeBoard.tryOnTitle')}
+            className="inline-flex items-center gap-1 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"><Shirt className="h-4 w-4" />{t('themeBoard.tryOn')}</button>
           <button type="button" onClick={() => navigate('/')} className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent" title={t('themeBoard.leaveTitle')} data-naru="board-leave">{t('themeBoard.leave')}</button>
           {applyLocked && (
             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" data-naru="board-working">
@@ -889,42 +1250,126 @@ export function ThemeBoardRoute() {
               {picturesRunning > 0 ? t('themeBoard.picturesMaking', { count: picturesRunning }) : t('themeBoard.aiMaking')}
             </span>
           )}
-          <button type="button" onClick={() => void apply()} disabled={busy || applyLocked} title={applyLocked ? t('themeBoard.applyLocked') : undefined} data-naru="board-apply" className="rounded-md bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50">{t('themeBoard.apply')}</button>
+          <button type="button" onClick={() => void apply()} disabled={busy || applyLocked || !hasAnyContent} title={applyLocked ? t('themeBoard.applyLocked') : !hasAnyContent ? t('themeBoard.applyEmpty') : undefined} data-naru="board-apply" className="rounded-md bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50">{t('themeBoard.apply')}</button>
         </Toolbar>
       </header>
       {error && <div className="border-b border-destructive/30 bg-destructive/10 px-4 py-1.5 text-sm text-destructive">{error}</div>}
       <div className="flex min-h-0 flex-1">
-        <main className="min-w-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
-          <Preview draftId={draft.id} round={round} />
+        <main ref={mainRef} className="min-w-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          {hasAnyContent ? (
+            <div ref={previewAnchorRef}>
+              <Preview draftId={draft.id} round={round} />
+            </div>
+          ) : (
+            <section className="rounded-xl border border-border bg-card/70 p-5" data-naru="board-start-guide">
+              <div className="space-y-1">
+                <h2 className="text-lg font-semibold text-foreground">{t('themeBoard.startGuide.title')}</h2>
+                <p className="text-sm text-muted-foreground" data-naru={!photoFile && !draft.materials.concept && !draft.basedOn && !draft.from ? 'board-empty-hint' : undefined}>{t('themeBoard.startGuide.subtitle')}</p>
+              </div>
+              <div className="mt-4">
+                <div className="mb-2 text-xs font-medium text-muted-foreground">{t('themeBoard.startGuide.photoGuideTitle')}</div>
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  <div className="rounded-lg border border-border/80 bg-background/70 p-3">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <Smile className="h-4 w-4 text-primary" />
+                      {t('themeBoard.startGuide.petTitle')}
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground break-keep">{t('themeBoard.startGuide.petBody')}</p>
+                  </div>
+                  <div className="rounded-lg border border-border/80 bg-background/70 p-3">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <Camera className="h-4 w-4 text-primary" />
+                      {t('themeBoard.startGuide.sceneTitle')}
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground break-keep">{t('themeBoard.startGuide.sceneBody')}</p>
+                  </div>
+                  <div className="rounded-lg border border-border/80 bg-background/70 p-3">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <Wand2 className="h-4 w-4 text-primary" />
+                      {t('themeBoard.startGuide.textOnlyTitle')}
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground break-keep">{t('themeBoard.startGuide.textOnlyBody')}</p>
+                  </div>
+                </div>
+                <p className="mt-2.5 text-xs text-muted-foreground">{t('themeBoard.startGuide.photoTip')}</p>
+              </div>
+            </section>
+          )}
 
           <section className="flex flex-wrap items-stretch gap-3 rounded-xl border border-border bg-card/60 p-3" data-naru="board-materials">
-            {!photoFile && !draft.materials.concept && !draft.basedOn && !draft.from && (
+            {hasAnyContent && !photoFile && !draft.materials.concept && !draft.basedOn && !draft.from && (
               <p className="w-full text-sm text-foreground" data-naru="board-empty-hint">{t('themeBoard.emptyHint')}</p>
             )}
-            <div className="flex items-center gap-2">
-              {photoFile ? <AssetThumb draftId={draft.id} file={photoFile} className="h-14 w-20 rounded-md border border-border bg-muted" /> : <div className="flex h-14 w-20 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground"><ImageIcon className="h-5 w-5" /></div>}
-              <div className="flex flex-col gap-1 text-xs">
-                <button type="button" onClick={() => photoInput.current?.click()} className="rounded-md border border-border px-2 py-1 hover:bg-accent">{photoFile ? t('themeBoard.changePhoto') : t('themeBoard.addPhoto')}</button>
-                {photoFile && <button type="button" onClick={() => void act(() => boardApi.photo(draft.id, null))} className="rounded-md px-2 py-1 text-muted-foreground hover:bg-accent">{t('themeBoard.removePhoto')}</button>}
-                {photoFile && pictureLabel && (
-                  <label className="flex items-center gap-1.5 px-1 text-muted-foreground" title={t('themeBoard.photoForPicturesHint', { label: pictureLabel })} data-naru="board-photo-for-pictures">
-                    <input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={draft.materials.photoForPictures !== false} disabled={busy}
-                      onChange={(event) => { const on = event.target.checked; void act(() => boardApi.patch(draft.id, { photoForPictures: on })); }} />
-                    {t('themeBoard.photoForPictures')}
-                  </label>
-                )}
-              </div>
+            <div className="flex items-center gap-2.5">
+              {photoFile ? (
+                <>
+                  <AssetThumb draftId={draft.id} file={photoFile} className="h-16 w-24 rounded-md border border-border bg-muted" />
+                  <div className="flex flex-col gap-1 text-xs">
+                    <button type="button" onClick={() => photoInput.current?.click()} className="rounded-md border border-border px-2 py-1 hover:bg-accent">{t('themeBoard.changePhoto')}</button>
+                    <button type="button" onClick={() => void act(() => boardApi.photo(draft.id, null))} className="rounded-md px-2 py-1 text-muted-foreground hover:bg-accent">{t('themeBoard.removePhoto')}</button>
+                    {pictureLabel && (
+                      <label className="flex items-center gap-1.5 px-1 text-muted-foreground" title={t('themeBoard.photoForPicturesHint', { label: pictureLabel })} data-naru="board-photo-for-pictures">
+                        <input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={draft.materials.photoForPictures !== false} disabled={busy}
+                          onChange={(event) => { const on = event.target.checked; void act(() => boardApi.patch(draft.id, { photoForPictures: on })); }} />
+                        {t('themeBoard.photoForPictures')}
+                      </label>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => photoInput.current?.click()}
+                  onDragOver={(event) => { event.preventDefault(); setDraggingPhoto(true); }}
+                  onDragLeave={() => setDraggingPhoto(false)}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    setDraggingPhoto(false);
+                    uploadBoardPhoto(event.dataTransfer.files?.[0]);
+                  }}
+                  data-naru="board-photo-drop"
+                  className={cn(
+                    'flex flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-3 py-2 text-center transition-colors hover:border-primary/60 hover:bg-accent/40',
+                    hasAnyContent ? 'h-16 w-36' : 'h-24 w-48',
+                    draggingPhoto ? 'border-primary bg-primary/10' : 'border-border bg-background/50',
+                  )}
+                >
+                  <ImagePlus className="h-5 w-5 text-primary" />
+                  <span className="text-xs font-medium text-foreground">{hasAnyContent ? t('themeBoard.addPhoto') : t('themeBoard.startGuide.dropTitle')}</span>
+                  {!hasAnyContent && <span className="text-[10px] text-muted-foreground">{t('themeBoard.startGuide.dropHint')}</span>}
+                </button>
+              )}
               <input ref={photoInput} type="file" accept="image/*,.heic,.heif" className="hidden" onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = '';
-                if (file) void act(async () => boardApi.photo(draft.id, await fileToBase64(file)));
+                uploadBoardPhoto(file);
               }} />
             </div>
-            <label className="flex min-w-[220px] flex-1 flex-col gap-1 text-xs text-muted-foreground">
-              {t('themeBoard.conceptLabel')}
-              <textarea value={concept} onChange={(event) => setConcept(event.target.value)} onBlur={() => { if (concept !== draft.materials.concept) void act(() => boardApi.patch(draft.id, { concept })); }}
-                rows={2} autoFocus={!draft.materials.concept && !draft.materials.photo && !draft.basedOn && !draft.from} data-naru="board-concept" placeholder={t('themeBoard.conceptPlaceholder')} className="resize-none rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground" />
-            </label>
+            <div className="flex min-w-[240px] flex-1 flex-col gap-1.5">
+              <label className="flex flex-1 flex-col gap-1 text-xs text-muted-foreground">
+                {t('themeBoard.conceptLabel')}
+                <textarea value={concept} onChange={(event) => setConcept(event.target.value)} onBlur={() => { if (concept !== draft.materials.concept) void act(() => boardApi.patch(draft.id, { concept })); }}
+                  rows={2} autoFocus={!draft.materials.concept && !draft.materials.photo && !draft.basedOn && !draft.from} data-naru="board-concept" placeholder={t('themeBoard.conceptPlaceholder')} className="resize-none rounded-md border border-input bg-background px-2 py-1.5 text-sm text-foreground" />
+              </label>
+              {!hasAnyContent && !concept.trim() && Array.isArray(exampleConcepts) && exampleConcepts.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-muted-foreground">{t('themeBoard.startGuide.examplesLabel')}:</span>
+                  {exampleConcepts.map((sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      onClick={() => {
+                        setConcept(sample);
+                        void act(() => boardApi.patch(draft.id, { concept: sample }));
+                      }}
+                      className="rounded-full border border-border bg-background px-2 py-0.5 text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                    >
+                      {sample}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
               {t('themeBoard.makerLabel')}
               <select value={draft.model ? `${draft.provider ?? 'claude'}|${draft.model}` : ''} onChange={(event) => { const maker = splitMaker(event.target.value); void act(() => boardApi.patch(draft.id, { model: maker.model, provider: maker.provider })); }} data-naru="board-model"
@@ -935,36 +1380,123 @@ export function ThemeBoardRoute() {
               {draft.chatSessionId && <span className="text-[11px]">{t('themeBoard.makerSwitchNote')}</span>}
             </label>
             <div className="flex flex-col justify-end gap-1.5">
-              {aiReady && !draft.chatSessionId && <button type="button" onClick={() => void act(() => boardApi.first(draft.id))} disabled={busy} data-naru="board-first" className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"><Sparkles className="h-4 w-4" />{t('themeBoard.fillWithAi')}</button>}
-              <button type="button" onClick={() => void act(() => boardApi.refill(draft.id))} disabled={busy} data-naru="board-refill" className="inline-flex items-center gap-1 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"><RefreshCw className="h-4 w-4" />{t('themeBoard.refill')}</button>
+              {aiReady && !draft.chatSessionId && (
+                <button
+                  type="button"
+                  onClick={startFirstFill}
+                  disabled={busy || !hasMaterials}
+                  title={!hasMaterials ? t('themeBoard.fillNeedsInput') : undefined}
+                  data-naru="board-first"
+                  className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                >
+                  <Sparkles className="h-4 w-4" />{t('themeBoard.fillWithAi')}
+                </button>
+              )}
+              {(draft.chatSessionId || hasAnyContent) && (
+                <button type="button" onClick={triggerRefill} disabled={busy} data-naru="board-refill" className="inline-flex items-center gap-1 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50">
+                  <RefreshCw className="h-4 w-4" />{t('themeBoard.refill')}
+                </button>
+              )}
             </div>
             <p className="w-full text-[11px] text-muted-foreground" data-naru="board-picture-service">
               {pictureLabel
                 ? (makerName !== pictureLabel ? t('themeBoard.pictureService.split', { maker: makerName, label: pictureLabel }) : t('themeBoard.pictureService.by', { label: pictureLabel }))
                 : t('themeBoard.pictureService.none')}
             </p>
-            {failedPictures.length > 0 && (
+            {failedPictures.filter((f) => !f.slot).length > 0 && (
               <p className="w-full text-[11px] text-destructive" title={failedPictures.map((f) => `${f.name}: ${f.why}`).join('\n')} data-naru="board-pictures-failed">
-                {t('themeBoard.picturesFailed', { count: failedPictures.length, names: failedPictures.map((f) => f.name).join(', ') })}
+                {t('themeBoard.picturesFailed', { count: failedPictures.filter((f) => !f.slot).length, names: failedPictures.filter((f) => !f.slot).map((f) => f.name).join(', ') })}
               </p>
             )}
           </section>
 
-          <BoardFonts view={view} busy={busy} onFont={async (role, id) => { await act(() => boardApi.patch(draft.id, { fonts: { [role]: id } })); }} />
+          {showPhotoNextBanner && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-primary/70 bg-primary/5 px-4 py-3" data-naru="board-next-ai-banner">
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-foreground">{t('themeBoard.nextStep.title')}</div>
+                <p className="mt-0.5 text-xs text-muted-foreground break-keep">{t('themeBoard.nextStep.body', { count: remainingEmptySlots })}</p>
+              </div>
+              <button
+                type="button"
+                onClick={startFirstFill}
+                disabled={busy}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              >
+                <Sparkles className="h-4 w-4" />
+                {t('themeBoard.nextStep.action', { count: remainingEmptySlots })}
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card/40 px-3 py-2 text-xs" data-naru="board-progress">
+            <span className="mr-1 font-medium text-foreground">{t('themeBoard.progressLabel', { filled: filledCount, total: SLOT_ORDER.length })}</span>
+            {SLOT_ORDER.map((slot) => {
+              const filled = draft.slots[slot].options.length > 0;
+              const drawingCount = pictureJobs.filter((job) => job.slot === slot).length;
+              return (
+                <button
+                  key={slot}
+                  type="button"
+                  onClick={() => document.getElementById(`board-slot-${slot}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors',
+                    drawingCount > 0
+                      ? 'border-amber-500/50 bg-amber-500/10 font-medium text-amber-700 dark:text-amber-300'
+                      : filled
+                        ? 'border-primary/30 bg-primary/10 text-primary'
+                        : 'border-border bg-background/60 text-muted-foreground hover:border-foreground/30',
+                  )}
+                >
+                  {drawingCount > 0 ? <Loader2 className="h-3 w-3 animate-spin" /> : filled ? <Check className="h-3 w-3" /> : null}
+                  {t(`themeBoard.slots.${slot}.title`)}
+                  {drawingCount > 0 && <span>({t('themeBoard.progressWorkingChip', { count: drawingCount })})</span>}
+                </button>
+              );
+            })}
+          </div>
 
           {SLOT_ORDER.map((slot) => (
-            <SlotRow key={slot} view={view} slot={slot} busy={busy} aiReady={aiReady}
+            <SlotRow
+              key={slot}
+              view={view}
+              slot={slot}
+              busy={busy}
+              aiReady={aiReady}
+              aiBuilding={applyLocked}
+              slotJobs={pictureJobs.filter((job) => job.slot === slot)}
+              slotFailures={failedPictures.filter((failure) => failure.slot === slot)}
+              recentOptionIds={recentOptionIds}
+              pictureLabel={pictureLabel}
+              retryingId={retryingId}
               onPick={(s, option) => void act(() => boardApi.pick(draft.id, s, option))}
               onPin={(s, pinned) => void act(() => boardApi.pin(draft.id, s, pinned))}
               onMore={(s) => { setChatOpen(true); void act(() => boardApi.more(draft.id, s)); }}
               onAsk={(s, text) => { setChatOpen(true); void act(() => boardApi.ask(draft.id, s, text)); }}
               onVariant={(index) => void act(() => boardApi.variant(draft.id, index))}
-              run={(call) => void act(call)} />
+              onZoom={setLightbox}
+              onRetryFailure={(failureId) => void retryFailure(failureId)}
+              run={(call) => void act(call)}
+            />
           ))}
+
+          <BoardFonts view={view} busy={busy} showSpecimen={hasAnyContent} onFont={async (role, id) => { await act(() => boardApi.patch(draft.id, { fonts: { [role]: id } })); }} />
           <p className="pb-6 text-xs text-muted-foreground">{t('themeBoard.footerNote')}</p>
         </main>
         {chatOpen && <SideChat draftId={draft.id} aiReady={aiReady} onClose={() => setChatOpen(false)} onSent={() => void load()} />}
       </div>
+      <FloatingPipPreview
+        draftId={draft.id}
+        round={round}
+        visible={hasAnyContent && previewOutOfView}
+        chatOpen={chatOpen}
+        onScrollTop={() => mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+      />
+      <AssetLightboxModal
+        draftId={draft.id}
+        target={lightbox}
+        onClose={() => setLightbox(null)}
+        onPick={(s, option) => void act(() => boardApi.pick(draft.id, s, option))}
+      />
     </div>
   );
 }

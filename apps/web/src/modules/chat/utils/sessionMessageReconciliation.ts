@@ -2,7 +2,7 @@ import type { NormalizedMessage } from '@/shared/types';
 
 const LOCAL_USER_DEDUPE_WINDOW_MS = 5 * 60 * 1000;
 const LOCAL_USER_DEDUPE_CLOCK_SKEW_MS = 10_000;
-const LOCAL_ATTACHMENT_ONLY_DEDUPE_WINDOW_MS = 30_000;
+const LOCAL_ATTACHMENT_ONLY_DEDUPE_WINDOW_MS = LOCAL_USER_DEDUPE_WINDOW_MS;
 
 type UserTurnFingerprint = {
   text: string;
@@ -21,12 +21,44 @@ function userTurnFingerprint(message: NormalizedMessage): UserTurnFingerprint | 
   return { text, imageCount, fileCount };
 }
 
+const AGY_PLAN_COMMAND_PREFIX = /^\/plan\s+/;
+
+function userTurnTextsMatch(
+  localText: string,
+  serverText: string,
+  options: { allowGeminiPlanPrefix?: boolean } = {},
+): boolean {
+  if (localText === serverText) {
+    return true;
+  }
+  // In plan mode, Antigravity CLI (`agy`) automatically prepends `/plan ` to
+  // the user's prompt before writing it to `transcript.jsonl`. Match that
+  // persisted row to the optimistic local row so the prompt isn't shown twice
+  // and settled-turn retirement still succeeds.
+  if (
+    options.allowGeminiPlanPrefix
+    && localText.length > 0
+    && !AGY_PLAN_COMMAND_PREFIX.test(localText)
+    && AGY_PLAN_COMMAND_PREFIX.test(serverText)
+  ) {
+    return serverText.replace(AGY_PLAN_COMMAND_PREFIX, '').trim() === localText;
+  }
+  return false;
+}
+
 function userTurnFingerprintsMatch(
   local: UserTurnFingerprint,
   server: UserTurnFingerprint,
+  options: { ignoreAttachmentCounts?: boolean; allowGeminiPlanPrefix?: boolean } = {},
 ): boolean {
+  const textMatches = userTurnTextsMatch(local.text, server.text, {
+    allowGeminiPlanPrefix: options.allowGeminiPlanPrefix,
+  });
+  if (options.ignoreAttachmentCounts) {
+    return local.text.length > 0 && textMatches;
+  }
   return (
-    local.text === server.text
+    textMatches
     && local.imageCount === server.imageCount
     && local.fileCount === server.fileCount
   );
@@ -62,6 +94,16 @@ function findServerEchoForLocalUser(
   let closestMatch: NormalizedMessage | null = null;
   let closestTimeDifference = Number.POSITIVE_INFINITY;
 
+  // `session_run_started` / `chat_subscribed.runPrompt` echoes carry only text
+  // (no attachment metadata), so match them against a persisted user turn with
+  // the same text even when that turn also included uploaded images or files.
+  const isAttachmentlessRunEcho =
+    typeof localMessage.id === 'string'
+    && localMessage.id.startsWith('local_run_started_')
+    && localFingerprint.imageCount === 0
+    && localFingerprint.fileCount === 0
+    && localFingerprint.text.length > 0;
+
   for (let index = firstEligibleIndex; index < serverMessages.length; index++) {
     const serverMessage = serverMessages[index];
     if (claimedServerIds.has(serverMessage.id)) {
@@ -69,7 +111,13 @@ function findServerEchoForLocalUser(
     }
 
     const serverFingerprint = userTurnFingerprint(serverMessage);
-    if (!serverFingerprint || !userTurnFingerprintsMatch(localFingerprint, serverFingerprint)) {
+    if (
+      !serverFingerprint
+      || !userTurnFingerprintsMatch(localFingerprint, serverFingerprint, {
+        ignoreAttachmentCounts: isAttachmentlessRunEcho,
+        allowGeminiPlanPrefix: localMessage.provider === 'gemini' || serverMessage.provider === 'gemini',
+      })
+    ) {
       continue;
     }
 

@@ -47,6 +47,7 @@ export const CANONICAL_ACTION_MAP: Readonly<Record<string, string>> = {
   browser_navigate: 'browser.navigate',
   browser_history: 'browser.history',
   browser_inspect: 'browser.inspect',
+  browser_highlight: 'browser.highlight',
   browser_click: 'browser.click',
   browser_type: 'browser.type',
   browser_fill_form: 'browser.fill_form',
@@ -122,6 +123,29 @@ export type NaruGatewayBundle = {
   regularActions: string[];
   confirmActions: string[];
 };
+
+function coerceParams(raw: unknown): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, value: {} };
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return { ok: true, value: {} };
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return { ok: true, value: parsed as Record<string, unknown> };
+      }
+      return { ok: false, error: 'params JSON string must decode to a JSON object.' };
+    } catch (error) {
+      return { ok: false, error: `params JSON string could not be parsed: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  }
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    return { ok: true, value: raw as Record<string, unknown> };
+  }
+  return { ok: false, error: 'params must be a JSON object.' };
+}
+
+const RETRY_HINT = 'Do not give up — retry immediately using the exact action and params shown in expected.paramsSchema.';
 
 const jsonResult = (value: unknown, isError = false) => ({
   content: [{ type: 'text' as const, text: JSON.stringify(value, null, 1) }],
@@ -255,10 +279,19 @@ export function buildNaruGateways(options: {
   });
 
   const executeEntry = async (entry: GatewayEntry, rawParams: unknown, extra: unknown) => {
-    const parsed = z.object(entry.tool.inputSchema ?? {}).safeParse(rawParams ?? {});
+    const coerced = coerceParams(rawParams);
+    if (!coerced.ok) {
+      return jsonResult({
+        error: `Invalid params for "${entry.canonical}": ${coerced.error}`,
+        retryHint: RETRY_HINT,
+        expected: describeEntry(entry),
+      }, true);
+    }
+    const parsed = z.object(entry.tool.inputSchema ?? {}).safeParse(coerced.value);
     if (!parsed.success) {
       return jsonResult({
         error: `Invalid params for "${entry.canonical}": ${parsed.error.message}`,
+        retryHint: RETRY_HINT,
         expected: describeEntry(entry),
       }, true);
     }
@@ -299,12 +332,14 @@ export function buildNaruGateways(options: {
       gatewayDescription,
       {
         action: z.string().min(1).describe('Action name (e.g. "help", "schedule.add", "mailbox.list", "browser.snapshot")'),
-        params: z.record(z.string(), z.unknown()).optional().describe('Action parameters object (omit for parameterless actions)'),
+        params: z.union([z.record(z.string(), z.unknown()), z.string()]).optional().describe('Action parameters object (omit for parameterless actions)'),
       },
       async (args, extra) => {
         const action = args.action.trim();
         if (action === 'help') {
-          const wantedAction = typeof args.params?.action === 'string' ? args.params.action.trim() : '';
+          const helpCoerced = coerceParams(args.params);
+          const helpParams = helpCoerced.ok ? helpCoerced.value : {};
+          const wantedAction = typeof helpParams.action === 'string' ? helpParams.action.trim() : '';
           if (wantedAction) {
             const target = lookup(wantedAction);
             if (!target) {
@@ -316,7 +351,7 @@ export function buildNaruGateways(options: {
             }
             return jsonResult(describeEntry(target));
           }
-          const wantedGroup = typeof args.params?.group === 'string' ? args.params.group.trim() : '';
+          const wantedGroup = typeof helpParams.group === 'string' ? helpParams.group.trim() : '';
           if (wantedGroup) {
             const matches = [...regularEntries, ...confirmEntries].filter((e) => e.group === wantedGroup);
             if (!matches.length) {
@@ -339,6 +374,7 @@ export function buildNaruGateways(options: {
         if (!entry) {
           return jsonResult({
             error: `Unknown or unavailable naru action "${action}".`,
+            retryHint: 'Call naru_tool({ action: "help" }) to list available actions, then retry.',
             groups: groupsSummary(),
             ...(confirmEntries.length ? { confirmActions: confirmEntries.map((e) => e.canonical) } : {}),
           }, true);
@@ -346,6 +382,7 @@ export function buildNaruGateways(options: {
         if (entry.confirmOnly) {
           return jsonResult({
             error: `Action "${entry.canonical}" always requires user confirmation. Call ${NARU_CONFIRM_TOOL_NAME}({ action: "${entry.canonical}", params }) instead.`,
+            retryHint: RETRY_HINT,
             expected: describeEntry(entry),
           }, true);
         }
@@ -360,7 +397,7 @@ export function buildNaruGateways(options: {
       `Run a naru action that ALWAYS shows a user confirmation card (${confirmEntries.map((e) => e.canonical).join(', ')}).`,
       {
         action: z.string().min(1).describe(`Confirm action (${confirmEntries.map((e) => e.canonical).join(' | ')})`),
-        params: z.record(z.string(), z.unknown()).optional().describe('Action parameters object'),
+        params: z.union([z.record(z.string(), z.unknown()), z.string()]).optional().describe('Action parameters object'),
       },
       async (args, extra) => {
         const entry = lookup(args.action);

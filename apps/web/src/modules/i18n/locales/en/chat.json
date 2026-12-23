@@ -153,8 +153,8 @@
     "send": "Send",
     "stop": "Stop",
     "hintText": {
-      "ctrlEnter": "Ctrl+Enter to send • Shift+Enter for new line • Tab to change modes • / for slash commands",
-      "enter": "Enter to send • Shift+Enter for new line • Tab to change modes • / for slash commands",
+      "ctrlEnter": "Ctrl+Enter to send • Shift+Enter for new line • Shift+Tab to change modes • / for slash commands",
+      "enter": "Enter to send • Shift+Enter for new line • Shift+Tab to change modes • / for slash commands",
       "queue": "Enter to queue your next message",
       "appendQueued": "Enter to add to the queued message",
       "sendModes": "Enter · after turn — Ctrl+Enter · after next tool call — Ctrl+Shift+Enter · now",
@@ -162,7 +162,7 @@
       "sendModesNoSteer": "Enter · after turn — Ctrl+Shift+Enter · now",
       "sendModesNoSteerCtrlEnter": "Ctrl+Enter · after turn — Ctrl+Alt+Enter · now"
     },
-    "clickToChangeMode": "Click to change permission mode (or press Tab in input)",
+    "clickToChangeMode": "Click to change permission mode (or press Shift+Tab in input)",
     "showAllCommands": "Show all commands",
     "clearInput": "Clear input",
     "scrollToBottom": "Scroll to bottom",
@@ -196,7 +196,7 @@
     "loadingModels": "Loading models…",
     "modelMenu": "Select model and reasoning effort",
     "permissionHeading": "How should {{provider}} actions be approved?",
-    "permissionCycleHint": "Press Tab in the message box to switch modes",
+    "permissionCycleHint": "Press Shift+Tab in the message box to switch modes",
     "permissionTriggerLabel": "{{mode}}: {{heading}}",
     "editing": {
       "title": "Replacing an earlier message",

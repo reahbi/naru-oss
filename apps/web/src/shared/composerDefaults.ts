@@ -23,5 +23,14 @@ const writeOne = (key: 'effortDefaults' | 'permissionModeDefaults', provider: st
 
 export const readEffortDefault = (provider: string): string | null => readMap('effortDefaults')[provider] || null;
 export const writeEffortDefault = (provider: string, effort: string) => writeOne('effortDefaults', provider, effort);
-export const readPermissionModeDefault = (provider: string): string | null => readMap('permissionModeDefaults')[provider] || null;
-export const writePermissionModeDefault = (provider: string, mode: string) => writeOne('permissionModeDefaults', provider, mode);
+// Plan mode stays per-session only: saving it as a provider default caused one
+// mode toggle to flip every untouched existing and new chat of that AI into
+// read-only plan mode. Ignoring an already-saved 'plan' also heals existing prefs.
+export const readPermissionModeDefault = (provider: string): string | null => {
+  const mode = readMap('permissionModeDefaults')[provider] || null;
+  return mode && mode !== 'plan' ? mode : null;
+};
+export const writePermissionModeDefault = (provider: string, mode: string) => {
+  if (mode === 'plan') return;
+  writeOne('permissionModeDefaults', provider, mode);
+};

@@ -119,6 +119,31 @@ export function createBrowserTools(context: BrowserToolContext, service: Service
         owned(args.sessionId);
         return json(await service.agentInspect(args.sessionId, { selector: args.selector, text: args.text }));
       })),
+    tool('browser_highlight', 'Visually highlight an element or point in the browser for the user (pulsing ring + optional short label) without clicking it. Use when the user asks where to click or what to look at; set append: true for numbered steps or clear: true to remove.',
+      {
+        sessionId,
+        selector: z.string().max(1000).optional().describe('CSS selector of the element to highlight'),
+        text: z.string().max(300).optional().describe('Visible text of the element to highlight'),
+        x: z.number().optional().describe('Viewport X coordinate when highlighting by position'),
+        y: z.number().optional().describe('Viewport Y coordinate when highlighting by position'),
+        label: z.string().max(160).optional().describe('Short guidance label shown beside the highlight'),
+        append: z.boolean().optional().describe('Keep existing highlights and add the next numbered step'),
+        clear: z.boolean().optional().describe('Remove existing AI guide highlights'),
+        durationMs: z.number().int().min(0).max(120_000).optional().describe('Auto-dismiss time in ms (default 45000; 0 stays until clicked or cleared)'),
+      },
+      async (args) => guard(async () => {
+        owned(args.sessionId);
+        return json(await service.agentHighlight(args.sessionId, {
+          selector: args.selector,
+          text: args.text,
+          x: args.x,
+          y: args.y,
+          label: args.label,
+          append: args.append,
+          clear: args.clear,
+          durationMs: args.durationMs,
+        }));
+      })),
     tool('browser_click', 'Click an element by CSS selector, visible text, or x/y coordinates.',
       { sessionId, selector: z.string().optional(), text: z.string().optional(), x: z.number().optional(), y: z.number().optional() },
       async (args) => guard(async () => {

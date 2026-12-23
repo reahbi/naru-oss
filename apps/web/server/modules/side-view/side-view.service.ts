@@ -208,6 +208,10 @@ export function chromeCallWorksPage(toolName: string, input: unknown): boolean {
     const action = (input as { action?: unknown } | undefined)?.action;
     return action === 'new' || action === 'select';
   }
+  if (name === 'highlight') {
+    const inp = input as { clear?: unknown; selector?: unknown; text?: unknown; x?: unknown } | undefined;
+    return !(inp?.clear === true && !inp.selector && !inp.text && typeof inp.x !== 'number');
+  }
   return true;
 }
 

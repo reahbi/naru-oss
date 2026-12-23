@@ -46,7 +46,7 @@ import { readFile } from 'node:fs/promises';
  * menu, "이어서", schedules and usage.
  */
 
-/** @type {Map<string, { run: import('./gemini-acp.run.js').AcpRun | null, aborted: boolean, cwd: string, ready: Promise<void>, settleReady: () => void }>} */
+/** @type {Map<string, { run: import('./gemini-acp.run.js').AcpRun | null, aborted: boolean, abortController: AbortController, cwd: string, ready: Promise<void>, settleReady: () => void, settled: Promise<void>, settleRun: () => void }>} */
 const activeGeminiRuns = new Map();
 const VALID_EFFORT_LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
@@ -541,7 +541,22 @@ async function runGemini(command, options = {}, ws, context) {
   const promptText = naruContext ? wrapNaruContext(naruContext, command || '') : (command || '');
 
   const runKey = randomUUID().slice(0, 8);
-  const entry = { run: null, aborted: false, cwd: workingDir, ready: Promise.resolve(), settleReady: () => {} };
+  let resolveSettled = null;
+  const settled = new Promise((resolve) => { resolveSettled = resolve; });
+  const entry = {
+    run: null,
+    aborted: false,
+    abortController: new AbortController(),
+    cwd: workingDir,
+    ready: Promise.resolve(),
+    settleReady: () => {},
+    settled,
+    settleRun: () => {
+      const fn = resolveSettled;
+      resolveSettled = null;
+      fn?.();
+    },
+  };
   const armReady = () => {
     let resolveReady = null;
     entry.ready = new Promise((resolve) => { resolveReady = resolve; });
@@ -610,10 +625,12 @@ async function runGemini(command, options = {}, ws, context) {
     // naru (docs/specs/multi-account.md): retry in-place if a backup Google
     // account is available when the active account hits its quota wall.
     for (;;) {
+      if (entry.aborted) break;
       failure = null;
       result = null;
       try {
         const worktreeDirs = await resolveWorktreeSandboxDirs(workingDir).catch(() => []);
+        if (entry.aborted) break;
         const attachmentDirs = collectAttachmentDirs(images, files, workingDir);
         const additionalDirectories = [...new Set([...attachmentDirs, ...worktreeDirs])];
         const run = await startAcpRun({
@@ -630,6 +647,7 @@ async function runGemini(command, options = {}, ws, context) {
           onUpdate: (update) => { for (const message of mapper.map(update)) send(message); },
           onPermission,
           onElicitation,
+          signal: entry.abortController.signal,
         });
         entry.run = run;
         entry.settleReady();
@@ -698,6 +716,7 @@ async function runGemini(command, options = {}, ws, context) {
   } finally {
     entry.settleReady();
     entry.run?.close();
+    entry.settleRun();
     if (activeGeminiRuns.get(registerKey()) === entry) activeGeminiRuns.delete(registerKey());
     if (activeGeminiRuns.get(runKey) === entry) activeGeminiRuns.delete(runKey);
   }
@@ -751,17 +770,25 @@ async function runGemini(command, options = {}, ws, context) {
   notify(null);
 }
 
-function abortGeminiSession(sessionId) {
+async function abortGeminiSession(sessionId) {
   const entry = activeGeminiRuns.get(sessionId);
   if (!entry) {
     return false;
   }
   entry.aborted = true;
+  entry.abortController?.abort();
   entry.settleReady?.();
   activeGeminiRuns.delete(sessionId);
-  void entry.run?.cancel();
   for (const approval of [...pendingGeminiApprovals.values()]) {
     if (approval.sessionId === sessionId || approval.appSessionId === sessionId) approval.resolve(null);
+  }
+  // Wait for the running agy process to cancel and exit so an interrupt
+  // ("send now") cannot spawn a second overlapping agy process against the
+  // same conversation (docs/specs/gemini-duplicate-fix.md S1).
+  if (entry.run) {
+    await entry.run.cancel().catch(() => {});
+  } else if (entry.settled) {
+    await Promise.race([entry.settled, new Promise((resolve) => setTimeout(resolve, 4000).unref?.())]);
   }
   return true;
 }
@@ -807,7 +834,7 @@ export const geminiRuntime = {
     },
   },
   stopAllForShutdown() {
-    for (const sessionId of [...activeGeminiRuns.keys()]) abortGeminiSession(sessionId);
+    for (const sessionId of [...activeGeminiRuns.keys()]) void abortGeminiSession(sessionId);
   },
 };
 

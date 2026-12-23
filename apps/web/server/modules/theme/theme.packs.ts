@@ -97,6 +97,11 @@ export type PackSummary = {
   preview: { background: string; foreground: string; muted: string; primary: string; onPrimary: string; card: string; border: string; river: string };
   /** The layout it uses, so the card can say "수묵 배치" or not. */
   scenes: Scenes;
+  /** Real art flags so Settings › Theme cards can show actual first-screen & character thumbnails. */
+  hasLandscape?: boolean;
+  landscapeMode?: 'mask' | 'photo';
+  hasCharacter?: boolean;
+  characterMode?: 'mask' | 'colour';
   /** Comes with naru (shared/shippedThemes.ts): on every computer already, never copied. */
   shipped?: boolean;
 };
@@ -436,8 +441,21 @@ function summarize(pack: ThemePack, shipped = false): PackSummary {
       onPrimary: side.tokens['primary-foreground'], card: side.tokens.card, border: side.tokens.border, river: side.river,
     },
     scenes: resolveScenes(pack.base, pack.scenes),
+    ...(pack.art.landscape ? { hasLandscape: true, landscapeMode: pack.art.landscape.mode } : {}),
+    ...(pack.character ? { hasCharacter: true, characterMode: pack.character.mode } : {}),
     ...(shipped ? { shipped: true } : {}),
   };
+}
+
+/** Deletes a user-created custom theme pack from disk. Built-in and shipped packs are never deleted. */
+export function deleteCustomPack(id: string, dir = themesDir()): void {
+  if (!THEME_ID.test(id)) throw Object.assign(new Error('bad theme id'), { statusCode: 400 });
+  if ((BUILTIN_LOOKS as readonly string[]).includes(id) || isShippedPackId(id)) {
+    throw Object.assign(new Error('built-in themes cannot be deleted'), { statusCode: 400 });
+  }
+  const folder = path.join(dir, id);
+  if (!fs.existsSync(folder)) throw Object.assign(new Error('no such theme'), { statusCode: 404 });
+  fs.rmSync(folder, { recursive: true, force: true });
 }
 
 /** The packs that come with naru, checked like any other. */

@@ -3,12 +3,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
-import { FontPicker, boardApi, loadMakerChoices, splitMaker, useDraftList } from '@/modules/theme-board';
+import { FontPicker, assetUrl, boardApi, loadMakerChoices, splitMaker, useDraftList } from '@/modules/theme-board';
 
 import { useThemeArt, useThemeRunner, useUiStyle } from '@/shared/context/UiStyleContext';
 import {
   CHAT_BACKDROPS,
   UI_STYLES,
+  fetchPackArtUrl,
   fetchPackListing,
   isBuiltinUiStyle,
   loadRunnerAssetUrl,
@@ -46,12 +47,116 @@ import type { Scenes } from '@shared/themeSlots';
  * a photo or a few words comes in P3 and starts from here.
  */
 
-type Card = { id: UiStyle; name: string; preview: PackPreview; scenes: Scenes; note: string };
+type Card = {
+  id: UiStyle;
+  name: string;
+  preview: PackPreview;
+  scenes: Scenes;
+  note: string;
+  swatch?: string[];
+  hasLandscape?: boolean;
+  landscapeMode?: 'mask' | 'photo';
+  hasCharacter?: boolean;
+  characterMode?: 'mask' | 'colour';
+  deletable?: boolean;
+};
 
-/** A small picture of the look: sidebar, a heading, two lines, a button — and the river or the landscape when the look has them. */
-function ThemePicture({ preview: p, scenes }: { preview: PackPreview; scenes: Scenes }) {
+function usePackArtUrl(packId: string, slot: 'landscape' | 'character' | 'characterSmall', enabled: boolean) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!enabled || isBuiltinUiStyle(packId)) {
+      setUrl(null);
+      return undefined;
+    }
+    let alive = true;
+    let made: string | null = null;
+    void fetchPackArtUrl(packId, slot).then((next) => {
+      if (!alive) {
+        if (next) URL.revokeObjectURL(next);
+        return;
+      }
+      made = next;
+      setUrl(next);
+    });
+    return () => { alive = false; if (made) URL.revokeObjectURL(made); };
+  }, [packId, slot, enabled]);
+  return url;
+}
+
+function DraftPhotoThumb({ draftId, file }: { draftId: string; file?: string | null }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!file) { setUrl(null); return undefined; }
+    let alive = true;
+    let made: string | null = null;
+    void assetUrl(draftId, file).then((next) => {
+      if (!alive) { if (next) URL.revokeObjectURL(next); return; }
+      made = next;
+      setUrl(next);
+    });
+    return () => { alive = false; if (made) URL.revokeObjectURL(made); };
+  }, [draftId, file]);
+  if (!url) return null;
+  return <img src={url} alt="" className="h-9 w-12 shrink-0 rounded-md border border-border object-cover" />;
+}
+
+/** A real-art card preview (landscape + character badge + swatch dots) with abstract miniature fallback. */
+function ThemePicture({ card }: { card: Card }) {
+  const p = card.preview;
+  const isSumuk = card.id === 'sumuk';
+  const packLandUrl = usePackArtUrl(card.id, 'landscape', Boolean(card.hasLandscape));
+  const packCharUrl = usePackArtUrl(card.id, 'characterSmall', Boolean(card.hasCharacter));
+  const landUrl = isSumuk ? '/brand-landscape.webp' : packLandUrl;
+  const charUrl = isSumuk ? '/brand-mark.png' : packCharUrl;
+  const landIsMask = isSumuk || card.landscapeMode === 'mask';
+  const charIsMask = isSumuk || card.characterMode === 'mask';
+  const swatches = card.swatch?.length ? card.swatch : [p.background, p.primary, p.river];
+
+  if (landUrl || charUrl) {
+    return (
+      <div aria-hidden className="relative flex h-[92px] items-end justify-end overflow-hidden rounded-md border" style={{ background: p.background, borderColor: p.border }}>
+        {landUrl && (
+          landIsMask ? (
+            <span
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: p.foreground,
+                opacity: 0.72,
+                WebkitMask: `url("${landUrl}") right bottom / contain no-repeat`,
+                mask: `url("${landUrl}") right bottom / contain no-repeat`,
+              }}
+            />
+          ) : (
+            <img src={landUrl} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
+          )
+        )}
+        <div className="absolute left-1.5 top-1.5 z-10 flex items-center gap-1 rounded-full bg-background/80 px-1.5 py-1 shadow-sm backdrop-blur-sm">
+          {swatches.slice(0, 3).map((hex, i) => (
+            <span key={i} className="h-2.5 w-2.5 rounded-full border border-black/15" style={{ background: hex }} />
+          ))}
+        </div>
+        {charUrl && (
+          <div className="relative z-10 m-1.5 flex h-9 w-9 items-center justify-center overflow-hidden rounded-lg border border-border/80 shadow-sm" style={{ background: p.card }}>
+            {charIsMask ? (
+              <span
+                className="block h-6 w-7"
+                style={{
+                  background: p.foreground,
+                  WebkitMask: `url("${charUrl}") center / contain no-repeat`,
+                  mask: `url("${charUrl}") center / contain no-repeat`,
+                }}
+              />
+            ) : (
+              <img src={charUrl} alt="" draggable={false} className="h-full w-full object-contain p-0.5" />
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div aria-hidden className="relative flex h-[88px] overflow-hidden rounded-md border" style={{ background: p.background, borderColor: p.border }}>
+    <div aria-hidden className="relative flex h-[92px] overflow-hidden rounded-md border" style={{ background: p.background, borderColor: p.border }}>
       <div className="flex w-[30%] flex-col gap-1.5 border-r p-2" style={{ background: p.card, borderColor: p.border }}>
         <span className="h-1.5 w-8 rounded-full" style={{ background: p.foreground }} />
         <span className="h-1 w-10 rounded-full opacity-60" style={{ background: p.muted }} />
@@ -59,14 +164,14 @@ function ThemePicture({ preview: p, scenes }: { preview: PackPreview; scenes: Sc
         <span className="h-1 w-9 rounded-full opacity-60" style={{ background: p.muted }} />
       </div>
       <div className="relative flex-1 p-2.5">
-        {scenes.flowMap === 'river' && <span className="absolute bottom-0 left-2 top-0 w-[3px] rounded-full opacity-70" style={{ background: p.river }} />}
-        <div className={cn('flex flex-col gap-1.5', scenes.flowMap === 'river' && 'pl-3')}>
+        {card.scenes.flowMap === 'river' && <span className="absolute bottom-0 left-2 top-0 w-[3px] rounded-full opacity-70" style={{ background: p.river }} />}
+        <div className={cn('flex flex-col gap-1.5', card.scenes.flowMap === 'river' && 'pl-3')}>
           <span className="h-2 w-16 rounded-full" style={{ background: p.foreground }} />
           <span className="h-1 w-20 rounded-full opacity-70" style={{ background: p.muted }} />
           <span className="h-1 w-14 rounded-full opacity-70" style={{ background: p.muted }} />
-          <span className={cn('mt-1 h-3.5 w-12', scenes.tabs === 'stroke' ? 'rounded-[2px]' : 'rounded-full')} style={{ background: p.primary }} />
+          <span className={cn('mt-1 h-3.5 w-12', card.scenes.tabs === 'stroke' ? 'rounded-[2px]' : 'rounded-full')} style={{ background: p.primary }} />
         </div>
-        {scenes.firstScreen === 'landscape' && (
+        {card.scenes.firstScreen === 'landscape' && (
           <svg viewBox="0 0 60 26" className="absolute bottom-0 right-0 h-[30px] w-[70px]" fill={p.foreground} opacity={0.22}>
             <path d="M0 26 L14 8 L22 16 L33 2 L46 17 L52 12 L60 20 L60 26 Z" />
           </svg>
@@ -76,7 +181,27 @@ function ThemePicture({ preview: p, scenes }: { preview: PackPreview; scenes: Sc
   );
 }
 
-function ThemeCardButton({ card, current, onPick, onEdit }: { card: Card; current: boolean; onPick: (id: UiStyle) => void; onEdit?: () => void }) {
+function ThemeCardButton({
+  card,
+  current,
+  confirmDelete,
+  deleting,
+  onPick,
+  onEdit,
+  onRequestDelete,
+  onConfirmDelete,
+  onCancelDelete,
+}: {
+  card: Card;
+  current: boolean;
+  confirmDelete?: boolean;
+  deleting?: boolean;
+  onPick: (id: UiStyle) => void;
+  onEdit?: () => void;
+  onRequestDelete?: () => void;
+  onConfirmDelete?: () => void;
+  onCancelDelete?: () => void;
+}) {
   const { t } = useTranslation('settings');
   const button = (
     <button
@@ -90,7 +215,7 @@ function ThemeCardButton({ card, current, onPick, onEdit }: { card: Card; curren
         current ? 'border-primary bg-accent/40' : 'border-border hover:border-foreground/30 hover:bg-accent/30',
       )}
     >
-      <ThemePicture preview={card.preview} scenes={card.scenes} />
+      <ThemePicture card={card} />
       <span className="flex items-center justify-between gap-2 px-0.5">
         <span className="min-w-0">
           <span className="block truncate text-sm font-medium text-foreground">{card.name}</span>
@@ -100,13 +225,50 @@ function ThemeCardButton({ card, current, onPick, onEdit }: { card: Card; curren
       </span>
     </button>
   );
-  if (!onEdit) return button;
+  if (!onEdit && !card.deletable) return button;
   return (
     <div className="flex flex-col gap-1">
       {button}
-      <button type="button" onClick={onEdit} data-naru="theme-edit" className="inline-flex items-center gap-1 self-start rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
-        <Pencil className="h-3 w-3" aria-hidden />{t('themeSettings.edit')}
-      </button>
+      <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+        {onEdit && (
+          <button type="button" onClick={onEdit} data-naru="theme-edit" className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
+            <Pencil className="h-3 w-3" aria-hidden />{t('themeSettings.edit')}
+          </button>
+        )}
+        {card.deletable && (
+          confirmDelete ? (
+            <>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={onConfirmDelete}
+                data-naru="theme-delete-confirm"
+                className="inline-flex items-center gap-1 rounded-md bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive hover:bg-destructive/20 disabled:opacity-50"
+              >
+                {deleting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" aria-hidden />}
+                {t('themeSettings.deleteConfirm')}
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={onCancelDelete}
+                className="rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent"
+              >
+                {t('themeSettings.deleteCancel')}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onRequestDelete}
+              data-naru="theme-delete"
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            >
+              <Trash2 className="h-3 w-3" aria-hidden />{t('themeSettings.delete')}
+            </button>
+          )
+        )}
+      </div>
     </div>
   );
 }
@@ -119,8 +281,6 @@ function ThemeCardButton({ card, current, onPick, onEdit }: { card: Card; curren
 function NewThemeCard() {
   const { t } = useTranslation('settings');
   const navigate = useNavigate();
-  // 2026-12-02: a new theme starts from the one in use (its character, icon, words and fonts), not from 수묵's.
-  const { uiStyle } = useUiStyle();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const start = async () => {
@@ -129,7 +289,8 @@ function NewThemeCard() {
     try {
       const { defaultValue } = await loadMakerChoices();
       const maker = splitMaker(defaultValue ?? '');
-      const view = await boardApi.create({ model: maker.model, provider: maker.provider, ai: false, startFrom: uiStyle });
+      // Fresh board starts empty without pre-populating Sumuk or the previous theme.
+      const view = await boardApi.create({ model: maker.model, provider: maker.provider, ai: false });
       navigate(`/theme-board/${view.draft.id}`);
     } catch (e) {
       setError((e as Error).message);
@@ -399,7 +560,11 @@ export default function ThemeSettingsTab() {
   const { uiStyle, setUiStyle } = useUiStyle();
   const [listing, setListing] = useState<PackListing>({ packs: [], problems: [] });
   const [history, setHistory] = useState<ThemeHistoryEntry[]>(readThemeHistory);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  const reloadListing = () => void fetchPackListing().then((next) => setListing(next));
   useEffect(() => {
     let cancelled = false;
     void fetchPackListing().then((next) => { if (!cancelled) setListing(next); });
@@ -407,12 +572,35 @@ export default function ThemeSettingsTab() {
   }, []);
   useEffect(() => subscribeToUserPreferences(() => setHistory(readThemeHistory())), []);
 
+  const handleDeletePack = async (id: string) => {
+    setDeletingId(id);
+    setDeleteError(null);
+    try {
+      const res = await boardApi.deletePack(id);
+      setConfirmDeleteId(null);
+      if (res.switchedTo) setUiStyle(res.switchedTo);
+      reloadListing();
+      reloadDrafts();
+    } catch (error) {
+      setDeleteError((error as Error).message);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const builtinName = (id: string) => t(`appearanceSettings.uiStyle.options.${id}`, { defaultValue: { warm: 'Warm', classic: 'Plain', sumuk: 'Ink wash' }[id] ?? id });
   const baseNote = (pack: PackSummary) => t('themeSettings.basedOn', { name: builtinName(pack.base), defaultValue: 'On {{name}}' });
 
   const builtinCards: Card[] = useMemo(() => ['sumuk', 'classic'].filter((id) => UI_STYLES.includes(id as never)).map((id) => {
     const theme = BUILTIN_THEMES[id as keyof typeof BUILTIN_THEMES];
-    return { id, name: builtinName(id), preview: theme.preview, scenes: theme.scenes, note: t(`themeSettings.builtinNote.${id}`, { defaultValue: { sumuk: 'Hanji, ink and the river map', warm: 'Warm paper and terracotta', classic: 'Stock CloudCLI' }[id] }) };
+    return {
+      id,
+      name: builtinName(id),
+      preview: theme.preview,
+      scenes: theme.scenes,
+      note: t(`themeSettings.builtinNote.${id}`, { defaultValue: { sumuk: 'Hanji, ink and the river map', warm: 'Warm paper and terracotta', classic: 'Stock CloudCLI' }[id] }),
+      ...(id === 'sumuk' ? { hasLandscape: true, landscapeMode: 'mask' as const, hasCharacter: true, characterMode: 'mask' as const } : {}),
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [i18n.language]);
   const shippedNotes: Record<string, string> = {
@@ -427,6 +615,12 @@ export default function ThemeSettingsTab() {
     note: pack.shipped && shippedNotes[pack.id]
       ? t(`themeSettings.shippedNote.${pack.id}`, { defaultValue: shippedNotes[pack.id] })
       : baseNote(pack),
+    swatch: pack.swatch,
+    hasLandscape: pack.hasLandscape,
+    landscapeMode: pack.landscapeMode,
+    hasCharacter: pack.hasCharacter,
+    characterMode: pack.characterMode,
+    deletable: !pack.shipped,
   });
   const shippedCards = listing.packs.filter((pack) => pack.preview && pack.shipped).map(toCard);
   const packCards = listing.packs.filter((pack) => pack.preview && !pack.shipped).map(toCard);
@@ -472,6 +666,86 @@ export default function ThemeSettingsTab() {
         </SettingsCard>
       </SettingsSection>
 
+      <SettingsSection title={t('themeSettings.new', { defaultValue: 'New theme' })}>
+        <NewThemeCard />
+        {drafts.length > 0 && (
+          <SettingsCard divided className="mt-3">
+            {drafts.map((draft) => {
+              const filled = draft.filledSlots ?? 0;
+              const total = draft.totalSlots ?? 7;
+              const pct = Math.round((filled / Math.max(1, total)) * 100);
+              return (
+                <div key={draft.id} className="flex items-center justify-between gap-3 px-4 py-2.5" data-naru="theme-draft-row">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <DraftPhotoThumb draftId={draft.id} file={draft.photoFile} />
+                    <div className="min-w-0">
+                      <span className="block truncate text-sm text-foreground">
+                        {pickLocale(draft.name, i18n.language)}
+                        <span className="text-xs text-muted-foreground">
+                          {' '}· {t('themeSettings.draftBadge')}{draft.basedOn ? t('themeSettings.draftEditing', { name: draft.basedOnName ? pickLocale(draft.basedOnName, i18n.language) : draft.basedOn }) : ''}
+                        </span>
+                      </span>
+                      {draft.filledSlots !== undefined && (
+                        <div className="mt-1 flex items-center gap-2">
+                          <span className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
+                            <span className="block h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+                          </span>
+                          <span className="text-[11px] text-muted-foreground">{t('themeSettings.draftProgress', { filled, total })}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <span className="flex flex-shrink-0 gap-1">
+                    <button type="button" onClick={() => navigate(`/theme-board/${draft.id}`)} className="rounded-md px-2 py-1 text-xs text-primary hover:bg-accent">{t('themeSettings.draftResume')}</button>
+                    <button type="button" onClick={() => void boardApi.remove(draft.id).then(reloadDrafts)} aria-label={t('themeSettings.draftDelete')} className="rounded-md p-1 text-muted-foreground hover:bg-accent"><Trash2 className="h-3.5 w-3.5" /></button>
+                  </span>
+                </div>
+              );
+            })}
+          </SettingsCard>
+        )}
+      </SettingsSection>
+
+      <SettingsSection title={t('themeSettings.mine', { defaultValue: 'Your themes' })}>
+        {packCards.length > 0 ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {packCards.map((card) => (
+              <ThemeCardButton
+                key={card.id}
+                card={card}
+                current={card.id === uiStyle}
+                confirmDelete={confirmDeleteId === card.id}
+                deleting={deletingId === card.id}
+                onPick={setUiStyle}
+                onEdit={() => void editPack(card.id)}
+                onRequestDelete={() => setConfirmDeleteId(card.id)}
+                onConfirmDelete={() => void handleDeletePack(card.id)}
+                onCancelDelete={() => setConfirmDeleteId(null)}
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground" data-naru="theme-none">{t('themeSettings.none', { defaultValue: 'No themes of your own yet.' })}</p>
+        )}
+        {deleteError && <p className="mt-2 text-xs text-destructive">{deleteError}</p>}
+        {listing.problems.length > 0 && (
+          <details className="mt-3 text-sm" data-naru="theme-problems">
+            <summary className="cursor-pointer text-muted-foreground">
+              {t('themeSettings.problems', { count: listing.problems.length, defaultValue: '{{count}} theme folder(s) could not be read' })}
+            </summary>
+            <ul className="mt-2 space-y-1 pl-4 text-xs text-muted-foreground">
+              {listing.problems.map((problem) => <li key={problem.folder}><span className="font-mono">{problem.folder}</span> — {problem.reason}</li>)}
+            </ul>
+          </details>
+        )}
+      </SettingsSection>
+
+      <SettingsSection title={t('themeSettings.builtin', { defaultValue: 'Built-in themes' })}>
+        <div className="grid grid-cols-2 gap-3">
+          {featuredCards.map((card) => <ThemeCardButton key={card.id} card={card} current={card.id === uiStyle} onPick={setUiStyle} onEdit={() => void editPack(card.id)} />)}
+        </div>
+      </SettingsSection>
+
       <SettingsSection title={t('themeSettings.chatBackdrop.section', { defaultValue: 'In the chat' })}>
         <SettingsCard divided>
           <TokenRunnerRow />
@@ -483,49 +757,6 @@ export default function ThemeSettingsTab() {
         <SettingsCard divided>
           <FontRows />
         </SettingsCard>
-      </SettingsSection>
-
-      <SettingsSection title={t('themeSettings.new', { defaultValue: 'New theme' })}>
-        <NewThemeCard />
-        {drafts.length > 0 && (
-          <SettingsCard divided className="mt-3">
-            {drafts.map((draft) => (
-              <div key={draft.id} className="flex items-center justify-between gap-3 px-4 py-2.5" data-naru="theme-draft-row">
-                <span className="min-w-0 truncate text-sm text-foreground">{pickLocale(draft.name, i18n.language)} <span className="text-xs text-muted-foreground">· {t('themeSettings.draftBadge')}{draft.basedOn ? t('themeSettings.draftEditing', { name: draft.basedOnName ? pickLocale(draft.basedOnName, i18n.language) : draft.basedOn }) : ''}</span></span>
-                <span className="flex flex-shrink-0 gap-1">
-                  <button type="button" onClick={() => navigate(`/theme-board/${draft.id}`)} className="rounded-md px-2 py-1 text-xs text-primary hover:bg-accent">{t('themeSettings.draftResume')}</button>
-                  <button type="button" onClick={() => void boardApi.remove(draft.id).then(reloadDrafts)} aria-label={t('themeSettings.draftDelete')} className="rounded-md p-1 text-muted-foreground hover:bg-accent"><Trash2 className="h-3.5 w-3.5" /></button>
-                </span>
-              </div>
-            ))}
-          </SettingsCard>
-        )}
-      </SettingsSection>
-
-      <SettingsSection title={t('themeSettings.builtin', { defaultValue: 'Built-in themes' })}>
-        <div className="grid grid-cols-2 gap-3">
-          {featuredCards.map((card) => <ThemeCardButton key={card.id} card={card} current={card.id === uiStyle} onPick={setUiStyle} onEdit={() => void editPack(card.id)} />)}
-        </div>
-      </SettingsSection>
-
-      <SettingsSection title={t('themeSettings.mine', { defaultValue: 'Your themes' })}>
-        {packCards.length > 0 ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {packCards.map((card) => <ThemeCardButton key={card.id} card={card} current={card.id === uiStyle} onPick={setUiStyle} onEdit={() => void editPack(card.id)} />)}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground" data-naru="theme-none">{t('themeSettings.none', { defaultValue: 'No themes of your own yet.' })}</p>
-        )}
-        {listing.problems.length > 0 && (
-          <details className="mt-3 text-sm" data-naru="theme-problems">
-            <summary className="cursor-pointer text-muted-foreground">
-              {t('themeSettings.problems', { count: listing.problems.length, defaultValue: '{{count}} theme folder(s) could not be read' })}
-            </summary>
-            <ul className="mt-2 space-y-1 pl-4 text-xs text-muted-foreground">
-              {listing.problems.map((problem) => <li key={problem.folder}><span className="font-mono">{problem.folder}</span> — {problem.reason}</li>)}
-            </ul>
-          </details>
-        )}
       </SettingsSection>
 
       {history.length > 0 && (

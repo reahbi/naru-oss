@@ -13,14 +13,14 @@ import { artPath, runnerAssetPath } from './theme.art.js';
 import { readBoardChat, sendBoardMessage } from './theme.chat.js';
 import type { BoardMessage } from './theme.chat.js';
 import {
-  SLOTS, addOption, applyDraft, assetPath, colorVariants, conceptSummary, createDraft, deleteDraft, draftPackDir, listDrafts, pickOption, readAsset, readDraft,
+  SLOTS, addOption, applyDraft, assetPath, colorVariants, conceptSummary, createDraft, deleteDraft, deleteKeptBoardsForPack, draftHasOptions, draftPackDir, listDrafts, pickOption, readAsset, readDraft,
   packName, photoPalette, refillConcept, seedsFromPalette, setPinned, storeAsset, undoDraft, updateDraftDeck, updateDraftInfo,
 } from './theme.drafts.js';
 import type { CharacterValue, ConceptValue, Draft, Slot } from './theme.drafts.js';
 import { cropDeckStrip, generate, generationStatus, splitDeckTiles } from './theme.generate.js';
-import { recentPictureFailures, runningPictures } from './theme.jobs.js';
+import { recentPictureFailures, retryPictureFailure, runningPictureJobs, runningPictures } from './theme.jobs.js';
 import { readPicture, sealMark } from './theme.images.js';
-import { readPack, themesDir } from './theme.packs.js';
+import { deleteCustomPack, readPack, themesDir } from './theme.packs.js';
 import { packStyleAnswer } from './theme.routes.js';
 import { boardExtras, processPicture } from './theme.tools.js';
 import { ART_SLOTS } from '../../../shared/themeSlots.js';
@@ -90,8 +90,8 @@ export function createThemeBoardRouter(options: {
     // Six other colourings of the picked concept, ready to press (no AI).
     const picked = draft.slots.concept.options.find((option) => option.id === draft.slots.concept.picked);
     const variants = picked ? colorVariants(picked.value as ConceptValue).map((variant, index) => ({ index, name: variant.name, line: variant.line, chip: conceptSummary(variant.value) })) : [];
-    // theme-pictures §4-D/F: pictures being made now (the board keeps [이대로 바꾸기] shut) and who draws them.
-    return { draft, assets, concepts, variants, basedOnName: packName(draft.basedOn, dir()), pictures: { running: runningPictures(draft.id), failed: recentPictureFailures(draft.id), service: pictureService } };
+    // theme-pictures §4-D/F: pictures being made now (per-slot jobs + total count) and who draws them.
+    return { draft, assets, concepts, variants, basedOnName: packName(draft.basedOn, dir()), pictures: { running: runningPictures(draft.id), jobs: runningPictureJobs(draft.id), failed: recentPictureFailures(draft.id), service: pictureService } };
   };
   // Which picture service the board names ("그림은 Antigravity가 그려요"); refreshed in the background, never blocking a view.
   let pictureService: { service: string | null; label: string | null } = { service: null, label: null };
@@ -99,10 +99,27 @@ export function createThemeBoardRouter(options: {
   refreshPictureService();
   setInterval(refreshPictureService, 5 * 60_000).unref?.();
 
-  // Not the hub: drafts and generation live there.
+  // Not the hub: drafts, generation and custom-pack deletion live there.
   router.use(['/drafts', '/generation'], async (request, response, next) => {
     if (options.forward && await options.forward(request, response)) return;
     next();
+  });
+
+  router.delete('/packs/:id', async (request, response) => {
+    try {
+      if (options.forward && await options.forward(request, response)) return;
+      const id = String(request.params.id);
+      deleteCustomPack(id, dir());
+      deleteKeptBoardsForPack(id, dir());
+      const activeLook = await options.currentLook(request);
+      const switchedTo = activeLook === id ? 'sumuk' : null;
+      if (switchedTo) {
+        noteDeckThemeChanged(switchedTo);
+      }
+      response.json({ deleted: true, switchedTo });
+    } catch (error) {
+      fail(response, error);
+    }
   });
 
   router.get('/drafts', (_request, response) => {
@@ -193,14 +210,26 @@ export function createThemeBoardRouter(options: {
       const draft = readDraft(id, dir());
       const lang = resolveUserLanguage(options.userIdOf(request));
       const uploadedNames = new Set(['올린 사진', 'Uploaded photo', tr(lang, 'theme.uploadedPhoto')]);
+      const photoSeedNames = new Set([
+        '사진에 가깝게', '차분하게', '진하게',
+        'Close to photo', 'Calmer', 'Deeper',
+        tr(lang, 'theme.seedPhotoClose'), tr(lang, 'theme.seedPhotoCalm'), tr(lang, 'theme.seedPhotoDeep'),
+      ]);
       if (!raw) {
         draft.materials.photo = null;
         const landscape = draft.slots.landscape;
         const current = landscape.options.find((option) => option.id === landscape.picked);
+        landscape.options = landscape.options.filter((option) => !uploadedNames.has(option.name));
         if (current && (current.value as { kind?: string }).kind === 'asset' && uploadedNames.has(current.name)) {
-          landscape.picked = landscape.options.find((option) => (option.value as { kind?: string }).kind === 'base')?.id ?? landscape.picked;
+          landscape.picked = landscape.options.find((option) => (option.value as { kind?: string }).kind === 'base')?.id ?? landscape.options[0]?.id ?? null;
         }
-        landscape.options = landscape.options.filter((option) => !uploadedNames.has(option.name) || option.id === landscape.picked);
+        // On a fresh board before AI starts, removing the photo clears the server-extracted photo palettes too.
+        if (!draft.basedOn && !draft.from && !draft.startedFrom && !draft.chatSessionId && !draft.slots.concept.pinned) {
+          draft.slots.concept.options = draft.slots.concept.options.filter((option) => !(option.source === 'server' && photoSeedNames.has(option.name)));
+          if (!draft.slots.concept.options.some((option) => option.id === draft.slots.concept.picked)) {
+            draft.slots.concept.picked = draft.slots.concept.options[0]?.id ?? null;
+          }
+        }
       } else {
         const png = await readPicture(raw);
         const note = await storeAsset(id, { kind: 'photo', file: png, source: 'user' }, dir());
@@ -208,9 +237,12 @@ export function createThemeBoardRouter(options: {
         const made = await boardExtras().landscapePhoto(png);
         const landscapeNote = await storeAsset(id, { kind: 'landscape-photo', file: made.file, source: 'user', check: made.check }, dir());
         draft.slots.landscape.options = draft.slots.landscape.options.filter((option) => !uploadedNames.has(option.name));
-        draft.slots.landscape.options.unshift({ id: `o${landscapeNote.id.slice(1, 9)}`, name: tr(lang, 'theme.uploadedPhoto'), line: tr(lang, 'theme.uploadedPhotoLine'), value: { kind: 'asset', assetId: landscapeNote.id, mode: 'photo' }, source: 'server', createdAt: new Date().toISOString() });
+        const uploadedOpt = { id: `o${landscapeNote.id.slice(1, 9)}`, name: tr(lang, 'theme.uploadedPhoto'), line: tr(lang, 'theme.uploadedPhotoLine'), value: { kind: 'asset' as const, assetId: landscapeNote.id, mode: 'photo' as const }, source: 'server' as const, createdAt: new Date().toISOString() };
+        draft.slots.landscape.options.unshift(uploadedOpt);
+        if (!draft.slots.landscape.pinned) draft.slots.landscape.picked = uploadedOpt.id;
         // The photo's own colours too, unless the user pinned the colours (an empty board gets its photo here).
         if (!draft.slots.concept.pinned) {
+          draft.slots.concept.options = draft.slots.concept.options.filter((option) => !(option.source === 'server' && photoSeedNames.has(option.name)));
           const added = seedsFromPalette(await photoPalette(png), lang).map((seed, index) => ({ id: `o${landscapeNote.id.slice(1, 8)}${index}`, name: seed.name, line: seed.line, value: seed.value, source: 'server' as const, createdAt: new Date().toISOString() }));
           draft.slots.concept.options.push(...added);
           if (added[0]) draft.slots.concept.picked = added[0].id;
@@ -404,13 +436,19 @@ export function createThemeBoardRouter(options: {
 
   router.post('/drafts/:id/apply', (request, response) => {
     try {
+      const draftId = String(request.params.id);
+      const draft = readDraft(draftId, dir());
+      if (!draftHasOptions(draft)) {
+        response.status(409).json({ error: tr(resolveUserLanguage(options.userIdOf(request)), 'theme.emptyDraftApply') });
+        return;
+      }
       // theme-pictures §3-4: not while pictures for this board are still being made.
-      const running = runningPictures(String(request.params.id));
+      const running = runningPictures(draftId);
       if (running > 0) {
         response.status(409).json({ error: tr(resolveUserLanguage(options.userIdOf(request)), 'theme.picturesInProgress', { count: running }) });
         return;
       }
-      const id = applyDraft(String(request.params.id), dir());
+      const id = applyDraft(draftId, dir());
       // The deck wears the theme too (deck.md §21): the board's "이대로 바꾸기" sets it to follow naru's theme.
       try { writeDeckSettings({ style: 'theme' }); } catch { /* no deck settings store: nothing to follow */ }
       noteDeckThemeChanged(id);
@@ -510,6 +548,20 @@ export function createThemeBoardRouter(options: {
       }, dir())));
       const updated = updateDraftDeck(id, { tileAssetIds: notes.map((n) => n.id) }, dir());
       response.json(view(updated));
+    } catch (error) {
+      fail(response, error);
+    }
+  });
+
+  router.post('/drafts/:id/retry-picture', (request, response) => {
+    try {
+      const id = String(request.params.id);
+      readDraft(id, dir());
+      const failureId = String(request.body?.failureId ?? '');
+      if (!failureId || !retryPictureFailure(id, failureId)) {
+        throw Object.assign(new Error('cannot retry that picture'), { statusCode: 404 });
+      }
+      response.json(view(readDraft(id, dir())));
     } catch (error) {
       fail(response, error);
     }

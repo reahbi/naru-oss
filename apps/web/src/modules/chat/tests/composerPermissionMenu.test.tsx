@@ -257,9 +257,9 @@ test('the trigger and the menu speak the user\'s language', async () => {
   }
 });
 
-test('the menu ends by saying Tab in the message box switches modes', () => {
+test('the menu ends by saying Shift+Tab in the message box switches modes', () => {
   const { getByRole } = renderMenu('default');
   fireEvent.click(getByRole('button'));
 
-  assert.equal(getByRole('menu').lastElementChild?.textContent, 'Press Tab in the message box to switch modes');
+  assert.equal(getByRole('menu').lastElementChild?.textContent, 'Press Shift+Tab in the message box to switch modes');
 });
