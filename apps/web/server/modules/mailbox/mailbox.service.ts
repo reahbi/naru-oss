@@ -72,6 +72,28 @@ export const RULE_DAILY_MAX = 5;
 /** An automatic conversation never runs as "다 알아서"; files yes, other commands ask. */
 export const RULE_PERMISSION_MODE = 'acceptEdits';
 
+/**
+ * The permission mode a user usually runs with for an AI: the last non-plan mode
+ * they picked in the composer (`permissionModeDefaults`), falling back to that
+ * provider's default permission mode (e.g. `bypassPermissions` on main, `default`
+ * on OSS) so untouched defaults do not silently fall back to `default`.
+ */
+export function resolveUsualPermissionMode(
+  provider: string,
+  savedDefaults: Record<string, unknown> | null | undefined,
+  capabilities: { permissionModes: string[]; defaultPermissionMode?: string },
+): string | undefined {
+  const saved = savedDefaults?.[provider];
+  if (typeof saved === 'string' && saved !== 'plan' && capabilities.permissionModes.includes(saved)) {
+    return saved;
+  }
+  const fallback = capabilities.defaultPermissionMode;
+  if (typeof fallback === 'string' && fallback !== 'plan' && capabilities.permissionModes.includes(fallback)) {
+    return fallback;
+  }
+  return undefined;
+}
+
 const str = (value: unknown, max: number): string | null => {
   if (typeof value !== 'string') return null;
   const text = value.trim();
@@ -372,7 +394,8 @@ export function createMailboxService(deps: MailboxDeps) {
       if (!item.projectPath) throw new AppError('This channel is not linked to a project.', { code: 'NO_PROJECT', statusCode: 409 });
       const lang = resolveUserLanguage(userId);
       const title = clip(`${item.channelName ?? tr(lang, 'mailbox.defaultName')} · ${item.label ?? item.kind ?? tr(lang, 'mailbox.defaultKind')}: ${item.title}`, SESSION_TITLE_MAX);
-      const { sessionId } = await deps.startSession({ projectPath: item.projectPath, title, content: firstMessage(item, instruction, lang), userId });
+      // Manual start (security-hardening §9 decision 5): run in the user's usual mode for whichever AI opens it.
+      const { sessionId } = await deps.startSession({ projectPath: item.projectPath, title, content: firstMessage(item, instruction, lang), userId, usualMode: true });
       mailboxDb.markWorking(itemId, sessionId, title, now().toISOString());
       changed();
       return { sessionId, title };

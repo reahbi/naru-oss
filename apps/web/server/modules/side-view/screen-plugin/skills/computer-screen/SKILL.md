@@ -38,16 +38,16 @@ naru ships TailRemote's official release files, unmodified, in its own folder �
 
 | Computer | File in `screen-host/` |
 |---|---|
-| Mac | `TailRemote-2.4.0-arm64.dmg` |
-| Windows | `TailRemote-2.4.0-windows-x64-setup.exe` |
+| Mac | `TailRemote-2.5.0-arm64.dmg` |
+| Windows | `TailRemote-2.5.0-windows-x64-setup.exe` |
 
 Copy the file to a new empty temp folder and work on the copy. Do not download another version from the internet: the version here is the one naru was checked with.
 
 Before running anything, verify both, and **stop if either fails** (tell the user the file could not be verified):
 
 - **Checksum:** the file's SHA-256 equals the one in `screen-host/README.md`.
-- **Signature — Mac:** mount the dmg, then `codesign --verify --deep --strict` and `spctl --assess --type execute` on `TailRemote.app` both pass (Developer ID, notarized), and `codesign -dv --verbose=2` names the project's signer (version 2.4.0: "Developer ID Application: Red Dawn Digital LLC (SM85ZMALZ9)" — verified on the real file 2026-12-22). A valid signature from an unrelated team is a failure.
-- **Signature — Windows:** `Get-AuthenticodeSignature` on the setup file says `Valid`, and the signer is the one the project names for its Windows releases (version 2.4.0: "Shanghai Resu Information Technology Co., Ltd.", an EV certificate — verified on the real file 2026-12-22). A valid signature from an unrelated name is a failure.
+- **Signature — Mac:** mount the dmg, then `codesign --verify --deep --strict` and `spctl --assess --type execute` on `TailRemote.app` both pass (Developer ID, notarized), and `codesign -dv --verbose=2` names the project's signer (version 2.5.0: "Developer ID Application: Red Dawn Digital LLC (SM85ZMALZ9)" — verified on the real file 2026-12-26). A valid signature from an unrelated team is a failure.
+- **Signature — Windows:** `Get-AuthenticodeSignature` on the setup file says `Valid`, and the signer is the one the project names for its Windows releases (version 2.5.0: "Shanghai Resu Information Technology Co., Ltd.", an EV certificate — verified on the real file 2026-12-26). A valid signature from an unrelated name is a failure.
 
 Then install:
 

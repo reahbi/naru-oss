@@ -101,7 +101,7 @@ import { createDeviceConnectRouter, createTailscaleCli, detectSupervisor, readEn
 import { noteAuxFailure, noteAuxSuccess, setAuxPreferenceReader } from '@/modules/providers/services/aux-health.js';
 import { runOneShot } from '@/modules/providers/services/one-shot.service.js';
 import { appConfigDb, initializeDatabase, sessionDraftsDb, sessionsDb, userDb, userPreferencesDb, workLogDb } from './modules/database/index.js';
-import { createMailboxRouter, createMailboxService, setMailboxToolService } from '@/modules/mailbox/index.js';
+import { createMailboxRouter, createMailboxService, resolveUsualPermissionMode, setMailboxToolService } from '@/modules/mailbox/index.js';
 import { createThemeBoardRouter, createThemeRouter, forwardToHub, themeMirror } from '@/modules/theme/index.js';
 import { createTokenMeterRouter, tokenMeterService } from '@/modules/tokens/index.js';
 import { createPreferenceSync } from '@/modules/user/index.js';
@@ -789,10 +789,10 @@ const mailboxComputer = (projectPath: string) => {
     if (!computer) throw new Error(`The computer for ${projectPath} is not connected to this hub.`);
     return computer;
 };
-/** The permission mode the user last picked for this AI in the composer (shared settings), if it still applies to it. */
+/** The permission mode the user last picked for this AI in the composer (shared settings), else that AI's default. */
 const usualPermissionMode = (userId: number, provider: LLMProvider): string | undefined => {
-    const saved = (userPreferencesDb.getPreferences(userId)?.permissionModeDefaults as Record<string, unknown> | undefined)?.[provider];
-    return typeof saved === 'string' && saved !== 'plan' && providerCapabilitiesService.getProviderCapabilities(provider).permissionModes.includes(saved) ? saved : undefined;
+    const saved = userPreferencesDb.getPreferences(userId)?.permissionModeDefaults as Record<string, unknown> | undefined;
+    return resolveUsualPermissionMode(provider, saved, providerCapabilitiesService.getProviderCapabilities(provider));
 };
 const mailbox = createMailboxService({
     startSession: async ({ projectPath, title, content, userId, permissionMode, usualMode }) => {

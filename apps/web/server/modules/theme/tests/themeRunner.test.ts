@@ -19,10 +19,10 @@ describe('theme runner slot', () => {
     const kitty = shippedPacks().find((p) => p.id === 'kitty-coding');
     assert.ok(kitty, 'kitty-coding shipped pack exists');
     assert.ok(kitty.runner, 'kitty-coding declares runner');
-    assert.equal(kitty.runner.defaultVariant, 'chibi-gears');
+    assert.equal(kitty.runner.defaultVariant, 'real-ragdoll');
     assert.deepEqual(
       kitty.runner.variants.map((v) => v.id),
-      ['chibi-gears', 'glasses-watercolor', 'real-ragdoll'],
+      ['real-ragdoll', 'real-kitten', 'glasses-watercolor'],
     );
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'naru-runner-test-'));

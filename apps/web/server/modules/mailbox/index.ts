@@ -1,4 +1,4 @@
-export { createMailboxService, firstMessage, presentItem } from '@/modules/mailbox/mailbox.service.js';
+export { createMailboxService, firstMessage, presentItem, resolveUsualPermissionMode } from '@/modules/mailbox/mailbox.service.js';
 export type { MailboxDeps, MailboxItemView, MailboxProgress, MailboxService } from '@/modules/mailbox/mailbox.service.js';
 export { createMailboxRouter } from '@/modules/mailbox/mailbox.routes.js';
 export {

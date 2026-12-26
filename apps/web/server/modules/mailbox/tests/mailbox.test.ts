@@ -7,7 +7,7 @@ import test from 'node:test';
 import { statSync, readFileSync, rmSync, existsSync } from 'node:fs';
 
 import { closeConnection, initializeDatabase, mailboxDb, projectsDb } from '@/modules/database/index.js';
-import { createMailboxService, createMailboxTools, firstMessage, MAILBOX_INSTRUCTIONS, MAILBOX_PLUGIN_DIR, MAILBOX_SKILL_FILE, setMailboxToolService, type MailboxDeps, type MailboxProgress } from '@/modules/mailbox/index.js';
+import { createMailboxService, createMailboxTools, firstMessage, MAILBOX_INSTRUCTIONS, MAILBOX_PLUGIN_DIR, MAILBOX_SKILL_FILE, resolveUsualPermissionMode, setMailboxToolService, type MailboxDeps, type MailboxProgress } from '@/modules/mailbox/index.js';
 import { createMailboxRouter } from '@/modules/mailbox/mailbox.routes.js';
 import { safeHttpUrl } from '@/modules/mailbox/mailbox.service.js';
 import { isUserCommand } from '@/modules/memory/memory.policy.js';
@@ -146,6 +146,8 @@ test('mailbox: start opens one conversation in the project; its result closes th
     const result = await service.start(item.id, 1);
     assert.equal(result.sessionId, 's-1');
     assert.equal(started[0].projectPath, '/work/bookshop');
+    assert.equal(started[0].usualMode, true, 'manual start runs in the user\'s usual mode for the AI');
+    assert.equal(started[0].permissionMode, undefined);
     assert.match(started[0].title, /^검수실 · ✕ 판정: 쇼팽/);
     assert.match(started[0].content, /<naru-external-[0-9a-f]{8} source="검수실" kind="review\.decision">/);
     assert.match(started[0].content.split('\n')[0], /"✕ 판정"/, 'the first line keeps the kind name');
@@ -302,6 +304,21 @@ test('mailbox: the channel-setup conversation opens in the usual mode of whichev
   });
 });
 
+test('mailbox: resolveUsualPermissionMode prefers saved non-plan mode and falls back to provider default', () => {
+  const geminiCaps = { permissionModes: ['default', 'acceptEdits', 'bypassPermissions', 'plan'], defaultPermissionMode: 'bypassPermissions' };
+  const ossGeminiCaps = { permissionModes: ['default', 'acceptEdits', 'bypassPermissions', 'plan'], defaultPermissionMode: 'default' };
+
+  assert.equal(resolveUsualPermissionMode('gemini', undefined, geminiCaps), 'bypassPermissions', 'untouched default falls back to provider default');
+  assert.equal(resolveUsualPermissionMode('gemini', {}, geminiCaps), 'bypassPermissions');
+  assert.equal(resolveUsualPermissionMode('gemini', { gemini: 'acceptEdits' }, geminiCaps), 'acceptEdits', 'explicit saved preference wins');
+  assert.equal(resolveUsualPermissionMode('gemini', { gemini: 'default' }, geminiCaps), 'default');
+  assert.equal(resolveUsualPermissionMode('gemini', { gemini: 'plan' }, geminiCaps), 'bypassPermissions', 'plan is session-only so falls back to provider default');
+  assert.equal(resolveUsualPermissionMode('gemini', { gemini: 'unknown' }, geminiCaps), 'bypassPermissions');
+  assert.equal(resolveUsualPermissionMode('gemini', undefined, ossGeminiCaps), 'default', 'OSS default remains default');
+  assert.equal(resolveUsualPermissionMode('gemini', { gemini: 'bypassPermissions' }, ossGeminiCaps), 'bypassPermissions');
+  assert.equal(resolveUsualPermissionMode('gemini', undefined, { permissionModes: ['default', 'plan'], defaultPermissionMode: 'plan' }), undefined);
+});
+
 test('mailbox tools: none until connected; channel key goes to a private file, never into the reply', async () => {
   await withDatabase(async () => {
     const worker = fakeWorker('naru-secret-key-123');
@@ -393,6 +410,7 @@ test('mailbox rules: a rule starts work by itself only when switched on, as acce
     await service.poll();
     assert.equal(started.length, 1);
     assert.equal(started[0].permissionMode, 'acceptEdits', 'never bypass');
+    assert.equal(started[0].usualMode, undefined, 'automatic rules ignore usual mode');
     assert.match(started[0].title, /^⚡ 검수실/);
     assert.ok(started[0].content.startsWith('검수실 새 의견을 회수하고'), 'the rule\'s words lead');
     assert.match(started[0].content, /<naru-external/);

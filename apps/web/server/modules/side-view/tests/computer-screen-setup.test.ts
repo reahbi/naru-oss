@@ -113,7 +113,7 @@ test('a Mac is installed from the verified image and started by its full path', 
   const mac = fake('darwin');
   assert.equal(await runScreenSetup(mac.deps), null);
   assert.deepEqual(mac.steps, ['verify', 'install', 'start']);
-  assert.deepEqual(mac.read, ['TailRemote-2.4.0-arm64.dmg']);
+  assert.deepEqual(mac.read, ['TailRemote-2.5.0-arm64.dmg']);
   const order = mac.runs.map((line) => line.split(' ')[0]);
   assert.deepEqual(order, ['hdiutil', 'codesign', 'spctl', 'codesign', 'ditto', 'hdiutil']);
   assert.deepEqual([mac.chosen, mac.started], [1, 1], 'the choice is kept, and naru starts it its own way');
@@ -134,9 +134,9 @@ test('Windows runs the signed setup with one permission prompt, ends its tray co
   ]);
   assert.deepEqual([pc.chosen, pc.started, pc.windows], [1, 1, [false]]);
 
-  const script = windowsInstallScript('TailRemote-2.4.0-windows-x64-setup.exe').split('\r\n');
+  const script = windowsInstallScript('TailRemote-2.5.0-windows-x64-setup.exe').split('\r\n');
   assert.deepEqual(script.slice(1, 7), [
-    '"%~dp0TailRemote-2.4.0-windows-x64-setup.exe" /VERYSILENT --no-remote-unlock',
+    '"%~dp0TailRemote-2.5.0-windows-x64-setup.exe" /VERYSILENT --no-remote-unlock',
     'set naru_code=%ERRORLEVEL%',
     'taskkill /IM TailRemote.exe >nul 2>&1',
     'ping -n 2 127.0.0.1 >nul',
@@ -201,7 +201,7 @@ test('one setup runs at a time and its failure stays readable', async () => {
 });
 
 test('the permission pages are opened on a Mac that still misses one: accessibility, then screen recording', async () => {
-  const mac = (needs: ComputerScreenStatus['needs'], state: ComputerScreenStatus['state'] = 'needs-action'): ComputerScreenStatus => ({ state, platform: 'darwin', url: null, version: '2.4.0', needs, selfStarts: false });
+  const mac = (needs: ComputerScreenStatus['needs'], state: ComputerScreenStatus['state'] = 'needs-action'): ComputerScreenStatus => ({ state, platform: 'darwin', url: null, version: '2.5.0', needs, selfStarts: false });
   // Screen Recording is only noticed after the program reopens, so it is asked for last.
   assert.match(screenPermissionPane(mac(['screen-recording', 'accessibility'])) ?? '', /Privacy_Accessibility$/);
   assert.match(screenPermissionPane(mac(['screen-recording', 'network'])) ?? '', /Privacy_ScreenCapture$/);
@@ -235,7 +235,7 @@ test('the permission pages are opened on a Mac that still misses one: accessibil
 
 test('a Mac that was just installed gets the permission page without being asked', async () => {
   await settleComputerScreenSetupForTests();
-  const needs: ComputerScreenStatus = { state: 'needs-action', platform: 'darwin', url: null, version: '2.4.0', needs: ['screen-recording', 'accessibility'], selfStarts: false };
+  const needs: ComputerScreenStatus = { state: 'needs-action', platform: 'darwin', url: null, version: '2.5.0', needs: ['screen-recording', 'accessibility'], selfStarts: false };
   const answers: ComputerScreenStatus[] = [needs, needs, needs, { ...needs, state: 'ready', needs: [] }];
   const ran: string[] = [];
   startComputerScreenSetup({

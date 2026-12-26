@@ -20,24 +20,22 @@ export const SHIPPED_PACKS: Record<string, unknown>[] = [
       boat: { file: 'art/boat.png' },
     },
     runner: {
-      defaultVariant: 'chibi-gears',
+      defaultVariant: 'real-ragdoll',
       variants: [
         {
-          id: 'chibi-gears',
-          label: { ko: '치비 4단 기어', en: 'Chibi 4-Gear' },
-          idle: { file: 'art/chibi-idle.webp', frameWidth: 180, frameHeight: 132 },
-          run: { file: 'art/chibi-trot.webp', frames: 10, frameWidth: 180, frameHeight: 132 },
-          turbo: { file: 'art/chibi-turbo.webp', frames: 8, frameWidth: 180, frameHeight: 132 },
+          id: 'real-ragdoll',
+          label: { ko: '실물 랙돌', en: 'Real Ragdoll' },
+          run: { file: 'art/real-run.webp', frames: 12, frameWidth: 240, frameHeight: 176 },
+        },
+        {
+          id: 'real-kitten',
+          label: { ko: '아기 랙돌 깡총', en: 'Baby Ragdoll' },
+          run: { file: 'art/real-kitten-run.webp', frames: 12, frameWidth: 240, frameHeight: 176 },
         },
         {
           id: 'glasses-watercolor',
           label: { ko: '보라 안경 수채화', en: 'Glasses Watercolor' },
           run: { file: 'art/glasses-run.webp', frames: 12, frameWidth: 180, frameHeight: 132 },
-        },
-        {
-          id: 'real-ragdoll',
-          label: { ko: '실물 랙돌', en: 'Real Ragdoll' },
-          run: { file: 'art/real-run.webp', frames: 12, frameWidth: 180, frameHeight: 132 },
         },
       ],
     },

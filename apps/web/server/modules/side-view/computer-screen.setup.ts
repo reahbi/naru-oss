@@ -40,21 +40,21 @@ const INSTALL_TIMEOUT_MS = 180_000;
 
 /** Where the official release files live inside naru (see its README.md for where they came from). */
 export const SCREEN_HOST_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'screen-host');
-export const SCREEN_HOST_VERSION = '2.4.0';
+export const SCREEN_HOST_VERSION = '2.5.0';
 
 type Release = { file: string; sha256: string; signer: string };
 /** The shipped file per platform, its SHA-256, and who must have signed it. */
 export const SCREEN_HOST_RELEASE: Partial<Record<NodeJS.Platform, Release>> = {
   darwin: {
-    file: 'TailRemote-2.4.0-arm64.dmg',
-    sha256: 'cdb451530676cd4165689255e458a2f9115ac8e3b100227eefc77e3224fec451',
-    // Developer ID team of "Red Dawn Digital LLC" (verified on 2.4.0 image, 2026-12-22).
+    file: 'TailRemote-2.5.0-arm64.dmg',
+    sha256: 'e780b849468e54363d3a807a5ef2b40660500294c6c65d3647f81fbfb2846d69',
+    // Developer ID team of "Red Dawn Digital LLC" (verified on 2.5.0 image, 2026-12-26).
     signer: 'SM85ZMALZ9',
   },
   win32: {
-    file: 'TailRemote-2.4.0-windows-x64-setup.exe',
-    sha256: 'e62eebdcd6314278667229d4e99cbd71392ff0af0b0996fd119c39541d6c85b9',
-    // The EV certificate on the 2.4.0 setup file (Authenticode chain verified on Windows, 2026-12-22).
+    file: 'TailRemote-2.5.0-windows-x64-setup.exe',
+    sha256: 'ec7d4717e16230d147d1426362598e4c7ceef05432080effb334e627d02bf27d',
+    // The EV certificate on the 2.5.0 setup file (Authenticode PKCS#7 verified, 2026-12-26).
     signer: 'Shanghai Resu Information Technology Co., Ltd.',
   },
 };
