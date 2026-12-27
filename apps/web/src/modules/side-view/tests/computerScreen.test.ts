@@ -3,7 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '@/modules/i18n/config';
 import { canTurnOnScreen, readScreenStatus, screenGuideOs, screenLoginItemsPath, screenOffPath, screenPermissionsPath, screenSetupPath, screenStatusPath, watchingOwnScreen } from '@/modules/side-view/computerScreen';
 import { remoteRowState } from '@/modules/side-view/RemoteScreenButton';
-import { openComputerScreen, remoteScreenBridge, SHOW_SIDE_BROWSER_EVENT } from '@/modules/side-view/remoteScreen';
+import {
+  closeComputerScreen,
+  openComputerScreen,
+  remoteScreenBridge,
+  remoteShortcutKeys,
+  SHOW_SIDE_BROWSER_EVENT,
+  subscribeOpenRemoteScreens,
+  type OpenRemoteScreen,
+} from '@/modules/side-view/remoteScreen';
 import { screenShareSentence } from '@/modules/side-view/ScreenShareRow';
 import { LOCAL_COMPUTER_ID } from '@/shared/naruComputer';
 
@@ -138,13 +146,15 @@ describe('computer screen helpers', () => {
     const openWindow = vi.fn();
 
     // The desktop app: its own window, whatever else is there. The side browser is left alone.
-    const appWindow = { open: vi.fn(async () => 'opened') };
-    expect(openComputerScreen(url, target, { appWindow, bridge: bridge as never, openWindow })).toBe('app-window');
-    expect(appWindow.open).toHaveBeenCalledWith({ key: 'd3', url, title: '집 Windows — 원격' });
+    const appWindow = { open: vi.fn(async () => 'opened'), close: vi.fn(async () => true) };
+    expect(openComputerScreen(url, { ...target, name: '집 Windows', platform: 'win32' }, { appWindow, bridge: bridge as never, openWindow })).toBe('app-window');
+    expect(appWindow.open).toHaveBeenCalledWith({ key: 'd3', url, title: '집 Windows — 원격', name: '집 Windows', platform: 'win32' });
     expect(bridge.open).not.toHaveBeenCalled();
     expect(openWindow).not.toHaveBeenCalled();
     expect(remoteScreenBridge({ naruDesktop: { remoteScreen: appWindow } })).toBe(appWindow);
     expect(remoteScreenBridge({ naruDesktop: {} })).toBeNull();
+    closeComputerScreen('d3', { appWindow });
+    expect(appWindow.close).toHaveBeenCalledWith('d3');
 
     // An app from before the own window: a tab of the conversation's side browser, shown.
     const shown: unknown[] = [];
@@ -166,8 +176,60 @@ describe('computer screen helpers', () => {
     expect(openWindow.mock.calls.map((call) => call.slice(0, 2))).toEqual([[url, 'naru-screen-d3'], [url, 'naru-screen-local']]);
   });
 
+  it('formats platform shortcut keys and tracks open windows across app bridge and browser popups', async () => {
+    expect(remoteShortcutKeys('MacIntel')).toEqual({ returnNaru: '⌃⌥N', capture: '⌃⌥K', guide: '⌃⌥H' });
+    expect(remoteShortcutKeys('Win32')).toEqual({ returnNaru: 'Ctrl+Alt+N', capture: 'Ctrl+Alt+K', guide: 'Ctrl+Alt+H' });
+
+    // Desktop app bridge subscription
+    let push: ((items: OpenRemoteScreen[]) => void) | null = null;
+    const seen: OpenRemoteScreen[][] = [];
+    const unsubApp = subscribeOpenRemoteScreens((items) => seen.push(items), {
+      appWindow: {
+        open: vi.fn(async () => 'opened'),
+        list: vi.fn(async () => [{ key: 'd3', name: '집 Windows', captureMode: false }]),
+        onState: (cb) => { push = cb; return () => { push = null; }; },
+      },
+    });
+    await Promise.resolve();
+    expect(seen.at(-1)).toEqual([{ key: 'd3', name: '집 Windows', captureMode: false }]);
+    push?.([{ key: 'd3', name: '집 Windows', captureMode: true }]);
+    expect(seen.at(-1)).toEqual([{ key: 'd3', name: '집 Windows', captureMode: true }]);
+    unsubApp();
+
+    // Plain browser popup tracking
+    const popupSeen: OpenRemoteScreen[][] = [];
+    const fakePopup = { closed: false, close: vi.fn(function (this: { closed: boolean }) { this.closed = true; }), focus: vi.fn() };
+    const unsubPop = subscribeOpenRemoteScreens((items) => popupSeen.push(items), { appWindow: null });
+    openComputerScreen('https://pc.tail1234.ts.net:7443', { sessionId: null, computerId: 'win1', title: 'PC — 원격', name: 'PC' }, {
+      appWindow: null,
+      bridge: null,
+      openWindow: () => fakePopup,
+    });
+    expect(popupSeen.at(-1)?.map((item) => item.key)).toEqual(['win1']);
+    closeComputerScreen('win1', { appWindow: null });
+    expect(fakePopup.close).toHaveBeenCalled();
+    expect(popupSeen.at(-1)).toEqual([]);
+    unsubPop();
+  });
+
   it('has every [원격] line in both languages', async () => {
-    const keys = ['hint', 'title', 'thisComputer', 'typingTip', 'settings', 'windowTitle', ...['checking', 'ready', 'own', 'working', 'needs', 'off', 'unsupported', 'outdated', 'unreachable'].map((state) => `state.${state}`)];
+    const keys = [
+      'hint',
+      'hintActive',
+      'title',
+      'thisComputer',
+      'closeWindow',
+      'typingTip',
+      'settings',
+      'windowTitle',
+      'guide.heading',
+      'guide.returnNaru',
+      'guide.keyLock',
+      'guide.helpWindow',
+      'guide.keyLockHint',
+      'guide.browserNote',
+      ...['checking', 'ready', 'open', 'openCapture', 'own', 'working', 'needs', 'off', 'unsupported', 'outdated', 'unreachable'].map((state) => `state.${state}`),
+    ];
     for (const language of ['ko', 'en']) {
       await i18n.changeLanguage(language);
       for (const key of keys) {

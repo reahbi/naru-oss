@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>naru</title>
+  <link rel="stylesheet" href="remote-screen-frame.css" />
+</head>
+<body>
+  <!-- Fullscreen 6px top handle: always shows remote status and reveals the bar on hover. -->
+  <div id="fs-handle" class="fs-handle" hidden aria-hidden="true">
+    <span class="fs-pill" id="fs-pill"></span>
+  </div>
+
+  <!-- Fixed 36px top bar: clearly marks remote mode and offers direct controls. -->
+  <header id="topbar" class="topbar" role="toolbar">
+    <div class="topbar-left">
+      <span class="status-badge" id="status-badge">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="status-label"></span>
+      </span>
+      <span class="computer-name" id="computer-name"></span>
+      <span class="os-tag" id="os-tag" hidden></span>
+    </div>
+    <div class="topbar-actions">
+      <button type="button" id="btn-capture" class="bar-btn capture-btn" aria-pressed="false">
+        <span class="capture-dot" aria-hidden="true"></span>
+        <span id="capture-label"></span>
+        <kbd id="capture-kbd"></kbd>
+      </button>
+      <button type="button" id="btn-return" class="bar-btn return-btn">
+        <span id="return-label"></span>
+        <kbd id="return-kbd"></kbd>
+      </button>
+      <button type="button" id="btn-guide" class="bar-btn icon-btn" aria-expanded="false">
+        <span aria-hidden="true">?</span>
+      </button>
+      <button type="button" id="btn-close" class="bar-btn close-btn">
+        <span id="close-label"></span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 30px brief entry banner right under the top bar; auto-hides after a few seconds. -->
+  <div id="entry-banner" class="entry-banner" role="status" hidden>
+    <span id="entry-banner-text"></span>
+    <button type="button" id="btn-banner-close" class="banner-close" aria-label="Close">×</button>
+  </div>
+
+  <!-- Slide-in guide panel on the right; reserves its own width so it never gets hidden behind the viewer view. -->
+  <aside id="guide-panel" class="guide-panel" role="complementary" hidden>
+    <div class="guide-header">
+      <div>
+        <h2 id="guide-title"></h2>
+        <p id="guide-subtitle" class="guide-subtitle"></p>
+      </div>
+      <button type="button" id="btn-guide-close" class="guide-close" aria-label="Close">×</button>
+    </div>
+
+    <div class="guide-body">
+      <section class="guide-card mode-card" id="guide-mode-card">
+        <div class="mode-card-row">
+          <div>
+            <div class="guide-card-title" id="guide-mode-title"></div>
+            <p class="guide-card-desc" id="guide-mode-desc"></p>
+          </div>
+          <button type="button" id="btn-guide-capture" class="mode-switch" role="switch" aria-checked="false">
+            <span class="mode-switch-thumb"></span>
+          </button>
+        </div>
+      </section>
+
+      <section class="guide-section">
+        <h3 id="guide-shortcuts-title"></h3>
+        <ul class="shortcut-list" id="shortcut-list"></ul>
+      </section>
+
+      <section class="guide-section">
+        <h3 id="guide-typing-title"></h3>
+        <ul class="tip-list" id="typing-list"></ul>
+      </section>
+
+      <section class="guide-section guide-note">
+        <p id="guide-limit-note"></p>
+      </section>
+    </div>
+  </aside>
+
+  <script src="remote-screen-frame.js"></script>
+</body>
+</html>

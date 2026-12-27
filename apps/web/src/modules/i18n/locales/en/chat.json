@@ -1208,11 +1208,15 @@
   },
   "naruRemote": {
     "hint": "Remote — open a computer's screen",
+    "hintActive": "Remote active: {{names}} ({{returnKey}} to switch)",
     "title": "Which computer's screen?",
     "thisComputer": "This computer",
+    "closeWindow": "Close remote window",
     "state": {
       "checking": "Checking…",
       "ready": "Press to open it",
+      "open": "Remote active · press to bring to front",
+      "openCapture": "Remote active (Key Lock) · press to bring to front",
       "own": "The computer you are looking at",
       "working": "Turning on screen sharing…",
       "needs": "One permission is left · press to open Settings",
@@ -1220,6 +1224,14 @@
       "unsupported": "This computer does not support it",
       "outdated": "naru on this computer needs an update",
       "unreachable": "Not answering right now"
+    },
+    "guide": {
+      "heading": "Remote shortcuts & guide",
+      "returnNaru": "Switch naru ↔ Remote",
+      "keyLock": "Block outside shortcuts (Key Lock)",
+      "helpWindow": "Open guide in remote window",
+      "keyLockHint": "When Key Lock is ON, Alt+Space, close window, and app shortcuts go to the remote computer.",
+      "browserNote": "In a browser this opens a popup window. Use the desktop app for the top bar, Key Lock, and shortcuts."
     },
     "typingTip": "To type in another language, switch it on the remote computer with that computer's own input key, and keep the device you sit at in English.",
     "settings": "Turn screen sharing on or off in Settings › Computers",

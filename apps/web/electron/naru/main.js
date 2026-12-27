@@ -21,7 +21,7 @@ import { HostsStore, LOCAL_ID, normalizeHostUrl, parseSeal, planHubMirror, compu
 import { LOCAL_HTTP_URL, fetchJson, isServerUp, resolveLocalUrl } from './localServer.js';
 import { DeckLink } from './deck.js';
 import { BrowserPanes } from './browser-pane.js';
-import { RemoteScreens, remoteScreenWindowMaker } from './remote-screen.js';
+import { RemoteScreens, createBoundsStore, matchRemoteShortcut, remoteScreenWindowMaker } from './remote-screen.js';
 import { installPrefsIdentity } from './prefsIdentity.js';
 import { DesktopNotifications } from './notifications.js';
 import { ComputerStatusPoller } from './status.js';
@@ -71,6 +71,8 @@ let notifications = null;
 let deck = null;
 let panes = null;
 let remoteScreens = null;
+let remoteBoundsStore = null;
+let remoteCaptureSuspended = false;
 /** The open page's colours, kept in look.json so the next start opens in them (no white or wrong-theme flash). */
 let look = { dark: false, colors: null };
 // theming §5.4 (P4): the desktop icon follows this computer's theme; the page's theme id changing asks again.
@@ -305,6 +307,12 @@ function getOrCreateView(host) {
   });
   mainWindow.contentView.addChildView(view);
   panes?.raise();
+  view.webContents.on('before-input-event', (event, input) => {
+    if (matchRemoteShortcut(input) === 'return-naru' && remoteScreens?.list().length) {
+      event.preventDefault();
+      remoteScreens.focusLast();
+    }
+  });
   views.set(host.id, view);
   void view.webContents.loadURL(`${host.url}/`).catch(() => undefined);
   return view;
@@ -531,6 +539,7 @@ function applyLanguage(next) {
   void saveLanguage(userData, normalized).catch(() => undefined);
   buildMenu();
   deck?.setLanguage?.(normalized);
+  remoteScreens?.setLanguage?.(normalized);
 }
 let lastQuickAskAt = 0;
 // Holding the keys repeats the hotkey on Windows; the box must not flicker open/closed.
@@ -726,7 +735,7 @@ async function refreshHubFlags() {
   }
 }
 
-function registerQuickAsk() {
+function registerQuickAsk({ silent = false } = {}) {
   if (QUICK_ASK_ACCELERATOR) {
     try {
       quickAskRegistered = globalShortcut.register(QUICK_ASK_ACCELERATOR, () => quickAsk());
@@ -734,7 +743,7 @@ function registerQuickAsk() {
       console.warn('[naru] quick-ask shortcut rejected', error);
       quickAskRegistered = false;
     }
-    if (!quickAskRegistered) {
+    if (!quickAskRegistered && !silent) {
       // Another app (ChatGPT's own Alt+Space, PowerToys Run…) holds the key.
       console.warn(`[naru] ${QUICK_ASK_ACCELERATOR} is taken by another app; quick ask is off`);
       if (Notification.isSupported()) {
@@ -752,7 +761,7 @@ function registerQuickAsk() {
       console.warn('[naru] quick-voice shortcut rejected', error);
       quickVoiceRegistered = false;
     }
-    if (!quickVoiceRegistered) {
+    if (!quickVoiceRegistered && !silent) {
       console.warn(`[naru] ${QUICK_VOICE_ACCELERATOR} is taken by another app; quick voice ask is off`);
     }
   }
@@ -765,19 +774,54 @@ function registerQuickAsk() {
       console.warn('[naru] quick-snapshot shortcut rejected', error);
       quickSnapshotRegistered = false;
     }
-    if (!quickSnapshotRegistered) {
+    if (!quickSnapshotRegistered && !silent) {
       console.warn(`[naru] ${QUICK_SNAPSHOT_ACCELERATOR} is taken by another app; window capture is off`);
       showDesktopNotice(tr(currentLanguage, 'notify.quickSnapshotTaken', { accelerator: QUICK_SNAPSHOT_ACCELERATOR }));
     }
   }
 }
 
+/**
+ * naru (computer-screen.md §14): while a remote screen window is focused with Key Lock ON,
+ * temporarily release naru's global shortcuts and clear app-menu accelerators so keys like
+ * Alt+Space, Cmd/Ctrl+W, and Cmd/Ctrl+R go straight to the remote computer. Restored immediately
+ * when focus leaves or Key Lock turns off.
+ */
+function syncRemoteCaptureState(active) {
+  const next = Boolean(active);
+  if (next === remoteCaptureSuspended) return;
+  remoteCaptureSuspended = next;
+  if (next) {
+    for (const acc of [QUICK_ASK_ACCELERATOR, QUICK_VOICE_ACCELERATOR, QUICK_SNAPSHOT_ACCELERATOR]) {
+      if (acc) {
+        try { globalShortcut.unregister(acc); } catch { /* ignore */ }
+      }
+    }
+  } else {
+    registerQuickAsk({ silent: true });
+  }
+  buildMenu();
+}
+
+function toggleRemoteFocus() {
+  if (remoteScreens?.isFocused()) {
+    bringToFront();
+  } else if (remoteScreens?.list().length) {
+    remoteScreens.focusLast();
+  }
+}
+
 // ── menu ─────────────────────────────────────────────────────────────────
 function buildMenu() {
+  if (remoteCaptureSuspended) {
+    const empty = process.platform === 'darwin' ? [{ label: app.name, submenu: [] }] : [];
+    Menu.setApplicationMenu(Menu.buildFromTemplate(empty));
+    return;
+  }
   const computerItems = hosts().slice(0, 9).map((host, index) => ({
     label: `${host.name}`,
     accelerator: `CommandOrControl+${index + 1}`,
-    click: () => void selectHost(host.id),
+    click: () => { if (!remoteScreens?.isFocused()) void selectHost(host.id); },
   }));
   const template = [
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
@@ -785,10 +829,11 @@ function buildMenu() {
     {
       label: tr(currentLanguage, 'menu.view'),
       submenu: [
-        { label: tr(currentLanguage, 'menu.reload'), accelerator: 'CommandOrControl+R', click: () => views.get(activeHostId)?.webContents.reload() },
+        { label: tr(currentLanguage, 'menu.reload'), accelerator: 'CommandOrControl+R', click: () => { if (!remoteScreens?.isFocused()) views.get(activeHostId)?.webContents.reload(); } },
         { label: tr(currentLanguage, 'menu.devTools'), accelerator: 'Alt+CommandOrControl+I', click: () => views.get(activeHostId)?.webContents.openDevTools({ mode: 'detach' }) },
         { type: 'separator' },
         { role: 'togglefullscreen' },
+        { label: tr(currentLanguage, 'menu.toggleRemote'), accelerator: 'Control+Alt+N', registerAccelerator: false, click: () => toggleRemoteFocus() },
         ...(QUICK_ASK_ACCELERATOR || QUICK_VOICE_ACCELERATOR ? [{ type: 'separator' }] : []),
         ...(QUICK_ASK_ACCELERATOR ? [
           {
@@ -931,20 +976,66 @@ function paneCaller(event) {
 }
 
 /**
- * naru (computer-screen.md §12): a computer's whole screen in a window of its own — not a tab
- * of the side browser. It shows that computer's viewer on the tailnet and nothing else: it
- * cannot go to another site or open windows, runs no naru code, and keeps its own profile.
+ * naru (computer-screen.md §12, §14): a computer's whole screen in a window of its own — not
+ * a tab of the side browser. The outer window renders naru's thin top bar, 2px border, and
+ * optional help side panel; the viewer runs in an isolated WebContentsView with no preload.
  */
+function pushRemoteScreenState(open) {
+  for (const view of views.values()) {
+    if (!view.webContents.isDestroyed()) {
+      view.webContents.send('naru-remote-screen:state', open);
+    }
+  }
+}
+
 function registerRemoteScreenIpc() {
+  remoteBoundsStore = createBoundsStore(path.join(userData, 'remote-screen-bounds.json'));
+  void remoteBoundsStore.preload().catch(() => undefined);
   remoteScreens = new RemoteScreens({
-    createWindow: remoteScreenWindowMaker({ BrowserWindow, session }),
+    createWindow: remoteScreenWindowMaker({
+      BrowserWindow,
+      WebContentsView,
+      session,
+      ipcMain,
+      preloadPath: path.join(__dirname, 'remote-screen-preload.cjs'),
+      frameHtmlPath: path.join(__dirname, 'remote-screen-frame.html'),
+      getLanguage: () => currentLanguage,
+      localPlatform: process.platform,
+      onReturnToNaru: () => bringToFront(),
+      onStateChange: () => remoteScreens?.notify(),
+      onBoundsChange: (key, bounds) => { void remoteBoundsStore?.save(key, bounds); },
+    }),
     workArea: () => (mainWindow && !mainWindow.isDestroyed() ? screen.getDisplayMatching(mainWindow.getBounds()) : screen.getPrimaryDisplay()).workAreaSize,
+    workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
+    savedBounds: (key) => remoteBoundsStore?.getSync(key) ?? null,
+    onChange: ({ open, captureActive }) => {
+      syncRemoteCaptureState(captureActive);
+      pushRemoteScreenState(open);
+    },
   });
   globalThis.__naruRemoteScreens = process.env.NARU_DESKTOP_TEST === '1' ? remoteScreens : undefined;
   ipcMain.handle('naru-remote-screen:open', (event, options) => {
     // Only one of this app's computer pages may ask (the same check as the side browser).
     if (!paneCaller(event)) throw new Error('not allowed');
-    return remoteScreens.open({ key: options?.key, url: options?.url, title: options?.title });
+    return remoteScreens.open({
+      key: options?.key,
+      url: options?.url,
+      title: options?.title,
+      name: options?.name,
+      platform: options?.platform,
+    });
+  });
+  ipcMain.handle('naru-remote-screen:close', (event, key) => {
+    if (!paneCaller(event)) throw new Error('not allowed');
+    return remoteScreens.close(key);
+  });
+  ipcMain.handle('naru-remote-screen:list', (event) => {
+    if (!paneCaller(event)) throw new Error('not allowed');
+    return remoteScreens.list();
+  });
+  ipcMain.handle('naru-remote-screen:focus-last', (event) => {
+    if (!paneCaller(event)) throw new Error('not allowed');
+    return remoteScreens.focusLast();
   });
 }
 
@@ -1059,6 +1150,12 @@ async function bootstrap() {
   // Windows draws the app menu as a strip inside the window. Hide the strip but
   // keep the menu set, so Ctrl+1..9 / Ctrl+R still work (removeMenu() would drop them).
   mainWindow.setMenuBarVisibility(false);
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (matchRemoteShortcut(input) === 'return-naru' && remoteScreens?.list().length) {
+      event.preventDefault();
+      remoteScreens.focusLast();
+    }
+  });
   mainWindow.on('resize', layout);
   // The screens opened from this window go with it: the app is its main window.
   mainWindow.on('closed', () => { mainWindow = null; views.clear(); panes?.destroy(); panes = null; remoteScreens?.closeAll(); });

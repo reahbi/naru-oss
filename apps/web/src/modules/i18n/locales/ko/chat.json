@@ -1181,11 +1181,15 @@
   },
   "naruRemote": {
     "hint": "원격 — 컴퓨터 화면 열기",
+    "hintActive": "원격 중: {{names}} ({{returnKey}}로 전환)",
     "title": "어느 컴퓨터 화면을 열까요?",
     "thisComputer": "이 컴퓨터",
+    "closeWindow": "원격 창 닫기",
     "state": {
       "checking": "확인하는 중…",
       "ready": "누르면 바로 열려요",
+      "open": "원격 중 · 누르면 앞으로",
+      "openCapture": "원격 중 (키 고정) · 누르면 앞으로",
       "own": "지금 보고 있는 컴퓨터예요",
       "working": "화면 공유를 켜는 중…",
       "needs": "허용이 남았어요 · 눌러서 설정 열기",
@@ -1193,6 +1197,14 @@
       "unsupported": "화면 열기를 지원하지 않는 컴퓨터예요",
       "outdated": "이 컴퓨터의 나루를 업데이트해야 해요",
       "unreachable": "지금 대답하지 않아요"
+    },
+    "guide": {
+      "heading": "원격 단축키 · 사용 안내",
+      "returnNaru": "나루 ↔ 원격 창 왕복",
+      "keyLock": "바깥 단축키 차단 (키 고정)",
+      "helpWindow": "원격 창에서 안내 열기",
+      "keyLockHint": "키 고정을 켜면 Alt+Space·창 닫기 등이 내 PC에 먹지 않고 원격으로 넘어가요.",
+      "browserNote": "브라우저에서는 팝업 창으로 열립니다. 데스크톱 앱에서는 상단 막대·키 고정·단축키를 쓸 수 있어요."
     },
     "typingTip": "한글은 원격 컴퓨터의 한/영으로 바꿉니다(Windows 오른쪽 Alt · Mac Ctrl+Space). 지금 앉아 있는 기기는 영문으로 두세요.",
     "settings": "화면 공유 켜고 끄기는 설정 › 컴퓨터",
