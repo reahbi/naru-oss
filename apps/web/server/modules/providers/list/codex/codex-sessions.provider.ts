@@ -12,6 +12,7 @@ import { stripNaruContext } from '@/shared/naru-context.js';
 import { codexAutoCompactLimit } from '@/modules/providers/services/auto-compact-limit.js';
 import type {
   AnyRecord,
+  CompactionInfo,
   FetchHistoryOptions,
   FetchHistoryResult,
   MemoryCitation,
@@ -1280,6 +1281,30 @@ const CODEX_COLLABORATION_CONTROL_TOOLS = new Set([
 
 // ─── Transcript reader ──────────────────────────────────────────────────────
 
+function formatCodexCompactionText(compact: CompactionInfo): string {
+  if (compact.phase === 'running') {
+    return 'Compacting conversation…';
+  }
+  if (compact.phase === 'failed') {
+    return `Compaction failed${compact.error ? `: ${compact.error}` : ''}`;
+  }
+  const parts = ['Compacted'];
+  if (compact.trigger) {
+    parts.push(compact.trigger);
+  }
+  const formatCount = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${Math.round(n / 1_000)}k` : String(n));
+  if (compact.preTokens && compact.preTokens > 0) {
+    parts.push(compact.postTokens && compact.postTokens > 0
+      ? `${formatCount(compact.preTokens)} → ${formatCount(compact.postTokens)} tokens`
+      : `${formatCount(compact.preTokens)} tokens`);
+  }
+  if (compact.durationMs && compact.durationMs >= 1000) {
+    const secs = Math.round(compact.durationMs / 1000);
+    parts.push(secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`);
+  }
+  return parts.join(' · ');
+}
+
 /**
  * Reads one Codex rollout file and produces the compact per-message records
  * `normalizeHistoryEntry` turns into `NormalizedMessage`s.
@@ -1327,6 +1352,34 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
   const turns = createCodexTurnTracker();
   /** Turns whose prompt already carries the anchor, so only the first does. */
   const anchoredTurnIds = new Set<string>();
+  /** Pairs a `compacted` rollout record with its following `ContextCompaction` completion item. */
+  let pendingCompaction: { timestamp: string; preTokens?: number } | null = null;
+  const emitCompaction = (
+    timestamp: string,
+    compact: CompactionInfo,
+    uuid?: string,
+  ) => {
+    messages.push({
+      type: 'compaction',
+      ...(uuid ? { uuid } : {}),
+      timestamp,
+      compact,
+      content: formatCodexCompactionText(compact),
+    });
+  };
+  const flushPendingCompaction = () => {
+    if (!pendingCompaction) {
+      return;
+    }
+    const postTokens = Number(tokenUsage?.used) || undefined;
+    const compact: CompactionInfo = {
+      phase: 'done',
+      ...(pendingCompaction.preTokens ? { preTokens: pendingCompaction.preTokens } : {}),
+      ...(postTokens ? { postTokens } : {}),
+    };
+    emitCompaction(pendingCompaction.timestamp, compact);
+    pendingCompaction = null;
+  };
 
   /** Emits a tool_result row unless the call already produced one. */
   const pushToolResult = (callId: string, timestamp: string, output: string, isError: boolean) => {
@@ -1360,6 +1413,13 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
     turns.observe(entry.type, payload);
     if (entry.type === 'turn_context' && typeof payload.model === 'string') {
       lastTurnModel = payload.model;
+    }
+
+    if (entry.type === 'compacted') {
+      flushPendingCompaction();
+      const preTokens = Number(tokenUsage?.used) || undefined;
+      pendingCompaction = { timestamp, preTokens };
+      continue;
     }
 
     // ── event_msg ──────────────────────────────────────────────────────────
@@ -1445,7 +1505,15 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
       }
 
       if (payload.type === 'context_compacted') {
-        messages.push({ type: 'status_note', timestamp, content: 'Context compacted' });
+        const preTokens = pendingCompaction?.preTokens ?? (Number(tokenUsage?.used) || undefined);
+        const postTokens = pendingCompaction ? (Number(tokenUsage?.used) || undefined) : undefined;
+        pendingCompaction = null;
+        const compact: CompactionInfo = {
+          phase: 'done',
+          ...(preTokens ? { preTokens } : {}),
+          ...(postTokens ? { postTokens } : {}),
+        };
+        emitCompaction(timestamp, compact);
         continue;
       }
 
@@ -1453,6 +1521,24 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
       // `UserMessage`; wire `response_item` user rows are internal, not prompts.
       if (payload.type === 'item_completed') {
         const item = readObjectRecord(payload.item);
+        if (item?.type === 'ContextCompaction') {
+          const startedAtMs = typeof payload.started_at_ms === 'number' ? payload.started_at_ms : null;
+          const completedAtMs = typeof payload.completed_at_ms === 'number' ? payload.completed_at_ms : null;
+          const durationMs = startedAtMs !== null && completedAtMs !== null && completedAtMs >= startedAtMs
+            ? completedAtMs - startedAtMs
+            : undefined;
+          const preTokens = pendingCompaction?.preTokens;
+          const postTokens = Number(tokenUsage?.used) || undefined;
+          pendingCompaction = null;
+          const compact: CompactionInfo = {
+            phase: 'done',
+            ...(preTokens ? { preTokens } : {}),
+            ...(postTokens ? { postTokens } : {}),
+            ...(durationMs !== undefined && durationMs > 0 ? { durationMs } : {}),
+          };
+          emitCompaction(timestamp, compact, readNonEmptyString(item.id));
+          continue;
+        }
         if (item?.type === 'UserMessage') {
           const content = extractCodexTextContent(item.content);
           const images = extractCodexTypedUserImages(item.content);
@@ -1878,6 +1964,8 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
     }
   }
 
+  flushPendingCompaction();
+
   // Every file row needs a result or the UI shows it as still running. The
   // patch outcome is known only after `patch_apply_end` (which may never
   // arrive), so results are emitted once the whole file has been read.
@@ -2049,6 +2137,20 @@ export class CodexSessionsProvider implements IProviderSessions {
   private normalizeHistoryEntry(raw: AnyRecord, sessionId: string | null): NormalizedMessage[] {
     const ts = raw.timestamp || new Date().toISOString();
     const baseId = raw.uuid || generateMessageId('codex');
+
+    if (raw.type === 'compaction' && raw.compact && typeof raw.compact === 'object') {
+      const compact = raw.compact as CompactionInfo;
+      return [createNormalizedMessage({
+        id: `${baseId}_compact`,
+        sessionId,
+        timestamp: ts,
+        provider: PROVIDER,
+        kind: 'text',
+        role: 'assistant',
+        content: typeof raw.content === 'string' && raw.content ? raw.content : formatCodexCompactionText(compact),
+        compact,
+      })];
+    }
 
     if (raw.type === 'status_note' && typeof raw.content === 'string') {
       return [createNormalizedMessage({
@@ -2347,6 +2449,30 @@ export class CodexSessionsProvider implements IProviderSessions {
             },
             toolId: itemId,
           })];
+        case 'context_compaction': {
+          const phase: CompactionInfo['phase'] = raw.status === 'completed'
+            ? 'done'
+            : raw.status === 'failed'
+              ? 'failed'
+              : 'running';
+          const compact: CompactionInfo = {
+            phase,
+            ...(raw.trigger === 'manual' || raw.trigger === 'auto' ? { trigger: raw.trigger } : {}),
+            ...(typeof raw.preTokens === 'number' && raw.preTokens > 0 ? { preTokens: raw.preTokens } : {}),
+            ...(typeof raw.postTokens === 'number' && raw.postTokens > 0 ? { postTokens: raw.postTokens } : {}),
+            ...(typeof raw.durationMs === 'number' && raw.durationMs > 0 ? { durationMs: raw.durationMs } : {}),
+          };
+          return [createNormalizedMessage({
+            id: `${itemId}_compact`,
+            sessionId,
+            timestamp: ts,
+            provider: PROVIDER,
+            kind: 'text',
+            role: 'assistant',
+            content: formatCodexCompactionText(compact),
+            compact,
+          })];
+        }
         case 'error':
           return [createNormalizedMessage({
             id: itemId,

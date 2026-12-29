@@ -855,6 +855,7 @@ export const runMigrations = (db: Database) => {
     // naru (T4): optional git worktree isolation columns on naru_subagent_runs.
     if (tableExists(db, 'naru_subagent_runs')) {
       const subCols = (db.prepare('PRAGMA table_info(naru_subagent_runs)').all() as { name: string }[]).map((c) => c.name);
+      addColumnToTableIfNotExists(db, 'naru_subagent_runs', subCols, 'effort', 'TEXT');
       addColumnToTableIfNotExists(db, 'naru_subagent_runs', subCols, 'worktree_path', 'TEXT');
       addColumnToTableIfNotExists(db, 'naru_subagent_runs', subCols, 'worktree_branch', 'TEXT');
       addColumnToTableIfNotExists(db, 'naru_subagent_runs', subCols, 'worktree_base_commit', 'TEXT');

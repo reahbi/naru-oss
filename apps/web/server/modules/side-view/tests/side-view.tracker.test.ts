@@ -559,3 +559,45 @@ test('clicking or scrolling an already-open session tab opens the side view on a
   assert.equal(h.events.at(-1)?.focus, A);
   h.tracker.stop();
 });
+
+test('a non-page REPL call does not open the side view when an old session tab title changes on its own', async () => {
+  const h = harness([tab(U, 'https://mail.example/', true)]);
+  await h.tracker.before('t1', 's1', repl(), { announced: false });
+  h.set([tab(U, 'https://mail.example/', true), { id: A, url: 'https://example.com/AA', title: 'Inbox', active: false }]);
+  await h.tracker.after('t1', openedLine('https://example.com/AA'));
+
+  // New turn: Gmail API call does not touch any browser tab, even if tab A's title changes (unread badge).
+  const turn = { announced: false };
+  await h.tracker.before('t2', 's1', repl("await gmail.listThreads(1)"), turn);
+  h.set([tab(U, 'https://mail.example/', true), { id: A, url: 'https://example.com/AA', title: '(1) Inbox', active: false }]);
+  await h.tracker.after('t2', [{ type: 'text', text: '[]' }]);
+  assert.equal(turn.announced, false);
+  assert.equal(h.events.at(-1)?.turnStart, false);
+  h.tracker.stop();
+});
+
+test('a short-lived tab that is already closed by after() does not pop open a new side view', async () => {
+  const h = harness([tab(U, 'https://mail.example/', true)]);
+  const turn = { announced: false };
+  // Opened and closed inside the same call before any watcher poll fires.
+  await h.tracker.before('t1', 's1', repl('const p = await openTab("https://quick.example/"); await closeTab(p)'), turn);
+  await h.tracker.after('t1', openedLine('https://quick.example/'));
+  assert.equal(turn.announced, false);
+  assert.equal(h.events.some((event) => event.turnStart), false);
+  h.tracker.stop();
+});
+
+test('a dynamic piped shell REPL with unknown code does not hijack unrelated background tabs early', async () => {
+  const h = harness([tab(U, 'https://mail.example/', true)]);
+  const call = classifyToolCall('Bash', { command: 'node run-gmail.js | aside repl' })!;
+  assert.equal(call.kind === 'repl' && call.opens, null);
+  const turn = { announced: false };
+  await h.tracker.before('p1', 's1', call, turn);
+  h.set([tab(U, 'https://mail.example/', true), tab(C, 'https://other-work.example/', false)]);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(turn.announced, false);
+  assert.equal(h.events.some((event) => event.turnStart), false);
+  await h.tracker.after('p1', { stdout: 'done', stderr: '' });
+  assert.equal(h.rows.size, 0);
+  h.tracker.stop();
+});

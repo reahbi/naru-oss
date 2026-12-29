@@ -1746,6 +1746,21 @@ export class ClaudeSessionsProvider implements IProviderSessions {
     }
 
     if (raw.message?.role === 'assistant' && raw.message?.content) {
+      // Claude Code writes a `<synthetic>` `"No response requested."` placeholder
+      // right before manual `/compact` and similar local commands; showing it
+      // leaks an artificial assistant bubble above the compaction divider.
+      if (raw.message.model === '<synthetic>') {
+        const syntheticText = typeof raw.message.content === 'string'
+          ? raw.message.content.trim()
+          : Array.isArray(raw.message.content)
+            && raw.message.content.every((part: AnyRecord) => part?.type === 'text')
+            ? raw.message.content.map((part: AnyRecord) => String(part?.text ?? '')).join('').trim()
+            : '';
+        if (syntheticText === 'No response requested.') {
+          return [];
+        }
+      }
+
       // Which model actually answered. It rides on the assistant row itself in
       // both the transcript and the live SDK stream, so history renders it
       // retroactively with no migration. Only prose carries it: a tool call has

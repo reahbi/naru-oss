@@ -8,7 +8,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { tr } from './strings.js';
+import { normalizeLanguage, tr } from './strings.js';
 
 /** The only thing this window ever shows: a computer's viewer on the tailnet (TailRemote's port). */
 export function remoteScreenUrl(value) {
@@ -102,14 +102,72 @@ export function matchRemoteShortcut(input) {
   if (code === 'KeyN' || key === 'n') return 'return-naru';
   if (code === 'KeyK' || key === 'k') return 'toggle-capture';
   if (code === 'KeyH' || code === 'Slash' || key === 'h' || key === '/' || key === '?') return 'toggle-guide';
+  if (code === 'Space' || key === ' ') return 'toggle-hangul';
   return null;
 }
 
+/**
+ * Matches dedicated Hangul keys (always) and Right Alt / Right Option (when hangulRelay is on)
+ * so both Windows→Mac and Mac→Windows switch input language with the familiar single key.
+ * Returns 'trigger' on keyDown, 'swallow' on keyUp (to prevent stray modifier up events), or null.
+ */
+export function matchRemoteHangulKey(input, { hangulRelay = true } = {}) {
+  if (!input || input.isAutoRepeat) return null;
+  const type = input.type;
+  if (type !== 'keyDown' && type !== 'keyUp') return null;
+  if (input.control || input.meta || input.shift) return null;
+  const code = String(input.code || '');
+  const key = String(input.key || '');
+  if (key === 'HangulMode' || code === 'Lang1') {
+    return type === 'keyDown' ? 'trigger' : 'swallow';
+  }
+  if (hangulRelay && code === 'AltRight') {
+    return type === 'keyDown' ? 'trigger' : 'swallow';
+  }
+  return null;
+}
+
+/** Default state for Right Alt/Option → Hangul auto-relay (on for Korean UI, opt-in elsewhere). */
+export function defaultHangulRelayForLanguage(language = 'en') {
+  return normalizeLanguage(language) === 'ko';
+}
+
+/**
+ * Dispatches a clean HangulMode/Lang1 key tap inside TailRemote's viewer page (without touching
+ * TailRemote's own code). Releases any currently held modifiers inside TailRemote first so
+ * Ctrl+Alt+Space or chorded triggers arrive as a clean unmodified Hangul toggle:
+ * - TailRemote 2.5.1+ macOS host: HangulMode -> toggles macOS Korean/English input source
+ * - TailRemote 2.2.0+ Windows host: Lang1 -> injects VK_HANGUL regardless of 101/106-key layout
+ */
+export const REMOTE_HANGUL_DISPATCH_JS = `(() => {
+  const stage = document.getElementById('stage');
+  const target = stage || document.activeElement || window;
+  if (stage && typeof stage.focus === 'function') {
+    try { stage.focus({ preventScroll: true }); } catch {}
+  }
+  const mods = [
+    ['ControlLeft', 'Control'],
+    ['ControlRight', 'Control'],
+    ['AltLeft', 'Alt'],
+    ['AltRight', 'Alt'],
+    ['ShiftLeft', 'Shift'],
+    ['ShiftRight', 'Shift'],
+    ['MetaLeft', 'Meta'],
+    ['MetaRight', 'Meta'],
+  ];
+  for (const [code, key] of mods) {
+    target.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, cancelable: true }));
+  }
+  target.dispatchEvent(new KeyboardEvent('keydown', { key: 'HangulMode', code: 'Lang1', keyCode: 21, which: 21, bubbles: true, cancelable: true }));
+  target.dispatchEvent(new KeyboardEvent('keyup', { key: 'HangulMode', code: 'Lang1', keyCode: 21, which: 21, bubbles: true, cancelable: true }));
+  return true;
+})()`;
+
 export function remoteShortcutLabels(localPlatform = process.platform) {
   if (localPlatform === 'darwin') {
-    return { returnNaru: '⌃⌥N', capture: '⌃⌥K', guide: '⌃⌥H' };
+    return { returnNaru: '⌃⌥N', capture: '⌃⌥K', guide: '⌃⌥H', hangul: '⌃⌥Space' };
   }
-  return { returnNaru: 'Ctrl+Alt+N', capture: 'Ctrl+Alt+K', guide: 'Ctrl+Alt+H' };
+  return { returnNaru: 'Ctrl+Alt+N', capture: 'Ctrl+Alt+K', guide: 'Ctrl+Alt+H', hangul: 'Ctrl+Alt+Space' };
 }
 
 function normalizeRemoteOs(platform) {
@@ -123,6 +181,8 @@ export function buildRemoteFrameState({
   name,
   platform,
   captureMode,
+  hangulRelay = true,
+  hangulPulseSeq = 0,
   fullscreen,
   barRevealed,
   bannerVisible,
@@ -144,12 +204,14 @@ export function buildRemoteFrameState({
         ? 'remote.bannerFullscreen'
         : 'remote.bannerNormal';
 
+  const hangulTip = remoteOs === 'windows'
+    ? (localOs === 'mac' ? t('remote.tipHangulWinFromMac', { key: shortcuts.hangul }) : t('remote.tipHangulWin', { key: shortcuts.hangul }))
+    : remoteOs === 'mac'
+      ? (localOs === 'windows' ? t('remote.tipHangulMacFromWin', { key: shortcuts.hangul }) : t('remote.tipHangulMac', { key: shortcuts.hangul }))
+      : t('remote.tipHangulGeneric', { key: shortcuts.hangul });
+
   const typingTips = [
-    remoteOs === 'windows'
-      ? t('remote.tipHangulWin')
-      : remoteOs === 'mac'
-        ? t('remote.tipHangulMac')
-        : t('remote.tipHangulGeneric'),
+    hangulTip,
     localOs === 'mac' && remoteOs === 'windows'
       ? t('remote.tipCopyMacToWin')
       : localOs === 'windows' && remoteOs === 'mac'
@@ -163,6 +225,8 @@ export function buildRemoteFrameState({
     name: name || '',
     remoteOsLabel: remoteOs === 'mac' ? 'Mac' : remoteOs === 'windows' ? 'Windows' : '',
     captureMode: Boolean(captureMode),
+    hangulRelay: Boolean(hangulRelay),
+    hangulPulseSeq: Number(hangulPulseSeq) || 0,
     fullscreen: Boolean(fullscreen),
     barRevealed: Boolean(barRevealed),
     bannerVisible: Boolean(bannerVisible),
@@ -171,12 +235,17 @@ export function buildRemoteFrameState({
       returnKey: shortcuts.returnNaru,
       captureKey: shortcuts.capture,
       guideKey: shortcuts.guide,
+      hangulKey: shortcuts.hangul,
     }),
     guideOpen: Boolean(guideOpen),
     shortcuts,
     strings: {
       badgeNormal: t('remote.badgeNormal'),
       badgeCapture: t('remote.badgeCapture'),
+      hangulBtn: t('remote.hangulBtn'),
+      hangulTooltip: t('remote.hangulTooltip', { key: shortcuts.hangul }),
+      hangulRelayTitle: t('remote.hangulRelayTitle'),
+      hangulRelayDesc: t('remote.hangulRelayDesc'),
       captureOn: t('remote.captureOn'),
       captureOff: t('remote.captureOff'),
       captureTooltip: t('remote.captureTooltip', { key: shortcuts.capture }),
@@ -196,6 +265,7 @@ export function buildRemoteFrameState({
     shortcutItems: [
       { name: t('remote.shortcutReturnName'), desc: t('remote.shortcutReturnDesc'), key: shortcuts.returnNaru },
       { name: t('remote.shortcutCaptureName'), desc: t('remote.shortcutCaptureDesc'), key: shortcuts.capture },
+      { name: t('remote.shortcutHangulName'), desc: t('remote.shortcutHangulDesc'), key: shortcuts.hangul },
       { name: t('remote.shortcutGuideName'), desc: t('remote.shortcutGuideDesc'), key: shortcuts.guide },
     ],
     typingTips,
@@ -254,6 +324,7 @@ export function remoteScreenWindowMaker({
   const ses = session.fromPartition(REMOTE_SCREEN_PARTITION);
   const viewerStates = new WeakMap(); // WebContents -> handle state
   const frameControllers = new WeakMap(); // window.webContents -> controller
+  let preferredHangulRelay = null; // null -> follow UI language (on for ko, off otherwise)
 
   const fromViewer = (address) => remoteScreenUrl(address) !== null;
   const captureFor = (contents) => Boolean(viewerStates.get(contents)?.captureMode);
@@ -329,6 +400,8 @@ export function remoteScreenWindowMaker({
       name: name || title || 'naru',
       platform: platform || '',
       captureMode: false,
+      hangulRelay: preferredHangulRelay === null ? defaultHangulRelayForLanguage(getLanguage()) : preferredHangulRelay,
+      hangulPulseSeq: 0,
       fullscreen: false,
       barRevealed: true,
       bannerVisible: true,
@@ -361,6 +434,8 @@ export function remoteScreenWindowMaker({
       name: state.name,
       platform: state.platform,
       captureMode: state.captureMode,
+      hangulRelay: state.hangulRelay,
+      hangulPulseSeq: state.hangulPulseSeq,
       fullscreen: state.fullscreen,
       barRevealed: state.barRevealed,
       bannerVisible: state.bannerVisible,
@@ -418,6 +493,21 @@ export function remoteScreenWindowMaker({
       }
     };
 
+    const sendHangulToggle = () => {
+      if (window.isDestroyed() || viewer.webContents.isDestroyed()) return;
+      state.hangulPulseSeq += 1;
+      pushFrame();
+      void viewer.webContents.executeJavaScript(REMOTE_HANGUL_DISPATCH_JS, false).catch(() => undefined);
+    };
+
+    const setHangulRelay = (next) => {
+      const value = Boolean(next);
+      preferredHangulRelay = value;
+      if (state.hangulRelay === value) return;
+      state.hangulRelay = value;
+      pushFrame();
+    };
+
     const setCaptureMode = (next, { announce = true } = {}) => {
       const value = Boolean(next);
       if (state.captureMode === value) return;
@@ -457,6 +547,15 @@ export function remoteScreenWindowMaker({
         focusViewer();
         return;
       }
+      if (action === 'toggle-hangul') {
+        sendHangulToggle();
+        focusViewer();
+        return;
+      }
+      if (action === 'toggle-hangul-relay') {
+        setHangulRelay(typeof arg === 'boolean' ? arg : !state.hangulRelay);
+        return;
+      }
       if (action === 'toggle-guide') {
         setGuideOpen(typeof arg === 'boolean' ? arg : !state.guideOpen);
         return;
@@ -488,7 +587,7 @@ export function remoteScreenWindowMaker({
       }
     };
 
-    const onInput = (event, input) => {
+    const onFrameInput = (event, input) => {
       const matched = matchRemoteShortcut(input);
       if (matched) {
         event.preventDefault();
@@ -496,11 +595,25 @@ export function remoteScreenWindowMaker({
       }
     };
 
+    const onViewerInput = (event, input) => {
+      const matched = matchRemoteShortcut(input);
+      if (matched) {
+        event.preventDefault();
+        handleAction(matched);
+        return;
+      }
+      const hangul = matchRemoteHangulKey(input, { hangulRelay: state.hangulRelay });
+      if (hangul) {
+        event.preventDefault();
+        if (hangul === 'trigger') sendHangulToggle();
+      }
+    };
+
     const frameWc = window.webContents;
     const viewerWc = viewer.webContents;
     viewerWc.on('will-prevent-unload', (event) => event.preventDefault());
-    frameWc.on('before-input-event', onInput);
-    viewerWc.on('before-input-event', onInput);
+    frameWc.on('before-input-event', onFrameInput);
+    viewerWc.on('before-input-event', onViewerInput);
 
     window.on('resize', () => {
       layout();
@@ -574,7 +687,14 @@ export function remoteScreenWindowMaker({
         focused: state.focused,
       }),
       setCaptureMode,
-      refreshLanguage: () => pushFrame(),
+      setHangulRelay,
+      sendHangulToggle,
+      refreshLanguage: () => {
+        if (preferredHangulRelay === null) {
+          state.hangulRelay = defaultHangulRelayForLanguage(getLanguage());
+        }
+        pushFrame();
+      },
       focusViewer,
     };
     frameControllers.set(frameWc, controller);

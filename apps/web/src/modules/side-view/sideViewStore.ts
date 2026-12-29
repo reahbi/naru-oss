@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { authenticatedFetch } from '@/shared/api';
+import { panePages } from '@/modules/side-view/desktopBrowser';
 
 /**
  * naru (M17, docs/specs/side-view.md §5.1): the side view's state per session —
@@ -32,10 +33,11 @@ export type SideEntry = {
 export type SideViewEvent = {
   kind: 'side_view';
   sessionId: string;
-  reason: 'work' | 'tabs';
+  reason: 'work' | 'tabs' | 'close';
   turnStart: boolean;
   focus: string | null;
   agent: boolean;
+  browser?: 'aside' | 'chrome';
 };
 
 const EMPTY: SideEntry = { loaded: false, open: false, width: null, tab: null, follow: true, tabs: [], focus: null, lastWorkAt: null, lastScene: null };
@@ -139,9 +141,28 @@ export function followAgain(sessionId: string): void {
 /** A `side_view` frame from the chat socket. */
 export function applyEvent(event: SideViewEvent): void {
   if (!event || event.kind !== 'side_view' || typeof event.sessionId !== 'string') return;
+  if (event.reason === 'close') {
+    // The desktop app may hold pages the person opened in its own browser pane: keep it open.
+    if (panePages(event.sessionId) > 0) {
+      setOpen(event.sessionId, true);
+      void loadEntry(event.sessionId);
+      return;
+    }
+    set(event.sessionId, { open: false });
+    void loadEntry(event.sessionId).then(() => {
+      if (panePages(event.sessionId) === 0) set(event.sessionId, { open: false });
+    });
+    return;
+  }
+  const before = getEntry(event.sessionId);
+  const wasOpen = before.open;
+  const hasKnownLiveAside = before.tabs.some((tab) => !tab.closed && tab.browser === 'aside' && (!event.focus || tab.id === event.focus));
+  // When an Aside turn opens a closed panel before its live tab row is loaded here, wait for
+  // `loadEntry` first so the desktop app mounts straight onto Aside instead of flashing an empty browser start page.
+  const deferAsideOpen = Boolean(event.turnStart && !wasOpen && event.browser === 'aside' && !hasKnownLiveAside);
   const patch: Partial<SideEntry> = { lastWorkAt: Date.now() };
   // The server already saved "open" for a turn's first screen work (spec §5.1).
-  if (event.turnStart) {
+  if (event.turnStart && !deferAsideOpen) {
     patch.open = true;
     patch.follow = true;
   }
@@ -154,7 +175,14 @@ export function applyEvent(event: SideViewEvent): void {
   set(event.sessionId, patch);
   // The event names ids only; read the session's tab list again.
   void loadEntry(event.sessionId).then(() => {
-    if (event.turnStart) set(event.sessionId, { open: true, follow: true });
+    if (!event.turnStart) return;
+    if (deferAsideOpen) {
+      const loaded = getEntry(event.sessionId);
+      const hasLiveAside = loaded.tabs.some((tab) => !tab.closed && tab.browser === 'aside');
+      set(event.sessionId, hasLiveAside ? { open: true, follow: true } : { open: false });
+      return;
+    }
+    set(event.sessionId, { open: true, follow: true });
   });
 }
 

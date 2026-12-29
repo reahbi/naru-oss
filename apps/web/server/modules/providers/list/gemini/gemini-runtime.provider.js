@@ -11,6 +11,7 @@ import { splitAgyModelEffort } from '@/modules/providers/list/gemini/gemini-mode
 import { resolveAgySendFileCommand } from '@/modules/providers/list/gemini/gemini-send-file-mcp.js';
 import {
   agyTranscriptPathFor,
+  collectAgyTurnCompaction,
   collectAgyTurnImageRows,
   formatAgyToolOutput,
   mapAgyToolCall,
@@ -261,7 +262,7 @@ async function readLastAgyStepIndex(conversationId) {
  * and arguments, so they map to the same cards history draws (mapAgyToolCall).
  */
 /**
- * @param {{ runKey: string, sessionId: () => (string | null), onCommands?: (commands: any[]) => void, onContextWindow?: (size: number) => void, answersForToolCall?: (toolCallId: string) => Record<string, string> | null }} options
+ * @param {{ runKey: string, sessionId: () => (string | null), onCommands?: (commands: any[]) => void, onContextWindow?: (size: number) => void, answersForToolCall?: (toolCallId: string) => Record<string, string> | null, model?: string | null, isCompactTurn?: boolean }} options
  */
 export function createAcpMessageMapper({
   runKey,
@@ -270,6 +271,7 @@ export function createAcpMessageMapper({
   onContextWindow = (_size) => {},
   answersForToolCall = (_toolCallId) => null,
   model = null,
+  isCompactTurn = false,
 }) {
   let segment = 0;
   let textOpen = false;
@@ -281,6 +283,8 @@ export function createAcpMessageMapper({
   let sawTool = false;
   let sawTodoTool = false;
   let sawOutput = false;
+  let lastObservedUsed = 0;
+  let lastObservedWindow = 0;
   const base = (extra) => createNormalizedMessage({ provider: 'gemini', sessionId: sessionId(), ...extra });
 
   const hasNonEmptyArgs = (rawArgs) => {
@@ -306,6 +310,8 @@ export function createAcpMessageMapper({
     get sawTool() { return sawTool; },
     /** Whether this run showed anything yet (agy took the prompt in). */
     get sawOutput() { return sawOutput; },
+    get lastObservedUsed() { return lastObservedUsed; },
+    get lastObservedWindow() { return lastObservedWindow; },
     /** agy's quota warning when it is the last thing this run said (see AGY_QUOTA_WARNING). */
     quotaWarning() {
       return textOpen ? agyQuotaWarningIn(segmentText) : null;
@@ -403,13 +409,20 @@ export function createAcpMessageMapper({
           const used = Number(update.used);
           const reportedTotal = Number(update.size);
           if (Number.isFinite(reportedTotal) && reportedTotal > 0) {
+            lastObservedWindow = reportedTotal;
             onContextWindow(reportedTotal);
           }
           const total = Number.isFinite(reportedTotal) && reportedTotal > 0
             ? reportedTotal
             : getReportedGeminiContextWindow(sessionId());
           if (Number.isFinite(used) && used > 0) {
-            out.push(base({ kind: 'status', text: 'token_budget', tokenBudget: { used, ...(Number.isFinite(total) && total > 0 ? { total, ...agyAutoCompactField(total, model) } : {}) } }));
+            lastObservedUsed = used;
+            // During `/compact`, agy's usage_update reports the pre-compaction
+            // summarizer call (often larger than before), not the compacted
+            // context. Hold off publishing until the checkpoint finishes.
+            if (!isCompactTurn) {
+              out.push(base({ kind: 'status', text: 'token_budget', tokenBudget: { used, ...(Number.isFinite(total) && total > 0 ? { total, ...agyAutoCompactField(total, model) } : {}) } }));
+            }
           }
           break;
         }
@@ -570,12 +583,15 @@ async function runGemini(command, options = {}, ws, context) {
   const registerKey = () => sessionId || capturedSessionId || runKey;
   activeGeminiRuns.set(registerKey(), entry);
 
+  const isCompactCommand = /^\/compact(?:\s|$)/i.test(String(command || '').trim());
+  const compactRowId = isCompactCommand ? `acp_${runKey}_compact` : null;
   const answeredQuestions = new Map();
   let pendingContextWindow = null;
   const mapper = createAcpMessageMapper({
     runKey,
     sessionId: socketSessionId,
     model: resolvedModel,
+    isCompactTurn: isCompactCommand,
     onCommands: rememberGeminiAcpCommands,
     onContextWindow: (size) => {
       if (capturedSessionId) {
@@ -587,6 +603,17 @@ async function runGemini(command, options = {}, ws, context) {
     answersForToolCall: (toolCallId) => answeredQuestions.get(toolCallId) ?? null,
   });
   const firstStep = providerSessionId ? (await readLastAgyStepIndex(providerSessionId)) + 1 : 0;
+  if (compactRowId) {
+    send(createNormalizedMessage({
+      id: compactRowId,
+      kind: 'text',
+      role: 'assistant',
+      content: 'Compacting conversation…',
+      compact: { phase: 'running', trigger: 'manual' },
+      sessionId: socketSessionId(),
+      provider: 'gemini',
+    }));
+  }
 
   const onPermission = createAgyPermissionHandler({
     bypassing,
@@ -738,6 +765,17 @@ async function runGemini(command, options = {}, ws, context) {
 
   if (failure) {
     const text = explainAgyFailure(failure?.message || String(failure));
+    if (compactRowId) {
+      send(createNormalizedMessage({
+        id: compactRowId,
+        kind: 'text',
+        role: 'assistant',
+        content: `Compaction failed: ${text}`,
+        compact: { phase: 'failed', trigger: 'manual', error: text },
+        sessionId: socketSessionId(),
+        provider: 'gemini',
+      }));
+    }
     if (isAgyQuotaStop(text)) {
       // Refresh quota immediately so both the UI and automatic limit-resume
       // see the live 0% reading and exact reset timestamp right away.
@@ -764,6 +802,56 @@ async function runGemini(command, options = {}, ws, context) {
   if (result?.stopReason === 'refusal') {
     const lang = resolveUserLanguage(typeof ws?.userId === 'number' ? ws.userId : null);
     send(createNormalizedMessage({ kind: 'error', content: tr(lang, 'gemini.noReply'), sessionId: socketSessionId(), provider: 'gemini' }));
+  }
+
+  // agy acp emits no chat message on `/compact`; read the newly persisted
+  // CHECKPOINT step so the chat shows the compaction divider + folded summary
+  // immediately and lowers the context meter without waiting for a reload.
+  if (compactRowId && capturedSessionId) {
+    const checkpoint = await collectAgyTurnCompaction(capturedSessionId, firstStep).catch(() => null);
+    const preTokens = checkpoint?.preTokens || mapper.lastObservedUsed || undefined;
+    const postTokens = checkpoint?.postTokens || undefined;
+    const compact = {
+      phase: 'done',
+      trigger: 'manual',
+      ...(preTokens ? { preTokens } : {}),
+      ...(postTokens ? { postTokens } : {}),
+    };
+    send(createNormalizedMessage({
+      id: checkpoint ? `${checkpoint.id}_compact` : compactRowId,
+      kind: 'text',
+      role: 'assistant',
+      content: 'Compacted · manual',
+      compact,
+      timestamp: checkpoint?.timestamp || undefined,
+      sessionId: socketSessionId(),
+      provider: 'gemini',
+    }));
+    if (checkpoint?.summary) {
+      send(createNormalizedMessage({
+        id: `${checkpoint.id}_summary`,
+        kind: 'text',
+        role: 'assistant',
+        content: checkpoint.summary,
+        isCompactSummary: true,
+        timestamp: checkpoint.timestamp || undefined,
+        sessionId: socketSessionId(),
+        provider: 'gemini',
+      }));
+    }
+    if (postTokens) {
+      const total = mapper.lastObservedWindow || getReportedGeminiContextWindow(capturedSessionId);
+      send(createNormalizedMessage({
+        kind: 'status',
+        text: 'token_budget',
+        tokenBudget: {
+          used: postTokens,
+          ...(Number.isFinite(total) && total > 0 ? { total, ...agyAutoCompactField(total, resolvedModel) } : {}),
+        },
+        sessionId: socketSessionId(),
+        provider: 'gemini',
+      }));
+    }
   }
   void geminiPlanUsage.refreshInBackground({ force: true });
   send(createCompleteMessage({ provider: 'gemini', sessionId: sessionId || capturedSessionId || null, exitCode: 0 }));

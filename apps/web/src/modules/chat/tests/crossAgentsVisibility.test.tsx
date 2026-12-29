@@ -3,7 +3,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import '@/modules/i18n';
-import { CrossAgentStrip, CrossAgentsContext, RunAgentCard, readStartedRunId, type CrossAgentsValue } from '@/modules/chat/transcript/CrossAgents';
+import { CrossAgentSection, CrossAgentStrip, CrossAgentsContext, RunAgentCard, readStartedRunId, type CrossAgentsValue } from '@/modules/chat/transcript/CrossAgents';
 import { parseSubagentWork } from '@/shared/context/SessionProtectionContext';
 import { isAlwaysVisibleTool } from '@/modules/chat/utils/turnLine';
 import type { CrossAgentRun } from '@/shared/types';
@@ -109,6 +109,24 @@ describe('the sidebar summary of handed-off work', () => {
       .toEqual({ count: 2, provider: 'claude', providers: ['claude', 'gemini'], role: 'x', startedAt: 1_700_000_000_000, awaitingApproval: true, stalled: false });
     expect(parseSubagentWork(undefined)).toBeNull();
     expect(parseSubagentWork({ provider: 'claude' })).toBeNull();
+  });
+});
+
+describe('the cross-agent rail cards (Option 2 chips)', () => {
+  it('shows model and think-level chips when effort is set, and omits the think-level chip when absent', () => {
+    const runs = [
+      run({ id: 'xa_1', provider: 'gemini', model: 'gemini-4-neon', effort: 'high', role: '설계안 적대 검증' }),
+      run({ id: 'xa_2', provider: 'codex', model: 'gpt-6-luna', effort: null, role: '테스트 코드 리뷰', status: 'completed', finishedAt: new Date().toISOString() }),
+    ];
+    const { container } = render(
+      <CrossAgentSection runs={runs} withHeading={false} onOpenChat={() => {}} onStop={() => {}} />,
+    );
+    const cards = container.querySelectorAll<HTMLElement>('[data-naru="cross-agent-card"]');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelector('[data-naru="agent-spec-model"]')?.textContent).toBe('Neon');
+    expect(cards[0].querySelector('[data-naru="agent-spec-effort"]')?.textContent).toBe('High');
+    expect(cards[1].querySelector('[data-naru="agent-spec-model"]')?.textContent).toBe('Luna');
+    expect(cards[1].querySelector('[data-naru="agent-spec-effort"]')).toBeNull();
   });
 });
 

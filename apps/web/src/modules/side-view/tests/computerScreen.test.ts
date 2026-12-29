@@ -177,23 +177,23 @@ describe('computer screen helpers', () => {
   });
 
   it('formats platform shortcut keys and tracks open windows across app bridge and browser popups', async () => {
-    expect(remoteShortcutKeys('MacIntel')).toEqual({ returnNaru: '⌃⌥N', capture: '⌃⌥K', guide: '⌃⌥H' });
-    expect(remoteShortcutKeys('Win32')).toEqual({ returnNaru: 'Ctrl+Alt+N', capture: 'Ctrl+Alt+K', guide: 'Ctrl+Alt+H' });
+    expect(remoteShortcutKeys('MacIntel')).toEqual({ returnNaru: '⌃⌥N', capture: '⌃⌥K', guide: '⌃⌥H', hangul: '⌃⌥Space' });
+    expect(remoteShortcutKeys('Win32')).toEqual({ returnNaru: 'Ctrl+Alt+N', capture: 'Ctrl+Alt+K', guide: 'Ctrl+Alt+H', hangul: 'Ctrl+Alt+Space' });
 
     // Desktop app bridge subscription
-    let push: ((items: OpenRemoteScreen[]) => void) | null = null;
+    const bridgeState: { push: ((items: OpenRemoteScreen[]) => void) | null } = { push: null };
     const seen: OpenRemoteScreen[][] = [];
     const unsubApp = subscribeOpenRemoteScreens((items) => seen.push(items), {
       appWindow: {
         open: vi.fn(async () => 'opened'),
-        list: vi.fn(async () => [{ key: 'd3', name: '집 Windows', captureMode: false }]),
-        onState: (cb) => { push = cb; return () => { push = null; }; },
+        list: vi.fn(async () => [{ key: 'win-pc', name: '원격 Windows', captureMode: false }]),
+        onState: (cb) => { bridgeState.push = cb; return () => { bridgeState.push = null; }; },
       },
     });
     await Promise.resolve();
-    expect(seen.at(-1)).toEqual([{ key: 'd3', name: '집 Windows', captureMode: false }]);
-    push?.([{ key: 'd3', name: '집 Windows', captureMode: true }]);
-    expect(seen.at(-1)).toEqual([{ key: 'd3', name: '집 Windows', captureMode: true }]);
+    expect(seen.at(-1)).toEqual([{ key: 'win-pc', name: '원격 Windows', captureMode: false }]);
+    bridgeState.push?.([{ key: 'win-pc', name: '원격 Windows', captureMode: true }]);
+    expect(seen.at(-1)).toEqual([{ key: 'win-pc', name: '원격 Windows', captureMode: true }]);
     unsubApp();
 
     // Plain browser popup tracking

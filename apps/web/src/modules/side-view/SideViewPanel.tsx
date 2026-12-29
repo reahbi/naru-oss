@@ -343,6 +343,7 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
   }, [sessionId]);
   const seenTarget = useRef(target);
   const seenWorkAt = useRef(entry.lastWorkAt);
+  const seenStreamed = useRef(streamedWork);
   // Claude started working in the real pane: show it, unless the person chose to watch the Aside work.
   const streamedWorkRef = useRef(streamedWork);
   useEffect(() => {
@@ -360,7 +361,9 @@ export default function SideViewPanel({ sessionId, entry, computerId, computerNa
   useEffect(() => {
     const targetChanged = seenTarget.current !== target;
     const workChanged = entry.lastWorkAt !== null && seenWorkAt.current !== entry.lastWorkAt;
-    if (!targetChanged && !workChanged) return;
+    const streamedStarted = streamedWork && !seenStreamed.current;
+    seenStreamed.current = streamedWork;
+    if (!targetChanged && !workChanged && !streamedStarted) return;
     seenTarget.current = target;
     seenWorkAt.current = entry.lastWorkAt;
     if (!bridge || !entry.follow || !streamedWork) return;

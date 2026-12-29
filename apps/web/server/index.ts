@@ -1142,12 +1142,18 @@ async function startServer() {
                     const catalog = await providerModelsService.getProviderModels(provider).catch(() => null);
                     const options = catalog?.OPTIONS ?? [];
                     const choices = options.map((option) => option.value);
-                    if (!requested) return { model: null, choices };
+                    const catalogDefault = typeof catalog?.DEFAULT === 'string' && catalog.DEFAULT.trim() ? catalog.DEFAULT.trim() : null;
+                    const defaultModel = catalogDefault && catalogDefault !== 'auto' && catalogDefault !== 'default' ? catalogDefault : null;
+                    if (!requested) return { model: null, defaultModel, choices };
                     const wanted = requested.toLowerCase();
                     const exact = options.find((option) => option.value.toLowerCase() === wanted);
                     const loose = exact ?? options.find((option) => option.value.toLowerCase().includes(wanted) || String(option.label ?? '').toLowerCase().includes(wanted));
                     // An empty catalog (not read yet): pass the name through and let the AI judge it.
-                    return { model: loose?.value ?? (options.length ? null : requested), choices };
+                    return { model: loose?.value ?? (options.length ? null : requested), defaultModel, choices };
+                },
+                resolveEffort: async (provider, model, requested) => {
+                    const chosen = await providerModelsService.resolveTurnEffort(provider, model, requested).catch(() => undefined);
+                    return chosen ?? null;
                 },
             });
             // naru (M16): fetch the mailbox every minute (only once it is connected).

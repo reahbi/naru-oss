@@ -1807,6 +1807,15 @@ export function useChatComposerState({
     }
   }, [setInput]);
 
+  // naru: one-click "Compact conversation now" from the context meter panel.
+  // Passes an explicit draft so any unsent text in the composer stays intact.
+  const compactNow = useCallback(() => {
+    void handleSubmitRef.current?.(createFakeSubmitEvent(), {
+      content: '/compact',
+      attachments: [],
+    });
+  }, []);
+
   // naru: clear any one-shot worktree chip override or typed name whenever the
   // composer moves to another project or session so state never leaks across.
   useEffect(() => {
@@ -2219,6 +2228,7 @@ export function useChatComposerState({
     handleSteerSettled,
     handleVoiceTranscript,
     submitComposerText,
+    compactNow,
     handleInputChange,
     handleKeyDown,
     handlePaste,

@@ -481,6 +481,15 @@ export class SideViewTracker {
     return Boolean(this.agentRun && !this.agentRun.stopped);
   }
 
+  /** True while this session has an in-flight Aside tool call or agent run. */
+  hasActiveWork(sessionId: string): boolean {
+    if (this.agentRun && !this.agentRun.stopped && this.agentRun.sessionId === sessionId) return true;
+    for (const pending of this.pending.values()) {
+      if (!pending.stopped && pending.sessionId === sessionId) return true;
+    }
+    return false;
+  }
+
   /**
    * Before the call. `turn.announced` is per turn: the first call of a turn that gives
    * the session a tab opens the side view (in `after`, or while an agent or shell REPL runs).
@@ -581,9 +590,12 @@ export class SideViewTracker {
           if (before.has(id)) continue;
           if (!pending.watched.has(id)) pending.watched.set(id, tab);
           // Its address can still be about:blank at first sight: look again each round.
+          // When the code itself is unknown (call.opens === null, e.g. a dynamic pipe or a
+          // not-yet-written file), only collect watched tabs/pictures and wait for `after()`
+          // so unrelated background tabs never pop open the side view early.
           const matchesEarly = call.openTargets.length > 0
             ? onTargetSite(tab.url, call.openTargets)
-            : (!tab.active && isNavigableUrl(tab.url) && pending.early.size < limit);
+            : (call.opens !== null && !tab.active && isNavigableUrl(tab.url) && pending.early.size < limit);
           if (!pending.early.has(id) && matchesEarly && !this.claimedElsewhere(pending.sessionId, id)) {
             pending.early.add(id);
             this.deps.recordTab(pending.sessionId, id, 'claude');
@@ -646,14 +658,14 @@ export class SideViewTracker {
     if (!after) return;
 
     let focus: string | null = null;
-    let got = false;
+    let gotOpen = false;
     if (before) {
       if (call.kind === 'agent') {
         for (const id of after.keys()) {
           if (before.has(id) || this.claimedElsewhere(sessionId, id)) continue;
           this.deps.recordTab(sessionId, id, 'agent');
           focus = id;
-          got = true;
+          gotOpen = true;
         }
       } else {
         // New across the call, or seen while a shell REPL ran (and closed since).
@@ -681,7 +693,9 @@ export class SideViewTracker {
           if (sure) this.deps.releaseElsewhere?.(sessionId, id);
           this.deps.recordTab(sessionId, id, 'claude');
           focus = id;
-          got = true;
+          // Only open the side view if the tab is still alive now; an already-closed
+          // short-lived tab keeps its row and last scene without popping up an empty panel.
+          if (after.has(id)) gotOpen = true;
         }
       }
     }
@@ -693,7 +707,7 @@ export class SideViewTracker {
         if (after.has(id)) {
           this.deps.recordTab(sessionId, id, 'borrowed');
           borrowed = id;
-          got = true;
+          gotOpen = true;
         }
       }
       if (call.borrowActive && before) {
@@ -702,12 +716,19 @@ export class SideViewTracker {
         if (id && after.has(id)) {
           this.deps.recordTab(sessionId, id, 'borrowed');
           borrowed ??= id;
-          got = true;
+          gotOpen = true;
         }
       }
       if (borrowed && (call.borrowLast || !focus)) focus = borrowed;
     }
-    // Tabs of the session that changed during the call are the ones Claude worked on.
+    // Tabs of the session that changed during a page-touching call are the ones Claude worked on.
+    // A non-page REPL call (Gmail, memory, tab list) must not pop open the side view just
+    // because an earlier tab's title changed on its own (e.g. unread badge updates).
+    const callTouchesPage = call.kind === 'agent'
+      || call.opens !== 0
+      || call.borrowActive
+      || call.borrowIds.length > 0
+      || Boolean(call.pageWork);
     const known = this.deps.sessionTabIds(sessionId);
     let lastTouched: string | null = null;
     for (const id of known) {
@@ -717,21 +738,21 @@ export class SideViewTracker {
         continue;
       }
       const then = before?.get(id);
-      if (then && (then.url !== now.url || then.title !== now.title)) {
+      if (callTouchesPage && then && (then.url !== now.url || then.title !== now.title)) {
         this.deps.touchTab(sessionId, id);
         focus ??= id;
-        got = true;
+        gotOpen = true;
         lastTouched = id;
       }
     }
     // A REPL call that clicked/typed/scrolled on an already-open session tab without changing its
     // URL or title still counts as screen work for this turn.
-    if (!got && call.kind === 'repl' && call.pageWork) {
+    if (!gotOpen && call.kind === 'repl' && call.pageWork) {
       const openKnown = [...known].find((id) => after.has(id)) ?? null;
       if (openKnown) {
         this.deps.touchTab(sessionId, openKnown);
         focus ??= openKnown;
-        got = true;
+        gotOpen = true;
         lastTouched = openKnown;
       }
     }
@@ -746,7 +767,7 @@ export class SideViewTracker {
       const taken = pending.pictures.get(scene) ?? null;
       if (taken || after.has(scene)) await this.keepLastScene(sessionId, scene, taken);
     }
-    this.deps.announce({ sessionId, reason: 'tabs', turnStart: this.opens(turn, got), focus, agent: call.kind === 'agent' });
+    this.deps.announce({ sessionId, reason: 'tabs', turnStart: this.opens(turn, gotOpen), focus, agent: call.kind === 'agent' });
   }
 
   private startAgentRun(

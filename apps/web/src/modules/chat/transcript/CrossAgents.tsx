@@ -8,7 +8,9 @@ import { LLMProviderLogo } from '@/shared/ui';
 import { cn } from '@/shared/utils';
 import WebSocketContext from '@/shared/context/WebSocketContext';
 import { MarkdownContent } from '@/modules/chat/tools/ContentRenderers/MarkdownContent';
+import { AgentSpecChips } from '@/modules/chat/transcript/AgentSpecChips';
 import { formatRailElapsed } from '@/modules/chat/utils/agentRail';
+import { formatAgentSpec } from '@/modules/chat/utils/modelLabel';
 
 /**
  * naru (docs/specs/cross-model-subagents.md): work a conversation handed other
@@ -25,8 +27,9 @@ const FINISHED_SHOWN_MS = 6 * 60 * 60 * 1000;
 /** While a child works its card follows its steps; the server pushes only start and end. */
 const POLL_MS = 3_000;
 
-export function badgeOf(run: { provider: string; model: string | null }): string {
-  return run.model ? `${providerName(run.provider)} · ${run.model}` : providerName(run.provider);
+export function badgeOf(run: { provider: string; model: string | null; effort?: string | null }): string {
+  const { modelLabel, effortLabel } = formatAgentSpec(run.model, run.effort);
+  return [providerName(run.provider), modelLabel, effortLabel].filter(Boolean).join(' · ');
 }
 
 /** The cards of one conversation, and its parent when it is itself a child. Live through `subagent_runs_changed`. */
@@ -175,10 +178,11 @@ const CrossAgentCard = memo(({ run, now, onOpenChat, onStop, onDeleteBranch, onA
           <span className="flex-shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">{formatRailElapsed(elapsed)}</span>
         )}
       </div>
-      <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1 pl-5 text-[11px] text-muted-foreground">
+      <div data-naru="cross-agent-spec" className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1 pl-5 text-[11px] text-muted-foreground">
         <LLMProviderLogo provider={run.provider as LLMProvider} className="h-3 w-3 flex-shrink-0" />
-        <span className="truncate">{badgeOf(run)}</span>
-        <span className="flex-shrink-0">· {statusText}{run.reported && run.status !== 'running' ? ` · ${t('crossAgent.reported')}` : ''}</span>
+        <span className="truncate font-medium text-foreground/85">{providerName(run.provider)}</span>
+        <AgentSpecChips model={run.model} effort={run.effort} />
+        <span className="flex-shrink-0">{statusText}{run.reported && run.status !== 'running' ? ` · ${t('crossAgent.reported')}` : ''}</span>
         {run.worktreeBranch && (
           <span
             data-naru="cross-agent-branch"
@@ -309,9 +313,11 @@ export function SubagentReportLine({ items }: { items: SubagentReportItem[] }) {
       <div className="mt-1 flex flex-col gap-2 border-l-2 border-border/60 pl-3">
         {items.map((item) => (
           <section key={item.id || item.role} className="flex flex-col gap-0.5">
-            <h4 className="flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
+            <h4 className="flex flex-wrap items-center gap-1 text-[11px] font-semibold text-muted-foreground">
               <LLMProviderLogo provider={item.provider as LLMProvider} className="h-3 w-3" />
-              {badgeOf(item)} · {item.role}
+              <span className="text-foreground/85">{providerName(item.provider)}</span>
+              <AgentSpecChips model={item.model} effort={item.effort} />
+              <span>· {item.role}</span>
             </h4>
             <MarkdownContent content={item.body} className="prose prose-sm max-w-none text-xs dark:prose-invert" />
           </section>
@@ -407,6 +413,7 @@ export function CrossAgentStrip({ runs, onOpenChat, onStop, onAnswer }: CrossAge
                   : <span className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-purple-500 dark:bg-purple-400" />}
                 <LLMProviderLogo provider={run.provider as LLMProvider} className="h-3 w-3 flex-shrink-0" />
                 <span className="flex-shrink-0 font-medium text-foreground">{t('crossAgent.stripWho', { name: providerName(run.provider) })}</span>
+                <AgentSpecChips model={run.model} effort={run.effort} className="flex-shrink-0" />
                 <span className="min-w-0 truncate">{run.role}</span>
                 {elapsed !== undefined && <span className="flex-shrink-0 font-mono tabular-nums">· {formatRailElapsed(elapsed)}</span>}
                 <span className={cn('min-w-0 truncate text-muted-foreground/70', step && !run.awaitingApproval && 'font-mono')}>· {doing}</span>
@@ -455,12 +462,14 @@ export function readStartedRunId(toolResult: unknown): string | null {
 export function RunAgentCard({ toolInput, toolResult }: { toolInput: unknown; toolResult: unknown }) {
   const { t } = useTranslation('chat');
   const value = useContext(CrossAgentsContext);
-  const input = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as { provider?: string; model?: string; role?: string };
+  const input = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as { provider?: string; model?: string; effort?: string; role?: string };
   const runId = readStartedRunId(toolResult);
   const run = runId ? value?.runs.find((item) => item.id === runId) : undefined;
   const now = useTicking(run?.status === 'running');
   const provider = run?.provider ?? input.provider ?? '';
-  const badge = badgeOf({ provider, model: run?.model ?? input.model ?? null });
+  const model = run?.model ?? input.model ?? null;
+  const effort = run?.effort ?? input.effort ?? null;
+  const badge = badgeOf({ provider, model, effort });
   const role = run?.role ?? input.role ?? '';
   const result = resultTextOf(toolResult);
   const failedToStart = Boolean(toolResult) && !runId;
@@ -491,6 +500,7 @@ export function RunAgentCard({ toolInput, toolResult }: { toolInput: unknown; to
           : <Share2 className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />}
         <span className="flex-shrink-0">{t('crossAgent.handedTo', { name: provider ? providerName(provider) : '' })}</span>
         {provider && <LLMProviderLogo provider={provider as LLMProvider} className="h-3 w-3 flex-shrink-0" />}
+        <AgentSpecChips model={model} effort={effort} className="flex-shrink-0" />
         <span className="min-w-0 truncate font-medium text-foreground" title={badge}>{role}</span>
         {status && <span className="flex-shrink-0">· {status}</span>}
         {elapsed !== undefined && <span className="flex-shrink-0 font-mono tabular-nums">· {formatRailElapsed(elapsed)}</span>}

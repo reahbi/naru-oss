@@ -26,6 +26,18 @@ describe('parseSubagentReport', () => {
     ]);
   });
 
+  it('keeps effort when the report carries one', () => {
+    const withEffort = [
+      '[naru:subagent-report] A sub-agent you started with run_agent has finished.',
+      '<subagent-report id="xa_999999999999" provider="gemini" model="gemini-4-neon" effort="high" role="audit" status="completed">',
+      'All clear.',
+      '</subagent-report>',
+    ].join('\n');
+    expect(parseSubagentReport(withEffort)).toEqual([
+      { id: 'xa_999999999999', provider: 'gemini', model: 'gemini-4-neon', effort: 'high', role: 'audit', status: 'completed', body: 'All clear.' },
+    ]);
+  });
+
   it('leaves an ordinary message alone, even one that quotes the mark later on', () => {
     expect(parseSubagentReport('지난번 [naru:subagent-report] 줄이 왜 접혀 보여?')).toBeNull();
     expect(parseSubagentReport('hello')).toBeNull();

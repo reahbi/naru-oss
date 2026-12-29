@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('naruRemoteFrame', {
   getState: () => ipcRenderer.invoke('naru-remote-frame:get-state'),
   returnToNaru: () => ipcRenderer.send('naru-remote-frame:action', 'return-naru'),
   toggleCapture: (value) => ipcRenderer.send('naru-remote-frame:action', 'toggle-capture', value),
+  toggleHangul: () => ipcRenderer.send('naru-remote-frame:action', 'toggle-hangul'),
+  toggleHangulRelay: (value) => ipcRenderer.send('naru-remote-frame:action', 'toggle-hangul-relay', value),
   toggleGuide: (value) => ipcRenderer.send('naru-remote-frame:action', 'toggle-guide', value),
   dismissBanner: () => ipcRenderer.send('naru-remote-frame:action', 'dismiss-banner'),
   setBarHover: (hovering) => ipcRenderer.send('naru-remote-frame:action', 'bar-hover', Boolean(hovering)),

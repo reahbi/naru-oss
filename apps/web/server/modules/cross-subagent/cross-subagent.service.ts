@@ -52,7 +52,9 @@ export type CrossSubagentDeps = {
   onRunSettled(listener: (sessionId: string) => void): void;
   broadcast(event: AnyRecord): void;
   /** Resolves a model the caller named to one the provider's catalog has (null: not found). */
-  resolveModel(provider: LLMProvider, requested: string | null): Promise<{ model: string | null; choices: string[] }>;
+  resolveModel(provider: LLMProvider, requested: string | null): Promise<{ model: string | null; defaultModel?: string | null; choices: string[] }>;
+  /** Resolves the effective reasoning effort when the caller left it out (null when none applies). */
+  resolveEffort?(provider: LLMProvider, model: string | null, requested: string | null): Promise<string | null>;
   /**
    * Sends the user a notification about a parent's sub-agent: an approval it waits on, work that
    * seems stuck, or a report that could not wake its parent. Opens the parent conversation.
@@ -152,7 +154,8 @@ export async function startSubagentRun(input: StartInput): Promise<StartResult> 
 
   const requested = typeof input.model === 'string' && input.model.trim() ? input.model.trim() : null;
   let resolved = await deps.resolveModel(provider, requested);
-  let effort = input.effort ?? null;
+  const rawEffort = typeof input.effort === 'string' ? input.effort.trim().toLowerCase() : '';
+  let effort: string | null = rawEffort && rawEffort !== 'default' ? rawEffort : null;
   // The CLIs name a model with its effort ("gemini-4-neon-low" in `agy models`); naru's list has the
   // model alone and the effort apart. Read such a name as both (found in the live test, 2026-12-12).
   const withEffort = requested && !resolved.model ? requested.match(EFFORT_SUFFIX) : null;
@@ -165,6 +168,13 @@ export async function startSubagentRun(input: StartInput): Promise<StartResult> 
   }
   if (requested && !resolved.model) {
     return { ok: false, error: `${provider} has no model "${requested}" here. Choose one of: ${resolved.choices.slice(0, 20).join(', ')} — or leave model out for the default.` };
+  }
+  const effectiveModel = resolved.model ?? resolved.defaultModel ?? null;
+  if (!effort && deps.resolveEffort) {
+    const resolvedEffort = await deps.resolveEffort(provider, effectiveModel, null).catch(() => null);
+    if (typeof resolvedEffort === 'string' && resolvedEffort.trim() && resolvedEffort.trim().toLowerCase() !== 'default') {
+      effort = resolvedEffort.trim().toLowerCase();
+    }
   }
 
   const id = shortRunId();
@@ -193,7 +203,8 @@ export async function startSubagentRun(input: StartInput): Promise<StartResult> 
 
   const childId = randomUUID();
   sessionsDb.createAppSession(childId, provider, childCwd, role, false, parentId);
-  if (resolved.model) sessionsDb.setSessionModel(childId, resolved.model);
+  if (effectiveModel) sessionsDb.setSessionModel(childId, effectiveModel);
+  if (effort) sessionsDb.setSessionEffort(childId, effort);
   subagentRunsDb.create({
     id,
     parentSessionId: parentId,
@@ -201,7 +212,8 @@ export async function startSubagentRun(input: StartInput): Promise<StartResult> 
     userId: input.userId,
     parentOptions: input.parentOptions ?? {},
     provider,
-    model: resolved.model,
+    model: effectiveModel,
+    effort,
     role,
     prompt,
     wakeParent: input.wakeOnComplete !== false,
@@ -394,10 +406,11 @@ export function renderReport(rows: SubagentRunRow[]): string {
     const clipped = clip(escapeReport(body), room);
     total += clipped.length;
     const model = row.model ? ` model="${row.model}"` : '';
+    const effort = row.effort ? ` effort="${row.effort}"` : '';
     const branchNote = row.worktree_branch
       ? `\n\n[worktree] Saved ${row.worktree_commits} commit(s) on branch "${row.worktree_branch}" (temporary folder removed). Review with \`git diff ${row.worktree_branch}\` or merge with \`git merge ${row.worktree_branch}\`.${row.worktree_diff_stat ? `\n${row.worktree_diff_stat}` : ''}`
       : '';
-    return `<subagent-report id="${row.id}" provider="${row.provider}"${model} role="${escapeReport(row.role)}" status="${row.status}">\n${clipped}${branchNote}\n</subagent-report>`;
+    return `<subagent-report id="${row.id}" provider="${row.provider}"${model}${effort} role="${escapeReport(row.role)}" status="${row.status}">\n${clipped}${branchNote}\n</subagent-report>`;
   });
   return [
     `${REPORT_MARK} ${rows.length > 1 ? `${rows.length} sub-agents you started with run_agent have` : 'A sub-agent you started with run_agent has'} finished.`,
@@ -521,6 +534,7 @@ export function listSubagentRuns(parentSessionId: string) {
     childSessionId: row.child_session_id,
     provider: row.provider,
     model: row.model,
+    effort: row.effort ?? null,
     role: row.role,
     prompt: row.prompt.slice(0, 500),
     status: row.status,

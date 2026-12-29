@@ -145,6 +145,7 @@ export function useChatRealtimeHandlers({
     timer: number | null;
     finalId?: string;
     provider: LLMProvider;
+    timestamp?: string;
   };
   const streamBuffersRef = useRef(new Map<string, SessionStreamBuffer>());
   // Tracks the latest live runId per session so duplicate replay frames from
@@ -187,7 +188,11 @@ export function useChatRealtimeHandlers({
         buf.timer = null;
       }
       if (buf.text) {
-        sessionStore.updateStreaming(sid, buf.text, buf.provider);
+        if (buf.timestamp) {
+          sessionStore.updateStreaming(sid, buf.text, buf.provider, buf.timestamp);
+        } else {
+          sessionStore.updateStreaming(sid, buf.text, buf.provider);
+        }
       }
       if (finalize) {
         const finalId = explicitFinalId || buf.finalId;
@@ -508,13 +513,17 @@ export function useChatRealtimeHandlers({
         recordTokenActivity(sid, estimateTokensFromText(text));
         const msgProvider = ((typeof msg.provider === 'string' && msg.provider) || provider) as LLMProvider;
         const msgId = typeof msg.id === 'string' && msg.id ? msg.id : undefined;
+        const msgTimestamp = typeof msg.timestamp === 'string' && msg.timestamp ? msg.timestamp : undefined;
         let buf = streamBuffersRef.current.get(sid);
         if (!buf) {
-          buf = { text: '', timer: null, finalId: msgId, provider: msgProvider };
+          buf = { text: '', timer: null, finalId: msgId, provider: msgProvider, timestamp: msgTimestamp };
           streamBuffersRef.current.set(sid, buf);
         } else {
           if (msgId && !buf.finalId) {
             buf.finalId = msgId;
+          }
+          if (msgTimestamp && !buf.timestamp) {
+            buf.timestamp = msgTimestamp;
           }
           buf.provider = msgProvider;
         }
@@ -531,7 +540,11 @@ export function useChatRealtimeHandlers({
               streamTimerRef.current = null;
             }
             if (current.text) {
-              sessionStore.updateStreaming(sid, current.text, current.provider);
+              if (current.timestamp) {
+                sessionStore.updateStreaming(sid, current.text, current.provider, current.timestamp);
+              } else {
+                sessionStore.updateStreaming(sid, current.text, current.provider);
+              }
             }
           }, 100);
           if (sid === activeViewSessionId) {

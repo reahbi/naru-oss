@@ -2001,8 +2001,24 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
 
       // Extract and send token budget updates from assistant usage payloads,
       // falling back to the turn's cumulative bill only for SDK builds that
-      // report no per-assistant usage at all.
-      let tokenBudgetData = extractTokenBudget(message, reportedContextWindow, autoCompactThreshold)
+      // report no per-assistant usage at all. When a compaction completes,
+      // immediately publish `post_tokens` so the context meter drops at once
+      // and prevent the turn-ending `result` bill from overwriting it with the
+      // summarizer's pre-compaction input size.
+      let compactBoundaryBudget = null;
+      if (message.type === 'system' && message.subtype === 'compact_boundary') {
+        const metadata = message.compact_metadata ?? message.compactMetadata;
+        const postTokens = readNumber(metadata?.post_tokens ?? metadata?.postTokens);
+        if (postTokens > 0) {
+          compactBoundaryBudget = buildTokenBudget(
+            { input_tokens: postTokens, output_tokens: 0 },
+            reportedContextWindow,
+            autoCompactThreshold,
+          );
+        }
+      }
+      let tokenBudgetData = compactBoundaryBudget
+        || extractTokenBudget(message, reportedContextWindow, autoCompactThreshold)
         || (assistantBudgetSent ? null : extractCumulativeTokenBudget(message, reportedContextWindow, autoCompactThreshold));
       if (
         !tokenBudgetData
@@ -2018,7 +2034,7 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
         };
       }
       if (tokenBudgetData) {
-        if (message.type === 'assistant') {
+        if (message.type === 'assistant' || compactBoundaryBudget) {
           assistantBudgetSent = true;
         }
         lastSentTokenBudget = tokenBudgetData;
@@ -2205,6 +2221,7 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
         const stillOutstanding = backgroundWork.hasOutstanding(sessionKey());
         if (!turnCompleteSent && !abortPending && !steersPending) {
           turnCompleteSent = true;
+          sideViewHooks?.turnEnd();
           ws.send(createCompleteMessage({ provider: 'claude', sessionId: capturedSessionId || sessionId || null, exitCode: 0 }));
           notifyRunStopped({
             userId: ws?.userId || null,
@@ -2404,6 +2421,7 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
   } finally {
     // Always close stdin — otherwise an aborted or failed run leaves the CLI
     // process (and its MCP servers) alive until the server exits.
+    sideViewHooks?.turnEnd();
     if (idleReleaseTimer) {
       clearTimeout(idleReleaseTimer);
       idleReleaseTimer = null;

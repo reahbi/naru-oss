@@ -48,8 +48,8 @@ export function remoteScreenBridge(scope: unknown = typeof window === 'undefined
 export function remoteShortcutKeys(userAgent: string = typeof navigator === 'undefined' ? '' : `${navigator.platform || ''} ${navigator.userAgent || ''}`) {
   const isMac = /Mac|Darwin/i.test(userAgent) && !/iPhone|iPad|iPod/i.test(userAgent);
   return isMac
-    ? { returnNaru: '⌃⌥N', capture: '⌃⌥K', guide: '⌃⌥H' }
-    : { returnNaru: 'Ctrl+Alt+N', capture: 'Ctrl+Alt+K', guide: 'Ctrl+Alt+H' };
+    ? { returnNaru: '⌃⌥N', capture: '⌃⌥K', guide: '⌃⌥H', hangul: '⌃⌥Space' }
+    : { returnNaru: 'Ctrl+Alt+N', capture: 'Ctrl+Alt+K', guide: 'Ctrl+Alt+H', hangul: 'Ctrl+Alt+Space' };
 }
 
 // Browser-mode popup tracker so plain-browser users also see which remote windows are open.

@@ -18,6 +18,7 @@ import MessageSpeakControl from '@/modules/chat/transcript/MessageSpeakControl';
 import { useIsExportingTranscript } from '@/modules/chat/context/TranscriptRenderContext';
 import { MemoryCitations } from '@/modules/chat/transcript/MemoryCitations';
 import { SubagentReportLine } from '@/modules/chat/transcript/CrossAgents';
+import CompactionDivider from '@/modules/chat/transcript/CompactionDivider';
 import { NARU_BROWSER_LOGIN_TOOL, NARU_RUN_AGENT_TOOL, NARU_SEND_FILE_TOOL, NARU_SPEAK_TOOL } from '@/modules/chat/utils/naruHiddenTools';
 import { MemoryUsedChips, NARU_MEMORY_TOOLS } from '@/modules/memory/MemoryChips';
 import { splitMemoryTag } from '@/modules/memory/memoryTags';
@@ -54,11 +55,19 @@ const COPY_HIDDEN_TOOL_NAMES = new Set(['Bash', 'Edit', 'Write', 'ApplyPatch']);
  */
 const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, showRawParameters, showThinking, selectedProject, provider, onEditMessage, onForkFromMessage }: MessageComponentProps) => {
   const { t, i18n } = useTranslation('chat');
-  const isGrouped = prevMessage && prevMessage.type === message.type &&
-    ((prevMessage.type === 'assistant') ||
-      (prevMessage.type === 'user') ||
-      (prevMessage.type === 'tool') ||
-      (prevMessage.type === 'error'));
+  const isGrouped = Boolean(
+    prevMessage
+    && !prevMessage.compact
+    && !message.compact
+    && !(prevMessage.isLocalCommand && message.type === 'user')
+    && prevMessage.type === message.type
+    && (
+      (prevMessage.type === 'assistant')
+      || (prevMessage.type === 'user')
+      || (prevMessage.type === 'tool')
+      || (prevMessage.type === 'error')
+    ),
+  );
   const messageRef = useRef<HTMLDivElement | null>(null);
   const providerName = provider === 'cursor'
     ? t('messageTypes.cursor')
@@ -191,35 +200,12 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
           )}
         </div>
       ) : message.compact ? (
-        /* A compaction: one row, its numbers, and its summary folded into it */
-        <div className="w-full">
-          <div className="flex items-center gap-2 py-0.5">
-            <span
-              className={`inline-block h-1.5 w-1.5 flex-shrink-0 rounded-full ${
-                message.compact.phase === 'running'
-                  ? 'animate-pulse bg-amber-400 dark:bg-amber-500'
-                  : message.compact.phase === 'failed'
-                    ? 'bg-red-400 dark:bg-red-500'
-                    : 'bg-gray-400 dark:bg-gray-500'
-              }`}
-            />
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              {message.content || t('chat:misc.compacted', 'Compacted')}
-            </span>
-          </div>
-          {message.compactSummary && (
-            <details className="ml-3.5 mt-0.5">
-              <summary className="cursor-pointer text-xs text-gray-500 hover:text-foreground dark:text-gray-400">
-                {t('chat:misc.compactionSummary', 'full summary')}
-              </summary>
-              <div className="mt-1">
-                <Markdown className="prose prose-sm prose-gray max-w-none font-serif dark:prose-invert">
-                  {message.compactSummary}
-                </Markdown>
-              </div>
-            </details>
-          )}
-        </div>
+        /* A compaction: chapter divider, token delta, and collapsible summary */
+        <CompactionDivider
+          compact={message.compact}
+          summary={message.compactSummary}
+          fallbackText={message.content}
+        />
       ) : message.isSubagentReport && message.subagentReport ? (
         /* naru (cross-model-subagents): reports of work handed to other AIs, folded */
         <SubagentReportLine items={message.subagentReport} />

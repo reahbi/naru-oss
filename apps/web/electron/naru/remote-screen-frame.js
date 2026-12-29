@@ -12,6 +12,8 @@ const guidePanel = $('guide-panel');
 const statusLabel = $('status-label');
 const computerName = $('computer-name');
 const osTag = $('os-tag');
+const btnHangul = $('btn-hangul');
+const hangulLabel = $('hangul-label');
 const btnCapture = $('btn-capture');
 const captureLabel = $('capture-label');
 const captureKbd = $('capture-kbd');
@@ -29,6 +31,9 @@ const guideSubtitle = $('guide-subtitle');
 const guideModeTitle = $('guide-mode-title');
 const guideModeDesc = $('guide-mode-desc');
 const btnGuideCapture = $('btn-guide-capture');
+const guideHangulTitle = $('guide-hangul-title');
+const guideHangulDesc = $('guide-hangul-desc');
+const btnGuideHangulRelay = $('btn-guide-hangul-relay');
 const guideShortcutsTitle = $('guide-shortcuts-title');
 const shortcutList = $('shortcut-list');
 const guideTypingTitle = $('guide-typing-title');
@@ -36,6 +41,19 @@ const typingList = $('typing-list');
 const guideLimitNote = $('guide-limit-note');
 
 let latestState = null;
+let lastHangulPulseSeq = 0;
+let hangulPulseTimer = null;
+
+function flashHangulButton() {
+  btnHangul.classList.remove('is-pulsing');
+  void btnHangul.offsetWidth;
+  btnHangul.classList.add('is-pulsing');
+  if (hangulPulseTimer) clearTimeout(hangulPulseTimer);
+  hangulPulseTimer = setTimeout(() => {
+    hangulPulseTimer = null;
+    btnHangul.classList.remove('is-pulsing');
+  }, 260);
+}
 
 function render(state) {
   if (!state) return;
@@ -64,6 +82,14 @@ function render(state) {
     osTag.hidden = true;
   }
 
+  hangulLabel.textContent = s.hangulBtn || 'IME';
+  btnHangul.title = s.hangulTooltip || '';
+  const pulseSeq = Number(state.hangulPulseSeq) || 0;
+  if (pulseSeq > lastHangulPulseSeq) {
+    lastHangulPulseSeq = pulseSeq;
+    flashHangulButton();
+  }
+
   captureLabel.textContent = state.captureMode ? (s.captureOn || 'Key Lock ON') : (s.captureOff || 'Key Lock OFF');
   captureKbd.textContent = keys.capture || '';
   btnCapture.setAttribute('aria-pressed', String(Boolean(state.captureMode)));
@@ -86,6 +112,10 @@ function render(state) {
   guideModeTitle.textContent = state.captureMode ? (s.modeOnTitle || 'Key Lock is ON') : (s.modeOffTitle || 'Key Lock is OFF');
   guideModeDesc.textContent = state.captureMode ? (s.modeOnDesc || '') : (s.modeOffDesc || '');
   btnGuideCapture.setAttribute('aria-checked', String(Boolean(state.captureMode)));
+
+  guideHangulTitle.textContent = s.hangulRelayTitle || 'Auto-relay Right Alt as input switch';
+  guideHangulDesc.textContent = s.hangulRelayDesc || '';
+  btnGuideHangulRelay.setAttribute('aria-checked', String(Boolean(state.hangulRelay)));
 
   guideShortcutsTitle.textContent = s.shortcutsHeading || 'Shortcuts';
   shortcutList.textContent = '';
@@ -118,8 +148,10 @@ function render(state) {
   guideLimitNote.textContent = state.limitNote || '';
 }
 
+btnHangul.addEventListener('click', () => api.toggleHangul());
 btnCapture.addEventListener('click', () => api.toggleCapture());
 btnGuideCapture.addEventListener('click', () => api.toggleCapture());
+btnGuideHangulRelay.addEventListener('click', () => api.toggleHangulRelay());
 btnReturn.addEventListener('click', () => api.returnToNaru());
 btnGuide.addEventListener('click', () => api.toggleGuide());
 btnGuideClose.addEventListener('click', () => api.toggleGuide(false));

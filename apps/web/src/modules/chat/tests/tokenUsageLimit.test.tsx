@@ -91,6 +91,42 @@ test('an AI that cannot move its compaction point says so', async () => {
   const panel = await findByRole('menu');
   assert.match(panel.textContent ?? '', /can't be changed/);
   assert.equal(panel.querySelector('input[type="range"]'), null);
+  assert.equal(panel.querySelector('[data-naru="context-panel-compact-now"]'), null);
+});
+
+test('the context panel exposes a one-click compact button when supported and disables it while running', async () => {
+  let compacted = 0;
+  const { getByRole, findByRole, rerender } = render(
+    <TokenUsageSummary
+      usage={{ used: 300_000, total: 1_000_000, autoCompactAt: 367_000 }}
+      provider="claude"
+      model="opus[1m]"
+      onCompactNow={() => { compacted += 1; }}
+      compactDisabledReason={null}
+    />,
+  );
+  fireEvent.click(getByRole('button'));
+  const panel = await findByRole('menu');
+  const compactButton = panel.querySelector('[data-naru="context-panel-compact-now"]') as HTMLButtonElement | null;
+  assert.ok(compactButton);
+  assert.equal(compactButton.disabled, false);
+  fireEvent.click(compactButton);
+  assert.equal(compacted, 1);
+
+  rerender(
+    <TokenUsageSummary
+      usage={{ used: 300_000, total: 1_000_000, autoCompactAt: 367_000 }}
+      provider="claude"
+      model="opus[1m]"
+      onCompactNow={() => { compacted += 1; }}
+      compactDisabledReason="running"
+    />,
+  );
+  fireEvent.click(getByRole('button'));
+  const runningPanel = await findByRole('menu');
+  const disabledButton = runningPanel.querySelector('[data-naru="context-panel-compact-now"]') as HTMLButtonElement | null;
+  assert.ok(disabledButton);
+  assert.equal(disabledButton.disabled, true);
 });
 
 test('Gemini shows agy\'s estimated default and lets the user move the compaction point up to 75%', async () => {

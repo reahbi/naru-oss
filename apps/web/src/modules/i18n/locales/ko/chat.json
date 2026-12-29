@@ -1076,8 +1076,21 @@
     "notYet": "대화를 한 번 주고받으면 바꿀 수 있어요.",
     "cannotAdjust": "이 AI는 압축 지점을 바꿀 수 없어요.",
     "details": "자세한 토큰 사용량 보기",
+    "compactNow": "지금 대화 줄이기",
+    "compactNowRunning": "대화 실행 중에는 줄일 수 없어요.",
+    "compactNowNeedTurn": "대화를 한 번 주고받은 뒤에 줄일 수 있어요.",
     "compactAtEstimate": "자동 압축 지점(추정)",
     "explainEstimate": "이 정도까지 차면 AI가 앞 대화를 요약해 줄입니다. agy는 언제 압축하는지 알려 주지 않아, 다른 사용자들이 잰 값(약 512K)을 보여 줍니다."
+  },
+  "compaction": {
+    "running": "앞 대화를 요약해 줄이는 중…",
+    "done": "앞 대화를 줄였어요",
+    "doneAuto": "앞 대화를 자동으로 줄였어요",
+    "failed": "대화를 줄이지 못했어요",
+    "failedReason": "대화를 줄이지 못했어요: {{reason}}",
+    "showSummary": "요약 보기",
+    "hideSummary": "요약 접기",
+    "summaryTitle": "압축된 대화 요약"
   },
   "memory": {
     "chip": {
@@ -1202,11 +1215,12 @@
       "heading": "원격 단축키 · 사용 안내",
       "returnNaru": "나루 ↔ 원격 창 왕복",
       "keyLock": "바깥 단축키 차단 (키 고정)",
+      "hangulSwitch": "원격 한/영 전환 (한/영 · 오른쪽 Alt 가능)",
       "helpWindow": "원격 창에서 안내 열기",
       "keyLockHint": "키 고정을 켜면 Alt+Space·창 닫기 등이 내 PC에 먹지 않고 원격으로 넘어가요.",
-      "browserNote": "브라우저에서는 팝업 창으로 열립니다. 데스크톱 앱에서는 상단 막대·키 고정·단축키를 쓸 수 있어요."
+      "browserNote": "브라우저에서는 팝업 창으로 열립니다. 데스크톱 앱에서는 상단 막대·키 고정·한/영 자동 중계를 쓸 수 있어요."
     },
-    "typingTip": "한글은 원격 컴퓨터의 한/영으로 바꿉니다(Windows 오른쪽 Alt · Mac Ctrl+Space). 지금 앉아 있는 기기는 영문으로 두세요.",
+    "typingTip": "데스크톱 앱에서는 기존 한/영 키·오른쪽 Alt(Option)만으로 Mac·Windows 양방향 한/영이 바로 전환됩니다. 내 기기는 영문으로 두세요.",
     "settings": "화면 공유 켜고 끄기는 설정 › 컴퓨터",
     "windowTitle": "{{name}} — 원격"
   },

@@ -166,6 +166,34 @@ function readSortTime(message: NormalizedMessage, replacementFloor: number): num
   return message.replacesAnchorId ? Math.max(time, replacementFloor) : time;
 }
 
+type ServerTurnLookup = {
+  serverHasUserMessage: boolean;
+  sortedMerged: NormalizedMessage[];
+  turnRanges: Array<{ start: number; end: number }>;
+};
+
+function buildServerTurnLookup(
+  serverMessages: NormalizedMessage[],
+  reconciledRealtimeMessages: NormalizedMessage[],
+): ServerTurnLookup {
+  const turnRanges: Array<{ start: number; end: number }> = [];
+  for (let index = 0; index < serverMessages.length; index++) {
+    const message = serverMessages[index];
+    if (message.kind === 'text' && message.role === 'user') {
+      if (turnRanges.length > 0) {
+        turnRanges[turnRanges.length - 1].end = index;
+      }
+      turnRanges.push({ start: index, end: serverMessages.length });
+    }
+  }
+  const serverHasUserMessage = turnRanges.length > 0;
+  const sortedMerged = serverHasUserMessage
+    ? [...serverMessages, ...reconciledRealtimeMessages].sort(compareMessagesChronologically)
+    : EMPTY;
+
+  return { serverHasUserMessage, sortedMerged, turnRanges };
+}
+
 /**
  * Count how many user turns precede `message` in a chronologically merged view
  * of server + realtime rows. Used to match a realtime row to the correct turn
@@ -173,13 +201,12 @@ function readSortTime(message: NormalizedMessage, replacementFloor: number): num
  */
 function getUserTurnOrdinalBefore(
   message: NormalizedMessage,
-  serverMessages: NormalizedMessage[],
-  realtimeMessages: NormalizedMessage[],
+  sortedMerged: NormalizedMessage[],
 ): number {
   const messageTime = readMessageTime(message);
   let userCount = 0;
 
-  for (const candidate of [...serverMessages, ...realtimeMessages].sort(compareMessagesChronologically)) {
+  for (const candidate of sortedMerged) {
     if (candidate.id === message.id) {
       break;
     }
@@ -201,57 +228,21 @@ function getUserTurnOrdinalBefore(
   return Math.max(0, userCount - 1);
 }
 
-function findServerTurnRangeByOrdinal(
-  serverMessages: NormalizedMessage[],
-  turnOrdinal: number,
-): { start: number; end: number } | null {
-  let userCount = -1;
-  let start = -1;
-
-  for (let index = 0; index < serverMessages.length; index++) {
-    const message = serverMessages[index];
-    if (message.kind === 'text' && message.role === 'user') {
-      userCount++;
-      if (userCount === turnOrdinal) {
-        start = index;
-        break;
-      }
-    }
-  }
-
-  if (start < 0) {
-    return null;
-  }
-
-  let end = serverMessages.length;
-  for (let index = start + 1; index < serverMessages.length; index++) {
-    if (serverMessages[index].kind === 'text' && serverMessages[index].role === 'user') {
-      end = index;
-      break;
-    }
-  }
-
-  return { start, end };
-}
-
 function getServerTurnMessagesForRealtime(
   message: NormalizedMessage,
   serverMessages: NormalizedMessage[],
-  reconciledRealtimeMessages: NormalizedMessage[],
+  lookup: ServerTurnLookup,
 ): NormalizedMessage[] {
   // When a single turn exceeds the fetched tail page (e.g. > 20 rows), the
   // turn's USER_INPUT sits above the loaded window so serverMessages has no
   // user row at all. Treat the loaded tail window itself as the active turn's
   // server rows instead of returning [] and leaving every live row duplicated.
-  const serverHasUserMessage = serverMessages.some(
-    (candidate) => candidate.kind === 'text' && candidate.role === 'user',
-  );
-  if (!serverHasUserMessage) {
+  if (!lookup.serverHasUserMessage) {
     return serverMessages;
   }
 
-  const turnOrdinal = getUserTurnOrdinalBefore(message, serverMessages, reconciledRealtimeMessages);
-  const turnRange = findServerTurnRangeByOrdinal(serverMessages, turnOrdinal);
+  const turnOrdinal = getUserTurnOrdinalBefore(message, lookup.sortedMerged);
+  const turnRange = lookup.turnRanges[turnOrdinal];
   if (!turnRange) {
     return [];
   }
@@ -289,37 +280,45 @@ function stableSerializeToolInput(value: unknown, seen = new WeakSet<object>()):
   return `{${entries.join(',')}}`;
 }
 
-function isAssistantTextEchoedInSameTurnOnServer(
+function claimEchoedAssistantTextInSameTurnOnServer(
   message: NormalizedMessage,
   serverMessages: NormalizedMessage[],
-  reconciledRealtimeMessages: NormalizedMessage[],
+  lookup: ServerTurnLookup,
+  claimedServerAssistantRowIds: Set<string>,
 ): boolean {
   const assistantText = normalizeCompareText(message.content);
   if (!assistantText) {
     return false;
   }
 
-  return getServerTurnMessagesForRealtime(message, serverMessages, reconciledRealtimeMessages)
-    .some((serverMessage) =>
+  const matched = getServerTurnMessagesForRealtime(message, serverMessages, lookup)
+    .find((serverMessage) =>
       serverMessage.kind === 'text'
       && serverMessage.role === 'assistant'
+      && !claimedServerAssistantRowIds.has(serverMessage.id)
       && normalizeCompareText(serverMessage.content) === assistantText,
     );
+  if (!matched) {
+    return false;
+  }
+  claimedServerAssistantRowIds.add(matched.id);
+  return true;
 }
 
-function isThinkingEchoedInSameTurnOnServer(
+function claimEchoedThinkingInSameTurnOnServer(
   message: NormalizedMessage,
   serverMessages: NormalizedMessage[],
-  reconciledRealtimeMessages: NormalizedMessage[],
+  lookup: ServerTurnLookup,
+  claimedServerThinkingRowIds: Set<string>,
 ): boolean {
   const thoughtText = normalizeThoughtCompareText(message.content);
   if (!thoughtText) {
     return false;
   }
 
-  return getServerTurnMessagesForRealtime(message, serverMessages, reconciledRealtimeMessages)
-    .some((serverMessage) => {
-      if (serverMessage.kind !== 'thinking') {
+  const matched = getServerTurnMessagesForRealtime(message, serverMessages, lookup)
+    .find((serverMessage) => {
+      if (serverMessage.kind !== 'thinking' || claimedServerThinkingRowIds.has(serverMessage.id)) {
         return false;
       }
       const serverThought = normalizeThoughtCompareText(serverMessage.content);
@@ -331,6 +330,11 @@ function isThinkingEchoedInSameTurnOnServer(
         )
       );
     });
+  if (!matched) {
+    return false;
+  }
+  claimedServerThinkingRowIds.add(matched.id);
+  return true;
 }
 
 /**
@@ -419,7 +423,7 @@ function pruneRealtimeSupersededByServer(
   serverMessages: NormalizedMessage[],
   realtimeMessages: NormalizedMessage[],
 ): NormalizedMessage[] {
-  if (realtimeMessages.length === 0) {
+  if (realtimeMessages.length === 0 || serverMessages.length === 0) {
     return realtimeMessages;
   }
 
@@ -430,12 +434,15 @@ function pruneRealtimeSupersededByServer(
       .map((message) => message.toolId as string),
   );
   const reconciledRealtimeMessages = removeOptimisticUserEchoes(serverMessages, realtimeMessages);
+  const turnLookup = buildServerTurnLookup(serverMessages, reconciledRealtimeMessages);
 
   // First pass: resolve which realtime tool calls are already persisted on the
   // server (by exact toolId, or by 1:1 toolName+toolInput match within the same
   // turn for providers whose live ACP call ids differ from transcript ids).
   const supersededToolIds = new Set<string>();
   const claimedServerToolRowIds = new Set<string>();
+  const claimedServerAssistantRowIds = new Set<string>();
+  const claimedServerThinkingRowIds = new Set<string>();
   for (const message of reconciledRealtimeMessages) {
     if (message.kind !== 'tool_use' || !message.toolId) {
       continue;
@@ -445,7 +452,7 @@ function pruneRealtimeSupersededByServer(
       continue;
     }
     const serializedInput = stableSerializeToolInput(message.toolInput);
-    const serverTurn = getServerTurnMessagesForRealtime(message, serverMessages, reconciledRealtimeMessages);
+    const serverTurn = getServerTurnMessagesForRealtime(message, serverMessages, turnLookup);
     const matchedServerTool = serverTurn.find((serverMessage) =>
       serverMessage.kind === 'tool_use'
       && !claimedServerToolRowIds.has(serverMessage.id)
@@ -464,14 +471,34 @@ function pruneRealtimeSupersededByServer(
     }
 
     if (message.kind === 'stream_delta' || message.id === `__streaming_${message.sessionId}`) {
-      if (isAssistantTextEchoedInSameTurnOnServer(message, serverMessages, reconciledRealtimeMessages)) {
+      if (claimEchoedAssistantTextInSameTurnOnServer(message, serverMessages, turnLookup, claimedServerAssistantRowIds)) {
         return false;
       }
       return true;
     }
 
     if (message.kind === 'text' && message.role === 'assistant') {
-      if (isAssistantTextEchoedInSameTurnOnServer(message, serverMessages, reconciledRealtimeMessages)) {
+      // Live compaction rows (e.g. Gemini `acp_*_compact` running/done or Codex
+      // `itemId_compact`) may carry a different id from the persisted transcript
+      // row. Once the server has a `done` compaction near the same timestamp,
+      // retire the live copy so refresh never shows two dividers.
+      if (message.compact) {
+        const liveTime = readMessageTime(message);
+        const matchedServerCompaction = serverMessages.some((serverMessage) => {
+          if (!serverMessage.compact || serverMessage.compact.phase !== 'done') {
+            return false;
+          }
+          const serverTime = readMessageTime(serverMessage);
+          if (liveTime === null || serverTime === null) {
+            return true;
+          }
+          return Math.abs(serverTime - liveTime) <= 2 * 60 * 1000;
+        });
+        if (matchedServerCompaction) {
+          return false;
+        }
+      }
+      if (claimEchoedAssistantTextInSameTurnOnServer(message, serverMessages, turnLookup, claimedServerAssistantRowIds)) {
         return false;
       }
       if (!(message.content || '').trim() && isAssistantImagesEchoedOnServer(message, serverMessages)) {
@@ -481,7 +508,7 @@ function pruneRealtimeSupersededByServer(
     }
 
     if (message.kind === 'thinking') {
-      if (isThinkingEchoedInSameTurnOnServer(message, serverMessages, reconciledRealtimeMessages)) {
+      if (claimEchoedThinkingInSameTurnOnServer(message, serverMessages, turnLookup, claimedServerThinkingRowIds)) {
         return false;
       }
       return true;
@@ -535,7 +562,7 @@ function reconcileSlotRealtimeWithServer(slot: SessionSlot): NormalizedMessage[]
     (message) => message.kind === 'text' && message.role === 'user',
   );
   const userTrimmedByPagination = slot.hasMore && !serverHasUserMessage;
-  const hasUnmatchedSettledLocalUser = remaining.some(
+  const unmatchedSettledLocalUsers = remaining.filter(
     (message) =>
       Boolean(message.id && slot.settledRealtimeIds.has(message.id))
       && message.kind === 'text'
@@ -543,6 +570,17 @@ function reconcileSlotRealtimeWithServer(slot: SessionSlot): NormalizedMessage[]
       && typeof message.id === 'string'
       && message.id.startsWith('local_'),
   );
+  // Codex runs `/compact` over a dedicated RPC (`thread/compact/start`) without
+  // writing a `UserMessage` to the rollout file. Once the server transcript
+  // owns a persisted compaction row for this settled turn, retire the local
+  // `/compact` echo alongside the live compaction rows so live and reloaded
+  // views stay identical.
+  const settledHadCompaction = settledBefore.some((message) => Boolean(message.compact));
+  const onlyUnmatchedCompactCommand =
+    settledHadCompaction
+    && unmatchedSettledLocalUsers.length > 0
+    && unmatchedSettledLocalUsers.every((message) => /^\/compact(?:\s|$)/i.test(normalizeCompareText(message.content)));
+  const hasUnmatchedSettledLocalUser = unmatchedSettledLocalUsers.length > 0 && !onlyUnmatchedCompactCommand;
 
   const settledAssistantTexts = settledBefore.filter(
     (message) =>
@@ -631,14 +669,14 @@ function computeMerged(server: NormalizedMessage[], realtime: NormalizedMessage[
     return dedupeAdjacentAssistantEchoes(realtime);
   }
 
-  const serverIds = new Set(server.map((message) => message.id));
-  const reconciledRealtime = removeOptimisticUserEchoes(server, realtime);
-  const extra = reconciledRealtime.filter((message) => {
-    if (serverIds.has(message.id)) {
-      return false;
-    }
-    return true;
-  });
+  // Drop realtime rows already persisted in `server` using the same content
+  // and turn-scoped matching as server-refresh reconciliation. Relying only on
+  // `serverIds.has(id)` lets providers whose live IDs differ from transcript
+  // IDs (notably Gemini ACP `acp_*`/`call_*` vs `agy_step_*`) duplicate every
+  // narration bubble whenever live replay arrives after a history fetch or an
+  // older page loads mid-turn, because intervening `thinking`/`tool_use` rows
+  // prevent `dedupeAdjacentAssistantEchoes` from collapsing them.
+  const extra = pruneRealtimeSupersededByServer(server, realtime);
 
   if (extra.length === 0) {
     return dedupeAdjacentAssistantEchoes(server);
@@ -1001,6 +1039,7 @@ export function useSessionStore() {
           if (data.tokenUsage !== undefined) {
             slot.tokenUsage = data.tokenUsage;
           }
+          slot.realtimeMessages = reconcileSlotRealtimeWithServer(slot);
           recomputeMergedIfNeeded(slot);
           changed = true;
           break;
@@ -1204,13 +1243,18 @@ export function useSessionStore() {
    * Update or create a streaming message (accumulated text so far).
    * Uses a well-known ID so subsequent calls replace the same message.
    */
-  const updateStreaming = useCallback((sessionId: string, accumulatedText: string, msgProvider: LLMProvider) => {
+  const updateStreaming = useCallback((
+    sessionId: string,
+    accumulatedText: string,
+    msgProvider: LLMProvider,
+    timestamp?: string,
+  ) => {
     const slot = getSlot(sessionId);
     const streamId = `__streaming_${sessionId}`;
     const msg: NormalizedMessage = {
       id: streamId,
       sessionId,
-      timestamp: new Date().toISOString(),
+      timestamp: timestamp || new Date().toISOString(),
       provider: msgProvider,
       kind: 'stream_delta',
       content: accumulatedText,

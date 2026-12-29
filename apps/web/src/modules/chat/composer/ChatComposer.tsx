@@ -90,6 +90,8 @@ type ChatComposerProps = {
   modelsLoading: boolean;
   tokenBudget: Record<string, unknown> | null;
   onShowTokenUsage: () => void;
+  onCompactNow?: () => void;
+  compactDisabledReason?: 'running' | 'needTurn' | null;
   /** naru: active provider's plan usage left on the computer running this session. */
   planUsage?: PlanUsage | null;
   /** naru: all connected paid AI plan usages on this computer for the multi-AI popover. */
@@ -199,6 +201,8 @@ export default function ChatComposer({
   modelsLoading,
   tokenBudget,
   onShowTokenUsage,
+  onCompactNow,
+  compactDisabledReason = null,
   planUsage = null,
   planUsageOverview,
   gatewayUsage = null,
@@ -779,6 +783,8 @@ export default function ChatComposer({
               model={model}
               modelLabel={availableModelOptions.find((option) => option.value === model)?.label ?? model}
               onClick={onShowTokenUsage}
+              onCompactNow={onCompactNow}
+              compactDisabledReason={compactDisabledReason}
             />
 
             <PromptInputButton

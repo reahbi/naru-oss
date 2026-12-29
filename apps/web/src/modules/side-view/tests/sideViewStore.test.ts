@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { notePane } from '@/modules/side-view/desktopBrowser';
 import { applyEvent, getEntry, hasScreen, loadEntry, pickTab, resetSideViewStore, setOpen, shownTab, type SideEntry } from '@/modules/side-view/sideViewStore';
 
 // naru (M17, docs/specs/side-view.md §5.1): open/closed per session, follow, and the auto-open on new screen work.
@@ -87,5 +88,58 @@ describe('side view store', () => {
     expect(getEntry('s1').follow).toBe(false);
     expect(shownTab(getEntry('s1'))).toBe(B);
     await vi.waitFor(() => expect(puts.at(-1)?.body).toMatchObject({ tab: B, follow: false }));
+  });
+
+  it('defers opening an Aside auto-open until live tabs load, and stays closed if tabs already closed', async () => {
+    server.s1 = { view: { open: true, width: null, tab: null, follow: true }, tabs: [tab(A, false)] };
+    applyEvent({ kind: 'side_view', sessionId: 's1', reason: 'tabs', turnStart: true, focus: A, agent: false, browser: 'aside' });
+    // Before loadEntry resolves, the panel does not flash open with an empty tab list.
+    expect(getEntry('s1').open).toBe(false);
+    await vi.waitFor(() => expect(getEntry('s1').open).toBe(true));
+    expect(getEntry('s1').tabs[0]?.id).toBe(A);
+
+    // If the tab already closed before loadEntry returned, the panel stays closed.
+    server.s2 = { view: { open: true, width: null, tab: null, follow: true }, tabs: [tab(B, true)] };
+    applyEvent({ kind: 'side_view', sessionId: 's2', reason: 'tabs', turnStart: true, focus: B, agent: false, browser: 'aside' });
+    await vi.waitFor(() => expect(getEntry('s2').loaded).toBe(true));
+    expect(getEntry('s2').open).toBe(false);
+  });
+
+  it('closes on a server auto-close event unless the desktop browser pane holds user pages', async () => {
+    const pane = (sessionId: string, urls: string[]) => ({
+      sessionId,
+      local: true,
+      target: null,
+      viewport: 'desktop' as const,
+      activeId: urls.length ? 't1' : null,
+      tabs: urls.map((url, index) => ({
+        id: `t${index + 1}`,
+        url,
+        title: 'App',
+        favicon: null,
+        loading: false,
+        error: null,
+        zoom: 1,
+        asleep: false,
+        canGoBack: false,
+        canGoForward: false,
+      })),
+    });
+
+    server.s1 = { view: { open: true, width: null, tab: null, follow: true }, tabs: [tab(A, true)] };
+    await loadEntry('s1');
+    expect(getEntry('s1').open).toBe(true);
+    notePane(pane('s1', []));
+    server.s1 = { view: { open: false, width: null, tab: null, follow: true }, tabs: [tab(A, true)] };
+    applyEvent({ kind: 'side_view', sessionId: 's1', reason: 'close', turnStart: false, focus: null, agent: false, browser: 'aside' });
+    expect(getEntry('s1').open).toBe(false);
+
+    // When the desktop browser pane has a real page open, keep the panel open.
+    server.s2 = { view: { open: true, width: null, tab: null, follow: true }, tabs: [tab(B, true)] };
+    await loadEntry('s2');
+    notePane(pane('s2', ['http://localhost:5173']));
+    applyEvent({ kind: 'side_view', sessionId: 's2', reason: 'close', turnStart: false, focus: null, agent: false, browser: 'aside' });
+    expect(getEntry('s2').open).toBe(true);
+    notePane(pane('s2', []));
   });
 });

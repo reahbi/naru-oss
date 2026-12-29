@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  REMOTE_HANGUL_DISPATCH_JS,
   REMOTE_SCREEN_PERMISSIONS,
   RemoteScreens,
   buildRemoteFrameState,
   clampRemoteBounds,
+  defaultHangulRelayForLanguage,
+  matchRemoteHangulKey,
   matchRemoteShortcut,
   remoteScreenAllowsPermission,
   remoteScreenLayout,
@@ -62,12 +65,42 @@ test('matches reserved Ctrl+Alt shortcuts even under CJK IME and ignores repeats
   assert.equal(matchRemoteShortcut({ type: 'keyDown', control: true, alt: true, code: 'KeyK', key: 'ㅏ' }), 'toggle-capture');
   assert.equal(matchRemoteShortcut({ type: 'keyDown', control: true, alt: true, code: 'KeyH', key: 'ㅗ' }), 'toggle-guide');
   assert.equal(matchRemoteShortcut({ type: 'keyDown', control: true, alt: true, code: 'Slash', key: '/' }), 'toggle-guide');
+  assert.equal(matchRemoteShortcut({ type: 'keyDown', control: true, alt: true, code: 'Space', key: ' ' }), 'toggle-hangul');
 
   assert.equal(matchRemoteShortcut({ type: 'keyUp', control: true, alt: true, code: 'KeyN', key: 'n' }), null);
   assert.equal(matchRemoteShortcut({ type: 'keyDown', control: true, alt: true, shift: true, code: 'KeyN', key: 'N' }), null);
   assert.equal(matchRemoteShortcut({ type: 'keyDown', control: true, alt: true, meta: true, code: 'KeyK', key: 'k' }), null);
   assert.equal(matchRemoteShortcut({ type: 'keyDown', control: true, alt: true, isAutoRepeat: true, code: 'KeyK', key: 'k' }), null);
   assert.equal(matchRemoteShortcut({ type: 'keyDown', alt: true, code: 'Space', key: ' ' }), null);
+});
+
+test('matches dedicated Hangul keys always and Right Alt/Option when hangulRelay is enabled', () => {
+  assert.equal(defaultHangulRelayForLanguage('ko'), true);
+  assert.equal(defaultHangulRelayForLanguage('ko-KR'), true);
+  assert.equal(defaultHangulRelayForLanguage('en'), false);
+
+  // Dedicated Hangul keys always relay (even if Right Alt relay is off).
+  assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: 'HangulMode', code: '' }, { hangulRelay: false }), 'trigger');
+  assert.equal(matchRemoteHangulKey({ type: 'keyUp', key: 'HangulMode', code: '' }, { hangulRelay: false }), 'swallow');
+  assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: 'Unidentified', code: 'Lang1' }, { hangulRelay: false }), 'trigger');
+  assert.equal(matchRemoteHangulKey({ type: 'keyUp', key: 'Unidentified', code: 'Lang1' }, { hangulRelay: false }), 'swallow');
+
+  // Right Alt / Right Option relays when hangulRelay is on, and passes through when off.
+  assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: 'Alt', code: 'AltRight', alt: true }, { hangulRelay: true }), 'trigger');
+  assert.equal(matchRemoteHangulKey({ type: 'keyUp', key: 'Alt', code: 'AltRight', alt: false }, { hangulRelay: true }), 'swallow');
+  assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: 'Alt', code: 'AltRight', alt: true }, { hangulRelay: false }), null);
+
+  // Left Alt, repeats, and chorded combinations (Ctrl/Meta/Shift) never trigger.
+  assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: 'Alt', code: 'AltLeft', alt: true }, { hangulRelay: true }), null);
+  assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: 'Alt', code: 'AltRight', alt: true, isAutoRepeat: true }, { hangulRelay: true }), null);
+  assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: 'Alt', code: 'AltRight', alt: true, control: true }, { hangulRelay: true }), null);
+  assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: 'Alt', code: 'AltRight', alt: true, meta: true }, { hangulRelay: true }), null);
+  assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: 'Alt', code: 'AltRight', alt: true, shift: true }, { hangulRelay: true }), null);
+
+  // Dispatch payload targets TailRemote's #stage and emits HangulMode/Lang1.
+  assert.ok(REMOTE_HANGUL_DISPATCH_JS.includes("getElementById('stage')"));
+  assert.ok(REMOTE_HANGUL_DISPATCH_JS.includes("key: 'HangulMode'"));
+  assert.ok(REMOTE_HANGUL_DISPATCH_JS.includes("code: 'Lang1'"));
 });
 
 test('computes viewer bounds cleanly for bar, banner, guide panel, and fullscreen', () => {
@@ -101,14 +134,17 @@ test('builds OS-tailored localized guide state for Mac and Windows pairs', () =>
   assert.equal(ko.remoteOsLabel, 'Windows');
   assert.equal(ko.shortcuts.returnNaru, '⌃⌥N');
   assert.equal(ko.shortcuts.capture, '⌃⌥K');
-  assert.equal(ko.shortcutItems.length, 3);
-  assert.ok(ko.typingTips[0].includes('오른쪽 Alt'));
+  assert.equal(ko.shortcuts.hangul, '⌃⌥Space');
+  assert.equal(ko.shortcutItems.length, 4);
+  assert.equal(ko.strings.hangulBtn, '한/영');
+  assert.ok(ko.typingTips[0].includes('오른쪽 Option'));
   assert.ok(ko.limitNote.includes('Cmd+Tab'));
 
   const en = buildRemoteFrameState({
     name: 'Office Mac',
     platform: 'darwin',
     captureMode: false,
+    hangulRelay: false,
     fullscreen: false,
     barRevealed: true,
     bannerVisible: true,
@@ -119,7 +155,10 @@ test('builds OS-tailored localized guide state for Mac and Windows pairs', () =>
   });
   assert.equal(en.remoteOsLabel, 'Mac');
   assert.equal(en.shortcuts.returnNaru, 'Ctrl+Alt+N');
-  assert.ok(en.typingTips[0].includes('Ctrl+Space'));
+  assert.equal(en.shortcuts.hangul, 'Ctrl+Alt+Space');
+  assert.equal(en.hangulRelay, false);
+  assert.equal(en.strings.hangulBtn, 'IME');
+  assert.ok(en.typingTips[0].includes('Hangul key'));
   assert.ok(en.limitNote.includes('Ctrl+Alt+Del'));
 });
 

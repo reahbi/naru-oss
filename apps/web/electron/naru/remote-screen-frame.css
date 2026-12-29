@@ -171,6 +171,17 @@ body.fullscreen {
   background: #64748b;
 }
 
+.hangul-btn {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.hangul-btn.is-pulsing {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
 body.capture-on .capture-btn {
   background: var(--accent-soft);
   border-color: var(--accent-border);

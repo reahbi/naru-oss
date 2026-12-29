@@ -392,3 +392,38 @@ test('a report that cannot wake its resting parent is tried again, and the user 
     assert.ok(subagentRunsDb.get(run.id)?.woken_at);
   });
 });
+
+test('records model and optional effort on sub-agent runs, including suffixed names and default model fallback', async () => {
+  await withDb(async (fake, userId) => {
+    fake.deps.resolveModel = async (provider, requested) => {
+      if (provider === 'gemini') {
+        const choices = ['gemini-4-neon', 'gemini-4-carbon'];
+        if (!requested) return { model: null, defaultModel: 'gemini-4-neon', choices };
+        return { model: choices.find((choice) => choice === requested) ?? null, defaultModel: 'gemini-4-neon', choices };
+      }
+      const choices = ['gpt-6-luna', 'gpt-6-sol'];
+      if (!requested) return { model: null, defaultModel: 'gpt-6-luna', choices };
+      return { model: choices.find((choice) => choice.includes(requested)) ?? null, defaultModel: 'gpt-6-luna', choices };
+    };
+    fake.deps.resolveEffort = async (provider) => (provider === 'gemini' ? 'medium' : null);
+
+    // 1. Model with suffixed effort splits cleanly into model + effort.
+    const suffixed = await start(userId, { provider: 'gemini', model: 'gemini-4-neon-high', effort: null, role: 'plan audit' });
+    assert.equal(suffixed.model, 'gemini-4-neon');
+    assert.equal(suffixed.effort, 'high');
+    assert.equal(sessionsDb.getSessionById(suffixed.child_session_id)?.effort, 'high');
+    assert.match(renderReport([suffixed]), /model="gemini-4-neon" effort="high"/);
+
+    // 2. Omitted model resolves defaultModel, and omitted effort stays null when provider has no default effort.
+    const defaulted = await start(userId, { provider: 'codex', model: null, effort: null, role: 'test review' });
+    assert.equal(defaulted.model, 'gpt-6-luna');
+    assert.equal(defaulted.effort, null);
+
+    const listed = listSubagentRuns(PARENT);
+    const byId = new Map(listed.map((row) => [row.id, row]));
+    assert.equal(byId.get(suffixed.id)?.model, 'gemini-4-neon');
+    assert.equal(byId.get(suffixed.id)?.effort, 'high');
+    assert.equal(byId.get(defaulted.id)?.model, 'gpt-6-luna');
+    assert.equal(byId.get(defaulted.id)?.effort, null);
+  });
+});

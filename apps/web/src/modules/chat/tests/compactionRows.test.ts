@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalizedToChatMessages } from '@/modules/chat/hooks/useChatMessages';
+import { cleanCompactionSummary, normalizedToChatMessages } from '@/modules/chat/hooks/useChatMessages';
 import type { NormalizedMessage } from '@/shared/types';
 
 const row = (fields: Partial<NormalizedMessage>): NormalizedMessage => ({
@@ -145,5 +145,52 @@ describe('compaction rows and the projection cache', () => {
     expect(firstRow.compactSummary).toBeUndefined();
     expect(second[0].compactSummary).toBe('The summary body');
     expect(second[0]).not.toBe(firstRow);
+  });
+
+  it('suppresses a previously cached Compacted stdout notice once a compaction row arrives', () => {
+    const hookNotice = row({
+      content: 'Compacted PostCompact [if [ -n "${HOME-}" ]; then echo ok; fi]',
+      isLocalCommandStdout: true,
+    });
+
+    // Cached on the first pass before the boundary arrives.
+    expect(normalizedToChatMessages([hookNotice])).toHaveLength(1);
+
+    // Once the boundary arrives on a later tick, the cached notice is suppressed.
+    const merged = normalizedToChatMessages([boundary(), hookNotice]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].compact?.phase).toBe('done');
+  });
+});
+
+describe('cleanCompactionSummary', () => {
+  it('strips Claude handoff preamble and internal system-reminder tags', () => {
+    const raw = [
+      'This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.',
+      '',
+      '<system-reminder>',
+      '<tools-used-before-summary>Bash, Read</tools-used-before-summary>',
+      '</system-reminder>',
+      '',
+      '## Completed Work',
+      '- Fixed compaction UI',
+    ].join('\n');
+
+    expect(cleanCompactionSummary(raw)).toBe('## Completed Work\n- Fixed compaction UI');
+  });
+
+  it('strips Gemini CHECKPOINT preamble and generated-at line', () => {
+    const raw = [
+      '# Resuming from a compaction',
+      '',
+      'You are continuing work on the task described above, but you have lost access to the full conversation history:',
+      '',
+      'This summary was generated at 2026-12-27T21:24:44+09:00.',
+      '',
+      '# User Requests',
+      '1. Check compaction UX',
+    ].join('\n');
+
+    expect(cleanCompactionSummary(raw)).toBe('# User Requests\n1. Check compaction UX');
   });
 });

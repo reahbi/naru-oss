@@ -37,6 +37,10 @@ export type AgentRailItem = {
   name: string;
   /** An agent's preset (Explore, general-purpose), when it has one. */
   agentType?: string;
+  /** The model the agent runs on (explicit, reported, or inherited from the session). */
+  model?: string;
+  /** Optional reasoning effort / think level, when explicitly known. */
+  effort?: string;
   status: BackgroundTaskStatus;
   startedAt: number;
   /** How long it took, once that is known; a running item counts from `startedAt`. */
@@ -189,7 +193,7 @@ export function firstParagraph(text: string): string {
   return lines.join(' ').replace(/\*\*|__/g, '').trim();
 }
 
-function describeAgent(message: ChatMessage, isProcessing: boolean, notified?: string): AgentRailItem {
+function describeAgent(message: ChatMessage, isProcessing: boolean, notified?: string, fallbackModel?: string): AgentRailItem {
   const input = readInput(message);
   const live = message.taskStatus;
   const status = readSubagentStatus(message, isProcessing);
@@ -197,6 +201,12 @@ function describeAgent(message: ChatMessage, isProcessing: boolean, notified?: s
   const tools = (message.subagentActivity ?? []).filter((entry) => entry.kind === 'tool');
   const recent = tools.slice(-RECENT_STEPS).reverse().map(toStep);
   const launchDescription = message.subagent?.description || str(input.description);
+  const reportedModel = message.subagent?.model?.trim() || '';
+  const inputModel = str(input.model).trim();
+  const explicitModel = reportedModel || (inputModel && inputModel.toLowerCase() !== 'inherit' ? inputModel : '');
+  const resolvedModel = explicitModel || fallbackModel?.trim() || undefined;
+  const rawEffort = str(input.effort).trim();
+  const effort = rawEffort && rawEffort.toLowerCase() !== 'default' ? rawEffort : undefined;
 
   let current: AgentRailStep | undefined;
   if (status === 'running') {
@@ -217,6 +227,8 @@ function describeAgent(message: ChatMessage, isProcessing: boolean, notified?: s
     message,
     name: launchDescription || live?.description || 'Agent',
     agentType: message.subagent?.type || str(input.subagent_type) || undefined,
+    model: resolvedModel,
+    effort,
     status,
     startedAt,
     // naru (history-loading P0): history carries the agent's own report of
@@ -303,6 +315,7 @@ export function listAgentRailItems(
   messages: ChatMessage[],
   tasks: BackgroundTaskSummary[] | undefined,
   isProcessing: boolean,
+  fallbackModel?: string,
 ): AgentRailItem[] {
   let lastUserIndex = -1;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -328,7 +341,7 @@ export function listAgentRailItems(
     }
     const item = message.toolName === 'Workflow'
       ? describeWorkflow(message, notified.get(message.toolId))
-      : describeAgent(message, isProcessing, notified.get(message.toolId));
+      : describeAgent(message, isProcessing, notified.get(message.toolId), fallbackModel);
     // A launch row with any word on its task is the word; the map is not.
     if (readBackgroundTaskStatus(message) !== undefined || message.isSubagentContainer) {
       listedToolIds.add(message.toolId);

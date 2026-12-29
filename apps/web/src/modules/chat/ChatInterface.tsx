@@ -324,6 +324,7 @@ function ChatInterface({
     commandModalPayload,
     closeCommandModal,
     showCostModal,
+    compactNow,
     editingAnchorId,
     beginEditMessage,
     cancelEditMessage,
@@ -1006,6 +1007,16 @@ function ChatInterface({
           modelsLoading={providerModelsLoading}
           tokenBudget={tokenBudget}
           onShowTokenUsage={showCostModal}
+          onCompactNow={(provider === 'claude' || provider === 'codex' || provider === 'gemini') ? compactNow : undefined}
+          compactDisabledReason={
+            (provider === 'claude' || provider === 'codex' || provider === 'gemini')
+              ? isProcessing
+                ? 'running'
+                : !(Boolean(currentSessionId || selectedSession?.id) && chatMessages.length > 0)
+                  ? 'needTurn'
+                  : null
+              : undefined
+          }
           planUsage={planUsageOverview.currentUsage}
           planUsageOverview={planUsageOverview.providers}
           gatewayUsage={planUsageOverview.gatewayUsage}
@@ -1137,6 +1148,8 @@ function ChatInterface({
             onOpenCrossAgentChat={openCrossAgentChat}
             onStopCrossAgent={crossAgents.stop}
             onDeleteCrossAgentBranch={crossAgents.deleteBranch}
+            provider={provider}
+            model={currentProviderModel}
           />
         )}
       </div>

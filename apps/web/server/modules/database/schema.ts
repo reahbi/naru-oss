@@ -179,6 +179,7 @@ CREATE TABLE IF NOT EXISTS naru_subagent_runs (
     parent_options TEXT NOT NULL DEFAULT '{}',
     provider TEXT NOT NULL,
     model TEXT,
+    effort TEXT,
     role TEXT NOT NULL,
     prompt TEXT NOT NULL,
     -- running | completed | failed | stopped | interrupted

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import i18n from '@/modules/i18n/config';
@@ -17,12 +17,12 @@ vi.mock('@/shared/api', () => ({
       return { ok: true, json: async () => ({ id: 'local', name: '허브 Mac', platform: 'darwin' }) };
     }
     if (url === '/api/hub/computers') {
-      return { ok: true, json: async () => ({ computers: [{ id: 'd3', name: '집 Windows' }] }) };
+      return { ok: true, json: async () => ({ computers: [{ id: 'win-pc', name: '원격 Windows' }] }) };
     }
     if (url === '/api/side-view/screen/status') {
       return { ok: true, json: async () => ({ state: 'ready', platform: 'darwin', url: 'https://hub.tail0000.ts.net:7443', needs: [] }) };
     }
-    if (url === '/c/d3/api/side-view/screen/status') {
+    if (url === '/c/win-pc/api/side-view/screen/status') {
       return { ok: true, json: async () => ({ state: 'ready', platform: 'win32', url: 'https://home-pc.tail0000.ts.net:7443', needs: [] }) };
     }
     return { ok: false, json: async () => ({}) };
@@ -52,7 +52,7 @@ describe('RemoteScreenButton UI (§14)', () => {
         version: 2,
         open,
         close,
-        list: async () => [{ key: 'd3', name: '집 Windows', platform: 'win32', captureMode: false }],
+        list: async () => [{ key: 'win-pc', name: '원격 Windows', platform: 'win32', captureMode: false }],
         onState: (cb: (items: OpenRemoteScreen[]) => void) => {
           pushState = cb;
           return () => { pushState = null; };
@@ -63,7 +63,6 @@ describe('RemoteScreenButton UI (§14)', () => {
     render(<RemoteScreenButton sessionId="sess-1" />);
 
     await waitFor(() => {
-      expect(screen.getByTestId ? true : true).toBe(true);
       expect(document.querySelector('[data-naru="remote-active-dot"]')).not.toBeNull();
     });
 
@@ -75,7 +74,7 @@ describe('RemoteScreenButton UI (§14)', () => {
     await waitFor(() => {
       const menu = document.querySelector('[data-naru="remote-menu"]');
       expect(menu).not.toBeNull();
-      expect(menu?.textContent).toContain('집 Windows');
+      expect(menu?.textContent).toContain('원격 Windows');
       expect(menu?.textContent).toContain('원격 중 · 누르면 앞으로');
       expect(menu?.textContent).toContain('원격 단축키 · 사용 안내');
       expect(menu?.textContent).toContain('바깥 단축키 차단');
@@ -84,7 +83,7 @@ describe('RemoteScreenButton UI (§14)', () => {
     const closeBtn = document.querySelector('[data-naru="remote-close"]') as HTMLButtonElement;
     expect(closeBtn).not.toBeNull();
     fireEvent.click(closeBtn);
-    expect(close).toHaveBeenCalledWith('d3');
+    expect(close).toHaveBeenCalledWith('win-pc');
 
     await waitFor(() => {
       expect(document.querySelector('[data-naru="remote-active-dot"]')).toBeNull();

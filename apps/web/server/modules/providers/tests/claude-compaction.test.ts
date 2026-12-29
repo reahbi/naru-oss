@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ClaudeSessionsProvider } from '@/modules/providers/list/claude/claude-sessions.provider.js';
+import { summarizeClaudeTokenUsage } from '@/modules/providers/services/provider-token-usage.service.js';
 
 const provider = new ClaudeSessionsProvider();
 const SESSION_ID = 'claude-compaction-1';
@@ -98,4 +99,56 @@ test('the summary keeps its flag, so the client can fold it into the row', () =>
 
   assert.equal(row.role, 'assistant');
   assert.equal(row.isCompactSummary, true);
+});
+
+test('synthetic "No response requested." placeholder rows before manual /compact are hidden', () => {
+  assert.deepEqual(
+    provider.normalizeMessage({
+      type: 'assistant',
+      message: {
+        role: 'assistant',
+        model: '<synthetic>',
+        content: [{ type: 'text', text: 'No response requested.' }],
+      },
+    }, SESSION_ID),
+    [],
+  );
+
+  const realReply = provider.normalizeMessage({
+    type: 'assistant',
+    message: {
+      role: 'assistant',
+      model: 'claude-sonnet-4-6',
+      content: [{ type: 'text', text: 'No response requested.' }],
+    },
+  }, SESSION_ID);
+  assert.equal(realReply.length, 1);
+});
+
+test('summarizeClaudeTokenUsage drops to compact_boundary postTokens right after compaction', () => {
+  const before = [
+    {
+      type: 'assistant',
+      message: { usage: { input_tokens: 1_000, cache_read_input_tokens: 480_000, output_tokens: 500 } },
+    },
+  ];
+  const rightAfter = [
+    ...before,
+    {
+      type: 'system',
+      subtype: 'compact_boundary',
+      compactMetadata: { trigger: 'manual', preTokens: 481_500, postTokens: 14_400 },
+    },
+  ];
+  const afterNextTurn = [
+    ...rightAfter,
+    {
+      type: 'assistant',
+      message: { usage: { input_tokens: 20_000, output_tokens: 300 } },
+    },
+  ];
+
+  assert.equal(summarizeClaudeTokenUsage(before, undefined, 1_000_000).used, 481_500);
+  assert.equal(summarizeClaudeTokenUsage(rightAfter, undefined, 1_000_000).used, 14_400);
+  assert.equal(summarizeClaudeTokenUsage(afterNextTurn, undefined, 1_000_000).used, 20_300);
 });

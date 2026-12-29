@@ -1103,8 +1103,21 @@
     "notYet": "You can change this after the first reply.",
     "cannotAdjust": "This AI's compaction point can't be changed.",
     "details": "Show detailed token usage",
+    "compactNow": "Compact conversation now",
+    "compactNowRunning": "Wait for the current reply to finish before compacting.",
+    "compactNowNeedTurn": "Send a message first before compacting.",
     "compactAtEstimate": "Auto-compacts at (est.)",
     "explainEstimate": "When the conversation gets this full, the AI summarises the earlier part. agy doesn't say when it compacts, so this is the point other users measured (about 512K)."
+  },
+  "compaction": {
+    "running": "Compacting conversation…",
+    "done": "Conversation compacted",
+    "doneAuto": "Conversation auto-compacted",
+    "failed": "Compaction failed",
+    "failedReason": "Compaction failed: {{reason}}",
+    "showSummary": "Show summary",
+    "hideSummary": "Hide summary",
+    "summaryTitle": "Compacted conversation summary"
   },
   "memory": {
     "chip": {
@@ -1229,11 +1242,12 @@
       "heading": "Remote shortcuts & guide",
       "returnNaru": "Switch naru ↔ Remote",
       "keyLock": "Block outside shortcuts (Key Lock)",
+      "hangulSwitch": "Switch remote input language",
       "helpWindow": "Open guide in remote window",
       "keyLockHint": "When Key Lock is ON, Alt+Space, close window, and app shortcuts go to the remote computer.",
-      "browserNote": "In a browser this opens a popup window. Use the desktop app for the top bar, Key Lock, and shortcuts."
+      "browserNote": "In a browser this opens a popup window. Use the desktop app for the top bar, Key Lock, and input-key relay."
     },
-    "typingTip": "To type in another language, switch it on the remote computer with that computer's own input key, and keep the device you sit at in English.",
+    "typingTip": "In the desktop app, the Hangul key and Right Alt/Option switch input language across both Mac and Windows. Keep your local device in English.",
     "settings": "Turn screen sharing on or off in Settings › Computers",
     "windowTitle": "{{name}} — Remote"
   },

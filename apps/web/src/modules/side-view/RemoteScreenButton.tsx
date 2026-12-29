@@ -223,6 +223,10 @@ function RemoteMenu({ sessionId, openItems, place, menuRef, onClose }: {
               <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground">{keys.capture}</kbd>
             </div>
             <div className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground">{t('naruRemote.guide.hangulSwitch')}</span>
+              <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground">{keys.hangul}</kbd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">{t('naruRemote.guide.helpWindow')}</span>
               <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground">{keys.guide}</kbd>
             </div>

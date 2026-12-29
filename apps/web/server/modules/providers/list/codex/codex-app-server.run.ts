@@ -242,7 +242,17 @@ export function toExecItem(item: AnyRecord | null | undefined): AnyRecord | null
         ? { id: item.id, type: 'agent_message', text: `<proposed_plan>\n${item.text}\n</proposed_plan>` }
         : null;
     case 'contextCompaction':
-      return item.status === 'inProgress' ? null : { id: item.id, type: 'agent_message', text: tr(resolveOwnerLanguage(), 'codex.compacted') };
+      return {
+        id: item.id,
+        type: 'context_compaction',
+        status: item.status === 'failed'
+          ? 'failed'
+          : (typeof item.completedAtMs === 'number' || item.status === 'completed')
+            ? 'completed'
+            : 'in_progress',
+        ...(typeof item.startedAtMs === 'number' ? { startedAtMs: item.startedAtMs } : {}),
+        ...(typeof item.completedAtMs === 'number' ? { completedAtMs: item.completedAtMs } : {}),
+      };
     case 'enteredReviewMode':
     case 'exitedReviewMode':
       // The review's findings arrive as the exit item's text.
@@ -333,6 +343,7 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
   let turnId: string | null = null;
   let goalActive = options.action.type === 'goal';
   let lastUsage: AnyRecord | null = null;
+  let preCompactTokens: number | null = null;
   let lastFailure: string | null = null;
   let finishTimer: NodeJS.Timeout | null = null;
   let interrupted = false;
@@ -394,6 +405,36 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
       case 'item/completed': {
         const item = toExecItem(params?.item);
         if (item?.type === 'file_change') fileChanges.set(String(item.id), item.changes);
+        if (item?.type === 'context_compaction') {
+          const trigger = options.action.type === 'compact' ? 'manual' : 'auto';
+          if (method === 'item/started') {
+            preCompactTokens = Number(lastUsage?.last?.totalTokens ?? lastUsage?.total?.totalTokens) || null;
+            push({
+              type: 'item.started',
+              item: { ...item, status: 'in_progress', trigger },
+            });
+          } else {
+            const postTokens = Number(lastUsage?.last?.totalTokens) || undefined;
+            const startedAtMs = typeof params?.item?.startedAtMs === 'number' ? params.item.startedAtMs : null;
+            const completedAtMs = typeof params?.item?.completedAtMs === 'number' ? params.item.completedAtMs : null;
+            const durationMs = startedAtMs !== null && completedAtMs !== null && completedAtMs >= startedAtMs
+              ? completedAtMs - startedAtMs
+              : undefined;
+            push({
+              type: 'item.completed',
+              item: {
+                ...item,
+                status: item.status === 'failed' ? 'failed' : 'completed',
+                trigger,
+                ...(preCompactTokens && preCompactTokens > 0 ? { preTokens: preCompactTokens } : {}),
+                ...(postTokens && postTokens > 0 ? { postTokens } : {}),
+                ...(durationMs !== undefined && durationMs > 0 ? { durationMs } : {}),
+              },
+            });
+            preCompactTokens = null;
+          }
+          return;
+        }
         if (item) push({ type: method === 'item/started' ? 'item.started' : 'item.completed', item });
         return;
       }

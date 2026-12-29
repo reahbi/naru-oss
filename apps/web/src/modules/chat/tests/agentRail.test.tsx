@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@/modules/i18n';
 import { AgentRail } from '@/modules/chat/transcript/AgentRail';
 import { firstParagraph, listAgentRailItems, readAgentResult } from '@/modules/chat/utils/agentRail';
+import { formatAgentSpec } from '@/modules/chat/utils/modelLabel';
 import type { ChatMessage, ScheduledMessage } from '@/shared/types';
 
 const T0 = '2026-11-07T01:00:00.000Z';
@@ -342,5 +343,55 @@ describe('AgentRail schedules', () => {
   it('shows no panel with neither agents nor schedules', () => {
     render(<AgentRail {...props} messages={[user('go')]} isProcessing={false} schedules={[]} />);
     expect(document.querySelector('[data-naru="agent-rail"]')).toBeNull();
+  });
+});
+
+describe('AgentRail spec chips (Option 2)', () => {
+  it('formats short model and optional think-level labels across Claude, Gemini and Codex', () => {
+    expect(formatAgentSpec('claude-opus-5[1m]', null)).toMatchObject({ modelLabel: 'Opus 1M', effortLabel: null });
+    expect(formatAgentSpec('gemini-4-neon-high', null)).toMatchObject({ modelLabel: 'Neon', effortLabel: 'High' });
+    expect(formatAgentSpec('Gemini Neon (High)', null)).toMatchObject({ modelLabel: 'Neon', effortLabel: 'High' });
+    expect(formatAgentSpec('gpt-6-luna', null)).toMatchObject({ modelLabel: 'Luna', effortLabel: null });
+    expect(formatAgentSpec('gpt-6-luna', 'xhigh')).toMatchObject({ modelLabel: 'Luna', effortLabel: 'XHigh' });
+    expect(formatAgentSpec('auto', 'default')).toMatchObject({ modelLabel: null, effortLabel: null });
+  });
+
+  it('shows agent type and model chip on native cards, inheriting session model when omitted and omitting effort when absent', () => {
+    const messages = [
+      user('go'),
+      agent({
+        toolId: 'a1',
+        toolInput: JSON.stringify({ description: '보안 취약점 점검', subagent_type: 'Explore', model: 'haiku' }),
+      }),
+      agent({
+        toolId: 'a2',
+        toolInput: JSON.stringify({ description: 'UI 구조 조사', subagent_type: 'Explore' }),
+      }),
+      agent({
+        toolId: 'a3',
+        toolInput: JSON.stringify({ description: '심층 검증', subagent_type: 'research', model: 'Gemini Neon (High)' }),
+      }),
+    ];
+    render(
+      <AgentRail
+        sessionId="s1"
+        provider="claude"
+        model="claude-opus-5"
+        messages={messages}
+        isProcessing
+        sendMessage={() => {}}
+      />,
+    );
+
+    const cards = document.querySelectorAll<HTMLElement>('[data-naru="agent-rail-card"]');
+    expect(cards).toHaveLength(3);
+    expect(cards[0].querySelector('[data-naru="agent-spec-model"]')?.textContent).toBe('Haiku');
+    expect(cards[0].querySelector('[data-naru="agent-spec-effort"]')).toBeNull();
+
+    expect(cards[1].querySelector('[data-naru="agent-spec-model"]')?.textContent).toBe('Opus');
+    expect(cards[1].querySelector('[data-naru="agent-spec-effort"]')).toBeNull();
+
+    expect(cards[2].querySelector('[data-naru="agent-spec-model"]')?.textContent).toBe('Neon');
+    expect(cards[2].querySelector('[data-naru="agent-spec-effort"]')?.textContent).toBe('High');
   });
 });

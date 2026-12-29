@@ -399,6 +399,50 @@ export function agyAutoCompactField(
   return autoCompactAt > 0 ? { autoCompactAt, autoCompactEstimated: true } : {};
 }
 
+/**
+ * Reads post-compaction token occupancy from an Antigravity CLI (`agy`)
+ * `CHECKPOINT` entry. `input_tokens + cache_read_tokens` on a checkpoint row
+ * is the pre-compaction prompt fed into the summarizer, while `output_tokens`
+ * is the size of the replacement summary that stays in context until the next
+ * turn reports the full rehydrated prompt.
+ */
+export function extractGeminiCheckpointTokenUsage(
+  rawEntry: unknown,
+  options: {
+    providerSessionId?: string | null;
+    model?: string | null;
+    reportedContextWindow?: number;
+  } = {},
+): TokenUsageResult | null {
+  if (!rawEntry || typeof rawEntry !== 'object') {
+    return null;
+  }
+  const entry = rawEntry as AnyRecord;
+  if (entry.type !== 'CHECKPOINT') {
+    return null;
+  }
+  const summaryTokens = readUsageNumber(entry.output_tokens ?? entry.outputTokens);
+  if (!Number.isFinite(summaryTokens) || summaryTokens <= 0) {
+    return null;
+  }
+  const entryModel = typeof entry.model === 'string' && entry.model.trim()
+    ? entry.model
+    : options.model;
+  const total = resolveGeminiContextWindow({
+    providerSessionId: options.providerSessionId,
+    model: entryModel,
+    reportedContextWindow: options.reportedContextWindow,
+  });
+  return {
+    used: summaryTokens,
+    total,
+    ...agyAutoCompactField(total, options.model ?? entryModel),
+    inputTokens: summaryTokens,
+    outputTokens: 0,
+    breakdown: { input: summaryTokens, output: 0 },
+  };
+}
+
 function findGeminiTokenUsage(
   fileContent: string,
   options: {
@@ -411,7 +455,8 @@ function findGeminiTokenUsage(
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     try {
       const entry = JSON.parse(lines[index]) as AnyRecord;
-      const usage = extractGeminiEntryTokenUsage(entry, options);
+      const usage = extractGeminiEntryTokenUsage(entry, options)
+        ?? extractGeminiCheckpointTokenUsage(entry, options);
       if (usage) {
         return usage;
       }
@@ -575,6 +620,23 @@ export function summarizeClaudeTokenUsage(
     // conversation's; reading one makes the counter drop to the subagent's
     // number and bounce back on the next main-thread turn.
     if (entry?.isSidechain === true) {
+      continue;
+    }
+
+    // Right after compaction (before any follow-up assistant turn), the
+    // compact boundary's `postTokens` is what the context window actually holds
+    // — falling through to the pre-compaction assistant row leaves the meter
+    // stuck near 100% until the user sends another message.
+    if (entry?.type === 'system' && entry?.subtype === 'compact_boundary') {
+      const metadata = entry.compactMetadata ?? entry.compact_metadata;
+      const postTokens = readUsageNumber(metadata?.postTokens ?? metadata?.post_tokens);
+      if (postTokens > 0) {
+        inputTokens = postTokens;
+        outputTokens = 0;
+        cacheReadTokens = 0;
+        cacheCreationTokens = 0;
+        break;
+      }
       continue;
     }
 

@@ -15,6 +15,7 @@ export type SubagentRunRow = {
   parent_options: string;
   provider: string;
   model: string | null;
+  effort?: string | null;
   role: string;
   prompt: string;
   status: SubagentRunStatus;
@@ -43,6 +44,7 @@ export const subagentRunsDb = {
     parentOptions: Record<string, unknown>;
     provider: string;
     model: string | null;
+    effort?: string | null;
     role: string;
     prompt: string;
     wakeParent: boolean;
@@ -53,12 +55,12 @@ export const subagentRunsDb = {
   }): void {
     getConnection().prepare(
       `INSERT INTO naru_subagent_runs
-         (id, parent_session_id, child_session_id, user_id, parent_options, provider, model, role, prompt, status, wake_parent,
+         (id, parent_session_id, child_session_id, user_id, parent_options, provider, model, effort, role, prompt, status, wake_parent,
           worktree_path, worktree_branch, worktree_base_commit, worktree_cleanup_status, started_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)`
     ).run(
       input.id, input.parentSessionId, input.childSessionId, input.userId, JSON.stringify(input.parentOptions ?? {}),
-      input.provider, input.model, input.role, input.prompt, input.wakeParent ? 1 : 0,
+      input.provider, input.model, input.effort ?? null, input.role, input.prompt, input.wakeParent ? 1 : 0,
       input.worktreePath ?? null, input.worktreeBranch ?? null, input.worktreeBaseCommit ?? null,
       input.worktreePath ? 'active' : null,
       (input.now ?? new Date()).toISOString(),

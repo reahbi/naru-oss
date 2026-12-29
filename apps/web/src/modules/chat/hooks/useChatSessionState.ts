@@ -397,7 +397,7 @@ export function useChatSessionState({
     async () => true,
   );
   latestRefreshExecutorRef.current = async (sessionId: string) => {
-    const realtimeCount = sessionStore.getSessionSlot?.(sessionId)?.realtimeMessages.length ?? 0;
+    const realtimeCount = sessionStore.getSessionSlot?.(sessionId)?.realtimeMessages?.length ?? 0;
     const refreshLimit = realtimeCount > SESSION_MESSAGES_PAGE_SIZE
       ? Math.min(200, realtimeCount + 10)
       : SESSION_MESSAGES_PAGE_SIZE;
@@ -759,8 +759,9 @@ export function useChatSessionState({
   // itself is what advances it), so listing it would re-enter the effect right
   // after every load. Both are always current when the effect does run,
   // because React recreates the closure on each render.
+  const selectedProjectId = selectedProject?.projectId ?? null;
   useEffect(() => {
-    if (!selectedSession || !selectedProject) {
+    if (!selectedSession || !selectedProjectId) {
       // A freshly created session can be mid-run before the router has a
       // canonical selectedSession (the URL effect synthesizes one on the
       // next render). Keep the active view intact instead of wiping it — but
@@ -788,7 +789,7 @@ export function useChatSessionState({
     }
 
     const selectedSessionId = selectedSession.id;
-    const sessionKey = `${selectedSessionId}:${selectedProject.projectId}`;
+    const sessionKey = `${selectedSessionId}:${selectedProjectId}`;
 
     const existingSlot = sessionStore.getSessionSlot(selectedSessionId);
     const isCurrentHydratedSession =
@@ -796,9 +797,12 @@ export function useChatSessionState({
       && Boolean(existingSlot?.fetchedAt);
 
     // Returning from another tab must not reset pagination or scroll. Refresh
-    // a stale hydrated session through the bounded tail path instead.
+    // a stale hydrated session through the bounded tail path instead, unless a
+    // live response is currently streaming into it.
     if (isCurrentHydratedSession) {
-      if (sessionStore.isStale(selectedSessionId)) {
+      const activity = processingSessionsRef.current?.get(selectedSessionId);
+      const isActivelyStreaming = Boolean(activity && !activity.background);
+      if (!isActivelyStreaming && sessionStore.isStale(selectedSessionId)) {
         void requestLatestMessages(selectedSessionId);
       }
       return;
@@ -831,10 +835,17 @@ export function useChatSessionState({
 
     lastLoadedSessionKeyRef.current = sessionKey;
 
-    // Fetch from server → store updates → chatMessages re-derives automatically
+    // Fetch from server → store updates → chatMessages re-derives automatically.
+    // When returning to a long active turn that already buffered >20 live rows,
+    // widen the initial tail window like `latestRefreshExecutorRef` so early
+    // steps reconcile in one pass instead of splitting across pagination.
+    const existingRealtimeCount = existingSlot?.realtimeMessages?.length ?? 0;
+    const initialLimit = existingRealtimeCount > SESSION_MESSAGES_PAGE_SIZE
+      ? Math.min(200, existingRealtimeCount + 10)
+      : SESSION_MESSAGES_PAGE_SIZE;
     setIsLoadingSessionMessages(true);
     sessionStore.fetchFromServer(selectedSessionId, {
-      limit: SESSION_MESSAGES_PAGE_SIZE,
+      limit: initialLimit,
       offset: 0,
       canRequest: () => (
         isActiveRef.current
@@ -857,7 +868,7 @@ export function useChatSessionState({
     isActive,
     resetStreamingState,
     requestLatestMessages,
-    selectedProject,
+    selectedProjectId,
     selectedSession?.id,
     sessionStore,
   ]);

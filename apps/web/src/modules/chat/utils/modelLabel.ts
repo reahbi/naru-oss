@@ -46,3 +46,103 @@ export const compactModelLabel = (label: string): string => (
     .replace(/\s*\((\d+[KM])\s+context\)\s*$/i, ' $1')
     .replace(/\s*\([^)]*\)\s*$/, '')
 );
+
+const EFFORT_LABELS: Record<string, string> = {
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'XHigh',
+  max: 'Max',
+  ultra: 'Ultra',
+  ultracode: 'Ultracode',
+};
+
+const EFFORT_TAIL_HYPHEN = /^(.+)-(minimal|low|medium|high|xhigh|max|ultra|ultracode)$/i;
+const EFFORT_TAIL_PARENS = /^(.+?)\s*\((minimal|low|medium|high|xhigh|max|ultra|ultracode)\)\s*$/i;
+const IGNORED_MODELS = new Set(['auto', 'default', 'inherit']);
+
+const RAIL_MODEL_FAMILIES: ReadonlyArray<readonly [pattern: RegExp, label: string]> = [
+  [/\bopus\b|opus/i, 'Opus'],
+  [/\bsonnet\b|sonnet/i, 'Sonnet'],
+  [/\bhaiku\b|haiku/i, 'Haiku'],
+  [/\bfable\b|fable/i, 'Fable'],
+  [/\bmythos\b|mythos/i, 'Mythos'],
+  [/^best$/i, 'Best'],
+  [/flash[-_\s]?lite/i, 'Flash Lite'],
+  [/\bneon\b|neon/i, 'Neon'],
+  [/\bhydrogen\b|hydrogen/i, 'Hydrogen'],
+  [/\bcarbon\b|carbon/i, 'Carbon'],
+  [/\bhelium\b|helium/i, 'Helium'],
+  [/\bflash\b/i, 'Flash'],
+  [/^pro$/i, 'Pro'],
+  [/\bastra\b|astra/i, 'Astra'],
+  [/\bsol\b|-sol\b/i, 'Sol'],
+  [/\bluna\b|-luna\b/i, 'Luna'],
+  [/\bterra\b|-terra\b/i, 'Terra'],
+];
+
+export type FormattedAgentSpec = {
+  /** Short chip label for the model (e.g. "Opus", "Neon", "Luna"), or null when none applies. */
+  modelLabel: string | null;
+  /** Short chip label for the reasoning effort (e.g. "High"), or null when absent/default. */
+  effortLabel: string | null;
+  /** Full raw model/effort text for tooltips. */
+  title: string;
+};
+
+/**
+ * Formats an agent's model and optional reasoning effort into compact chip
+ * labels for the 320px right-hand agent rail (and its narrow-screen strip).
+ *
+ * Handles CLI-style combined names such as `gemini-4-neon-high` or
+ * `Gemini Neon (High)` so the model and effort still render as separate chips.
+ * Missing or default efforts return `null` so no chip is shown.
+ */
+export const formatAgentSpec = (
+  model?: string | null,
+  effort?: string | null,
+): FormattedAgentSpec => {
+  const rawModel = typeof model === 'string' ? model.trim() : '';
+  const rawEffort = typeof effort === 'string' ? effort.trim() : '';
+
+  let baseModel = rawModel;
+  let extractedEffort = '';
+
+  const parensMatch = EFFORT_TAIL_PARENS.exec(baseModel);
+  if (parensMatch) {
+    baseModel = parensMatch[1].trim();
+    extractedEffort = parensMatch[2].toLowerCase();
+  } else {
+    const hyphenMatch = EFFORT_TAIL_HYPHEN.exec(baseModel);
+    if (hyphenMatch) {
+      baseModel = hyphenMatch[1].trim();
+      extractedEffort = hyphenMatch[2].toLowerCase();
+    }
+  }
+
+  const normalizedEffort = (rawEffort && rawEffort.toLowerCase() !== 'default' && rawEffort.toLowerCase() !== 'none'
+    ? rawEffort.toLowerCase()
+    : extractedEffort);
+  const effortLabel = normalizedEffort
+    ? (EFFORT_LABELS[normalizedEffort] ?? normalizedEffort.charAt(0).toUpperCase() + normalizedEffort.slice(1))
+    : null;
+
+  let modelLabel: string | null = null;
+  if (baseModel && !IGNORED_MODELS.has(baseModel.toLowerCase())) {
+    const compact = compactModelLabel(baseModel);
+    const has1M = /\[1m\]|\b1m\b/i.test(baseModel);
+    const matched = RAIL_MODEL_FAMILIES.find(([pattern]) => pattern.test(compact));
+    if (matched) {
+      modelLabel = has1M && !matched[1].includes('1M') ? `${matched[1]} 1M` : matched[1];
+    } else {
+      modelLabel = compact;
+    }
+  }
+
+  const title = [rawModel, rawEffort && rawEffort.toLowerCase() !== 'default' ? rawEffort : '']
+    .filter(Boolean)
+    .join(' · ');
+
+  return { modelLabel, effortLabel, title };
+};

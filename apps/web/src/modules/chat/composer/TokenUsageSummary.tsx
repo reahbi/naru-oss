@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ActivityIcon } from 'lucide-react';
+import { ActivityIcon, Minimize2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { ComposerMenuSeparator, ComposerMenuSurface } from '@/modules/chat/composer/ComposerMenuPrimitives';
@@ -21,6 +21,9 @@ type TokenUsageSummaryProps = {
   modelLabel?: string | null;
   /** Opens the detailed token breakdown (the stock `/cost` view). */
   onClick?: () => void;
+  /** naru: triggers `/compact` directly from the context panel without touching the composer draft. */
+  onCompactNow?: () => void;
+  compactDisabledReason?: 'running' | 'needTurn' | null;
 };
 
 export const formatTokenCount = (value: number) => {
@@ -119,7 +122,15 @@ export function effectiveLimitOf(
  * compaction point for the model (sent with the next turn; see src/shared/autoCompactOverrides.ts).
  * Always shown: how full a conversation is matters to everyone.
  */
-function TokenUsageSummary({ usage, provider, model, modelLabel, onClick }: TokenUsageSummaryProps) {
+function TokenUsageSummary({
+  usage,
+  provider,
+  model,
+  modelLabel,
+  onClick,
+  onCompactNow,
+  compactDisabledReason = null,
+}: TokenUsageSummaryProps) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const close = useCallback(() => setIsOpen(false), []);
@@ -195,6 +206,8 @@ function TokenUsageSummary({ usage, provider, model, modelLabel, onClick }: Toke
             modelLabel={modelLabel ?? model ?? null}
             override={override}
             onShowDetails={onClick ? () => { close(); onClick(); } : undefined}
+            onCompactNow={onCompactNow ? () => { close(); onCompactNow(); } : undefined}
+            compactDisabledReason={compactDisabledReason}
           />
         </ComposerMenuSurface>,
         document.body,
@@ -214,6 +227,8 @@ function ContextPanel({
   modelLabel,
   override,
   onShowDetails,
+  onCompactNow,
+  compactDisabledReason,
 }: {
   usedTokens: number;
   window: number;
@@ -225,6 +240,8 @@ function ContextPanel({
   modelLabel: string | null;
   override: number | null;
   onShowDetails?: () => void;
+  onCompactNow?: () => void;
+  compactDisabledReason?: 'running' | 'needTurn' | null;
 }) {
   const { t } = useTranslation('chat');
   const scale = window > 0 ? window : limit;
@@ -328,6 +345,31 @@ function ContextPanel({
             ? t('contextPanel.notYet')
             : t('contextPanel.cannotAdjust')}
         </p>
+      )}
+
+      {onCompactNow && (
+        <>
+          <ComposerMenuSeparator />
+          <div className="pt-0.5">
+            <button
+              type="button"
+              onClick={onCompactNow}
+              disabled={Boolean(compactDisabledReason)}
+              data-naru="context-panel-compact-now"
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-border/70 bg-background px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/30 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Minimize2 className="h-3.5 w-3.5 text-primary/80" aria-hidden />
+              <span>{t('contextPanel.compactNow')}</span>
+            </button>
+            {compactDisabledReason && (
+              <p className="mt-1 text-center text-[11px] text-muted-foreground">
+                {compactDisabledReason === 'running'
+                  ? t('contextPanel.compactNowRunning')
+                  : t('contextPanel.compactNowNeedTurn')}
+              </p>
+            )}
+          </div>
+        </>
       )}
 
       {onShowDetails && (

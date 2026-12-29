@@ -6,10 +6,13 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import { sessionsDb } from '@/modules/database/index.js';
-import { extractGeminiEntryTokenUsage } from '@/modules/providers/services/provider-token-usage.service.js';
+import {
+  extractGeminiCheckpointTokenUsage,
+  extractGeminiEntryTokenUsage,
+} from '@/modules/providers/services/provider-token-usage.service.js';
 import { getGlobalImageAssetsDir, parseFilesInputTag, parseImagesInputTag } from '@/shared/image-attachments.js';
 import type { IProviderSessions } from '@/shared/interfaces.js';
-import type { AnyRecord, FetchHistoryOptions, FetchHistoryResult, NormalizedMessage } from '@/shared/types.js';
+import type { AnyRecord, CompactionInfo, FetchHistoryOptions, FetchHistoryResult, NormalizedMessage } from '@/shared/types.js';
 import { createNormalizedMessage, generateMessageId, readObjectRecord, sliceTailPage } from '@/shared/utils.js';
 import { stripNaruContext } from '@/shared/naru-context.js';
 import { prepareTranscriptMessages } from '@/shared/message-unification.js';
@@ -588,6 +591,94 @@ export async function collectAgyTurnImages(
   return rows.flatMap((row) => row.images);
 }
 
+function formatGeminiCompactionText(compact: CompactionInfo): string {
+  if (compact.phase === 'running') {
+    return 'Compacting conversation…';
+  }
+  if (compact.phase === 'failed') {
+    return `Compaction failed${compact.error ? `: ${compact.error}` : ''}`;
+  }
+  const parts = ['Compacted'];
+  if (compact.trigger) {
+    parts.push(compact.trigger);
+  }
+  const formatCount = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${Math.round(n / 1_000)}k` : String(n));
+  if (compact.preTokens && compact.preTokens > 0) {
+    parts.push(compact.postTokens && compact.postTokens > 0
+      ? `${formatCount(compact.preTokens)} → ${formatCount(compact.postTokens)} tokens`
+      : `${formatCount(compact.preTokens)} tokens`);
+  }
+  return parts.join(' · ');
+}
+
+export type AgyTurnCompaction = {
+  id: string;
+  timestamp: string | null;
+  summary: string;
+  preTokens?: number;
+  postTokens?: number;
+};
+
+/**
+ * Reads a `CHECKPOINT` entry written by `agy` during a finished turn (such as
+ * `/compact`). Like generated images, `agy acp` does not stream checkpoint
+ * summaries over ACP updates — it only persists them to the transcript.
+ */
+export async function collectAgyTurnCompaction(
+  conversationId: string,
+  minStepIndex: number,
+  options: { transcriptPath?: string; waitMs?: number } = {},
+): Promise<AgyTurnCompaction | null> {
+  const basePath = options.transcriptPath ?? agyTranscriptPathFor(conversationId);
+  const waitMs = options.waitMs ?? 2_000;
+  const deadline = Date.now() + waitMs;
+
+  for (;;) {
+    const readablePath = resolveReadableAgyTranscriptPath(basePath);
+    try {
+      const lines = (await fs.readFile(readablePath, 'utf8')).split('\n');
+      let match: AgyTurnCompaction | null = null;
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        let entry: AnyRecord;
+        try {
+          entry = JSON.parse(trimmed) as AnyRecord;
+        } catch {
+          continue;
+        }
+        if (entry.type !== 'CHECKPOINT') continue;
+        const stepIndex = Number(entry.step_index);
+        if (!Number.isFinite(stepIndex) || stepIndex < minStepIndex) continue;
+        const summary = typeof entry.content === 'string' ? entry.content.trim() : '';
+        const preTokens = (Number(entry.input_tokens) || 0) + (Number(entry.cache_read_tokens) || 0);
+        const postTokens = Number(entry.output_tokens) || 0;
+        const ts = typeof entry.created_at === 'string'
+          ? entry.created_at
+          : typeof entry.timestamp === 'string'
+            ? entry.timestamp
+            : null;
+        match = {
+          id: `agy_step_${stepIndex}`,
+          timestamp: ts,
+          summary,
+          ...(preTokens > 0 ? { preTokens } : {}),
+          ...(postTokens > 0 ? { postTokens } : {}),
+        };
+      }
+      if (match) {
+        return match;
+      }
+    } catch {
+      // Transcript may not be flushed yet.
+    }
+    if (Date.now() >= deadline) {
+      return null;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+}
+
 /** Exported for the providers tests, which read a transcript without the sessions table. */
 export async function readAgyTranscriptMessages(
   sessionFilePath: string,
@@ -738,6 +829,49 @@ async function getGeminiJsonlSessionMessages(
         });
         if (usage) {
           tokenUsage = usage;
+        }
+        continue;
+      }
+
+      // Antigravity CLI (`agy`) writes compaction checkpoints as `CHECKPOINT`
+      // steps carrying the full progress summary. Surface them as the same
+      // compaction row + folded summary Claude produces, and reset tokenUsage
+      // so the context meter drops immediately after `/compact`.
+      if (entry.type === 'CHECKPOINT') {
+        pendingToolCallIds.length = 0;
+        pendingToolNames.length = 0;
+        const stepId = allocateStepId(entry.step_index) ?? generateMessageId('agy');
+        const ts = entry.created_at || entry.timestamp || null;
+        const summary = typeof entry.content === 'string' ? entry.content.trim() : '';
+        const prevMessage = messages[messages.length - 1];
+        const prevUserText = prevMessage?.message?.role === 'user' && typeof prevMessage.message.content === 'string'
+          ? prevMessage.message.content.trim()
+          : '';
+        const trigger: 'manual' | 'auto' = /^\/compact(?:\s|$)/i.test(prevUserText) ? 'manual' : 'auto';
+        const preTokens = Number((tokenUsage as AnyRecord | undefined)?.used)
+          || ((Number(entry.input_tokens) || 0) + (Number(entry.cache_read_tokens) || 0))
+          || undefined;
+        const postTokens = Number(entry.output_tokens) || undefined;
+        const compact: CompactionInfo = {
+          phase: 'done',
+          trigger,
+          ...(preTokens ? { preTokens } : {}),
+          ...(postTokens ? { postTokens } : {}),
+        };
+        messages.push({
+          type: 'compaction',
+          uuid: stepId,
+          timestamp: ts,
+          compact,
+          content: formatGeminiCompactionText(compact),
+          ...(summary ? { summary } : {}),
+        });
+        const checkpointUsage = extractGeminiCheckpointTokenUsage(entry, {
+          providerSessionId: conversationId || undefined,
+          model: typeof entry.model === 'string' ? entry.model : undefined,
+        });
+        if (checkpointUsage) {
+          tokenUsage = checkpointUsage;
         }
         continue;
       }
@@ -969,6 +1103,33 @@ export class GeminiSessionsProvider implements IProviderSessions {
     for (const raw of result.messages) {
       const ts = raw.timestamp || new Date().toISOString();
       const baseId = raw.uuid || generateMessageId('gemini');
+
+      if (raw.type === 'compaction' && raw.compact && typeof raw.compact === 'object') {
+        const compact = raw.compact as CompactionInfo;
+        normalized.push(createNormalizedMessage({
+          id: `${baseId}_compact`,
+          sessionId,
+          timestamp: ts,
+          provider: PROVIDER,
+          kind: 'text',
+          role: 'assistant',
+          content: typeof raw.content === 'string' && raw.content ? raw.content : formatGeminiCompactionText(compact),
+          compact,
+        }));
+        if (typeof raw.summary === 'string' && raw.summary.trim()) {
+          normalized.push(createNormalizedMessage({
+            id: `${baseId}_summary`,
+            sessionId,
+            timestamp: ts,
+            provider: PROVIDER,
+            kind: 'text',
+            role: 'assistant',
+            content: raw.summary,
+            isCompactSummary: true,
+          }));
+        }
+        continue;
+      }
 
       if (raw.type === 'thinking' || raw.isReasoning) {
         const thinkingText = typeof raw.message?.content === 'string'

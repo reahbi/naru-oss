@@ -88,7 +88,7 @@ const CODEX_IMAGE_ONLY_PROMPT = 'Please analyze the attached image(s).';
  * Item types whose in-flight updates are worth showing. These are the ones a
  * user waits on — a shell command's output, an MCP call, and the running plan.
  */
-const PROGRESSIVE_CODEX_ITEM_TYPES = new Set(['command_execution', 'mcp_tool_call', 'todo_list']);
+const PROGRESSIVE_CODEX_ITEM_TYPES = new Set(['command_execution', 'mcp_tool_call', 'todo_list', 'context_compaction']);
 
 function readUsageNumber(value: unknown) {
   const parsed = Number(value);
@@ -213,6 +213,18 @@ function transformCodexEvent(event: AnyRecord): AnyRecord {
             itemType: 'todo_list',
             itemId: item.id,
             items: item.items
+          };
+
+        case 'context_compaction':
+          return {
+            type: 'item',
+            itemType: 'context_compaction',
+            itemId: item.id,
+            status: item.status,
+            trigger: item.trigger,
+            preTokens: item.preTokens,
+            postTokens: item.postTokens,
+            durationMs: item.durationMs,
           };
 
         case 'error':

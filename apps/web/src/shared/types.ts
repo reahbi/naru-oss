@@ -2110,6 +2110,7 @@ export type SubagentReportItem = {
   id: string;
   provider: string;
   model: string | null;
+  effort?: string | null;
   role: string;
   status: string;
   body: string;
@@ -2121,6 +2122,7 @@ export type CrossAgentRun = {
   childSessionId: string;
   provider: string;
   model: string | null;
+  effort?: string | null;
   role: string;
   prompt: string;
   status: 'running' | 'completed' | 'failed' | 'stopped' | 'interrupted';

@@ -39,6 +39,12 @@ export function createSideViewFeature(providers: Iterable<LLMProvider>, load: ()
         void entry.tracker.onToolResult(toolId, message.toolResult ?? message.content);
       }
     },
+    onTurnSettled(ctx) {
+      trackers.get(ctx)?.tracker.turnEnd?.();
+    },
+    onRunEnd(ctx) {
+      trackers.get(ctx)?.tracker.turnEnd?.();
+    },
   };
   return feature;
 }

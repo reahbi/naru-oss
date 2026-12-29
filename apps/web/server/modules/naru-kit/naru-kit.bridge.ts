@@ -160,15 +160,19 @@ export function createKitBridge(options: { now?: () => number; graceMs?: number;
       if (sideView) {
         await sideView.beforeChromeCall(run.appSessionId).catch((error: unknown) => console.warn('[naru-kit] side view before call:', (error as Error)?.message || error));
       }
+      let failed = false;
       try {
-        return await tool.handler(parsed.data, {}) as ToolResult;
+        const result = await tool.handler(parsed.data, {}) as ToolResult;
+        failed = Boolean(result?.isError);
+        return result;
       } catch (error) {
+        failed = true;
         return fail(`${name} failed: ${(error as Error)?.message || error}`);
       } finally {
         if (sideView) {
           try {
             run.sideViewTurn ??= { announced: false };
-            sideView.afterChromeCall(run.appSessionId, fullName(tool), parsed.data, run.sideViewTurn);
+            sideView.afterChromeCall(run.appSessionId, fullName(tool), parsed.data, run.sideViewTurn, { failed });
           } catch (error) {
             console.warn('[naru-kit] side view after call:', (error as Error)?.message || error);
           }

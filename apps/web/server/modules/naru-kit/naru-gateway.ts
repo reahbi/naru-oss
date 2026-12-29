@@ -109,7 +109,7 @@ type GatewayEntry = {
 
 export type GatewayDeps = {
   beforeChromeCall?: (sessionId: string) => Promise<void>;
-  afterChromeCall?: (sessionId: string, toolName: string, input: unknown, turn: { announced: boolean }) => void;
+  afterChromeCall?: (sessionId: string, toolName: string, input: unknown, turn: { announced: boolean }, options?: { failed?: boolean }) => void;
   markOutside?: (sessionId: string, toolName: string) => void;
 };
 
@@ -201,16 +201,17 @@ async function runChromeAfter(
   canonicalMcpName: string,
   input: unknown,
   turn: { announced: boolean },
+  failed: boolean,
   deps?: GatewayDeps,
 ): Promise<void> {
   if (deps?.afterChromeCall) {
-    deps.afterChromeCall(sessionId, canonicalMcpName, input, turn);
+    deps.afterChromeCall(sessionId, canonicalMcpName, input, turn, { failed });
     return;
   }
   const sideView = await import('@/modules/side-view/index.js').catch(() => null);
   if (sideView) {
     try {
-      sideView.afterChromeCall(sessionId, canonicalMcpName, input, turn);
+      sideView.afterChromeCall(sessionId, canonicalMcpName, input, turn, { failed });
     } catch (error: unknown) {
       console.warn('[naru-gateway] afterChromeCall failed:', error instanceof Error ? error.message : error);
     }
@@ -306,13 +307,19 @@ export function buildNaruGateways(options: {
     if (isChrome && sessionId) {
       await runChromeBefore(sessionId, options.deps);
     }
+    let failed = false;
     try {
-      return await entry.tool.handler(parsed.data, extra);
+      const result = await entry.tool.handler(parsed.data, extra);
+      failed = Boolean(result && typeof result === 'object' && (result as { isError?: unknown }).isError === true);
+      return result;
+    } catch (error) {
+      failed = true;
+      throw error;
     } finally {
       const latestSessionId = options.appSessionId() ?? sessionId;
       flushPendingOutside(latestSessionId);
       if (isChrome && latestSessionId) {
-        await runChromeAfter(latestSessionId, canonicalMcpName, parsed.data, sideViewTurn, options.deps);
+        await runChromeAfter(latestSessionId, canonicalMcpName, parsed.data, sideViewTurn, failed, options.deps);
       }
     }
   };

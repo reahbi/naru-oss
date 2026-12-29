@@ -71,6 +71,7 @@ export function parseSubagentReport(content: string): SubagentReportItem[] | nul
       id: attributes.id ?? '',
       provider: attributes.provider ?? '',
       model: attributes.model ?? null,
+      ...(attributes.effort ? { effort: attributes.effort } : {}),
       role: attributes.role ?? '',
       status: attributes.status ?? 'completed',
       body: block[2].trim(),
@@ -117,6 +118,39 @@ function parseTaskNotification(content: string): ParsedTaskNotification | null {
  */
 /** The CLI acknowledges a compaction in the stream with the bare word. */
 const COMPACTION_NOTICE = /^Compacted\.?$/;
+/** Claude's local-command stdout for `/compact` can append hook output after `Compacted`. */
+const COMPACTION_STDOUT_NOTICE = /^Compacted(?:\b|\.)/;
+
+/**
+ * Strips model-facing handoff preambles and internal XML tags from Claude and
+ * Gemini compaction summaries so the collapsible card shows only readable notes.
+ */
+export function cleanCompactionSummary(raw: string): string {
+  const original = raw.trim();
+  if (!original) {
+    return '';
+  }
+
+  let cleaned = original
+    // Claude internal tags injected inside compact summaries.
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, '')
+    .replace(/<tools-used-before-summary>[\s\S]*?<\/tools-used-before-summary>/gi, '')
+    // Claude handoff preamble meant for the model, not the reader.
+    .replace(
+      /^This session is being continued from a previous conversation[^\n]*\n*/i,
+      '',
+    )
+    // Gemini (`agy`) CHECKPOINT preamble meant for the model.
+    .replace(
+      /^#\s*Resuming from a compaction\s*\n+You are continuing work on the task described above[^\n]*\n*/i,
+      '',
+    )
+    .replace(/^This summary was generated at [^\n]*\n*/im, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return cleaned || original;
+}
 
 /**
  * Draws a compaction as one row, whichever order its parts arrive in.
@@ -139,7 +173,7 @@ function appendCompactionRow(
   const text = content.trim();
 
   // The second copy of a summary already folded into a row above.
-  if (text && state.foldedSummaries.has(text)) {
+  if (text && (state.foldedSummaries.has(text) || state.foldedSummaries.has(cleanCompactionSummary(text)))) {
     return true;
   }
 
@@ -149,20 +183,28 @@ function appendCompactionRow(
     state.hasCompactionRow
     && msg.kind === 'text'
     && msg.role === 'assistant'
-    && COMPACTION_NOTICE.test(text)
+    && (
+      COMPACTION_NOTICE.test(text)
+      || (msg.isLocalCommandStdout && COMPACTION_STDOUT_NOTICE.test(text))
+    )
   ) {
     return true;
   }
 
   if (msg.isCompactSummary) {
+    const cleanedSummary = cleanCompactionSummary(content);
     state.foldedSummaries.add(text);
+    if (cleanedSummary) {
+      state.foldedSummaries.add(cleanedSummary);
+    }
 
     // The unflagged copy is wherever the stream put it, not necessarily the row
     // directly above, so it is searched for — newest first, ordinary rows only.
     for (let index = converted.length - 1; index >= 0; index -= 1) {
       const row = converted[index];
       // Assistant rows only: a user who pastes the same text is not a duplicate.
-      if (row.type === 'assistant' && !row.compact && (row.content || '').trim() === text) {
+      const rowText = (row.content || '').trim();
+      if (row.type === 'assistant' && !row.compact && (rowText === text || rowText === cleanedSummary)) {
         converted.splice(index, 1);
         break;
       }
@@ -173,7 +215,7 @@ function appendCompactionRow(
       // Replaced rather than mutated: that row can be one the projection cache
       // handed back, which is shared across renders, and a memoized row that
       // keeps its identity while its content changes does not redraw.
-      converted[converted.length - 1] = { ...previous, compactSummary: content };
+      converted[converted.length - 1] = { ...previous, compactSummary: cleanedSummary };
       return true;
     }
 
@@ -185,7 +227,7 @@ function appendCompactionRow(
       timestamp: msg.timestamp,
       ...sharedMetadata,
       compact: { phase: 'done' },
-      compactSummary: content,
+      compactSummary: cleanedSummary,
     });
     return true;
   }
@@ -395,6 +437,33 @@ export function normalizedToChatMessages(messages: NormalizedMessage[]): ChatMes
       continue;
     }
 
+    const sharedMetadata = {
+      displayText: msg.displayText,
+      commandName: msg.commandName,
+      commandMessage: msg.commandMessage,
+      commandArgs: msg.commandArgs,
+      isLocalCommand: msg.isLocalCommand,
+      isLocalCommandStdout: msg.isLocalCommandStdout,
+      isCompactSummary: msg.isCompactSummary,
+      // Carried through so a rendered user bubble can address its own
+      // transcript row when the user edits or forks from it.
+      transcriptAnchorId: msg.transcriptAnchorId,
+      compact: msg.compact,
+      // Set by the provider only on an assistant reply, and only when it knows
+      // which model produced it, so every other row simply carries undefined.
+      model: msg.model,
+    };
+
+    // Run compaction folding before the projection cache so an earlier live
+    // `Compacted` notice or unflagged summary copy that was cached before the
+    // boundary arrived is still suppressed once the compaction row lands.
+    if (appendCompactionRow(msg, converted, sharedMetadata, {
+      hasCompactionRow,
+      foldedSummaries,
+    })) {
+      continue;
+    }
+
     const toolResultSource: ToolResultSource = msg.kind === 'tool_use'
       ? msg.toolResult || (msg.toolId ? toolResultMap.get(msg.toolId) : null) || null
       : null;
@@ -420,29 +489,6 @@ export function normalizedToChatMessages(messages: NormalizedMessage[]): ChatMes
     }
 
     const convertedStart = converted.length;
-    const sharedMetadata = {
-      displayText: msg.displayText,
-      commandName: msg.commandName,
-      commandMessage: msg.commandMessage,
-      commandArgs: msg.commandArgs,
-      isLocalCommand: msg.isLocalCommand,
-      isLocalCommandStdout: msg.isLocalCommandStdout,
-      isCompactSummary: msg.isCompactSummary,
-      // Carried through so a rendered user bubble can address its own
-      // transcript row when the user edits or forks from it.
-      transcriptAnchorId: msg.transcriptAnchorId,
-      compact: msg.compact,
-      // Set by the provider only on an assistant reply, and only when it knows
-      // which model produced it, so every other row simply carries undefined.
-      model: msg.model,
-    };
-
-    if (appendCompactionRow(msg, converted, sharedMetadata, {
-      hasCompactionRow,
-      foldedSummaries,
-    })) {
-      continue;
-    }
 
     switch (msg.kind) {
       case 'text': {

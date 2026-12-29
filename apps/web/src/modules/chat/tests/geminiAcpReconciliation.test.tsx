@@ -1037,4 +1037,351 @@ describe('Gemini ACP realtime-to-history reconciliation', () => {
     assert.equal(merged.filter((m) => m.kind === 'text' && m.role === 'assistant').length, 1);
     assert.equal(result.current.getSessionSlot(sid)?.realtimeMessages.length, 0);
   });
+
+  it('reconciles earlier live narration steps when fetchMore loads older pages during a long running Gemini turn', async () => {
+    const sid = 'gemini-midturn-fetchmore-dup';
+    const { result } = await createStore();
+
+    const narrations = [
+      '1단계: 빌리빌리·유튜브 신규 빌드를 조사하겠습니다.',
+      '2단계: 최근 3일 영상을 직접 검색해 보겠습니다.',
+      '3단계: 네트워크 접근이 필요한 검색을 다시 실행하겠습니다.',
+      '4단계: 암살자·침투자 고속 맵핑 후보군을 추리겠습니다.',
+      '5단계: 유력 후보들의 업로드 날짜와 스킬 구성을 확인하겠습니다.',
+    ];
+
+    // Turn is still in flight (markTurnCompleted NOT called): all 5 steps streamed live
+    // with thinking + narration + tool calls at their real timestamps.
+    act(() => {
+      result.current.appendRealtime(sid, {
+        id: 'local_user_midturn',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: 'POE2 최신 빌드 찾아줘',
+        timestamp: '2026-12-27T14:59:24.000Z',
+      });
+      narrations.forEach((text, i) => {
+        const min = String(59 - (i === 0 ? 0 : 0)).padStart(2, '0');
+        const baseMs = Date.parse('2026-12-27T14:59:43.000Z') + i * 25_000;
+        result.current.appendRealtime(sid, {
+          id: `acp_r1_thought_${i}`,
+          sessionId: sid,
+          provider: 'gemini',
+          kind: 'thinking',
+          content: `Step ${i + 1} reasoning (${min})`,
+          timestamp: new Date(baseMs + 3_000).toISOString(),
+        });
+        result.current.appendRealtime(sid, {
+          id: `acp_r1_msg_${i}`,
+          sessionId: sid,
+          provider: 'gemini',
+          kind: 'text',
+          role: 'assistant',
+          content: text,
+          timestamp: new Date(baseMs + 5_000).toISOString(),
+        });
+        result.current.appendRealtime(sid, {
+          id: `call_mid_${i}`,
+          sessionId: sid,
+          provider: 'gemini',
+          kind: 'tool_use',
+          toolName: 'Bash',
+          toolInput: { command: `agent-reach step ${i + 1}` },
+          toolId: `call_mid_${i}`,
+          timestamp: new Date(baseMs + 5_500).toISOString(),
+        });
+        result.current.appendRealtime(sid, {
+          id: `call_mid_${i}_result`,
+          sessionId: sid,
+          provider: 'gemini',
+          kind: 'tool_result',
+          toolId: `call_mid_${i}`,
+          content: `output ${i + 1}`,
+          timestamp: new Date(baseMs + 10_000).toISOString(),
+        });
+      });
+    });
+
+    const buildServerStep = (i: number): NormalizedMessage[] => {
+      const ts = new Date(Date.parse('2026-12-27T14:59:43.000Z') + i * 25_000).toISOString();
+      const step = (i + 1) * 6;
+      return [
+        {
+          id: `agy_step_${step}_thinking`,
+          sessionId: sid,
+          provider: 'gemini',
+          kind: 'thinking',
+          content: `Step ${i + 1} reasoning (59)`,
+          timestamp: ts,
+        },
+        {
+          id: `agy_step_${step}_tool_0`,
+          sessionId: sid,
+          provider: 'gemini',
+          kind: 'tool_use',
+          toolName: 'Bash',
+          toolInput: { command: `agent-reach step ${i + 1}` },
+          toolId: `agy_step_${step}_tool_0`,
+          timestamp: ts,
+        },
+        {
+          id: `agy_step_${step}`,
+          sessionId: sid,
+          provider: 'gemini',
+          kind: 'text',
+          role: 'assistant',
+          content: narrations[i],
+          timestamp: ts,
+        },
+      ];
+    };
+
+    const olderPage: NormalizedMessage[] = [
+      {
+        id: 'agy_step_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: 'POE2 최신 빌드 찾아줘',
+        timestamp: '2026-12-27T14:59:29.000Z',
+      },
+      ...buildServerStep(0),
+      ...buildServerStep(1),
+      ...buildServerStep(2),
+    ];
+    const tailPage: NormalizedMessage[] = [
+      ...buildServerStep(3),
+      ...buildServerStep(4),
+    ];
+    const total = olderPage.length + tailPage.length;
+
+    // 1) Initial fetch returns only the tail page (steps 4..5) while steps 1..3 remain in realtime.
+    mockServerHistory(tailPage, { hasMore: true, total });
+    await act(async () => {
+      await result.current.fetchFromServer(sid, { limit: 20, offset: 0 });
+    });
+
+    // 2) User scrolls up mid-turn -> fetchMore prepends steps 1..3 from disk.
+    mockServerHistory(olderPage, { hasMore: false, total });
+    await act(async () => {
+      await result.current.fetchMore(sid, { limit: 20 });
+    });
+
+    const merged = result.current.getMessages(sid);
+    const assistantReplies = merged.filter((m) => m.kind === 'text' && m.role === 'assistant');
+    assert.deepEqual(
+      assistantReplies.map((m) => m.content),
+      narrations,
+      'each intermediate narration must render once, never doubled after fetchMore',
+    );
+    assert.equal(merged.filter((m) => m.kind === 'tool_use').length, 5);
+    assert.equal(merged.filter((m) => m.kind === 'thinking').length, 5);
+    assert.equal(result.current.getSessionSlot(sid)?.realtimeMessages.length, 0);
+  });
+
+  it('deduplicates replayed Gemini ACP live events arriving after server history is already hydrated', async () => {
+    const sid = 'gemini-midturn-replay-after-fetch';
+    const { result } = await createStore();
+
+    // Server history already holds user + steps 1..2 of the running turn.
+    mockServerHistory([
+      {
+        id: 'agy_step_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '빌드 조사해 줘',
+        timestamp: '2026-12-27T14:59:29.000Z',
+      },
+      {
+        id: 'agy_step_7_thinking',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'thinking',
+        content: 'Searching bilibili and youtube.',
+        timestamp: '2026-12-27T14:59:43.000Z',
+      },
+      {
+        id: 'agy_step_7_tool_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'tool_use',
+        toolName: 'Bash',
+        toolInput: { command: 'agent-reach search 1' },
+        toolId: 'agy_step_7_tool_0',
+        timestamp: '2026-12-27T14:59:43.000Z',
+      },
+      {
+        id: 'agy_step_7',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '1단계 검색을 시작하겠습니다.',
+        timestamp: '2026-12-27T14:59:43.000Z',
+      },
+      {
+        id: 'agy_step_13_thinking',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'thinking',
+        content: 'Checking upload dates.',
+        timestamp: '2026-12-27T14:59:59.000Z',
+      },
+      {
+        id: 'agy_step_13_tool_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'tool_use',
+        toolName: 'Bash',
+        toolInput: { command: 'agent-reach search 2' },
+        toolId: 'agy_step_13_tool_0',
+        timestamp: '2026-12-27T14:59:59.000Z',
+      },
+      {
+        id: 'agy_step_13',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '2단계 날짜를 확인하겠습니다.',
+        timestamp: '2026-12-27T14:59:59.000Z',
+      },
+    ]);
+
+    await act(async () => {
+      await result.current.fetchFromServer(sid);
+    });
+
+    // `chat.subscribe` replay then delivers steps 1..2 (already on disk) plus
+    // step 3 (not yet flushed to disk).
+    act(() => {
+      result.current.appendRealtime(sid, {
+        id: 'acp_r1_thought_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'thinking',
+        content: 'Searching bilibili and youtube.',
+        timestamp: '2026-12-27T14:59:45.000Z',
+      });
+      result.current.updateStreaming(sid, '1단계 검색을 시작하겠습니다.', 'gemini', '2026-12-27T14:59:46.000Z');
+      result.current.finalizeStreaming(sid, 'acp_r1_msg_0');
+      result.current.appendRealtime(sid, {
+        id: 'call_rep_1',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'tool_use',
+        toolName: 'Bash',
+        toolInput: { command: 'agent-reach search 1' },
+        toolId: 'call_rep_1',
+        timestamp: '2026-12-27T14:59:47.000Z',
+      });
+      result.current.appendRealtime(sid, {
+        id: 'acp_r1_thought_1',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'thinking',
+        content: 'Checking upload dates.',
+        timestamp: '2026-12-27T15:00:01.000Z',
+      });
+      result.current.updateStreaming(sid, '2단계 날짜를 확인하겠습니다.', 'gemini', '2026-12-27T15:00:02.000Z');
+      result.current.finalizeStreaming(sid, 'acp_r1_msg_1');
+      result.current.appendRealtime(sid, {
+        id: 'call_rep_2',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'tool_use',
+        toolName: 'Bash',
+        toolInput: { command: 'agent-reach search 2' },
+        toolId: 'call_rep_2',
+        timestamp: '2026-12-27T15:00:03.000Z',
+      });
+      // Unpersisted step 3 must still appear live.
+      result.current.updateStreaming(sid, '3단계 결과를 정리하고 있습니다.', 'gemini', '2026-12-27T15:00:15.000Z');
+      result.current.finalizeStreaming(sid, 'acp_r1_msg_2');
+    });
+
+    const merged = result.current.getMessages(sid);
+    assert.deepEqual(
+      merged.filter((m) => m.kind === 'text' && m.role === 'assistant').map((m) => m.content),
+      [
+        '1단계 검색을 시작하겠습니다.',
+        '2단계 날짜를 확인하겠습니다.',
+        '3단계 결과를 정리하고 있습니다.',
+      ],
+    );
+    assert.equal(merged.filter((m) => m.kind === 'tool_use').length, 2);
+    assert.equal(merged.filter((m) => m.kind === 'thinking').length, 2);
+  });
+
+  it('matches echoed assistant text 1:1 so a genuinely repeated live narration in the same turn survives', async () => {
+    const sid = 'gemini-midturn-1to1-repeat';
+    const { result } = await createStore();
+
+    mockServerHistory([
+      {
+        id: 'agy_step_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'user',
+        content: '계속 확인해 줘',
+        timestamp: '2026-12-27T15:00:00.000Z',
+      },
+      {
+        id: 'agy_step_1',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '추가 항목을 확인하겠습니다.',
+        timestamp: '2026-12-27T15:00:05.000Z',
+      },
+    ]);
+
+    await act(async () => {
+      await result.current.fetchFromServer(sid);
+    });
+
+    act(() => {
+      // First copy echoes agy_step_1; second copy is a newly streamed step not yet on disk.
+      result.current.appendRealtime(sid, {
+        id: 'acp_r1_msg_0',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '추가 항목을 확인하겠습니다.',
+        timestamp: '2026-12-27T15:00:07.000Z',
+      });
+      result.current.appendRealtime(sid, {
+        id: 'call_repeat_1',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'tool_use',
+        toolName: 'Read',
+        toolInput: { file_path: '/tmp/b.txt' },
+        toolId: 'call_repeat_1',
+        timestamp: '2026-12-27T15:00:10.000Z',
+      });
+      result.current.appendRealtime(sid, {
+        id: 'acp_r1_msg_1',
+        sessionId: sid,
+        provider: 'gemini',
+        kind: 'text',
+        role: 'assistant',
+        content: '추가 항목을 확인하겠습니다.',
+        timestamp: '2026-12-27T15:00:15.000Z',
+      });
+    });
+
+    const replies = result.current
+      .getMessages(sid)
+      .filter((m) => m.kind === 'text' && m.role === 'assistant');
+    assert.equal(replies.length, 2, 'one persisted copy + one unpersisted second step must both remain');
+  });
 });

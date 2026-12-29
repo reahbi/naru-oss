@@ -3,8 +3,10 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Bot, CalendarClock, CircleAlert, CircleCheck, CircleDashed, FileDiff, FileText, Loader2, PanelRightClose, PanelRightOpen } from 'lucide-react';
 
-import type { BackgroundTaskStatus, BackgroundTaskSummary, ChatMessage, CrossAgentRun, DiffLine, Project, ScheduledMessage } from '@/shared/types';
+import type { BackgroundTaskStatus, BackgroundTaskSummary, ChatMessage, CrossAgentRun, DiffLine, LLMProvider, Project, ScheduledMessage } from '@/shared/types';
+import { LLMProviderLogo } from '@/shared/ui';
 import { cn } from '@/shared/utils';
+import { AgentSpecChips } from '@/modules/chat/transcript/AgentSpecChips';
 import {
   firstParagraph,
   formatRailElapsed,
@@ -43,6 +45,9 @@ type AgentRailProps = {
   onOpenCrossAgentChat?: (sessionId: string) => void;
   onStopCrossAgent?: (runId: string) => void;
   onDeleteCrossAgentBranch?: (runId: string) => void;
+  /** The conversation's own AI provider and model, shown on native sub-agent cards (and used when an agent inherits the model). */
+  provider?: LLMProvider;
+  model?: string;
 };
 
 /** How long a panel whose work all finished stays up, so the finish is seen. */
@@ -128,6 +133,7 @@ function NowLine({ item, t }: { item: AgentRailItem; t: TFunction }) {
 
 type CardProps = {
   item: AgentRailItem;
+  provider?: LLMProvider;
   now: number;
   open: boolean;
   onToggle: () => void;
@@ -135,11 +141,11 @@ type CardProps = {
   onStop?: () => void;
 };
 
-const RailCard = memo(({ item, now, open, onToggle, onShowDetail, onStop }: CardProps) => {
+const RailCard = memo(({ item, provider, now, open, onToggle, onShowDetail, onStop }: CardProps) => {
   const { t } = useTranslation();
   const elapsed = elapsedOf(item, now);
+  const label = kindLabel(item, t);
   const meta = [
-    kindLabel(item, t),
     item.toolCount ? t('workflow.rail.tools', { count: item.toolCount, defaultValue: '{{count}} tools' }) : '',
     item.tokens ? t('workflow.rail.tokens', { tokens: formatTokens(item.tokens), defaultValue: '{{tokens}} tokens' }) : '',
   ].filter(Boolean).join(' · ');
@@ -171,6 +177,11 @@ const RailCard = memo(({ item, now, open, onToggle, onShowDetail, onStop }: Card
           <span className="flex-shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">{formatRailElapsed(elapsed)}</span>
         )}
       </div>
+      <div data-naru="agent-rail-spec" className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1 pl-5 text-[11px] text-muted-foreground">
+        {provider && <LLMProviderLogo provider={provider} className="h-3 w-3 flex-shrink-0" />}
+        <span className="truncate font-medium text-foreground/85">{label}</span>
+        <AgentSpecChips model={item.model} effort={item.effort} />
+      </div>
       <PurposeLine item={item} t={t} />
       {!(item.status === 'completed' && item.result) && (
         <div className="mt-0.5 truncate pl-5 font-mono text-[11px] text-muted-foreground">
@@ -180,7 +191,7 @@ const RailCard = memo(({ item, now, open, onToggle, onShowDetail, onStop }: Card
 
       {open && (
         <div className="mt-2 flex flex-col gap-1.5 border-t border-dashed border-border/70 pl-5 pt-2">
-          <div className="text-[11px] text-muted-foreground">{meta}</div>
+          {meta && <div className="text-[11px] text-muted-foreground">{meta}</div>}
           {item.recent.length > 0 && (
             <ol className="flex flex-col gap-px font-mono text-[11px] text-muted-foreground">
               {item.recent.map((step, index) => (
@@ -300,12 +311,12 @@ function ChangedFilesCard({ files, onFileOpen, onShowChanges }: { files: Changed
  * icons. It appears while work runs and leaves shortly after it all finishes
  * (it stays while anything failed, until the next message).
  */
-export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendMessage, createDiff, selectedProject, schedules, onCancelSchedule, changedFiles = [], onFileOpen, onShowChanges, crossAgents = [], onOpenCrossAgentChat, onStopCrossAgent, onDeleteCrossAgentBranch }: AgentRailProps) => {
+export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendMessage, createDiff, selectedProject, schedules, onCancelSchedule, changedFiles = [], onFileOpen, onShowChanges, crossAgents = [], onOpenCrossAgentChat, onStopCrossAgent, onDeleteCrossAgentBranch, provider, model }: AgentRailProps) => {
   const { t } = useTranslation();
   const { t: tChat } = useTranslation('chat');
   const scheduleCards = useMemo(() => orderScheduleCards(schedules ?? []), [schedules]);
   const [openSchedules, setOpenSchedules] = useState<Set<string>>(() => new Set());
-  const items = useMemo(() => listAgentRailItems(messages, tasks, isProcessing), [messages, tasks, isProcessing]);
+  const items = useMemo(() => listAgentRailItems(messages, tasks, isProcessing, model), [messages, tasks, isProcessing, model]);
   const runningCount = items.filter((item) => item.status === 'running').length;
   const finishedCount = items.length - runningCount;
   const failed = items.some((item) => item.status === 'failed');
@@ -530,6 +541,7 @@ export const AgentRail = memo(({ messages, tasks, isProcessing, sessionId, sendM
               <RailCard
                 key={item.key}
                 item={item}
+                provider={provider}
                 now={now}
                 open={openKeys.has(item.key)}
                 onToggle={() => toggleCard(item.key)}

@@ -23,6 +23,9 @@
       <span class="os-tag" id="os-tag" hidden></span>
     </div>
     <div class="topbar-actions">
+      <button type="button" id="btn-hangul" class="bar-btn hangul-btn">
+        <span id="hangul-label"></span>
+      </button>
       <button type="button" id="btn-capture" class="bar-btn capture-btn" aria-pressed="false">
         <span class="capture-dot" aria-hidden="true"></span>
         <span id="capture-label"></span>
@@ -65,6 +68,18 @@
             <p class="guide-card-desc" id="guide-mode-desc"></p>
           </div>
           <button type="button" id="btn-guide-capture" class="mode-switch" role="switch" aria-checked="false">
+            <span class="mode-switch-thumb"></span>
+          </button>
+        </div>
+      </section>
+
+      <section class="guide-card relay-card" id="guide-hangul-card">
+        <div class="mode-card-row">
+          <div>
+            <div class="guide-card-title" id="guide-hangul-title"></div>
+            <p class="guide-card-desc" id="guide-hangul-desc"></p>
+          </div>
+          <button type="button" id="btn-guide-hangul-relay" class="mode-switch" role="switch" aria-checked="true">
             <span class="mode-switch-thumb"></span>
           </button>
         </div>

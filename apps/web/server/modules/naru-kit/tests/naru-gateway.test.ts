@@ -298,3 +298,34 @@ test('naru_tool: maps browser_highlight to browser.highlight with live help sche
     'afterChrome:sess-hl:mcp__naru__browser_highlight',
   ]);
 });
+
+test('naru_tool: marks failed browser calls so afterChromeCall does not open an empty side view', async () => {
+  const afterCalls: Array<{ name: string; failed?: boolean }> = [];
+  const browserNav = tool(
+    'browser_navigate',
+    'Navigate a session.',
+    { sessionId: z.string().min(1), url: z.string().min(1) },
+    async (args) => {
+      if (args.url === 'https://throw.example') throw new Error('boom');
+      return { content: [{ type: 'text' as const, text: 'not found' }], isError: true };
+    },
+  ) as NaruTool;
+  const gw = buildNaruGateways({
+    regularTools: [browserNav],
+    confirmTools: [],
+    autoAllowToolNames: new Set(),
+    appSessionId: () => 'sess-err',
+    deps: {
+      beforeChromeCall: async () => {},
+      afterChromeCall: (_sid, name, _input, _turn, options) => { afterCalls.push({ name, failed: options?.failed }); },
+      markOutside: () => {},
+    },
+  });
+  const naruTool = gw.tools[0];
+  await naruTool.handler({ action: 'browser.navigate', params: { sessionId: 's1', url: 'https://err.example' } }, {});
+  await assert.rejects(() => naruTool.handler({ action: 'browser.navigate', params: { sessionId: 's1', url: 'https://throw.example' } }, {}), /boom/);
+  assert.deepEqual(afterCalls, [
+    { name: 'mcp__naru__browser_navigate', failed: true },
+    { name: 'mcp__naru__browser_navigate', failed: true },
+  ]);
+});
