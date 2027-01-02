@@ -235,7 +235,7 @@ export function getHandoff(id: string, now: number = Date.now()): HandoffView | 
 
 export function listHandoffs(sessionId: string, now: number = Date.now()): HandoffView[] {
   sweepExpiredHandoffs(now);
-  return browserHandoffsDb.listForSession(sessionId).map(toView);
+  return browserHandoffsDb.listForSession(sessionId).map(row => toView(row));
 }
 
 function move(id: string, to: BrowserHandoffStatus, now: number, extra: { expiresAt?: string; finished?: boolean } = {}): HandoffView | null {

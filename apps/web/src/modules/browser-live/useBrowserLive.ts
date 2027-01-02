@@ -70,9 +70,12 @@ const FINAL_ERRORS = new Set(['aside_missing', 'too_many_viewers', 'browser_unsu
 const RETRY_MS = [1000, 2000, 4000];
 /** No `ready` this long after the socket opened: drop it and retry (the server gives up on Aside after 10 s). */
 const READY_TIMEOUT_MS = 15_000;
+const FIRST_PICTURE_MS = 12_000;
+const ENDED_LOGIN = new Set(['tab_gone', 'login_tab_gone', 'no_handoff', 'handoff_closed']);
 
 export function useBrowserLive(options: LiveOptions) {
   const [state, setState] = useState<LiveState>(INITIAL);
+  const [revision, setRevision] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
   const urlRef = useRef<string | null>(null);
   const autoTakeRef = useRef(false);
@@ -92,6 +95,7 @@ export function useBrowserLive(options: LiveOptions) {
     let stopped = false;
     let attempt = 0;
     let finalError = false;
+    let readyTimer: ReturnType<typeof setTimeout> | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     autoTakeRef.current = Boolean(handoffId);
     setState(INITIAL);
@@ -105,18 +109,58 @@ export function useBrowserLive(options: LiveOptions) {
       const ws = new WebSocket(url);
       ws.binaryType = 'arraybuffer';
       wsRef.current = ws;
-      let readyTimer: ReturnType<typeof setTimeout> | null = null;
+      const current = () => !stopped && wsRef.current === ws;
+      const clearWatch = () => {
+        if (readyTimer) clearTimeout(readyTimer);
+        readyTimer = null;
+      };
+      const disconnected = (code: number) => {
+        if (!current()) return;
+        clearWatch();
+        wsRef.current = null;
+        if (finalError || FINAL_CLOSE_CODES.has(code) || attempt >= (handoffId ? 1 : RETRY_MS.length)) {
+          setState(prev => ({ ...prev, phase: 'closed', control: null,
+            error: prev.error ?? (handoffId ? { code: 'no_picture', message: i18n.t('chat:naruBrowserLogin.noPicture') } : null) }));
+          return;
+        }
+        setState(prev => ({ ...prev, phase: 'reconnecting', control: null }));
+        retryTimer = setTimeout(connect, RETRY_MS[attempt++]);
+      };
+      // A socket can hang during the handshake, or say ready without delivering any pixels.
+      // Don't wait for a close acknowledgement from a broken connection.
+      const timeout = () => {
+        if (!current()) return;
+        if (handoffId) setState(prev => ({ ...prev, error: { code: 'no_picture', message: i18n.t('chat:naruBrowserLogin.noPicture') } }));
+        disconnected(4000);
+        ws.close(4000, 'no first picture');
+      };
+      readyTimer = setTimeout(timeout, handoffId ? FIRST_PICTURE_MS : READY_TIMEOUT_MS);
       ws.onopen = () => {
-        readyTimer = setTimeout(() => {
-          if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) ws.close(4000, 'no ready');
-        }, READY_TIMEOUT_MS);
+        if (!current()) return;
         ws.send(JSON.stringify({ type: 'open', tab: currentTabRef.current?.() ?? tabHint ?? null, handoff: handoffId ?? null, session: sessionId ?? null, quality: quality ?? 50, side: Boolean(side) }));
       };
-      ws.onmessage = (event) => {
+      let lastShown = -1;
+      ws.onmessage = async (event) => {
+        if (!current()) return;
         if (event.data instanceof ArrayBuffer) {
           const frame = parseFrame(event.data);
           if (!frame) return;
           const next = URL.createObjectURL(new Blob([frame.jpeg], { type: 'image/jpeg' }));
+          if (handoffId && readyTimer) {
+            const probe = new Image();
+            probe.src = next;
+            try {
+              await probe.decode();
+            } catch {
+              URL.revokeObjectURL(next);
+              if (readyTimer) timeout();
+              return;
+            }
+            if (!current() || lastShown >= frame.frameNumber) { URL.revokeObjectURL(next); return; }
+            clearWatch();
+            attempt = 0;
+          }
+          lastShown = frame.frameNumber;
           const previous = urlRef.current;
           urlRef.current = next;
           // A frame means the tab is there: a "tab_gone" from a capture that failed once no longer holds.
@@ -132,8 +176,7 @@ export function useBrowserLive(options: LiveOptions) {
         }
         switch (message.type) {
           case 'ready':
-            if (readyTimer) clearTimeout(readyTimer);
-            attempt = 0;
+            if (!handoffId) { clearWatch(); attempt = 0; }
             setState((prev) => ({
               ...prev,
               phase: 'ready',
@@ -180,6 +223,17 @@ export function useBrowserLive(options: LiveOptions) {
             setState((prev) => ({ ...prev, handoffStatus: message.status }));
             return;
           case 'error':
+            // Once a picture was shown, a single capture can miss during a redirect.
+            if (handoffId && message.code === 'tab_gone' && !readyTimer) return;
+            if (handoffId && ENDED_LOGIN.has(message.code)) {
+              const error = message.code === 'tab_gone'
+                ? { code: 'login_tab_gone', message: i18n.t('chat:naruBrowserLogin.gone') }
+                : { code: message.code, message: message.message };
+              setState(prev => ({ ...prev, error, frameUrl: null }));
+              disconnected(1008);
+              ws.close();
+              return;
+            }
             if (FINAL_ERRORS.has(message.code)) finalError = true;
             setState((prev) => ({ ...prev, error: { code: message.code, message: message.message } }));
             return;
@@ -187,24 +241,13 @@ export function useBrowserLive(options: LiveOptions) {
             return;
         }
       };
-      ws.onclose = (event) => {
-        if (readyTimer) clearTimeout(readyTimer);
-        if (wsRef.current === ws) wsRef.current = null;
-        if (stopped) return;
-        if (finalError || FINAL_CLOSE_CODES.has(event.code) || attempt >= RETRY_MS.length) {
-          setState((prev) => ({ ...prev, phase: 'closed' }));
-          return;
-        }
-        const delay = RETRY_MS[attempt];
-        attempt += 1;
-        setState((prev) => ({ ...prev, phase: 'reconnecting' }));
-        retryTimer = setTimeout(connect, delay);
-      };
+      ws.onclose = event => disconnected(event.code);
     };
 
     connect();
     return () => {
       stopped = true;
+      if (readyTimer) clearTimeout(readyTimer);
       if (retryTimer) clearTimeout(retryTimer);
       const ws = wsRef.current;
       wsRef.current = null;
@@ -213,7 +256,9 @@ export function useBrowserLive(options: LiveOptions) {
       urlRef.current = null;
       if (last) URL.revokeObjectURL(last);
     };
-  }, [open, computerId, sessionId, handoffId, tabHint, quality, browser, side]);
+  }, [open, computerId, sessionId, handoffId, tabHint, quality, browser, side, revision]);
 
-  return { state, send };
+  const retry = handoffId && state.phase === 'closed' && !ENDED_LOGIN.has(state.error?.code ?? '')
+    ? () => setRevision(value => value + 1) : null;
+  return { state, send, retry };
 }

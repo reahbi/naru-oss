@@ -44,7 +44,7 @@ const hostOf = (url: string) => {
 
 export default function BrowserLiveViewer({ open, onClose, computerId, computerName, sessionId, handoff, tabHint, browser = 'aside', onHandoffFinished, side = false }: BrowserLiveViewerProps) {
   const { t } = useTranslation('chat');
-  const { state, send } = useBrowserLive({ open, computerId, sessionId, handoffId: handoff?.id ?? null, tabHint, browser, side });
+  const { state, send, retry } = useBrowserLive({ open, computerId, sessionId, handoffId: handoff?.id ?? null, tabHint, browser, side });
   const label = controlLabel(state.control, state.you);
   const mine = label.mine;
 
@@ -92,6 +92,7 @@ export default function BrowserLiveViewer({ open, onClose, computerId, computerN
               ))}
             </select>
           )}
+          {retry && <Button type="button" size="sm" onClick={retry} data-naru="browser-live-retry">{t('naruBrowserLogin.retry')}</Button>}
           <Badge variant={mine ? 'default' : 'secondary'} className="shrink-0 gap-1" data-naru="browser-live-control">
             {mine ? <Hand className="h-3 w-3" /> : null}
             {t(`naruBrowserLogin.control.${label.key}`)}
@@ -114,7 +115,7 @@ export default function BrowserLiveViewer({ open, onClose, computerId, computerN
 
         <footer className="flex min-w-0 items-center gap-3 border-t border-border px-4 py-2.5">
           <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            {state.error && state.phase !== 'closed' ? state.error.message : mine
+            {state.phase === 'closed' && !state.frameUrl ? null : state.error ? state.error.message : mine
               ? t('naruBrowserLogin.typeHint')
               : t('naruBrowserLogin.viewOnlyHint')}
           </p>

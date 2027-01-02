@@ -1,3 +1,4 @@
+import type { ClaudeFastOptions } from '../../shared/claudeFast.js';
 import type { CodexSpeed, CodexSpeedOptions } from '../../shared/codexSpeed.js';
 import type { IncomingMessage } from 'node:http';
 import type { SessionFlow } from '@/modules/flow/session-flow.js';
@@ -76,6 +77,7 @@ export type LLMProvider = 'claude' | 'codex' | 'cursor' | 'opencode' | 'gemini';
  */
 export type ProviderModelOption = {
   codexSpeed?: CodexSpeedOptions;
+  claudeFast?: ClaudeFastOptions;
   value: string;
   label: string;
   description?: string;
@@ -215,6 +217,7 @@ export type ProviderSessionModel = {
   /** NULL means this session has not recorded an effort choice yet. */
   effort: string | null;
   codexSpeed?: CodexSpeed;
+  claudeFast?: boolean;
   source: ProviderSessionModelSource;
 };
 

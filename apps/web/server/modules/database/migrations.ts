@@ -576,6 +576,7 @@ const addSessionEffortColumn = (db: Database): void => {
 
   addColumnToTableIfNotExists(db, 'sessions', columnNames, 'effort', 'TEXT');
   addColumnToTableIfNotExists(db, 'sessions', columnNames, 'codex_speed', 'TEXT');
+  addColumnToTableIfNotExists(db, 'sessions', columnNames, 'fast_mode', 'INTEGER');
 };
 
 /**

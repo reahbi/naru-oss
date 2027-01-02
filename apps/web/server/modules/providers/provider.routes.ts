@@ -1,3 +1,4 @@
+import { resolveClaudeFast } from '../../../shared/claudeFast.js';
 import { resolveCodexSpeed } from '../../../shared/codexSpeed.js';
 import express, { type Request, type Response } from 'express';
 
@@ -709,6 +710,21 @@ router.put(
   }),
 );
 
+/** Records the default response speed (Codex: `default` | `priority` | `ultrafast`, Claude: `default` | `fast`, or empty to reset) for one model. */
+router.put(
+  '/:provider/models/default-speed',
+  asyncHandler(async (req: Request, res: Response) => {
+    const provider = parseProvider(req.params.provider);
+    const model = parseDefaultModelPayload(req.body);
+    const rawSpeed = (req.body as Record<string, unknown> | undefined)?.speed;
+    if (rawSpeed !== undefined && rawSpeed !== null && (typeof rawSpeed !== 'string' || rawSpeed.length > 32)) {
+      throw new AppError('speed must be a response speed.', { code: 'INVALID_MODEL_SPEED', statusCode: 400 });
+    }
+    const models = await providerModelsService.setDefaultSpeed(provider, model, typeof rawSpeed === 'string' ? rawSpeed : null);
+    res.json(createApiSuccessResponse({ provider, models }));
+  }),
+);
+
 /** Turns "use only my models" on or off for one provider and returns its new catalog. */
 router.put(
   '/:provider/models/custom-only',
@@ -780,11 +796,23 @@ router.post(
       ? resolveCodexSpeed(req.body.codexSpeed, (await providerModelsService.getProviderModels(provider))
         .OPTIONS.find((option) => option.value === model)?.codexSpeed)
       : undefined;
-    const stored = providerModelsService.setSessionModel(provider, sessionId, model, speed);
+    const claudeFast = provider === 'claude' && req.body?.claudeFast !== undefined
+      ? resolveClaudeFast(req.body.claudeFast, (await providerModelsService.getProviderModels(provider))
+        .OPTIONS.find((option) => option.value === model)?.claudeFast)
+      : undefined;
+    const stored = providerModelsService.setSessionModel(provider, sessionId, model, speed, claudeFast);
     // A session row only exists once the gateway has allocated one. Report the
     // selection back either way so the client can hold it until the first send.
     res.json(createApiSuccessResponse(
-      stored ?? { provider, sessionId, model, effort: null, source: 'session' as const },
+      stored ?? {
+        provider,
+        sessionId,
+        model,
+        effort: null,
+        ...(speed ? { codexSpeed: speed } : {}),
+        ...(typeof claudeFast === 'boolean' ? { claudeFast } : {}),
+        source: 'session' as const,
+      },
     ));
   }),
 );

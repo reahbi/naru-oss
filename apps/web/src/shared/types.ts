@@ -1,3 +1,4 @@
+import type { ClaudeFastOptions } from '@shared/claudeFast';
 import type { CodexSpeedOptions } from '@shared/codexSpeed';
 import type { TFunction } from 'i18next';
 import type { CSSProperties } from 'react';
@@ -11,6 +12,7 @@ export type LLMProvider = 'claude' | 'cursor' | 'codex' | 'opencode' | 'gemini';
 /** One selectable model in a provider's model menu, including its optional reasoning-effort choices. */
 export type ProviderModelOption = {
   codexSpeed?: CodexSpeedOptions;
+  claudeFast?: ClaudeFastOptions;
   value: string;
   label: string;
   description?: string;

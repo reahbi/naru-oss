@@ -118,6 +118,8 @@
   "browserLive.aside_missing": "Aside is not installed on {{machine}}. Install Aside to open this tab.",
   "browserLive.aside_off": "Aside is not running on {{machine}}. Open Aside and try again.",
   "browserLive.aside_timeout": "Aside on {{machine}} did not respond. Trying to reconnect.",
+  "browserLive.login_tab_gone": "The original login tab is no longer open. Close this view and ask the AI for a new login request.",
+  "browserLive.no_picture": "The first browser image did not arrive.",
   "browserLive.tab_gone": "That tab was closed. Choose another tab.",
   "browserLive.agent_busy": "View only — the AI is working.",
   "browserLive.too_many_viewers": "This tab is already being viewed in three places.",

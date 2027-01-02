@@ -24,7 +24,7 @@ description: Drive naru's side-view / naru Chrome browser (`naru_tool` `browser.
 2. If not logged in — and you have NOT already tried Aside for this site or had the user log in for you in this conversation — call Aside's `exec` tool asking it to log in using **only** logins saved in its vault or connected password managers, and to end its reply with **exactly one line**:
    `LOGIN_RESULT: ok | already | no_saved_login | login_failed | two_factor | captcha | other: <one line>`
 3. If `LOGIN_RESULT` is `ok` or `already`, continue the task and tell the user in one line (e.g., "Aside가 저장된 계정으로 쿠팡에 로그인했어요").
-4. Otherwise call `request_browser_login` with `browser: "aside"`, `tab` (Aside `targetId` or URL fragment), `site`, `why` (the `LOGIN_RESULT` keyword), `tried`, and `reason`, then **end your turn immediately**.
+4. Read `listBrowserTabs()` immediately before requesting login. Copy the full targetId, and for a verification popup also supply `openerTab` (the targetId of the page that opened it). Keep both open. If the tool says no card was sent, recheck the IDs before retrying. Call `request_browser_login` with `browser: "aside"`, `tab` (Aside `targetId` or URL fragment), `site`, `why` (the `LOGIN_RESULT` keyword), `tried`, and `reason`, then **end your turn immediately**.
 
 ### Case B — naru Chrome / Side view browser
 Do **not** hand a naru Chrome / side-view tab to Aside (it is a separate browser profile).

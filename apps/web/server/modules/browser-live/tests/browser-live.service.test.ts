@@ -55,15 +55,6 @@ class FakeBrowser implements BrowserAdapter {
     this.picture += 1;
   }
 
-  opened: string[] = [];
-
-  async openTab(url: string) {
-    this.opened.push(url);
-    const tab = { id: `NEW${this.opened.length}`, title: 'Reopened', url, active: true };
-    this.tabs = [...this.tabs.map((t) => ({ ...t, active: false })), tab];
-    return tab;
-  }
-
   close() {
     this.closed = true;
   }
@@ -313,7 +304,7 @@ test('Aside missing or off is reported in words, and the connection ends', async
     c.send({ type: 'open' });
     await once(c.ws, 'close');
     assert.equal(c.json[0].code, 'aside_off');
-    assert.match(String(c.json[0].message), /Aside가 꺼져 있어요/);
+    assert.match(String(c.json[0].message), /Aside가 꺼져 있어요|Aside is not running/);
   } finally {
     await server.close();
   }
@@ -361,35 +352,65 @@ test('browser=chrome gets its own adapter and says so in ready; an unknown brows
   }
 });
 
-test('a login request whose tab has closed opens the same page again, never another tab', async () => {
+const login = (tab: string) => createHandoff({
+  sessionId: 's-login', userId: 1, browser: 'aside', tab, site: 'test', why: 'two_factor',
+}, { notify: () => undefined });
+
+test('a closed login popup never becomes a GET, the active page or a same-address tab', async () => {
   const browser = new FakeBrowser();
   const server = await startServer(browser, () => false);
-  const originalLog = console.log;
-  console.log = () => undefined;
   try {
-    const gone = createHandoff({ sessionId: 's-reopen', userId: 1, browser: 'aside', tab: 'GONE1 https://the-internet.herokuapp.com/secure-login', site: 'the-internet', why: 'no_saved_login', tried: null, reason: null }, { notify: () => undefined });
-    const a = client(server.url);
-    await once(a.ws, 'open');
-    a.send({ type: 'open', handoff: gone.id });
-    await a.waitFor(() => a.json.some((m) => m.type === 'ready'));
-    const ready = a.json.find((m) => m.type === 'ready') as Record<string, any>;
-    assert.deepEqual(browser.opened, ['https://the-internet.herokuapp.com/secure-login']);
-    assert.equal(ready.tab.id, 'NEW1');
-    a.ws.close();
-    await once(a.ws, 'close');
+    const gone = login('GONE ' + browser.tabs[0].url);
+    const c = client(server.url);
+    await once(c.ws, 'open');
+    const done = once(c.ws, 'close');
+    c.send({ type: 'open', handoff: gone.id, tab: 'TAB2' });
+    assert.equal((await done)[0], 1008);
+    assert.equal(c.json[0].code, 'login_tab_gone');
+    assert.equal(c.frames.length, 0);
+    assert.equal(browser.captures.length, 0);
+  } finally { await server.close(); }
+});
 
-    // No address to open again: the viewer is told the tab closed — not shown the active tab.
-    const noUrl = createHandoff({ sessionId: 's-gone', userId: 1, browser: 'aside', tab: 'GONE2', site: 'x', why: 'no_saved_login', tried: null, reason: null }, { notify: () => undefined });
-    const b = client(server.url);
-    await once(b.ws, 'open');
-    b.send({ type: 'open', handoff: noUrl.id });
-    await b.waitFor(() => b.json.some((m) => m.type === 'error' && m.code === 'tab_gone'));
-    assert.ok(!b.json.some((m) => m.type === 'ready'));
-    assert.equal(browser.opened.length, 1);
-  } finally {
-    console.log = originalLog;
-    await server.close();
-  }
+test('a login opens only the verified tab and sends its first picture with ready', async () => {
+  const browser = new FakeBrowser();
+  const server = await startServer(browser, () => true);
+  const c = client(server.url);
+  try {
+    await once(c.ws, 'open');
+    c.send({ type: 'open', handoff: login('TAB2').id, tab: 'TAB1' });
+    await c.waitFor(() => c.frames.length > 0);
+    assert.equal(c.json[0].tab.id, 'TAB2');
+    assert.equal(browser.captures[0].shots.length, 1);
+    assert.equal(decodeFrameHeader(c.frames[0]).frameNumber, 1);
+    c.send({ type: 'take' });
+    await c.waitFor(() => c.json.some(m => m.type === 'control' && m.holder === 'user'));
+  } finally { c.ws.close(); await server.close(); }
+});
+
+test('a login without a complete picture fails before ready, and a cancelled request cannot attach', async () => {
+  const browser = new FakeBrowser();
+  const server = await startServer(browser, () => false);
+  try {
+    const old = login('TAB1');
+    const current = login('TAB2');
+    const capture = browser.capture.bind(browser);
+    browser.capture = async (...args) => {
+      const result = await capture(...args);
+      result.images.set('full', Buffer.from([0xff, 0xd8, 1, 2]));
+      return result;
+    };
+    for (const [request, code] of [[old, 'handoff_closed'], [current, 'no_picture']] as const) {
+      const c = client(server.url);
+      await once(c.ws, 'open');
+      const done = once(c.ws, 'close');
+      c.send({ type: 'open', handoff: request.id });
+      await done;
+      assert.equal(c.json[0].code, code);
+      assert.equal(c.frames.length, 0);
+      assert.equal(c.json.some(m => m.type === 'ready'), false);
+    }
+  } finally { await server.close(); }
 });
 
 test('(M17) a viewer that says its size gets whole frames shrunk to it, captured sharper; others get them as captured', async () => {

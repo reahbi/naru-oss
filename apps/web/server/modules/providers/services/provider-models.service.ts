@@ -1,5 +1,6 @@
 import { isCodexSpeed, type CodexSpeed } from '../../../../shared/codexSpeed.js';
 import { appConfigDb, providerModelsDb, sessionsDb } from '@/modules/database/index.js';
+import { claudeWarmHold } from '@/shared/claude-warm-hold.js';
 import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { providerCapabilitiesService } from '@/modules/providers/services/provider-capabilities.service.js';
 import type { IProvider } from '@/shared/interfaces.js';
@@ -16,8 +17,8 @@ import { AppError } from '@/shared/utils.js';
 
 /** Session-row access the service needs, narrowed so tests can stub it. */
 type ProviderModelsSessionStore = {
-  getSessionById(sessionId: string): { model: string | null; effort: string | null; codex_speed?: string | null } | null;
-  setSessionModel(sessionId: string, model: string, codexSpeed?: CodexSpeed): void;
+  getSessionById(sessionId: string): { model: string | null; effort: string | null; codex_speed?: string | null; fast_mode?: number | null } | null;
+  setSessionModel(sessionId: string, model: string, codexSpeed?: CodexSpeed, claudeFast?: boolean): void;
   setSessionEffort(sessionId: string, effort: string): void;
 };
 
@@ -68,6 +69,14 @@ const defaultModelConfigKey = (provider: LLMProvider): string => (
  */
 const defaultEffortConfigKey = (provider: LLMProvider, model: string): string => (
   `provider_default_effort:${provider}:${model}`
+);
+
+/**
+ * `app_config` key of the Codex response speed one model starts on when a
+ * session has not picked one explicitly. Empty means the CLI/account default.
+ */
+const defaultSpeedConfigKey = (provider: LLMProvider, model: string): string => (
+  `provider_default_speed:${provider}:${model}`
 );
 
 /** The effort value a turn sends to mean "no choice made". */
@@ -133,6 +142,7 @@ const mergeProviderModels = (
   customModelsOnly: boolean,
   chosenDefault: string | null,
   readChosenEffort: (model: string) => string | null = () => null,
+  readChosenSpeed: (model: string) => string | null = () => null,
 ): ProviderModelsDefinition => {
   const customOptions = custom.map(toCustomProviderModelOption);
   const listOnlyCustomModels = customModelsOnly && customOptions.length > 0;
@@ -141,7 +151,13 @@ const mergeProviderModels = (
     : [
       ...predefined.OPTIONS.map((option) => ({ ...option, isCustom: false })),
       ...customOptions,
-    ]).map((option) => withChosenEffort(option, readChosenEffort(option.value)));
+    ]).map((option) => withChosenClaudeFast(
+    withChosenSpeed(
+      withChosenEffort(option, readChosenEffort(option.value)),
+      readChosenSpeed(option.value),
+    ),
+    readChosenSpeed(option.value),
+  ));
   const catalogDefault = listOnlyCustomModels ? customOptions[0].value : predefined.DEFAULT;
   const chosen = chosenDefault?.trim();
   return {
@@ -164,6 +180,32 @@ const withChosenEffort = (option: ProviderModelOption, chosen: string | null): P
   return chosen && effort.values.some((level) => level.value === chosen)
     ? { ...option, effort: { ...effort, chosen } }
     : { ...option, effort };
+};
+
+/** Marks the Settings Codex speed on an option, only while the account/model still offers that tier. */
+const withChosenSpeed = (option: ProviderModelOption, chosen: string | null): ProviderModelOption => {
+  if (!option.codexSpeed) {
+    return option;
+  }
+  const { chosen: _stale, ...speed } = option.codexSpeed;
+  return chosen && isCodexSpeed(chosen) && speed.values.includes(chosen)
+    ? { ...option, codexSpeed: { ...speed, chosen } }
+    : { ...option, codexSpeed: speed };
+};
+
+/** Marks the Settings Claude Fast mode choice on an option while the model supports Fast mode. */
+const withChosenClaudeFast = (option: ProviderModelOption, chosen: string | null): ProviderModelOption => {
+  if (!option.claudeFast) {
+    return option;
+  }
+  const { chosen: _stale, ...fast } = option.claudeFast;
+  if (chosen === 'fast' || chosen === 'priority') {
+    return { ...option, claudeFast: { ...fast, chosen: true } };
+  }
+  if (chosen === 'default') {
+    return { ...option, claudeFast: { ...fast, chosen: false } };
+  }
+  return { ...option, claudeFast: fast };
 };
 
 const normalizeCustomModelInput = (input: CustomProviderModelInput): CustomProviderModelInput => ({
@@ -244,6 +286,7 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
     isCustomModelsOnly(provider),
     readChosenDefaultModel(provider),
     (model) => settings.get(defaultEffortConfigKey(provider, model))?.trim() || null,
+    (model) => settings.get(defaultSpeedConfigKey(provider, model))?.trim() || null,
   );
 
   const getProviderModels = async (provider: LLMProvider): Promise<ProviderModelsDefinition> => {
@@ -316,6 +359,71 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
       });
     }
     settings.set(defaultEffortConfigKey(provider, normalizedModel), clears ? '' : normalizedEffort);
+    return readMergedCatalog(provider, predefined);
+  };
+
+  /**
+   * Records the default response speed / Fast mode one model uses for new sessions.
+   * - Codex: `'default' | 'priority' | 'ultrafast'` (or empty to reset to CLI/account default).
+   * - Claude: `'default' | 'fast'` (or empty to reset to Claude CLI default).
+   * Only a tier the current account and model support can be chosen.
+   */
+  const setDefaultSpeed = async (
+    provider: LLMProvider,
+    model: string,
+    speed: string | null,
+  ): Promise<ProviderModelsDefinition> => {
+    if (provider !== 'codex' && provider !== 'claude') {
+      throw new AppError(`${provider} models do not support response speed settings.`, {
+        code: 'MODEL_SPEED_NOT_SUPPORTED',
+        statusCode: 400,
+      });
+    }
+    const predefined = await resolveProvider(provider).models.getSupportedModels();
+    const normalizedModel = model.trim();
+    const option = readMergedCatalog(provider, predefined).OPTIONS.find((entry) => entry.value === normalizedModel);
+    if (!option) {
+      throw new AppError(`"${model}" is not a ${provider} model.`, {
+        code: 'INVALID_DEFAULT_MODEL',
+        statusCode: 400,
+      });
+    }
+    const normalizedSpeed = speed?.trim() ?? '';
+    if (!normalizedSpeed) {
+      settings.set(defaultSpeedConfigKey(provider, normalizedModel), '');
+      if (provider === 'claude') claudeWarmHold.invalidateAll('claude_fast_changed');
+      return readMergedCatalog(provider, predefined);
+    }
+    if (provider === 'claude') {
+      if (!option.claudeFast) {
+        throw new AppError(`"${normalizedModel}" does not support Fast mode.`, {
+          code: 'INVALID_MODEL_SPEED',
+          statusCode: 400,
+        });
+      }
+      const canonical = normalizedSpeed === 'fast' || normalizedSpeed === 'priority'
+        ? 'fast'
+        : normalizedSpeed === 'default'
+          ? 'default'
+          : null;
+      if (!canonical) {
+        throw new AppError(`"${normalizedSpeed}" is not a supported response speed for ${normalizedModel}.`, {
+          code: 'INVALID_MODEL_SPEED',
+          statusCode: 400,
+        });
+      }
+      settings.set(defaultSpeedConfigKey(provider, normalizedModel), canonical);
+      claudeWarmHold.invalidateAll('claude_fast_changed');
+      return readMergedCatalog(provider, predefined);
+    }
+    const allowed = option.codexSpeed?.values ?? ['default'];
+    if (!isCodexSpeed(normalizedSpeed) || !allowed.includes(normalizedSpeed)) {
+      throw new AppError(`"${normalizedSpeed}" is not a supported response speed for ${normalizedModel}.`, {
+        code: 'INVALID_MODEL_SPEED',
+        statusCode: 400,
+      });
+    }
+    settings.set(defaultSpeedConfigKey(provider, normalizedModel), normalizedSpeed);
     return readMergedCatalog(provider, predefined);
   };
 
@@ -476,7 +584,7 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
 
   const readRecordedSessionSelection = (
     sessionId: string,
-  ): { model: string | null; effort: string | null; codexSpeed?: CodexSpeed } | null => {
+  ): { model: string | null; effort: string | null; codexSpeed?: CodexSpeed; claudeFast?: boolean } | null => {
     const session = sessions.getSessionById(sessionId);
     if (!session) {
       return null;
@@ -486,6 +594,7 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
       model: session.model?.trim() || null,
       effort: session.effort?.trim() || null,
       ...(isCodexSpeed(session.codex_speed) ? { codexSpeed: session.codex_speed } : {}),
+      ...(session.fast_mode === 1 ? { claudeFast: true } : session.fast_mode === 0 ? { claudeFast: false } : {}),
     };
   };
 
@@ -503,6 +612,7 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
     sessionId: string,
     model: string,
     speed?: unknown,
+    fast?: unknown,
   ): ProviderSessionModel | null => {
     const normalizedSessionId = sessionId.trim();
     const normalizedModel = model.trim();
@@ -516,14 +626,17 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
     }
 
     const codexSpeed = provider === 'codex' && isCodexSpeed(speed) ? speed : undefined;
-    sessions.setSessionModel(normalizedSessionId, normalizedModel, codexSpeed);
+    const claudeFast = provider === 'claude' && typeof fast === 'boolean' ? fast : undefined;
+    sessions.setSessionModel(normalizedSessionId, normalizedModel, codexSpeed, claudeFast);
     const selected = codexSpeed ?? (normalizedModel === recordedSelection.model ? recordedSelection.codexSpeed : undefined);
+    const selectedFast = claudeFast ?? (normalizedModel === recordedSelection.model ? recordedSelection.claudeFast : undefined);
     return {
       provider,
       sessionId: normalizedSessionId,
       model: normalizedModel,
       effort: recordedSelection.effort,
       ...(selected ? { codexSpeed: selected } : {}),
+      ...(typeof selectedFast === 'boolean' ? { claudeFast: selectedFast } : {}),
       source: 'session',
     };
   };
@@ -586,6 +699,7 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
           model: recordedSelection.model,
           effort: recordedSelection.effort,
           ...(recordedSelection.codexSpeed ? { codexSpeed: recordedSelection.codexSpeed } : {}),
+          ...(typeof recordedSelection.claudeFast === 'boolean' ? { claudeFast: recordedSelection.claudeFast } : {}),
           source: 'session',
         };
       }
@@ -679,6 +793,7 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
     setCustomModelsOnly,
     setDefaultModel,
     setDefaultEffort,
+    setDefaultSpeed,
     resolveTurnEffort,
     createCustomModel,
     updateCustomModel,

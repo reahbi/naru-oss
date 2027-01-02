@@ -13,15 +13,21 @@ const options = (values: CodexSpeed[]) => [{
 }];
 let available: CodexSpeed[] = ['default', 'priority', 'ultrafast'];
 const ok = (data: unknown) => Promise.resolve({ ok: true, json: async () => ({ success: true, data }) });
-const save = vi.fn((_provider, _id, model, codexSpeed) => ok({ model, codexSpeed }));
+const save = vi.fn((_provider, _id, model, codexSpeed, claudeFast) => ok({ model, codexSpeed, claudeFast }));
 vi.mock('@/shared/api', () => ({
   api: {
     user: { savePreferences: () => ok({}) },
     providers: {
-      models: (p: string) => ok(p === 'codex' ? { models: { DEFAULT: model, OPTIONS: options(available) } } : null),
+      models: (p: string) => ok(p === 'codex'
+        ? { models: { DEFAULT: model, OPTIONS: options(available) } }
+        : p === 'claude'
+          ? { models: { DEFAULT: 'opus', OPTIONS: [{ value: 'opus', label: 'Opus', claudeFast: { default: false, chosen: true } }, { value: 'haiku', label: 'Haiku' }] } }
+          : null),
       capabilities: () => ok(null),
-      sessionActiveModel: () => ok({ source: 'session', model, codexSpeed: 'ultrafast' }),
-      setSessionActiveModel: (...args: [string, string, string, CodexSpeed]) => save(...args),
+      sessionActiveModel: (p: string) => ok(p === 'claude'
+        ? { source: 'session', model: 'opus', claudeFast: false }
+        : { source: 'session', model, codexSpeed: 'ultrafast' }),
+      setSessionActiveModel: (...args: [string, string, string, CodexSpeed?, boolean?]) => save(...args),
       setSessionActiveEffort: () => ok({ effort: 'high' }),
     },
   },
@@ -79,7 +85,42 @@ test('an open conversation restores its own speed, rechecks on plan change and k
   act(() => { window.dispatchEvent(new CustomEvent(PROVIDER_MODELS_CHANGED_EVENT, { detail: { provider: 'codex' } })); });
   await waitFor(() => expect(result.current.currentCodexSpeed).toBe('default'));
   await act(async () => { await result.current.selectProviderModel('codex', model, 'chat-a', 'priority'); });
-  expect(save).toHaveBeenCalledWith('codex', 'chat-a', model, 'priority');
+  expect(save).toHaveBeenCalledWith('codex', 'chat-a', model, 'priority', undefined);
   await act(async () => { await result.current.selectProviderEffort('codex', 'high', 'chat-a'); });
   expect(result.current.currentCodexSpeed).toBe('priority');
+});
+
+test('Claude composer menu shows Fast toggle from Settings default and lets the session override it', async () => {
+  const onClaudeFast = vi.fn();
+  const claudeOptions = [
+    { value: 'opus', label: 'Opus', claudeFast: { default: false, chosen: true } },
+    { value: 'haiku', label: 'Haiku' },
+  ];
+  const view = render(<ComposerModelMenu
+    provider="claude" model="opus" modelOptions={claudeOptions} modelsLoading={false}
+    onSelectModel={vi.fn()} onSelectEffort={vi.fn()} effort="default" effortOptions={[{ value: 'high' }]}
+    onSelectClaudeFast={onClaudeFast}
+  />);
+  fireEvent.click(screen.getByRole('button'));
+  expect(screen.getByRole('menuitemradio', { name: 'composer.speed.priority' }).getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'composer.speed.default' }));
+  expect(onClaudeFast).toHaveBeenCalledWith(false);
+
+  // Haiku does not support Fast mode, so the toggle is hidden.
+  view.rerender(<ComposerModelMenu
+    provider="claude" model="haiku" modelOptions={claudeOptions} modelsLoading={false}
+    onSelectModel={vi.fn()} onSelectEffort={vi.fn()} effort="default" effortOptions={[]}
+    onSelectClaudeFast={onClaudeFast}
+  />);
+  fireEvent.click(screen.getByRole('button'));
+  expect(screen.queryByText('composer.speed.heading')).toBeNull();
+});
+
+test('an open Claude conversation restores and persists its own Fast mode override', async () => {
+  const session = { id: 'chat-claude', __provider: 'claude' } as ProjectSession;
+  const { result } = renderHook(() => useChatProviderState({ selectedSession: session, selectedProject: null }));
+  await waitFor(() => expect(result.current.currentClaudeFast).toBe(false));
+  await act(async () => { await result.current.selectProviderModel('claude', 'opus', 'chat-claude', undefined, true); });
+  expect(save).toHaveBeenCalledWith('claude', 'chat-claude', 'opus', undefined, true);
+  expect(result.current.currentClaudeFast).toBe(true);
 });

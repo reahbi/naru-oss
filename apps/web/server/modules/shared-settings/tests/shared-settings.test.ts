@@ -59,6 +59,39 @@ test('hub: shared values are the hub\'s own; an exception starts from them and k
   });
 });
 
+test('hub: default-model group also syncs default effort and response speed across computers', async () => {
+  await withDb(() => {
+    appConfigDb.set('provider_default_model:claude', 'opus');
+    appConfigDb.set('provider_default_effort:claude:opus', 'high');
+    appConfigDb.set('provider_default_speed:claude:opus', 'fast');
+    appConfigDb.set('provider_default_speed:codex:gpt-6.2-sol', 'ultrafast');
+
+    assert.deepEqual(hubGroupsFor(RM)['default-model'], {
+      override: false,
+      values: {
+        'provider_default_model:claude': 'opus',
+        'provider_default_effort:claude:opus': 'high',
+        'provider_default_speed:claude:opus': 'fast',
+        'provider_default_speed:codex:gpt-6.2-sol': 'ultrafast',
+      },
+    });
+
+    hubApply(RM, {
+      'provider_default_effort:codex:gpt-6.2-sol': 'medium',
+      'provider_default_speed:claude:opus': 'default',
+    });
+    assert.equal(appConfigDb.get('provider_default_effort:codex:gpt-6.2-sol'), 'medium');
+    assert.equal(appConfigDb.get('provider_default_speed:claude:opus'), 'default');
+
+    // A computer with its own default-model exception keeps its own speed/effort without changing the hub.
+    hubSetOverride(RM, 'default-model', true);
+    hubApply(RM, { 'provider_default_speed:codex:gpt-6.2-sol': 'priority' });
+    assert.equal(appConfigDb.get('provider_default_speed:codex:gpt-6.2-sol'), 'ultrafast');
+    assert.equal(hubGroupsFor(RM)['default-model'].values['provider_default_speed:codex:gpt-6.2-sol'], 'priority');
+    assert.equal(hubGroupsFor('other-computer-1')['default-model'].values['provider_default_speed:codex:gpt-6.2-sol'], 'ultrafast');
+  });
+});
+
 /** A hub in memory, answering like /api/shared-settings/hub. */
 function fakeHub(initial: Values) {
   const shared: Values = { ...initial };

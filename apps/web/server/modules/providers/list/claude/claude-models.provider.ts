@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 import { sessionsDb } from '@/modules/database/index.js';
 import type { IProviderModels } from '@/shared/interfaces.js';
@@ -40,6 +42,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       value: 'default',
       label: 'Default (recommended)',
       description: 'Use the recommended model for your Claude account and deployment.',
+      claudeFast: { default: false },
       effort: {
         default: 'medium',
         values: [
@@ -54,6 +57,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       value: 'best',
       label: 'Best available',
       description: 'Use the latest Fable when available, otherwise the latest Opus model.',
+      claudeFast: { default: false },
       effort: {
         default: 'medium',
         values: [
@@ -70,6 +74,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       value: 'fable',
       label: 'Fable',
       description: 'Latest Fable model, the most capable for the hardest, longest-running tasks.',
+      claudeFast: { default: false },
       effort: {
         default: 'medium',
         values: [
@@ -89,6 +94,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       value: 'claude-mythos-5-2',
       label: 'Mythos',
       description: 'Claude Mythos 5.2, for verified organizations. Same strength as Fable.',
+      claudeFast: { default: false },
       effort: {
         default: 'high',
         values: [
@@ -105,6 +111,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       value: 'sonnet',
       label: 'Sonnet',
       description: 'Latest Sonnet model for everyday coding tasks.',
+      claudeFast: { default: false },
       effort: {
         default: 'medium',
         values: [
@@ -121,6 +128,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       value: 'sonnet[1m]',
       label: 'Sonnet (1M context)',
       description: 'Latest Sonnet model with a 1M context window.',
+      claudeFast: { default: false },
       effort: {
         default: 'medium',
         values: [
@@ -137,6 +145,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       value: 'opus',
       label: 'Opus',
       description: 'Latest Opus model for complex reasoning and coding tasks.',
+      claudeFast: { default: false },
       effort: {
         default: 'medium',
         values: [
@@ -153,6 +162,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       value: 'opus[1m]',
       label: 'Opus (1M context)',
       description: 'Latest Opus model with a 1M context window.',
+      claudeFast: { default: false },
       effort: {
         default: 'medium',
         values: [
@@ -174,6 +184,7 @@ export const CLAUDE_PREDEFINED_MODELS: ProviderModelsDefinition = {
       value: 'opusplan',
       label: 'Opus Plan',
       description: 'Use Opus while planning, then switch to Sonnet for execution.',
+      claudeFast: { default: false },
       effort: {
         default: 'medium',
         values: [
@@ -303,6 +314,21 @@ const readClaudeSessionModelFromJsonl = async (
   return null;
 };
 
+/** Reads the user's Claude CLI settings.json to detect whether fastMode is enabled by default. */
+export async function readClaudeFastModeDefault(): Promise<boolean> {
+  const configDir = process.env.CLAUDE_CONFIG_DIR?.trim();
+  const baseDir = configDir && path.isAbsolute(configDir)
+    ? configDir
+    : path.join(os.homedir(), '.claude');
+  try {
+    const raw = await readFile(path.join(baseDir, 'settings.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { fastMode?: unknown } | null;
+    return parsed?.fastMode === true;
+  } catch {
+    return false;
+  }
+}
+
 export class ClaudeProviderModels implements IProviderModels {
   async getSupportedModels(): Promise<ProviderModelsDefinition> {
     // claude creates a new jsonl file as a separate session for this request.
@@ -319,13 +345,24 @@ export class ClaudeProviderModels implements IProviderModels {
     // naru: Claude models served by a configured gateway are listed in the
     // same picker, under the gateway's own prefix. The list is empty unless a
     // gateway is configured and reachable, so this is a no-op otherwise.
-    const gatewayOptions = await readGatewayModelOptions();
+    const [gatewayOptions, cliFastDefault] = await Promise.all([
+      readGatewayModelOptions(),
+      readClaudeFastModeDefault(),
+    ]);
+    const baseOptions = CLAUDE_PREDEFINED_MODELS.OPTIONS.map((option) => (
+      option.claudeFast
+        ? { ...option, claudeFast: { default: cliFastDefault } }
+        : option
+    ));
     if (gatewayOptions.length === 0) {
-      return CLAUDE_PREDEFINED_MODELS;
+      return {
+        ...CLAUDE_PREDEFINED_MODELS,
+        OPTIONS: baseOptions,
+      };
     }
     return {
       ...CLAUDE_PREDEFINED_MODELS,
-      OPTIONS: [...CLAUDE_PREDEFINED_MODELS.OPTIONS, ...gatewayOptions],
+      OPTIONS: [...baseOptions, ...gatewayOptions],
     };
   }
 

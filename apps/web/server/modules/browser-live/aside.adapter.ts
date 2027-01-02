@@ -47,12 +47,6 @@ export interface BrowserAdapter {
   listTabs(): Promise<BrowserTab[]>;
   capture(tabId: string, shots: Shot[], quality: number, withMeta: boolean): Promise<CaptureResult>;
   input(tabId: string, events: ClientInput[]): Promise<void>;
-  /**
-   * Optional: opens `url` in a new tab and returns it. Used when a login request's tab
-   * has closed (an Aside tab Claude opened closes with Claude's REPL): the same page in a
-   * new tab shares the browser's cookies, so logging in there serves the task too.
-   */
-  openTab?(url: string): Promise<BrowserTab>;
   /** Optional (M17): move the pointer there (hover effects) and return the page's cursor at that point. */
   hover?(tabId: string, x: number, y: number): Promise<string>;
   /** Optional (M17): lay the page out at this size (naru Chrome tabs the person opened in the side view). */
@@ -203,23 +197,6 @@ export class AsideAdapter implements BrowserAdapter {
       payloads.set(key, Buffer.from(text, 'base64'));
     }
     return { markers, isError: result.isError, payloads };
-  }
-
-  async openTab(url: string): Promise<BrowserTab> {
-    const result = await this.client.repl(`await (async () => {
-  try {
-    const opened = await openTab(${JSON.stringify(url)});
-    const list = await listBrowserTabs();
-    const hit = list.find((tab) => tab.url === opened.url()) || list.find((tab) => tab.active);
-    console.log('NARU_OPENED:' + JSON.stringify(hit ? { id: hit.targetId, title: hit.title || '', url: hit.url || '', active: Boolean(hit.active) } : null));
-  } catch (error) {
-    console.log(${JSON.stringify(ERROR_PREFIX)} + 'failed');
-  }
-})()`, 'naru: reopen tab', LIVE_CALL_TIMEOUT_MS);
-    const line = result.text.split('\n').map((part) => part.trim()).find((part) => part.startsWith('NARU_OPENED:'));
-    const tab = line ? (JSON.parse(line.slice('NARU_OPENED:'.length)) as BrowserTab | null) : null;
-    if (!tab?.id) throw new AsideError('aside_failed', 'Aside could not open the page again');
-    return tab;
   }
 
   async hover(tabId: string, x: number, y: number): Promise<string> {

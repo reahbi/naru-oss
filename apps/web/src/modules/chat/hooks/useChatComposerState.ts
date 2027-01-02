@@ -75,6 +75,7 @@ type UseChatComposerStateArgs = {
   currentProviderModel: string | undefined;
   currentProviderEffort: string;
   currentCodexSpeed?: CodexSpeed;
+  currentClaudeFast?: boolean;
   isLoading: boolean;
   canAbortSession: boolean;
   tokenBudget: Record<string, unknown> | null;
@@ -251,6 +252,7 @@ export function useChatComposerState({
   currentProviderModel,
   currentProviderEffort,
   currentCodexSpeed,
+  currentClaudeFast,
   isLoading,
   canAbortSession,
   tokenBudget,
@@ -870,6 +872,7 @@ export function useChatComposerState({
       model: currentProviderModel,
       effort: currentProviderEffort,
       ...(provider === 'codex' && currentCodexSpeed ? { codexSpeed: currentCodexSpeed } : {}),
+      ...(provider === 'claude' && typeof currentClaudeFast === 'boolean' ? { claudeFast: currentClaudeFast } : {}),
       // naru (2026-12-07): where this model compacts, picked in the context meter's panel.
       autoCompactAt: autoCompactSendOption(provider, currentProviderModel),
       permissionMode: resolvePermissionModeForProvider(provider, permissionModeOverrideRef.current ?? permissionMode),
@@ -880,6 +883,7 @@ export function useChatComposerState({
   }, [
     currentProviderEffort,
     currentCodexSpeed,
+    currentClaudeFast,
     currentProviderModel,
     permissionMode,
     provider,

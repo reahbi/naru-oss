@@ -185,7 +185,7 @@ export function buildResumeOptions(
 ): Record<string, unknown> {
   const carried: Record<string, unknown> = {};
   // naru (2026-12-10): a schedule's run-only model and the schedule mark ride along (schedule-models.ts).
-  for (const key of ['permissionMode', 'toolsSettings', 'model', 'effort', 'codexSpeed', 'naruRunModelOnly', 'naruSchedule']) {
+  for (const key of ['permissionMode', 'toolsSettings', 'model', 'effort', 'codexSpeed', 'claudeFast', 'naruRunModelOnly', 'naruSchedule']) {
     if (original[key] !== undefined) {
       carried[key] = original[key];
     }

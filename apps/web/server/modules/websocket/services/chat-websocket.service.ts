@@ -805,7 +805,7 @@ async function dispatchRun(
   // naru (2026-12-10): not a schedule's model for this run only — the conversation keeps its own.
   const runModelOnly = clientOptions.naruRunModelOnly === true;
   if (!runModelOnly && typeof clientOptions.model === 'string' && clientOptions.model.trim()) {
-    providerModelsService.setSessionModel(provider, sessionId, clientOptions.model, clientOptions.codexSpeed);
+    providerModelsService.setSessionModel(provider, sessionId, clientOptions.model, clientOptions.codexSpeed, clientOptions.claudeFast);
   }
   if (!runModelOnly && typeof clientOptions.effort === 'string' && clientOptions.effort.trim()) {
     providerModelsService.setSessionEffort(provider, sessionId, clientOptions.effort);
@@ -837,6 +837,9 @@ async function dispatchRun(
     ...(provider === 'codex' && !runModelOnly && session.codex_speed && clientOptions.codexSpeed == null
       && (!clientOptions.model || clientOptions.model === session.model)
       ? { codexSpeed: session.codex_speed } : {}),
+    ...(provider === 'claude' && !runModelOnly && typeof session.fast_mode === 'number' && clientOptions.claudeFast == null
+      && (!clientOptions.model || clientOptions.model === session.model)
+      ? { claudeFast: session.fast_mode === 1 } : {}),
     ...extraRuntimeOptions,
     // Attachments are re-validated server-side: only direct children of the
     // global upload store may reach provider runtimes or their file tools.

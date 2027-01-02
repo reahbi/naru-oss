@@ -632,6 +632,9 @@ export const api = {
     /** naru: the effort a model runs at on "Default"; '' goes back to the maker's default. */
     setDefaultEffort: (provider: string, model: string, effort: string) =>
       put(`/api/providers/${provider}/models/default-effort`, { model, effort }),
+    /** naru: the response speed a model starts on (Codex: default/priority/ultrafast, Claude: default/fast); '' resets to the CLI default. */
+    setDefaultSpeed: (provider: string, model: string, speed: string) =>
+      put(`/api/providers/${provider}/models/default-speed`, { model, speed }),
 
     createSession: (payload: {
       /**
@@ -657,10 +660,17 @@ export const api = {
       get(`/api/providers/sessions/${encodeURIComponent(sessionId)}/workspace`),
     sessionActiveModel: (provider: string, sessionId: string) =>
       get(`/api/providers/${provider}/sessions/${encodeURIComponent(sessionId)}/active-model`),
-    setSessionActiveModel: (provider: string, sessionId: string, model: string, codexSpeed?: CodexSpeed) =>
+    setSessionActiveModel: (
+      provider: string,
+      sessionId: string,
+      model: string,
+      codexSpeed?: CodexSpeed,
+      claudeFast?: boolean,
+    ) =>
       post(`/api/providers/${provider}/sessions/${encodeURIComponent(sessionId)}/active-model`, {
         model,
         ...(codexSpeed ? { codexSpeed } : {}),
+        ...(typeof claudeFast === 'boolean' ? { claudeFast } : {}),
       }),
     setSessionActiveEffort: (provider: string, sessionId: string, effort: string) =>
       post(`/api/providers/${provider}/sessions/${encodeURIComponent(sessionId)}/active-effort`, {

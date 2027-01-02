@@ -1,5 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { defaultClaudeFast } from '@shared/claudeFast';
+import { CODEX_SPEEDS, defaultCodexSpeed, type CodexSpeed } from '@shared/codexSpeed';
 
 import { api } from '@/shared/api';
 import { PROVIDER_DEFAULT_MODEL_CHANGED_EVENT, PROVIDER_MODELS_CHANGED_EVENT } from '@/shared/constants';
@@ -140,6 +142,68 @@ export default function DefaultModelSection({
     }
   };
 
+  // naru: the Codex response speed the default model runs at when a session has not overridden it.
+  const saveDefaultSpeed = async (provider: LLMProvider, model: string, speed: CodexSpeed) => {
+    const previous = catalogs[provider];
+    setSaving(provider);
+    setCatalogs((current) => (previous
+      ? {
+        ...current,
+        [provider]: {
+          ...previous,
+          OPTIONS: previous.OPTIONS.map((option) => (option.value === model && option.codexSpeed
+            ? { ...option, codexSpeed: { ...option.codexSpeed, chosen: speed } }
+            : option)),
+        },
+      }
+      : current));
+    try {
+      const response = await api.providers.setDefaultSpeed(provider, model, speed);
+      const body = (await response.json()) as ProviderModelsApiResponse;
+      const models = body.success ? body.data?.models : undefined;
+      if (!response.ok || !models) {
+        throw new Error('save failed');
+      }
+      setCatalogs((current) => ({ ...current, [provider]: models }));
+      window.dispatchEvent(new Event(PROVIDER_DEFAULT_MODEL_CHANGED_EVENT));
+    } catch {
+      setCatalogs((current) => (previous ? { ...current, [provider]: previous } : current));
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  // naru: whether the Claude default model starts with Fast mode enabled when a session has not overridden it.
+  const saveDefaultClaudeFast = async (model: string, enabled: boolean) => {
+    const previous = catalogs.claude;
+    setSaving('claude');
+    setCatalogs((current) => (previous
+      ? {
+        ...current,
+        claude: {
+          ...previous,
+          OPTIONS: previous.OPTIONS.map((option) => (option.value === model && option.claudeFast
+            ? { ...option, claudeFast: { ...option.claudeFast, chosen: enabled } }
+            : option)),
+        },
+      }
+      : current));
+    try {
+      const response = await api.providers.setDefaultSpeed('claude', model, enabled ? 'fast' : 'default');
+      const body = (await response.json()) as ProviderModelsApiResponse;
+      const models = body.success ? body.data?.models : undefined;
+      if (!response.ok || !models) {
+        throw new Error('save failed');
+      }
+      setCatalogs((current) => ({ ...current, claude: models }));
+      window.dispatchEvent(new Event(PROVIDER_DEFAULT_MODEL_CHANGED_EVENT));
+    } catch {
+      setCatalogs((current) => (previous ? { ...current, claude: previous } : current));
+    } finally {
+      setSaving(null);
+    }
+  };
+
   const selectClassName = 'w-44 touch-manipulation rounded-lg border border-input bg-card p-2.5 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60 sm:w-56';
 
   const shown = mode === 'newChat'
@@ -227,6 +291,119 @@ export default function DefaultModelSection({
                 </select>
               </SettingsRow>
             )}
+            {id === 'claude' && selectedOption && (() => {
+              const fastOpt = selectedOption.claudeFast;
+              const fastSupported = Boolean(fastOpt);
+              const fastEnabled = fastSupported && defaultClaudeFast(fastOpt);
+              const statusKey = fastEnabled
+                ? 'naru.work.defaultSpeedStatusFast'
+                : 'naru.work.defaultSpeedStatusDefault';
+              const supportKey = fastSupported
+                ? 'naru.work.defaultFastSupportYes'
+                : 'naru.work.defaultFastSupportNo';
+              const desc = [
+                t(statusKey),
+                t(supportKey, { model: modelName }),
+                ...(fastSupported ? [t('naru.work.defaultSpeedUsage')] : []),
+              ].join(' · ');
+              const fastLabel = t('naru.work.defaultSpeedOption.priority');
+              return (
+                <SettingsRow
+                  label={t('naru.work.defaultFastLabel', { provider: name })}
+                  description={desc}
+                  className="py-3"
+                >
+                  <div
+                    role="radiogroup"
+                    aria-label={t('naru.work.defaultFastFor', { provider: name })}
+                    className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-0.5"
+                    data-naru="claude-default-fast"
+                  >
+                    {([false, true] as const).map((enabled) => {
+                      const supported = !enabled || fastSupported;
+                      const checked = fastEnabled === enabled;
+                      const label = enabled ? fastLabel : t('naru.work.defaultSpeedOption.default');
+                      return (
+                        <button
+                          key={enabled ? 'fast' : 'default'}
+                          type="button"
+                          role="radio"
+                          aria-checked={checked}
+                          disabled={!supported || saving === id}
+                          title={!supported ? t('naru.work.defaultFastUnsupportedHint', { model: modelName }) : undefined}
+                          onClick={() => {
+                            if (supported && !checked) void saveDefaultClaudeFast(selected, enabled);
+                          }}
+                          className="min-h-8 rounded-md px-2.5 text-xs font-medium transition-colors text-muted-foreground hover:text-foreground aria-checked:bg-background aria-checked:text-foreground aria-checked:shadow-sm disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          {supported ? label : t('naru.work.defaultSpeedUnsupported', { speed: label })}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SettingsRow>
+              );
+            })()}
+            {id === 'codex' && selectedOption && (() => {
+              const speedOpt = selectedOption.codexSpeed;
+              const supportedValues: CodexSpeed[] = speedOpt?.values?.length ? speedOpt.values : ['default'];
+              const activeSpeed = defaultCodexSpeed(speedOpt);
+              const fastSupported = supportedValues.includes('priority');
+              const ultrafastSupported = supportedValues.includes('ultrafast');
+              const statusKey = activeSpeed === 'ultrafast'
+                ? 'naru.work.defaultSpeedStatusUltrafast'
+                : activeSpeed === 'priority'
+                  ? 'naru.work.defaultSpeedStatusFast'
+                  : 'naru.work.defaultSpeedStatusDefault';
+              const supportKey = fastSupported && ultrafastSupported
+                ? 'naru.work.defaultSpeedSupportBoth'
+                : fastSupported
+                  ? 'naru.work.defaultSpeedSupportFastOnly'
+                  : ultrafastSupported
+                    ? 'naru.work.defaultSpeedSupportUltrafastOnly'
+                    : 'naru.work.defaultSpeedSupportNone';
+              const desc = [
+                t(statusKey),
+                t(supportKey, { model: modelName }),
+                ...(fastSupported || ultrafastSupported ? [t('naru.work.defaultSpeedUsage')] : []),
+              ].join(' · ');
+              return (
+                <SettingsRow
+                  label={t('naru.work.defaultSpeedLabel', { provider: name })}
+                  description={desc}
+                  className="py-3"
+                >
+                  <div
+                    role="radiogroup"
+                    aria-label={t('naru.work.defaultSpeedFor', { provider: name })}
+                    className="inline-flex flex-wrap gap-1 rounded-lg bg-muted p-0.5"
+                    data-naru="codex-default-speed"
+                  >
+                    {CODEX_SPEEDS.map((tier) => {
+                      const supported = supportedValues.includes(tier);
+                      const checked = activeSpeed === tier;
+                      const label = t(`naru.work.defaultSpeedOption.${tier}`);
+                      return (
+                        <button
+                          key={tier}
+                          type="button"
+                          role="radio"
+                          aria-checked={checked}
+                          disabled={!supported || saving === id}
+                          title={!supported ? t('naru.work.defaultSpeedUnsupportedHint', { model: modelName, speed: label }) : undefined}
+                          onClick={() => {
+                            if (supported && !checked) void saveDefaultSpeed(id, selected, tier);
+                          }}
+                          className="min-h-8 rounded-md px-2.5 text-xs font-medium transition-colors text-muted-foreground hover:text-foreground aria-checked:bg-background aria-checked:text-foreground aria-checked:shadow-sm disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          {supported ? label : t('naru.work.defaultSpeedUnsupported', { speed: label })}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SettingsRow>
+              );
+            })()}
             </Fragment>
           );
         })}

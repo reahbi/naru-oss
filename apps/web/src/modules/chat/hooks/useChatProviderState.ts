@@ -1,3 +1,4 @@
+import { resolveClaudeFast } from '@shared/claudeFast';
 import { resolveCodexSpeed, type CodexSpeed } from '@shared/codexSpeed';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -113,6 +114,7 @@ type SessionSelectionApiResponse = {
     model?: string | null;
     effort?: string | null;
     codexSpeed?: CodexSpeed;
+    claudeFast?: boolean;
     /**
      * `session` and `provider` are real answers for this session; `default`
      * means the backend had nothing recorded and returned the catalog default,
@@ -128,6 +130,7 @@ type SessionProviderSelection = {
   model: string | null;
   effort: string | null;
   codexSpeed?: CodexSpeed;
+  claudeFast?: boolean;
 };
 
 const getSessionSelectionKey = (provider: LLMProvider, sessionId: string): string => (
@@ -553,8 +556,9 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
       : getDefaultPermissionModeForProvider(targetProvider);
   }, [getDefaultPermissionModeForProvider, getPermissionModesForProvider]);
 
-  /** A new chat holds the speed until its first send creates the session row. */
+  /** A new chat holds the speed / Fast mode choice until its first send creates the session row. */
   const [draftSpeed, setDraftSpeed] = useState<{ model: string; speed: CodexSpeed }>();
+  const [draftClaudeFast, setDraftClaudeFast] = useState<{ model: string; fast: boolean }>();
   const [sessionSelection, setSessionSelection] = useState<SessionProviderSelection | null>(null);
   const selectedSessionId = selectedSession?.id?.trim() || null;
   const selectedSessionProvider = selectedSession?.__provider ?? provider;
@@ -655,6 +659,7 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
           model: body.success && resolvedModel && body.data?.source !== 'default' ? resolvedModel : null,
           effort: body.success ? resolvedEffort : null,
           codexSpeed: body.success ? body.data?.codexSpeed : undefined,
+          claudeFast: body.success ? body.data?.claudeFast : undefined,
         });
       } catch (error) {
         if (
@@ -691,12 +696,15 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
     model: string,
     sessionId?: string | null,
     speed?: CodexSpeed,
+    claudeFast?: boolean,
   ) => {
-    if (!speed) setStoredProviderModel(targetProvider, model);
+    const isSpeedOnlyChange = Boolean(speed) || typeof claudeFast === 'boolean';
+    if (!isSpeedOnlyChange) setStoredProviderModel(targetProvider, model);
 
     const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
     if (!normalizedSessionId) {
       if (speed) setDraftSpeed({ model, speed });
+      if (typeof claudeFast === 'boolean') setDraftClaudeFast({ model, fast: claudeFast });
       return { scope: 'default' as const, model };
     }
 
@@ -710,21 +718,31 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
     // If the user sends immediately after choosing a speed, use the new speed even
     // while the computer running the session is still acknowledging this request.
     const previousSpeed = activeSessionSelection?.codexSpeed;
+    const previousClaudeFast = activeSessionSelection?.claudeFast;
     if (speed) {
       setSessionSelection((current) => current?.sessionId === normalizedSessionId
         ? { ...current, codexSpeed: speed } : current);
     }
+    if (typeof claudeFast === 'boolean') {
+      setSessionSelection((current) => current?.sessionId === normalizedSessionId
+        ? { ...current, claudeFast } : current);
+    }
     let body: SessionSelectionApiResponse;
     try {
-      const response = await api.providers.setSessionActiveModel(targetProvider, normalizedSessionId, model, speed);
+      const response = await api.providers.setSessionActiveModel(targetProvider, normalizedSessionId, model, speed, claudeFast);
       body = (await response.json()) as SessionSelectionApiResponse;
       if (!response.ok || !body.success) {
         throw new Error('Unable to change the active model for this session.');
       }
     } catch (error) {
-      if (speed && sessionModelMutationIdRef.current === mutationId && selectedSessionKeyRef.current === targetSessionKey) {
+      if (isSpeedOnlyChange && sessionModelMutationIdRef.current === mutationId && selectedSessionKeyRef.current === targetSessionKey) {
         setSessionSelection((current) => current?.sessionId === normalizedSessionId
-          ? { ...current, codexSpeed: previousSpeed } : current);
+          ? {
+            ...current,
+            ...(speed ? { codexSpeed: previousSpeed } : {}),
+            ...(typeof claudeFast === 'boolean' ? { claudeFast: previousClaudeFast } : {}),
+          }
+          : current);
       }
       throw error;
     }
@@ -739,13 +757,14 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
         sessionId: normalizedSessionId,
         model: storedModel,
         codexSpeed: body.data?.codexSpeed ?? speed,
+        claudeFast: typeof body.data?.claudeFast === 'boolean' ? body.data.claudeFast : claudeFast,
         effort: current?.provider === targetProvider && current.sessionId === normalizedSessionId
           ? current.effort
           : body.data?.effort?.trim() || null,
       }));
     }
     return { scope: 'session' as const, model: storedModel };
-  }, [activeSessionSelection?.codexSpeed, setStoredProviderModel]);
+  }, [activeSessionSelection?.claudeFast, activeSessionSelection?.codexSpeed, setStoredProviderModel]);
 
   /**
    * Applies an effort choice optimistically and persists it for the open
@@ -778,6 +797,7 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
       sessionId: normalizedSessionId,
       model: previousSelection?.model ?? null,
       codexSpeed: previousSelection?.codexSpeed,
+      claudeFast: previousSelection?.claudeFast,
       effort,
     });
 
@@ -804,6 +824,7 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
             ? current.model
             : previousSelection?.model ?? null,
           codexSpeed: current?.sessionId === normalizedSessionId ? current.codexSpeed : previousSelection?.codexSpeed,
+          claudeFast: current?.sessionId === normalizedSessionId ? current.claudeFast : previousSelection?.claudeFast,
           effort: storedEffort,
         }));
       }
@@ -831,6 +852,7 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
   const currentProviderModel = sessionModel ?? providerModels[provider];
   useEffect(() => {
     setDraftSpeed(undefined);
+    setDraftClaudeFast(undefined);
   }, [selectedSessionId, selectedProject?.fullPath, newSessionTrigger, provider, currentProviderModel]);
   /**
    * naru: the model a send carries, or undefined while the screen does not know
@@ -872,6 +894,14 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
     : draftSpeed?.model === currentProviderModel ? draftSpeed.speed : undefined;
   const currentCodexSpeed = provider === 'codex' && sendProviderModel
     ? resolveCodexSpeed(requestedSpeed, speedOptions) : undefined;
+
+  const claudeFastOptions = provider === 'claude'
+    ? currentProviderModelOptions.find((option) => option.value === currentProviderModel)?.claudeFast
+    : undefined;
+  const requestedClaudeFast = selectedSessionId ? activeSessionSelection?.claudeFast
+    : draftClaudeFast?.model === currentProviderModel ? draftClaudeFast.fast : undefined;
+  const currentClaudeFast = provider === 'claude' && sendProviderModel
+    ? resolveClaudeFast(requestedClaudeFast, claudeFastOptions) : undefined;
 
   const applyProviderCatalog = useCallback((
     targetProvider: LLMProvider,
@@ -999,6 +1029,7 @@ export function useChatProviderState({ selectedSession, selectedProject, newSess
     setStoredProviderModel,
     currentProviderEffort,
     currentCodexSpeed,
+    currentClaudeFast,
     currentProviderEffortOptions,
     currentProviderModel,
     sendProviderModel,

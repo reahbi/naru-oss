@@ -141,6 +141,7 @@ function ChatInterface({
     setStoredProviderModel,
     currentProviderEffort,
     currentCodexSpeed,
+    currentClaudeFast,
     currentProviderEffortOptions,
     currentProviderModel,
     sendProviderModel,
@@ -341,6 +342,7 @@ function ChatInterface({
     cyclePermissionMode,
     currentProviderModel: sendProviderModel,
     currentCodexSpeed,
+    currentClaudeFast,
     currentProviderEffort,
     isLoading: isProcessing,
     canAbortSession,
@@ -747,6 +749,15 @@ function ChatInterface({
     }
   }, [currentSessionId, provider, selectProviderModel, selectedSession?.id, sendProviderModel]);
 
+  const handleSelectClaudeFast = useCallback(async (fast: boolean) => {
+    if (provider !== 'claude' || !sendProviderModel) return;
+    try {
+      await selectProviderModel(provider, sendProviderModel, currentSessionId || selectedSession?.id || null, undefined, fast);
+    } catch (error) {
+      console.error('Error changing Claude Fast mode:', error);
+    }
+  }, [currentSessionId, provider, selectProviderModel, selectedSession?.id, sendProviderModel]);
+
   const handleSelectComposerEffort = useCallback(async (effort: string) => {
     try {
       await selectProviderEffort(provider, effort, currentSessionId || selectedSession?.id || null);
@@ -1014,6 +1025,8 @@ function ChatInterface({
           effort={currentProviderEffort}
           codexSpeed={currentCodexSpeed}
           onSelectCodexSpeed={sendProviderModel ? handleSelectCodexSpeed : undefined}
+          claudeFast={currentClaudeFast}
+          onSelectClaudeFast={sendProviderModel ? handleSelectClaudeFast : undefined}
           availableEffortOptions={currentProviderEffortOptions}
           onSelectEffort={handleSelectComposerEffort}
           model={currentProviderModel}

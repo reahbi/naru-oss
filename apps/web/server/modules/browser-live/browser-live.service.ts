@@ -158,13 +158,28 @@ export class LiveTab {
     return this.meta;
   }
 
-  join(viewer: Viewer): boolean {
-    if (this.viewers.size >= MAX_VIEWERS_PER_TAB) return false;
+  /** A login card needs a fresh, usable picture before it can announce ready or take control. */
+  async firstPicture(quality: number): Promise<Buffer> {
+    const result = await this.adapter.capture(this.tabId, [{ key: 'full', clip: null }], quality, true);
+    const image = result.images.get('full');
+    const size = result.meta?.viewport;
+    if (!size || size.width <= 0 || size.height <= 0 || !image || image.length < 4
+        || image.readUInt16BE(0) !== 0xffd8 || image.readUInt16BE(image.length - 2) !== 0xffd9) {
+      throw new BrowserLiveError('no_picture', 'No complete browser frame');
+    }
+    this.meta = result.meta;
+    this.lastMetaAt = this.now();
+    return image;
+  }
+
+  join(viewer: Viewer, first?: Buffer): boolean {
+    if (this.closed || this.viewers.size >= MAX_VIEWERS_PER_TAB) return false;
     this.viewers.add(viewer);
     viewer.tab = this;
     viewer.lastSent = null;
+    if (first) this.sendFrame(viewer, first);
     if (this.streaming) {
-      if (this.lastStreamFrame && !viewer.clip) this.sendFrame(viewer, this.lastStreamFrame);
+      if (!first && this.lastStreamFrame && !viewer.clip) this.sendFrame(viewer, this.lastStreamFrame);
       this.startStream();
       if (!this.controlTimer) {
         // No ticks drive checkControl while a still page sends no frames.
@@ -535,6 +550,8 @@ export function errorText(code: string, lang = resolveOwnerLanguage()): string {
     case 'chrome_off':
     case 'chrome_disabled':
       return tr(lang, `browserLive.${code}`, { machine: machineLabel });
+    case 'login_tab_gone':
+    case 'no_picture':
     case 'tab_gone':
     case 'agent_busy':
     case 'too_many_viewers':
@@ -612,11 +629,6 @@ export function chooseTab(tabs: BrowserTab[], hint: string | null): BrowserTab |
     if (byUrl) return byUrl;
   }
   return null;
-}
-
-/** The page URL inside a tab hint, when there is one (to open the page again). */
-export function hintUrl(hint: string | null): string | null {
-  return (hint ?? '').split(/\s+/).find((part) => /^https?:\/\//i.test(part)) ?? null;
 }
 
 export type ReadyMessage = {

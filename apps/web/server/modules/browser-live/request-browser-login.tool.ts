@@ -50,13 +50,14 @@ export type BrowserLoginToolContext = {
   chromeEnabled?: () => boolean;
   /** Aside is on this computer (naru-kit §4.4). Unset counts as yes; without it `browser` defaults to "chrome". */
   asideAvailable?: () => boolean;
-  /** The tab hint as "<tab id> <page URL>" when the tab can be found; null otherwise. */
-  resolveTab?: (browser: 'aside' | 'chrome', hint: string) => Promise<string | null>;
+  /** The verified tab ID. Unresolved or unpreserved requests must not publish a card. */
+  resolveTab?: (browser: 'aside' | 'chrome', hint: string, openerTab?: string, sessionId?: string) => Promise<string | null>;
 };
 
 export type BrowserLoginArgs = {
   browser?: 'aside' | 'chrome';
   tab?: string;
+  openerTab?: string;
   site: string;
   why: string;
   tried?: string;
@@ -111,7 +112,8 @@ export function createRequestBrowserLoginTool(context: BrowserLoginToolContext) 
       + 'Shows a live login card and notifies the user; end your turn immediately after calling.',
     {
       browser: z.enum(['aside', 'chrome']).optional().describe(aside ? '"aside" (default) or "chrome"' : '"chrome" (default)'),
-      tab: z.string().max(2000).optional().describe('targetId, tabId, or URL (omit for active tab)'),
+      tab: z.string().max(2000).optional().describe('Exact targetId from listBrowserTabs(), naru tabId, or a unique open URL. Prefer the full ID.'),
+      openerTab: z.string().min(1).max(64).optional().describe('For an Aside verification popup, the exact targetId of the tab that opened it. Keep both open.'),
       site: z.string().min(1).max(120).describe('Short site name, e.g. 쿠팡 or github.com'),
       why: z.string().min(1).max(240).describe('no_saved_login | login_failed | two_factor | captcha | not_logged_in | other: <reason>'),
       tried: z.string().max(300).optional().describe('One-line summary of what was tried'),
@@ -120,10 +122,13 @@ export function createRequestBrowserLoginTool(context: BrowserLoginToolContext) 
     async (args) => {
       try {
         const input = args as BrowserLoginArgs;
-        // Remember the page address with the tab: Claude's own Aside tab can close before
-        // the user opens it, and the same page can then be opened again (browser-live).
-        const resolved = input.tab && context.resolveTab ? await context.resolveTab(input.browser ?? defaultLoginBrowser(context), input.tab).catch(() => null) : null;
-        return text(requestBrowserLogin(resolved ? { ...input, tab: resolved } : input, context));
+        const sessionId = context.sessionId();
+        if (!sessionId || !context.resolveTab) return text(requestBrowserLogin(input, context));
+        const browser = input.browser ?? defaultLoginBrowser(context);
+        if (browser === 'aside' && context.asideAvailable?.() === false) return fail(tr(resolveOwnerLanguage(), 'browser.loginNoAside'));
+        const tab = await context.resolveTab(browser, input.tab ?? '', input.openerTab, sessionId).catch(() => null);
+        if (!tab) return fail('No login card was sent. Check the open tabs again. For Aside copy the full targetId from listBrowserTabs(), and supply openerTab for a popup. For naru Chrome use the standalone session tabId. Retry with the verified IDs only.');
+        return text(requestBrowserLogin({ ...input, tab }, context));
       } catch (error) {
         return fail((error as Error)?.message || String(error));
       }

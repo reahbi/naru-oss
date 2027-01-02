@@ -23,18 +23,23 @@ const createSessionStore = (
   rows: Record<string, string | null> = {},
   efforts: Record<string, string | null> = {},
 ) => {
-  const sessions = new Map(Object.entries(rows).map(([sessionId, model]) => [
-    sessionId,
-    { model, effort: efforts[sessionId] ?? null },
-  ]));
+  const sessions = new Map<string, { model: string | null; effort: string | null; codex_speed?: string | null; fast_mode?: number | null }>(
+    Object.entries(rows).map(([sessionId, model]) => [
+      sessionId,
+      { model, effort: efforts[sessionId] ?? null },
+    ]),
+  );
   return {
     sessions,
     getSessionById: (sessionId: string) =>
       sessions.get(sessionId) ?? null,
-    setSessionModel: (sessionId: string, model: string) => {
+    setSessionModel: (sessionId: string, model: string, codexSpeed?: string, claudeFast?: boolean) => {
       const session = sessions.get(sessionId);
       if (session) {
+        const sameModel = session.model === model;
         session.model = model;
+        session.codex_speed = codexSpeed ?? (sameModel ? session.codex_speed : null);
+        session.fast_mode = typeof claudeFast === 'boolean' ? (claudeFast ? 1 : 0) : (sameModel ? session.fast_mode : null);
       }
     },
     setSessionEffort: (sessionId: string, effort: string) => {
@@ -694,4 +699,114 @@ test('a stored effort the model no longer offers is not applied', async () => {
   const option = (await service.getProviderModels('claude')).OPTIONS.find((entry) => entry.value === 'gateway-model');
   assert.equal(option?.effort?.chosen, undefined);
   assert.equal(await service.resolveTurnEffort('claude', 'gateway-model', 'default'), undefined);
+});
+
+test('default Codex response speed is stored per model, validated against supported tiers, and cleared when revoked', async () => {
+  let astraSpeeds: { values: ('default' | 'priority' | 'ultrafast')[]; default: 'default' | 'priority' | 'ultrafast' } = {
+    values: ['default', 'priority'],
+    default: 'priority',
+  };
+  const settings = createSettingsStore();
+  const service = createProviderModelsService({
+    catalog: createCatalogStore(),
+    sessions: createSessionStore(),
+    settings,
+    resolveProvider: () => ({
+      models: {
+        getSupportedModels: async () => ({
+          OPTIONS: [
+            { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', codexSpeed: astraSpeeds },
+            {
+              value: 'gpt-6.2-sol',
+              label: 'GPT-6.2 Sol',
+              codexSpeed: { values: ['default', 'priority', 'ultrafast'], default: 'priority' },
+            },
+          ],
+          DEFAULT: 'gpt-6.3-astra',
+        }),
+        getCurrentActiveModel: async () => ({ model: 'gpt-6.3-astra' }),
+      },
+    }),
+  });
+
+  // Astra supports Fast (priority), not Ultrafast.
+  const toStandard = await service.setDefaultSpeed('codex', 'gpt-6.3-astra', 'default');
+  assert.equal(toStandard.OPTIONS.find((entry) => entry.value === 'gpt-6.3-astra')?.codexSpeed?.chosen, 'default');
+  assert.equal(settings.values.get('provider_default_speed:codex:gpt-6.3-astra'), 'default');
+
+  await assert.rejects(
+    () => service.setDefaultSpeed('codex', 'gpt-6.3-astra', 'ultrafast'),
+    (error) => error instanceof AppError && error.code === 'INVALID_MODEL_SPEED' && error.statusCode === 400,
+  );
+
+  // Sol supports Ultrafast.
+  const solUltrafast = await service.setDefaultSpeed('codex', 'gpt-6.2-sol', 'ultrafast');
+  assert.equal(solUltrafast.OPTIONS.find((entry) => entry.value === 'gpt-6.2-sol')?.codexSpeed?.chosen, 'ultrafast');
+
+  // Non-speed providers (e.g. Gemini) reject speed settings.
+  await assert.rejects(
+    () => service.setDefaultSpeed('gemini', 'gemini-4-neon', 'priority'),
+    (error) => error instanceof AppError && error.code === 'MODEL_SPEED_NOT_SUPPORTED' && error.statusCode === 400,
+  );
+
+  // Switching back to empty clears the override.
+  const cleared = await service.setDefaultSpeed('codex', 'gpt-6.3-astra', '');
+  assert.equal(cleared.OPTIONS.find((entry) => entry.value === 'gpt-6.3-astra')?.codexSpeed?.chosen, undefined);
+
+  // A stored speed that the account stops supporting is stripped when reading the catalog.
+  await service.setDefaultSpeed('codex', 'gpt-6.3-astra', 'priority');
+  astraSpeeds = { values: ['default'], default: 'default' };
+  const afterRevoke = await service.getProviderModels('codex');
+  assert.equal(afterRevoke.OPTIONS.find((entry) => entry.value === 'gpt-6.3-astra')?.codexSpeed?.chosen, undefined);
+});
+
+test('default Claude Fast mode is stored per model, rejects unsupported models, and persists on session selection', async () => {
+  const settings = createSettingsStore();
+  const sessions = createSessionStore({ 'sess-claude': 'opus' });
+  const service = createProviderModelsService({
+    catalog: createCatalogStore(),
+    sessions,
+    settings,
+    resolveProvider: () => ({
+      models: {
+        getSupportedModels: async () => ({
+          OPTIONS: [
+            { value: 'opus', label: 'Opus', claudeFast: { default: false } },
+            { value: 'haiku', label: 'Haiku' },
+          ],
+          DEFAULT: 'opus',
+        }),
+        getCurrentActiveModel: async () => ({ model: 'opus' }),
+      },
+    }),
+  });
+
+  const enabled = await service.setDefaultSpeed('claude', 'opus', 'fast');
+  assert.equal(enabled.OPTIONS.find((entry) => entry.value === 'opus')?.claudeFast?.chosen, true);
+  assert.equal(settings.values.get('provider_default_speed:claude:opus'), 'fast');
+
+  const disabled = await service.setDefaultSpeed('claude', 'opus', 'default');
+  assert.equal(disabled.OPTIONS.find((entry) => entry.value === 'opus')?.claudeFast?.chosen, false);
+  assert.equal(settings.values.get('provider_default_speed:claude:opus'), 'default');
+
+  const cleared = await service.setDefaultSpeed('claude', 'opus', '');
+  assert.equal(cleared.OPTIONS.find((entry) => entry.value === 'opus')?.claudeFast?.chosen, undefined);
+
+  await assert.rejects(
+    () => service.setDefaultSpeed('claude', 'haiku', 'fast'),
+    (error) => error instanceof AppError && error.code === 'INVALID_MODEL_SPEED' && error.statusCode === 400,
+  );
+
+  await assert.rejects(
+    () => service.setDefaultSpeed('claude', 'opus', 'ultrafast'),
+    (error) => error instanceof AppError && error.code === 'INVALID_MODEL_SPEED' && error.statusCode === 400,
+  );
+
+  const savedSession = service.setSessionModel('claude', 'sess-claude', 'opus', undefined, true);
+  assert.equal(savedSession?.claudeFast, true);
+  const resolved = await service.resolveSessionModel('claude', { sessionId: 'sess-claude' });
+  assert.equal(resolved.claudeFast, true);
+  // Switching to another model resets the per-model session Fast override.
+  const switched = service.setSessionModel('claude', 'sess-claude', 'haiku');
+  assert.equal(switched?.claudeFast, undefined);
 });

@@ -85,6 +85,8 @@ type ChatComposerProps = {
   effort: string;
   codexSpeed?: CodexSpeed;
   onSelectCodexSpeed?: (speed: CodexSpeed) => void;
+  claudeFast?: boolean;
+  onSelectClaudeFast?: (fast: boolean) => void;
   availableEffortOptions: NonNullable<ProviderModelOption['effort']>['values'];
   onSelectEffort: (effort: string) => void;
   model: string;
@@ -198,6 +200,8 @@ export default function ChatComposer({
   effort,
   codexSpeed,
   onSelectCodexSpeed,
+  claudeFast,
+  onSelectClaudeFast,
   availableEffortOptions,
   onSelectEffort,
   model,
@@ -831,6 +835,8 @@ export default function ChatComposer({
               effort={effort}
               codexSpeed={codexSpeed}
               onSelectCodexSpeed={onSelectCodexSpeed}
+              claudeFast={claudeFast}
+              onSelectClaudeFast={onSelectClaudeFast}
               planLabel={planUsage?.planLabel}
               effortOptions={availableEffortOptions}
               onSelectEffort={onSelectEffort}

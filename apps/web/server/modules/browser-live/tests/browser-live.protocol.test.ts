@@ -15,7 +15,7 @@ import {
 import { ControlLock } from '@/modules/browser-live/control-lock.js';
 import { LatestFrameSender } from '@/modules/browser-live/latest-frame-sender.js';
 import { readMarkers } from '@/modules/browser-live/aside.adapter.js';
-import { chooseTab, hintUrl } from '@/modules/browser-live/browser-live.service.js';
+import { chooseTab } from '@/modules/browser-live/browser-live.service.js';
 import { createLatestBinarySender } from '@/modules/hub/index.js';
 
 // naru (M13, docs/specs/browser-login.md §6.5): the live view's protocol, lock and backpressure.
@@ -187,8 +187,6 @@ test('a tab is chosen by targetId, then by a piece of its address, then the acti
   // A hint that matches nothing never falls back to another (private) tab.
   assert.equal(chooseTab(tabs, 'GONE'), null);
   assert.equal(chooseTab(tabs, 'GONE https://closed.example/login'), null);
-  assert.equal(hintUrl('GONE https://closed.example/login'), 'https://closed.example/login');
-  assert.equal(hintUrl('GONE'), null);
 });
 
 test('M17: move needs a point inside the page; resize needs a size in range', () => {

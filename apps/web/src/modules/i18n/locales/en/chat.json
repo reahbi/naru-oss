@@ -830,6 +830,9 @@
     "nameTaken": "a worktree with this name already exists. Give it another name."
   },
   "naruBrowserLogin": {
+    "noPicture": "Could not load the login screen. Please reconnect.",
+    "gone": "The original login tab closed. Close this view and ask the AI for a new login request.",
+    "retry": "Reconnect",
     "title": "Login needed",
     "open": "Open browser",
     "done": "Done",

@@ -97,3 +97,59 @@ test('a frame keeps other errors (they say why input was refused)', async () => 
   act(() => socket.frame(2));
   assert.equal(result.current.state.error?.code, 'agent_busy');
 });
+
+test('a missing login tab immediately ends loading and does not retry', async () => {
+  const { useBrowserLive } = await import('@/modules/browser-live/useBrowserLive');
+  const { result } = renderHook(() => useBrowserLive({ open: true, handoffId: 'login' }));
+  const socket = FakeSocket.last!;
+  act(() => socket.json({ type: 'error', code: 'login_tab_gone', message: 'gone' }));
+  assert.equal(result.current.state.phase, 'closed');
+  assert.equal(result.current.retry, null);
+  assert.equal(socket.readyState, 3);
+});
+
+test('login ready without a decoded frame times out once, retries and then allows a manual retry', async () => {
+  const { useBrowserLive } = await import('@/modules/browser-live/useBrowserLive');
+  vi.useFakeTimers();
+  try {
+    const { result } = renderHook(() => useBrowserLive({ open: true, handoffId: 'login' }));
+    const a = FakeSocket.last!;
+    act(() => {
+      a.json(READY);
+      vi.advanceTimersByTime(13_001);
+    });
+    const b = FakeSocket.last!;
+    assert.notEqual(b, a);
+    act(() => {
+      a.frame(22);
+      b.json(READY);
+      vi.advanceTimersByTime(12_001);
+    });
+    assert.equal(result.current.state.phase, 'closed');
+    assert.equal(result.current.state.frameUrl, null);
+    act(() => result.current.retry?.());
+    assert.notEqual(FakeSocket.last, b);
+    assert.equal(result.current.state.phase, 'connecting');
+  } finally { vi.useRealTimers(); }
+});
+
+test('the first decoded login picture cancels the deadline and survives one missed capture', async () => {
+  const { useBrowserLive } = await import('@/modules/browser-live/useBrowserLive');
+  vi.useFakeTimers();
+  vi.stubGlobal('Image', class { decode() { return Promise.resolve(); } });
+  try {
+    const { result } = renderHook(() => useBrowserLive({ open: true, handoffId: 'login' }));
+    const socket = FakeSocket.last!;
+    await act(async () => {
+      socket.json(READY);
+      socket.frame(1);
+    });
+    act(() => {
+      socket.json({ type: 'error', code: 'tab_gone', message: 'capture failed' });
+      vi.advanceTimersByTime(30_000);
+    });
+    assert.equal(result.current.state.frameNumber, 1);
+    assert.equal(result.current.state.phase, 'ready');
+    assert.equal(FakeSocket.last, socket);
+  } finally { vi.useRealTimers(); }
+});

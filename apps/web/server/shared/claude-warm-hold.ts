@@ -39,6 +39,7 @@ export function claudeWarmHoldTtlMs(env: NodeJS.ProcessEnv = process.env): numbe
 export type WarmFingerprint = {
   model: string;
   effort: string;
+  claudeFast: boolean | null;
   permissionMode: string;
   cwd: string;
   autoCompactAt: number | null;
@@ -51,6 +52,7 @@ export type WarmFingerprint = {
 export type WarmFingerprintInput = {
   model?: unknown;
   effort?: unknown;
+  claudeFast?: unknown;
   permissionMode?: unknown;
   cwd?: unknown;
   projectPath?: unknown;
@@ -87,6 +89,7 @@ export function buildWarmFingerprint(input: WarmFingerprintInput, epoch: number)
   return {
     model: typeof input.model === 'string' ? input.model.trim() : '',
     effort: typeof input.effort === 'string' ? input.effort.trim() : '',
+    claudeFast: typeof input.claudeFast === 'boolean' ? input.claudeFast : null,
     permissionMode: typeof input.permissionMode === 'string' ? input.permissionMode.trim() : '',
     cwd: typeof input.cwd === 'string' && input.cwd.trim()
       ? input.cwd.trim()
@@ -103,6 +106,7 @@ export function diffWarmFingerprint(held: WarmFingerprint, next: WarmFingerprint
   if (held.epoch !== next.epoch) return 'state_invalidated';
   if (held.model !== next.model) return 'model_changed';
   if (held.effort !== next.effort) return 'effort_changed';
+  if (held.claudeFast !== next.claudeFast) return 'fast_mode_changed';
   if (held.permissionMode !== next.permissionMode) return 'permission_changed';
   if (held.cwd !== next.cwd) return 'cwd_changed';
   if (held.autoCompactAt !== next.autoCompactAt) return 'compact_changed';

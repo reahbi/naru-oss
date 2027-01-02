@@ -178,3 +178,31 @@ test('a speed override is rechecked for the actual model on fresh and resumed tu
     assert.equal(action.effort, 'ultra');
   }
 });
+
+test('when a session has no explicit speed, the model Settings default speed (chosen) is applied', async (t) => {
+  const seen: CodexAppServerRunOptions[] = [];
+  t.after(setCodexRunStarterForTests(fakeStarter([{ type: 'turn.completed', usage: {} }], seen)));
+  for (const [sessionSpeed, chosen, expected] of [
+    [undefined, 'default', 'default'],
+    [undefined, 'priority', 'priority'],
+    ['ultrafast', 'default', 'ultrafast'],
+    [undefined, undefined, undefined],
+  ] as const) {
+    await codexRuntime.run('test', { cwd: process.cwd(), ...(sessionSpeed ? { codexSpeed: sessionSpeed } : {}) }, {
+      isWebSocketWriter: true, send: () => {},
+    }, {
+      ...baseContext(false),
+      getProviderModels: async () => ({
+        OPTIONS: [{
+          value: 'test-model',
+          label: 'Test',
+          codexSpeed: { values: ['default', 'priority', 'ultrafast'], default: 'priority', ...(chosen ? { chosen } : {}) },
+        }],
+        DEFAULT: 'test-model',
+      }),
+    });
+    const action = seen.at(-1)?.action;
+    assert.ok(action?.type === 'turn');
+    assert.equal(action.serviceTierForTurn, expected);
+  }
+});

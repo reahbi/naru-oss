@@ -183,6 +183,39 @@ function applyClaudeEffort(sdkOptions, resolvedEffort) {
   };
 }
 
+function resolveClaudeFastMode(model, requestedFast, modelsDefinition = CLAUDE_PREDEFINED_MODELS) {
+  if (isGatewayModel(model)) {
+    return undefined;
+  }
+  const selectedModel = modelsDefinition?.OPTIONS?.find((option) => option.value === model) || null;
+  if (!selectedModel?.claudeFast) {
+    return undefined;
+  }
+  if (typeof requestedFast === 'boolean') {
+    return requestedFast;
+  }
+  if (typeof selectedModel.claudeFast.chosen === 'boolean') {
+    return selectedModel.claudeFast.chosen;
+  }
+  return undefined;
+}
+
+/**
+ * Writes an explicit Fast mode choice (from the session composer or Settings) onto the SDK
+ * flag-tier settings overlay. Omitting it leaves Claude Code's own settings.json in charge.
+ * @param {Object} sdkOptions - SDK options being built
+ * @param {boolean|undefined} resolvedFastMode - Validated Fast mode flag
+ */
+function applyClaudeFastMode(sdkOptions, resolvedFastMode) {
+  if (typeof resolvedFastMode !== 'boolean') {
+    return;
+  }
+  sdkOptions.settings = {
+    ...(sdkOptions.settings || {}),
+    fastMode: resolvedFastMode,
+  };
+}
+
 function createRequestId() {
   if (typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -402,6 +435,12 @@ export function mapCliOptionsToSDK(options = {}) {
   applyClaudeEffort(sdkOptions, resolveClaudeEffort(
     selectedModel,
     effort,
+    options.effortModels || CLAUDE_PREDEFINED_MODELS,
+  ));
+
+  applyClaudeFastMode(sdkOptions, resolveClaudeFastMode(
+    selectedModel,
+    options.claudeFast,
     options.effortModels || CLAUDE_PREDEFINED_MODELS,
   ));
 
@@ -1627,6 +1666,7 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
       warmFingerprint = buildWarmFingerprint({
         model: options.model,
         effort: options.effort,
+        claudeFast: options.claudeFast,
         permissionMode: options.permissionMode,
         cwd: options.cwd || options.projectPath,
         autoCompactAt: options.autoCompactAt,
@@ -2545,6 +2585,7 @@ async function continueHeldClaudeSDKSession(sessionId, command, options = {}) {
     warmFingerprintNext = buildWarmFingerprint({
       model: options.model,
       effort: options.effort,
+      claudeFast: options.claudeFast,
       permissionMode: options.permissionMode,
       cwd: options.cwd || options.projectPath,
       autoCompactAt: options.autoCompactAt,
@@ -2916,5 +2957,7 @@ export {
   reconnectSessionWriter,
   extractTokenBudget,
   extractCumulativeTokenBudget,
-  loadMcpConfig
+  loadMcpConfig,
+  resolveClaudeFastMode,
+  applyClaudeFastMode
 };

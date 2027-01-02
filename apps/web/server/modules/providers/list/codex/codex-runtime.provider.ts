@@ -533,7 +533,8 @@ async function queryCodex(
   const catalog = await context.getProviderModels();
   const selectedModel = catalog.OPTIONS.find((option) => option.value === resolvedModel) || null;
   // Resolve on the executing machine on every turn (including queued turns) after a plan/model change.
-  const speed = resolveCodexSpeed(options.codexSpeed, selectedModel?.codexSpeed);
+  // A session choice wins; otherwise fall back to the model's Settings default speed when picked.
+  const speed = resolveCodexSpeed(options.codexSpeed ?? selectedModel?.codexSpeed?.chosen, selectedModel?.codexSpeed);
   const allowedEfforts = selectedModel?.effort?.values?.map((value) => value.value) || [];
   const resolvedEffort = typeof effort === 'string' && effort !== 'default' && allowedEfforts.includes(effort)
     ? effort

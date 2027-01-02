@@ -5,7 +5,8 @@ import type { AuthenticatedWebSocketRequest } from '@/shared/types.js';
 
 import { AsideAdapter, type BrowserAdapter } from './aside.adapter.js';
 import { isInput, parseClientMessage, type OpenMessage } from './browser-live.protocol.js';
-import { chooseTab, errorText, hintUrl, liveErrorCode, LiveTabs, MAX_VIEWERS_PER_TAB, setLiveMachineName, Viewer, type LiveTab } from './browser-live.service.js';
+import { chooseTab, errorText, liveErrorCode, LiveTabs, MAX_VIEWERS_PER_TAB, setLiveMachineName, Viewer, type LiveTab } from './browser-live.service.js';
+import { loginTab, preserveLoginTab, savedLoginTab } from './login-tab.js';
 import { ChromeAdapter } from './chrome.adapter.js';
 import {
   finishHandoff,
@@ -118,23 +119,19 @@ function liveTabs(browser: LiveBrowser, deps: BrowserLiveDependencies): LiveTabs
   return tabs;
 }
 
-/**
- * A login request's tab as "<tab id> <page URL>", read when Claude asks, so the page
- * can be opened again if the tab has closed by the time the user looks. Uses the live
- * Aside connection when there is one, otherwise a short-lived one. naru Chrome tabs
- * stay open in naru's own profile, so they are only resolved while a live set exists.
- */
-export async function resolveLiveTab(browser: LiveBrowser, hint: string): Promise<string | null> {
-  if (/^https?:\/\//i.test(hint.trim())) return hint.trim();
-  const existing = live.get(browser);
-  if (!existing && browser !== 'aside') return null;
-  const adapter = existing?.adapter ?? new AsideAdapter();
-  try {
-    const tab = chooseTab(await adapter.listTabs(), hint);
-    return tab && tab.url ? `${tab.id} ${tab.url}` : null;
-  } finally {
-    if (!existing) adapter.close();
+/** Commit the identity of a live tab, never the transient login URL or a guessed ID. */
+export async function resolveLiveTab(browser: LiveBrowser, hint: string, openerTab?: string, sessionId?: string): Promise<string | null> {
+  const adapter = browser === 'aside' ? sharedAsideAdapter() : new ChromeAdapter();
+  const list = await adapter.listTabs();
+  const tab = loginTab(list, hint);
+  if (!tab) return null;
+  if (browser === 'aside') {
+    const opener = list.find(t => t.id === openerTab) ?? null;
+    if (openerTab && (!opener || opener.id === tab.id)) return null;
+    const own = sessionId ? sideViewDb.listTabs(sessionId).filter(t => t.browser === 'aside' && !t.closed_at).map(t => t.target_id) : [];
+    await preserveLoginTab(tab, opener, own);
   }
+  return tab.id;
 }
 
 /** Server shutdown: stop capturing, close the Aside process and naru Chrome's screencasts. */
@@ -173,10 +170,10 @@ export function handleBrowserLiveConnection(ws: WebSocket, request: Authenticate
     fail('browser_unsupported', 1008);
     return;
   }
-  const browser = requested as LiveBrowser;
+  let browser = requested as LiveBrowser;
   const codeOf = (error: unknown) => liveErrorCode(error, browser);
 
-  const tabs = liveTabs(browser, deps);
+  let tabs: LiveTabs;
   let viewer: Viewer | null = null;
   let opened = false;
   let closed = false;
@@ -219,19 +216,28 @@ export function handleBrowserLiveConnection(ws: WebSocket, request: Authenticate
       fail('too_many_viewers');
       return false;
     }
+    let first: Buffer | undefined;
     try {
-      await tab.prime(current.quality);
+      if (handoff) first = await tab.firstPicture(current.quality);
+      else await tab.prime(current.quality);
     } catch (error) {
       if (tab.viewers.size === 0) tab.stop();
-      fail(codeOf(error));
+      const code = codeOf(error);
+      if (handoff && code === 'tab_gone') fail('login_tab_gone', 1008);
+      else fail(code);
       return false;
     }
-    if (closed) {
+    if (handoff && !isOpenStatus(getHandoff(handoff.id)?.status ?? 'cancelled')) {
+      if (tab.viewers.size === 0) tab.stop();
+      fail('handoff_closed', 1008);
+      return false;
+    }
+    if (closed || ws.readyState !== WebSocket.OPEN) {
       if (tab.viewers.size === 0) tab.stop();
       return false;
     }
     sendReady(tab, current, handoff, list);
-    if (!tab.join(current)) {
+    if (!tab.join(current, first)) {
       fail('too_many_viewers');
       return false;
     }
@@ -242,9 +248,13 @@ export function handleBrowserLiveConnection(ws: WebSocket, request: Authenticate
     let handoff: HandoffView | null = null;
     if (message.handoff) {
       handoff = getHandoff(message.handoff);
-      if (!handoff) json({ type: 'error', code: 'no_handoff', message: errorText('no_handoff') });
-      else if (!isOpenStatus(handoff.status)) json({ type: 'error', code: 'handoff_closed', message: errorText('handoff_closed') });
+      if (!handoff || (message.session && handoff.sessionId !== message.session)) return fail('no_handoff', 1008);
+      if (!isOpenStatus(handoff.status)) return fail('handoff_closed', 1008);
+      // Older Android clients always requested Aside, even for a Chrome notification.
+      if (!BROWSERS.has(handoff.browser)) return fail('browser_unsupported', 1008);
+      browser = handoff.browser as LiveBrowser;
     }
+    tabs = liveTabs(browser, deps);
     const sessionId = handoff?.sessionId ?? message.session;
     let list;
     try {
@@ -253,24 +263,11 @@ export function handleBrowserLiveConnection(ws: WebSocket, request: Authenticate
       fail(codeOf(error), 1011);
       return;
     }
-    const hint = message.tab ?? handoff?.tab ?? null;
-    let chosen = chooseTab(list, hint);
-    // The request's tab has closed (an Aside tab Claude opened closes with its REPL):
-    // open the same page again — it shares the browser's cookies.
-    const reopenUrl = !chosen && handoff && isOpenStatus(handoff.status) ? hintUrl(hint) : null;
-    if (!chosen && reopenUrl && tabs.adapter.openTab) {
-      try {
-        chosen = await tabs.adapter.openTab(reopenUrl);
-        list = await tabs.listTabs();
-        console.log('[browser-live] request tab had closed; opened the same page again', { browser });
-      } catch (error) {
-        fail(codeOf(error), 1011);
-        return;
-      }
-    }
+    if (closed) return;
+    const chosen = handoff ? savedLoginTab(list, handoff.tab) : chooseTab(list, message.tab);
     if (!chosen) {
-      fail('tab_gone', 1011);
-      return;
+      if (handoff) return fail('login_tab_gone', 1008);
+      return fail('tab_gone', 1011);
     }
     // M17: the side view may take a tab of its own session while Claude works (Claude then waits).
     const side = message.side && isSessionTab(sessionId, browser, chosen.id);
@@ -278,7 +275,7 @@ export function handleBrowserLiveConnection(ws: WebSocket, request: Authenticate
     viewer = current;
     if (!(await attach(current, chosen.id, handoff, list))) {
       viewer = null;
-      ws.close(1011, 'not attached');
+      if (ws.readyState === WebSocket.OPEN) ws.close(1011, 'not attached');
       return;
     }
     console.log('[browser-live] viewer joined', { browser, viewers: current.tab?.viewers.size ?? 0, handoff: Boolean(current.handoffId), side: current.side });

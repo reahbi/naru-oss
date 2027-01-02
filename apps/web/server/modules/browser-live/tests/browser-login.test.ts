@@ -9,7 +9,7 @@ import test from 'node:test';
 
 import express from 'express';
 
-import { browserHandoffsDb, closeConnection, initializeDatabase, sessionDraftsDb, sessionsDb, userDb } from '@/modules/database/index.js';
+import { browserHandoffsDb, closeConnection, initializeDatabase, sessionDraftsDb, sessionsDb, userDb, userPreferencesDb } from '@/modules/database/index.js';
 import {
   canTransition,
   continuationText,
@@ -53,6 +53,7 @@ async function withDb(run: (userId: number) => void | Promise<void>): Promise<vo
   await initializeDatabase();
   try {
     const user = userDb.createUser('owner', 'hash');
+    userPreferencesDb.savePreferences(Number(user.id), { userLanguage: 'ko' });
     sessionsDb.createAppSession(SESSION, 'claude', dir, 'Login session');
     await run(Number(user.id));
   } finally {
@@ -86,6 +87,7 @@ test('the state machine: waiting ⇄ user, then one ending; expired can be reope
 
 test('a handoff waits 30 minutes, expires, can be reopened, and finishing it queues the follow-up once', async () => {
   await withDb(async (userId) => {
+    userPreferencesDb.savePreferences(userId, { userLanguage: 'en' });
     const changes: string[] = [];
     const off = onHandoffChanged((view) => changes.push(view.status));
     let kicks = 0;
@@ -133,6 +135,7 @@ test('a handoff waits 30 minutes, expires, can be reopened, and finishing it que
 
 test('안 할래요 queues the refusal; a newer request cancels an older waiting one', async () => {
   await withDb(async (userId) => {
+    userPreferencesDb.savePreferences(userId, { userLanguage: 'en' });
     const first = createHandoff({ sessionId: SESSION, userId, browser: 'aside', site: 'a', why: 'captcha' }, silent);
     const second = createHandoff({ sessionId: SESSION, userId, browser: 'aside', site: 'b', why: 'two_factor' }, silent);
     assert.equal(getHandoff(first.id)?.status, 'cancelled');
@@ -282,5 +285,16 @@ test('the notification reads as the spec sentence and carries the handoff id for
     assert.equal(payload.data.handoffId, 'h-1');
     assert.equal(payload.data.code, 'browser.login');
     assert.equal(payload.title, 'Login session');
+  });
+});
+
+test('an invalid login target creates no request and leaves the previous card open', async () => {
+  await withDb(async userId => {
+    const before = createHandoff({ sessionId: SESSION, browser: 'aside', tab: 'test', userId, site: 'demo', why: 'captcha' }, silent);
+    const t = createRequestBrowserLoginTool({ sessionId: () => SESSION, userId, resolveTab: async () => null });
+    const result = await t.handler({ site: 'demo', why: 'captcha', tab: 'unknown', browser: 'aside', openerTab: undefined, tried: undefined, reason: undefined }, {} as never);
+    assert.equal(result.isError, true);
+    assert.equal(listHandoffs(SESSION).length, 1);
+    assert.equal(getHandoff(before.id)?.status, 'waiting');
   });
 });

@@ -18,11 +18,15 @@ import { tr } from '@/shared/i18n/index.js';
  * set) and each computer's exceptions in `naru_shared_override:<computerId>`.
  */
 
-export type SharedGroup = { id: string; keys: readonly string[]; prefix?: string };
+export type SharedGroup = { id: string; keys: readonly string[]; prefix?: string; prefixes?: readonly string[] };
 
 /** The groups a person sees as one setting each. Briefing is left out: only the hub makes it. */
 export const SHARED_GROUPS: readonly SharedGroup[] = [
-  { id: 'default-model', keys: [], prefix: 'provider_default_model:' },
+  {
+    id: 'default-model',
+    keys: [],
+    prefixes: ['provider_default_model:', 'provider_default_effort:', 'provider_default_speed:'],
+  },
   { id: 'auto-archive', keys: ['naru_auto_archive_idle_days'] },
   { id: 'limit-resume', keys: ['naru_resume_after_weekly_limit'] },
   { id: 'flow-summary', keys: ['flow.summarizer'] },
@@ -46,8 +50,15 @@ const STATE_KEY = 'naru_shared_state';
 const COMPUTER_ID_KEY = 'naru_computer_id';
 const HUB_TIMEOUT_MS = 5000;
 
+const groupPrefixes = (group: SharedGroup): readonly string[] => (
+  group.prefixes ?? (group.prefix ? [group.prefix] : [])
+);
+
 export const groupOf = (key: string): SharedGroup | null =>
-  SHARED_GROUPS.find((group) => group.keys.includes(key) || (group.prefix ? key.startsWith(group.prefix) && key.length > group.prefix.length : false)) ?? null;
+  SHARED_GROUPS.find((group) => (
+    group.keys.includes(key)
+    || groupPrefixes(group).some((prefix) => key.startsWith(prefix) && key.length > prefix.length)
+  )) ?? null;
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -65,8 +76,8 @@ export function readLocalGroup(group: SharedGroup): Values {
     const value = appConfigDb.get(key);
     if (value !== null) values[key] = value;
   }
-  if (group.prefix) {
-    for (const row of appConfigDb.listByPrefix(group.prefix)) values[row.key] = row.value;
+  for (const prefix of groupPrefixes(group)) {
+    for (const row of appConfigDb.listByPrefix(prefix)) values[row.key] = row.value;
   }
   return values;
 }
