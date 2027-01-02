@@ -1,9 +1,10 @@
 import type { DragEvent, ReactNode, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, Folder, FolderOpen, Upload } from 'lucide-react';
+import { ChevronRight, Folder, FolderOpen, Loader2, Upload } from 'lucide-react';
 
 import { cn } from '@/shared/utils';
 import type { FileTreeNode as FileTreeNodeType, FileTreeViewMode } from '@/shared/types';
+import type { DirectoryPaginationInfo } from '@/modules/file-tree/hooks/useFileTreeData';
 import { Input } from '@/shared/ui';
 import FileContextMenu from '@/modules/file-tree/FileContextMenu';
 
@@ -12,6 +13,10 @@ type FileTreeNodeProps = {
   level: number;
   viewMode: FileTreeViewMode;
   expandedDirs: Set<string>;
+  loadingDirs?: Set<string>;
+  directoryPagination?: Record<string, DirectoryPaginationInfo>;
+  onLoadMore?: (dirPath: string) => void;
+  isSearchMode?: boolean;
   onItemClick: (item: FileTreeNodeType) => void;
   renderFileIcon: (filename: string) => ReactNode;
   formatFileSize: (bytes?: number) => string;
@@ -40,6 +45,7 @@ type FileTreeNodeProps = {
 type TreeItemIconProps = {
   item: FileTreeNodeType;
   isOpen: boolean;
+  isLoading: boolean;
   renderFileIcon: (filename: string) => ReactNode;
 };
 
@@ -50,16 +56,20 @@ function getParentDirectoryPath(itemPath: string) {
   return segments.join('/');
 }
 
-function TreeItemIcon({ item, isOpen, renderFileIcon }: TreeItemIconProps) {
+function TreeItemIcon({ item, isOpen, isLoading, renderFileIcon }: TreeItemIconProps) {
   if (item.type === 'directory') {
     return (
       <span className="flex flex-shrink-0 items-center gap-0.5">
-        <ChevronRight
-          className={cn(
-            'w-3.5 h-3.5 text-muted-foreground/70 transition-transform duration-150',
-            isOpen && 'rotate-90',
-          )}
-        />
+        {isLoading ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+        ) : (
+          <ChevronRight
+            className={cn(
+              'w-3.5 h-3.5 text-muted-foreground/70 transition-transform duration-150',
+              isOpen && 'rotate-90',
+            )}
+          />
+        )}
         {isOpen ? (
           <FolderOpen className="h-4 w-4 flex-shrink-0 text-blue-500" />
         ) : (
@@ -78,6 +88,10 @@ export default function FileTreeNode({
   level,
   viewMode,
   expandedDirs,
+  loadingDirs,
+  directoryPagination,
+  onLoadMore,
+  isSearchMode,
   onItemClick,
   renderFileIcon,
   formatFileSize,
@@ -104,6 +118,9 @@ export default function FileTreeNode({
   const isDirectory = item.type === 'directory';
   const isOpen = isDirectory && expandedDirs.has(item.path);
   const hasChildren = Boolean(isDirectory && item.children && item.children.length > 0);
+  const isDirLoading = Boolean(isDirectory && loadingDirs?.has(item.path));
+  const isInitialDirLoading = isDirLoading && !hasChildren;
+  const pagination = isDirectory && !isSearchMode ? directoryPagination?.[item.path] : undefined;
   const isRenaming = renamingItem?.path === item.path;
   const dragTargetPath = isDirectory ? item.path : getParentDirectoryPath(item.path);
   const isDropTarget = isDirectory && dropTarget === item.path;
@@ -134,7 +151,7 @@ export default function FileTreeNode({
         style={{ paddingLeft: `${level * 16 + 4}px` }}
         onClick={(e) => e.stopPropagation()}
       >
-        <TreeItemIcon item={item} isOpen={isOpen} renderFileIcon={renderFileIcon} />
+        <TreeItemIcon item={item} isOpen={isOpen} isLoading={isInitialDirLoading} renderFileIcon={renderFileIcon} />
         <Input
           ref={renameInputRef}
           type="text"
@@ -186,7 +203,7 @@ export default function FileTreeNode({
       {viewMode === 'detailed' ? (
         <>
           <div className="col-span-5 flex min-w-0 items-center gap-1.5">
-            <TreeItemIcon item={item} isOpen={isOpen} renderFileIcon={renderFileIcon} />
+            <TreeItemIcon item={item} isOpen={isOpen} isLoading={isInitialDirLoading} renderFileIcon={renderFileIcon} />
             <span className={nameClassName}>{item.name}</span>
           </div>
           <div className="col-span-2 text-sm tabular-nums text-muted-foreground">
@@ -198,7 +215,7 @@ export default function FileTreeNode({
       ) : viewMode === 'compact' ? (
         <>
           <div className="flex min-w-0 items-center gap-1.5">
-            <TreeItemIcon item={item} isOpen={isOpen} renderFileIcon={renderFileIcon} />
+            <TreeItemIcon item={item} isOpen={isOpen} isLoading={isInitialDirLoading} renderFileIcon={renderFileIcon} />
             <span className={nameClassName}>{item.name}</span>
           </div>
           <div className="ml-2 flex flex-shrink-0 items-center gap-3 text-sm text-muted-foreground">
@@ -212,7 +229,7 @@ export default function FileTreeNode({
         </>
       ) : (
         <>
-          <TreeItemIcon item={item} isOpen={isOpen} renderFileIcon={renderFileIcon} />
+          <TreeItemIcon item={item} isOpen={isOpen} isLoading={isInitialDirLoading} renderFileIcon={renderFileIcon} />
           <span className={nameClassName}>{item.name}</span>
         </>
       )}
@@ -243,7 +260,7 @@ export default function FileTreeNode({
         rowContent
       )}
 
-      {isDirectory && isOpen && hasChildren && (
+      {isDirectory && isOpen && (hasChildren || pagination?.hasMore || pagination?.truncated) && (
         <div className="relative">
           <span
             className="absolute bottom-0 top-0 border-l border-border/40"
@@ -257,6 +274,10 @@ export default function FileTreeNode({
               level={level + 1}
               viewMode={viewMode}
               expandedDirs={expandedDirs}
+              loadingDirs={loadingDirs}
+              directoryPagination={directoryPagination}
+              onLoadMore={onLoadMore}
+              isSearchMode={isSearchMode}
               onItemClick={onItemClick}
               renderFileIcon={renderFileIcon}
               formatFileSize={formatFileSize}
@@ -280,6 +301,44 @@ export default function FileTreeNode({
               operationLoading={operationLoading}
             />
           ))}
+          {pagination?.hasMore && onLoadMore && (
+            <div style={{ paddingLeft: `${(level + 1) * 16 + 22}px` }} className="py-1 pr-2">
+              <button
+                type="button"
+                disabled={isDirLoading}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onLoadMore(item.path);
+                }}
+                className="inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-60"
+              >
+                {isDirLoading ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <span>{t('fileTree.loadingMore')}</span>
+                  </>
+                ) : (
+                  <span>
+                    {t(
+                      pagination.truncated ? 'fileTree.loadMorePartial' : 'fileTree.loadMore',
+                      {
+                        loaded: pagination.loaded.toLocaleString(),
+                        total: pagination.total.toLocaleString(),
+                      },
+                    )}
+                  </span>
+                )}
+              </button>
+            </div>
+          )}
+          {!pagination?.hasMore && pagination?.truncated && (
+            <div
+              style={{ paddingLeft: `${(level + 1) * 16 + 22}px` }}
+              className="py-1 pr-2 text-xs text-muted-foreground"
+            >
+              {t('fileTree.directoryTruncated', { total: pagination.total.toLocaleString() })}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
-// naru desktop (computer-screen.md §14): UI controller for the remote screen window's
-// top bar, entry toast banner, fullscreen top handle, and right-side guide panel.
+// naru desktop (computer-screen.md §14, §15): UI controller for the remote screen window's
+// top bar, Win/Mac keyboard mode switch, entry toast banner, fullscreen top handle, and right-side guide panel.
 const api = window.naruRemoteFrame;
 
 const $ = (id) => document.getElementById(id);
@@ -12,6 +12,9 @@ const guidePanel = $('guide-panel');
 const statusLabel = $('status-label');
 const computerName = $('computer-name');
 const osTag = $('os-tag');
+const kbModeGroup = $('kb-mode-group');
+const btnKbWin = $('btn-kb-win');
+const btnKbMac = $('btn-kb-mac');
 const btnHangul = $('btn-hangul');
 const hangulLabel = $('hangul-label');
 const btnCapture = $('btn-capture');
@@ -28,6 +31,11 @@ const btnBannerClose = $('btn-banner-close');
 const btnGuideClose = $('btn-guide-close');
 const guideTitle = $('guide-title');
 const guideSubtitle = $('guide-subtitle');
+const guideKbCard = $('guide-kb-card');
+const guideKbTitle = $('guide-kb-title');
+const guideKbSummary = $('guide-kb-summary');
+const btnGuideKbWin = $('btn-guide-kb-win');
+const btnGuideKbMac = $('btn-guide-kb-mac');
 const guideModeTitle = $('guide-mode-title');
 const guideModeDesc = $('guide-mode-desc');
 const btnGuideCapture = $('btn-guide-capture');
@@ -60,6 +68,8 @@ function render(state) {
   latestState = state;
   const s = state.strings || {};
   const keys = state.shortcuts || {};
+  const isWinMode = state.keyboardMode === 'windows';
+  const isCrossOs = Boolean(state.isCrossOs);
 
   document.documentElement.lang = state.language || 'en';
   document.body.classList.toggle('capture-on', Boolean(state.captureMode));
@@ -73,7 +83,7 @@ function render(state) {
   entryBanner.hidden = !state.bannerVisible || !showBar;
   guidePanel.hidden = !state.guideOpen;
 
-  statusLabel.textContent = state.captureMode ? (s.badgeCapture || 'Remote · Keys locked') : (s.badgeNormal || 'Remote');
+  statusLabel.textContent = state.captureMode ? (s.badgeCapture || 'Key Lock') : (s.badgeNormal || 'Remote');
   computerName.textContent = state.name || '';
   if (state.remoteOsLabel) {
     osTag.textContent = state.remoteOsLabel;
@@ -81,6 +91,13 @@ function render(state) {
   } else {
     osTag.hidden = true;
   }
+
+  kbModeGroup.hidden = !isCrossOs;
+  kbModeGroup.title = s.kbModeTooltip || '';
+  btnKbWin.textContent = s.kbWinShort || 'Win';
+  btnKbMac.textContent = s.kbMacShort || 'Mac';
+  btnKbWin.setAttribute('aria-pressed', String(isWinMode));
+  btnKbMac.setAttribute('aria-pressed', String(!isWinMode));
 
   hangulLabel.textContent = s.hangulBtn || 'IME';
   btnHangul.title = s.hangulTooltip || '';
@@ -90,7 +107,7 @@ function render(state) {
     flashHangulButton();
   }
 
-  captureLabel.textContent = state.captureMode ? (s.captureOn || 'Key Lock ON') : (s.captureOff || 'Key Lock OFF');
+  captureLabel.textContent = state.captureMode ? (s.captureOn || 'Key Lock ON') : (s.captureOff || 'Key Lock');
   captureKbd.textContent = keys.capture || '';
   btnCapture.setAttribute('aria-pressed', String(Boolean(state.captureMode)));
   btnCapture.title = s.captureTooltip || '';
@@ -109,7 +126,16 @@ function render(state) {
 
   guideTitle.textContent = s.guideTitle || 'Remote Controls';
   guideSubtitle.textContent = state.name ? `${state.name}${state.remoteOsLabel ? ` · ${state.remoteOsLabel}` : ''}` : '';
-  guideModeTitle.textContent = state.captureMode ? (s.modeOnTitle || 'Key Lock is ON') : (s.modeOffTitle || 'Key Lock is OFF');
+
+  guideKbCard.hidden = !isCrossOs;
+  guideKbTitle.textContent = s.kbModeTitle || 'Keyboard Mode';
+  guideKbSummary.textContent = state.keyboardSummary || '';
+  btnGuideKbWin.textContent = s.kbWinLabel || 'Windows';
+  btnGuideKbMac.textContent = s.kbMacLabel || 'Mac';
+  btnGuideKbWin.setAttribute('aria-pressed', String(isWinMode));
+  btnGuideKbMac.setAttribute('aria-pressed', String(!isWinMode));
+
+  guideModeTitle.textContent = state.captureMode ? (s.modeOnTitle || 'Key Lock ON') : (s.modeOffTitle || 'Key Lock OFF');
   guideModeDesc.textContent = state.captureMode ? (s.modeOnDesc || '') : (s.modeOffDesc || '');
   btnGuideCapture.setAttribute('aria-checked', String(Boolean(state.captureMode)));
 
@@ -122,22 +148,16 @@ function render(state) {
   for (const item of state.shortcutItems || []) {
     const li = document.createElement('li');
     li.className = 'shortcut-item';
-    const main = document.createElement('div');
-    main.className = 'shortcut-item-main';
-    const name = document.createElement('div');
+    const name = document.createElement('span');
     name.className = 'shortcut-item-name';
     name.textContent = item.name;
-    const desc = document.createElement('div');
-    desc.className = 'shortcut-item-desc';
-    desc.textContent = item.desc;
-    main.append(name, desc);
     const kbd = document.createElement('kbd');
     kbd.textContent = item.key;
-    li.append(main, kbd);
+    li.append(name, kbd);
     shortcutList.append(li);
   }
 
-  guideTypingTitle.textContent = s.typingHeading || 'Typing & Controls';
+  guideTypingTitle.textContent = s.typingHeading || 'Typing Tips';
   typingList.textContent = '';
   for (const tip of state.typingTips || []) {
     const li = document.createElement('li');
@@ -148,6 +168,10 @@ function render(state) {
   guideLimitNote.textContent = state.limitNote || '';
 }
 
+btnKbWin.addEventListener('click', () => api.setKeyboardMode('windows'));
+btnKbMac.addEventListener('click', () => api.setKeyboardMode('mac'));
+btnGuideKbWin.addEventListener('click', () => api.setKeyboardMode('windows'));
+btnGuideKbMac.addEventListener('click', () => api.setKeyboardMode('mac'));
 btnHangul.addEventListener('click', () => api.toggleHangul());
 btnCapture.addEventListener('click', () => api.toggleCapture());
 btnGuideCapture.addEventListener('click', () => api.toggleCapture());

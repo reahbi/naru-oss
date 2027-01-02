@@ -35,6 +35,7 @@ import { api, readApiErrorMessage } from '@/shared/api';
 import type {
   GithubConnectionStatus,
   GithubRepoListItem,
+  LLMProvider,
   LocalGitRepoListItem,
   TokenMode,
 } from '@/shared/types';
@@ -109,6 +110,7 @@ export default function ProjectCreationWizard({
   // Existing folder tab state
   const [existingPath, setExistingPath] = useState('');
   const [selectedDiscoveredPaths, setSelectedDiscoveredPaths] = useState<string[]>([]);
+  const [selectedDiscoveredProviders, setSelectedDiscoveredProviders] = useState<LLMProvider[]>([]);
   const [localGitRepos, setLocalGitRepos] = useState<LocalGitRepoListItem[]>([]);
 
   // Shared busy / error state
@@ -368,6 +370,26 @@ export default function ProjectCreationWizard({
     setIsBusy(true);
     setBusyLabel(t('projectWizard.existingTab.addingButton'));
     try {
+      if (selectedDiscoveredPaths.length > 0 && selectedDiscoveredProviders.length > 0 && typeof api.importProjectHistory === 'function') {
+        const response = await api.importProjectHistory({
+          providers: selectedDiscoveredProviders,
+          projectPaths: selectedDiscoveredPaths,
+          mode: 'merge',
+        });
+        const data = (await response.json()) as {
+          importedProjects?: Array<Record<string, unknown>>;
+          error?: unknown;
+        };
+        if (!response.ok) {
+          throw new Error(readApiErrorMessage(data) || t('projectWizard.errors.failedToCreate'));
+        }
+        for (const project of data.importedProjects ?? []) {
+          onProjectCreated?.(project);
+        }
+        onClose();
+        return;
+      }
+
       let lastProject: Record<string, unknown> | undefined;
       for (const path of paths) {
         lastProject = await createProjectRequest({ path });
@@ -754,6 +776,8 @@ export default function ProjectCreationWizard({
                 selectedPaths={selectedDiscoveredPaths}
                 onToggleSelectPath={toggleDiscoveredPath}
                 onSelectPaths={setSelectedDiscoveredPaths}
+                selectedProviders={selectedDiscoveredProviders}
+                onChangeProviders={setSelectedDiscoveredProviders}
               />
 
               {localGitRepos.length > 0 && (

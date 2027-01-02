@@ -1,3 +1,4 @@
+import type { CodexSpeed } from '@shared/codexSpeed';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDownIcon, MessageCircleQuestion } from 'lucide-react';
@@ -139,6 +140,7 @@ function ChatInterface({
     providerModels,
     setStoredProviderModel,
     currentProviderEffort,
+    currentCodexSpeed,
     currentProviderEffortOptions,
     currentProviderModel,
     sendProviderModel,
@@ -158,6 +160,7 @@ function ChatInterface({
     supportsMessageEditing,
     supportsSessionForking,
   } = useChatProviderState({
+    newSessionTrigger,
     selectedSession,
     selectedProject,
   });
@@ -337,6 +340,7 @@ function ChatInterface({
     permissionMode,
     cyclePermissionMode,
     currentProviderModel: sendProviderModel,
+    currentCodexSpeed,
     currentProviderEffort,
     isLoading: isProcessing,
     canAbortSession,
@@ -734,6 +738,15 @@ function ChatInterface({
     }
   }, [currentSessionId, provider, selectProviderModel, selectedSession?.id]);
 
+  const handleSelectCodexSpeed = useCallback(async (speed: CodexSpeed) => {
+    if (provider !== 'codex' || !sendProviderModel) return;
+    try {
+      await selectProviderModel(provider, sendProviderModel, currentSessionId || selectedSession?.id || null, speed);
+    } catch (error) {
+      console.error('Error changing Codex speed:', error);
+    }
+  }, [currentSessionId, provider, selectProviderModel, selectedSession?.id, sendProviderModel]);
+
   const handleSelectComposerEffort = useCallback(async (effort: string) => {
     try {
       await selectProviderEffort(provider, effort, currentSessionId || selectedSession?.id || null);
@@ -999,6 +1012,8 @@ function ChatInterface({
           onSelectPermissionMode={selectPermissionMode}
           providerLabel={selectedProviderLabel}
           effort={currentProviderEffort}
+          codexSpeed={currentCodexSpeed}
+          onSelectCodexSpeed={sendProviderModel ? handleSelectCodexSpeed : undefined}
           availableEffortOptions={currentProviderEffortOptions}
           onSelectEffort={handleSelectComposerEffort}
           model={currentProviderModel}

@@ -138,6 +138,14 @@
     "noFilesFound": "No files found",
     "checkProjectPath": "Check if the project path is accessible",
     "loadFailed": "Unable to load files",
+    "loadFailedTooLarge": "This project has too many files to load at once. Update naru on this computer to browse large folders on demand.",
+    "loadMore": "Load more ({{loaded}} / {{total}})",
+    "loadMorePartial": "Load more ({{loaded}} / {{total}}+)",
+    "loadingMore": "Loading...",
+    "searching": "Searching...",
+    "searchTruncated": "Showing top {{count}} matches. Narrow your search to see more.",
+    "searchPartiallyScanned": "Very large folders were partially scanned. Open a folder directly if a file is not listed.",
+    "directoryTruncated": "Large folder — showing up to {{total}} items. Use search to find specific files.",
     "noMatchesFound": "No matches found",
     "tryDifferentSearch": "Try a different search term or clear the search",
     "justNow": "just now",
@@ -332,11 +340,12 @@
       "noPermission": "naru is not allowed into that folder. Pick another one."
     },
     "discovered": {
-      "title": "Folders Claude worked in recently",
+      "title": "Folders with existing AI sessions",
+      "selectProvider": "Pick at least one AI above to list its folders.",
       "noMatch": "No folder matches the path above.",
       "sessions_one": "{{count}} session",
       "sessions_other": "{{count}} sessions",
-      "help": "Pick one to add it, with its earlier chats.",
+      "help": "Pick folders and AIs above to add them as projects with their existing chats.",
       "recommended": "Recommended",
       "selectRecommended": "Select {{count}} recommended",
       "addSelected": "Add {{count}} selected"
@@ -948,6 +957,10 @@
     "firstStep": {
       "title": "Your first step",
       "body": "Pick a folder to work in (a project) with [Pick a folder to work in] on the first screen.\nThen say what you want in a new chat. New to this? Start with \"tell me what is in this folder\"."
+    },
+    "firstStepReady": {
+      "title": "Your first step",
+      "body": "The naru folder already open behind this card is naru itself on this computer.\nClose this card and ask \"tell me what is in this folder\" or try changing something right away. Add your own folders anytime from [+] on the left."
     }
   },
   "firstSteps": {

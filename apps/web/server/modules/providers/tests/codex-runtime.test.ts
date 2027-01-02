@@ -153,3 +153,28 @@ test('Codex: a command allowed for the conversation is not asked again', async (
   assert.deepEqual(answers, ['acceptForSession', 'acceptForSession', 'accept']);
   assert.equal(messages.filter((m) => m.kind === 'permission_request').length, 2, 'the second npm test was not asked');
 });
+
+test('a speed override is rechecked for the actual model on fresh and resumed turns', async (t) => {
+  const seen: CodexAppServerRunOptions[] = [];
+  t.after(setCodexRunStarterForTests(fakeStarter([{ type: 'turn.completed', usage: {} }], seen)));
+  for (const [speed, allowed, expected] of [
+    ['ultrafast', true, 'ultrafast'], ['ultrafast', false, 'default'],
+    ['priority', false, 'priority'], ['default', true, 'default'],
+    ['malformed', true, 'default'], [undefined, false, undefined],
+  ] as const) {
+    await codexRuntime.run('test', { cwd: process.cwd(), codexSpeed: speed, effort: 'ultra' }, {
+      isWebSocketWriter: true, send: () => {},
+    }, {
+      ...baseContext(!allowed),
+      getProviderModels: async () => ({
+        OPTIONS: [{ value: 'test-model', label: 'Test', effort: { values: [{ value: 'ultra' }] },
+          codexSpeed: { values: allowed ? ['default', 'priority', 'ultrafast'] : ['default', 'priority'], default: 'priority' } }],
+        DEFAULT: 'test-model',
+      }),
+    });
+    const action = seen.at(-1)?.action;
+    assert.ok(action?.type === 'turn');
+    assert.equal(action.serviceTierForTurn, expected);
+    assert.equal(action.effort, 'ultra');
+  }
+});

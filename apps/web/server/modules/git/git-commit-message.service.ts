@@ -19,7 +19,7 @@ const isAi = (value: unknown): value is CommitMessageAi => typeof value === 'str
 export const COMMIT_MESSAGE_MODELS: Record<CommitMessageAi, string> = {
   claude: 'claude-haiku-5-5',
   gemini: 'gemini-4-neon-low',
-  codex: 'gpt-6-luna',
+  codex: 'gpt-6.2-sol',
 };
 export const COMMIT_MESSAGE_TIMEOUT_MS = 90_000;
 const DIFF_MAX = 4000;
@@ -104,6 +104,7 @@ export async function generateCommitMessage(
       const answer = await deps.runOneShot({
         provider: ai as LLMProvider,
         model: modelFor(ai),
+        ...(ai === 'codex' ? { effort: 'low', serviceTier: 'fast' as const } : {}),
         system: COMMIT_MESSAGE_SYSTEM,
         prompt,
         timeoutMs: deps.timeoutMs ?? COMMIT_MESSAGE_TIMEOUT_MS,

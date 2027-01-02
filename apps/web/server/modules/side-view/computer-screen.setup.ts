@@ -40,21 +40,21 @@ const INSTALL_TIMEOUT_MS = 180_000;
 
 /** Where the official release files live inside naru (see its README.md for where they came from). */
 export const SCREEN_HOST_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'screen-host');
-export const SCREEN_HOST_VERSION = '2.5.1';
+export const SCREEN_HOST_VERSION = '2.6.2';
 
 type Release = { file: string; sha256: string; signer: string };
 /** The shipped file per platform, its SHA-256, and who must have signed it. */
 export const SCREEN_HOST_RELEASE: Partial<Record<NodeJS.Platform, Release>> = {
   darwin: {
-    file: 'TailRemote-2.5.1-arm64.dmg',
-    sha256: '872f186e9733a88fcfa41b5e506c01239c2e3f7a4322173bd8d2d197c25d3c17',
-    // Developer ID team of "Red Dawn Digital LLC" (verified on 2.5.1 image, 2026-12-27).
+    file: 'TailRemote-2.6.2-arm64.dmg',
+    sha256: 'fdfcd709502c2852a178ff0d867fc4dfdb43b8e860a8578c919e232fcb797bb5',
+    // Developer ID team of "Red Dawn Digital LLC" (verified on 2.6.2 image, 2027-01-02).
     signer: 'SM85ZMALZ9',
   },
   win32: {
-    file: 'TailRemote-2.5.1-windows-x64-setup.exe',
-    sha256: 'cdd37f9892731ba195e3f1e78f243975d6f8ba151c2f7bf2459f8a67679e4ddd',
-    // The EV certificate on the 2.5.1 setup file (Authenticode PKCS#7 verified, 2026-12-27).
+    file: 'TailRemote-2.6.2-windows-x64-setup.exe',
+    sha256: '6d515071a3029b9cefd30f9a670accb623272c834fd5bb8a66ba20a2e605085c',
+    // The EV certificate on the 2.6.2 setup file (Authenticode PKCS#7 verified, 2027-01-02).
     signer: 'Shanghai Resu Information Technology Co., Ltd.',
   },
 };
@@ -120,6 +120,29 @@ async function installOnMac(deps: ScreenSetupDeps, release: Release, image: stri
   }
 }
 
+/** Validates a Windows domain/local user SID (`S-1-5-21-...`) before interpolating into an ACL command. */
+export const WINDOWS_SID_PATTERN = /^S-1-5-21(?:-\d+)+$/;
+/** Least-privilege SCM rights so non-elevated naru can query, start, and stop TailRemote (never reconfigure/delete). */
+export const WINDOWS_SERVICE_USER_RIGHTS = 'CCLCSWRPWPLORC';
+
+/** Extracts a validated user SID from `whoami.exe /user /fo csv /nh`. */
+export function parseWindowsUserSid(output: string): string | null {
+  const match = output.match(/S-1-5-21(?:-\d+)+/);
+  return match && WINDOWS_SID_PATTERN.test(match[0]) ? match[0] : null;
+}
+
+/** Appends a start/stop/query ACE for the given user SID to an existing `sc.exe sdshow` SDDL string. */
+export function appendWindowsServiceUserAcl(sddl: string, userSid: string): string | null {
+  const trimmed = sddl.trim();
+  if (!trimmed.startsWith('D:') || !WINDOWS_SID_PATTERN.test(userSid)) return null;
+  const ace = `(A;;${WINDOWS_SERVICE_USER_RIGHTS};;;${userSid})`;
+  if (trimmed.includes(ace)) return trimmed;
+  const saclIndex = trimmed.indexOf('S:(');
+  return saclIndex >= 0
+    ? `${trimmed.slice(0, saclIndex)}${ace}${trimmed.slice(saclIndex)}`
+    : `${trimmed}${ace}`;
+}
+
 async function installOnWindows(deps: ScreenSetupDeps, release: Release, setup: string): Promise<ScreenSetupError | null> {
   const signature = await deps.run('powershell.exe', [
     '-NoProfile', '-NonInteractive', '-Command',
@@ -129,12 +152,16 @@ async function installOnWindows(deps: ScreenSetupDeps, release: Release, setup: 
   deps.onStep('install');
   // Before the setup's own first start: it must not add itself to the sign-in programs.
   await stopSelfStart(deps);
-  // One Windows permission prompt ([예]) for two things done with administrator rights: the setup,
-  // and ending the copy with a tray icon that the setup starts by itself (it runs with those rights,
-  // so naru could not end it afterwards). naru then starts the program its own way, without a tray.
-  // No "Remote Unlock" service: that helper runs with system rights and is the person's own choice.
+  // Capture the non-elevated naru user's SID before UAC elevation so only this user receives
+  // start/stop permission on the TailRemote Windows service.
+  const whoami = await deps.run('whoami.exe', ['/user', '/fo', 'csv', '/nh']);
+  const userSid = whoami.code === 0 ? parseWindowsUserSid(whoami.out) : null;
+  // One Windows permission prompt ([예]) installs TailRemote, sets up its on-demand SYSTEM
+  // service (so elevated apps, UAC and the lock screen respond without UIPI blocking, with no
+  // tray icon), grants naru's user account start/stop-only access, and stops it so naru owns
+  // starting and stopping it with itself.
   const script = path.join(path.dirname(setup), 'install.cmd');
-  await fs.writeFile(script, windowsInstallScript(path.basename(setup)));
+  await fs.writeFile(script, windowsInstallScript(path.basename(setup), userSid));
   const installed = await deps.run('powershell.exe', [
     '-NoProfile', '-NonInteractive', '-Command',
     '$p = Start-Process -FilePath $env:NARU_SCREEN_INSTALL -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode',
@@ -142,18 +169,34 @@ async function installOnWindows(deps: ScreenSetupDeps, release: Release, setup: 
   return installed.code === 0 ? null : 'install';
 }
 
-/** The batch file run with administrator rights on Windows: the setup beside it, then the tray copy ended. */
-export function windowsInstallScript(setupFile: string): string {
-  return [
+/**
+ * The batch file run with administrator rights on Windows: installs TailRemote, ends any tray
+ * copy, configures its official Windows service as manual-start with start/stop-only access
+ * for the naru user, and stops it so naru starts and stops it with itself.
+ */
+export function windowsInstallScript(setupFile: string, userSid: string | null = null): string {
+  const validSid = userSid && WINDOWS_SID_PATTERN.test(userSid) ? userSid : null;
+  const lines = [
     '@echo off',
     `"%~dp0${setupFile}" /VERYSILENT --no-remote-unlock`,
     'set naru_code=%ERRORLEVEL%',
+    'if not "%naru_code%"=="0" exit /b %naru_code%',
     'taskkill /IM TailRemote.exe >nul 2>&1',
     'ping -n 2 127.0.0.1 >nul',
     'taskkill /IM TailRemote.exe /F >nul 2>&1',
-    'exit /b %naru_code%',
-    '',
-  ].join('\r\n');
+    'set "tr_exe=%ProgramFiles%\\TailRemote\\TailRemote.exe"',
+    'if not exist "%tr_exe%" set "tr_exe=%ProgramW6432%\\TailRemote\\TailRemote.exe"',
+    'if not exist "%tr_exe%" exit /b %naru_code%',
+    'start "" /wait "%tr_exe%" --install-service >nul 2>&1',
+    'sc.exe config TailRemote start= demand >nul 2>&1',
+  ];
+  if (validSid) {
+    lines.push(
+      `powershell.exe -NoProfile -NonInteractive -Command "$s=(sc.exe sdshow TailRemote | Out-String).Trim(); $a='(A;;${WINDOWS_SERVICE_USER_RIGHTS};;;${validSid})'; if($s -and $s.StartsWith('D:') -and -not $s.Contains($a)){ $i=$s.IndexOf('S:('); $n=if($i -ge 0){$s.Insert($i,$a)}else{$s+$a}; sc.exe sdset TailRemote $n | Out-Null }" >nul 2>&1`,
+    );
+  }
+  lines.push('sc.exe stop TailRemote >nul 2>&1', 'exit /b %naru_code%', '');
+  return lines.join('\r\n');
 }
 
 /**

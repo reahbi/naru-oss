@@ -1,3 +1,4 @@
+import type { CodexSpeedOptions } from '@shared/codexSpeed';
 import type { TFunction } from 'i18next';
 import type { CSSProperties } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
@@ -9,6 +10,7 @@ export type LLMProvider = 'claude' | 'cursor' | 'codex' | 'opencode' | 'gemini';
 
 /** One selectable model in a provider's model menu, including its optional reasoning-effort choices. */
 export type ProviderModelOption = {
+  codexSpeed?: CodexSpeedOptions;
   value: string;
   label: string;
   description?: string;
@@ -213,6 +215,8 @@ export type Project = {
   /** naru (M7): set on projects the Mac hub brings in from another computer. */
   computerId?: string;
   computerName?: string;
+  /** naru: true for the auto-seeded naru install folder project on a fresh open-source install. */
+  isInstallProject?: boolean;
   /** naru: the project folder is the root of a git checkout, so a worktree can be made from it. */
   isGitRoot?: boolean;
   /**
@@ -1099,6 +1103,34 @@ export type FileTreeNode = {
   [key: string]: unknown;
 };
 
+/** Paginated response for lazy-loading a single project directory. */
+export type FileTreeDirectoryPage = {
+  path: string;
+  entries: FileTreeNode[];
+  total: number;
+  hasMore: boolean;
+  truncated: boolean;
+};
+
+/** One file or directory hit returned by server-side project search. */
+export type FileTreeSearchEntry = {
+  name: string;
+  path: string;
+  relativePath: string;
+  type: FileTreeItemType;
+  size?: number;
+  modified?: string | null;
+  permissionsRwx?: string;
+  isSymlink?: boolean;
+};
+
+/** Response payload for server-side project file search. */
+export type FileTreeSearchResult = {
+  query: string;
+  results: FileTreeSearchEntry[];
+  truncated: boolean;
+};
+
 /** The image the file tree asked to preview, carrying the path plus the DB `projectId` the image viewer needs to build its raw content URL. */
 export type FileTreeImageSelection = {
   name: string;
@@ -1546,6 +1578,8 @@ export type ProviderAuthStatus = {
   method: string | null;
   error: string | null;
   loading: boolean;
+  /** Opaque non-secret digest of active credentials; changes on re-login even with the same email. */
+  authRevision?: string;
   subscriptionOverride?: ProviderAuthSubscriptionOverride;
 };
 

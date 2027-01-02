@@ -39,6 +39,7 @@ type UserDependencies = {
   };
   readSystemGitConfig(): Promise<GitConfig>;
   applyGlobalGitConfig(gitName: string, gitEmail: string): Promise<void>;
+  hasInstallProject?: () => boolean;
   logInfo(message: string): void;
   logError(message: string, error: unknown): void;
 };
@@ -170,6 +171,7 @@ export function createUserService(dependencies: UserDependencies) {
       return {
         success: true,
         hasCompletedOnboarding: dependencies.users.hasCompletedOnboarding(userId),
+        hasInstallProject: Boolean(dependencies.hasInstallProject?.()),
       };
     },
 

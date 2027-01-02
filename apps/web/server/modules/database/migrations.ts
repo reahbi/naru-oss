@@ -575,6 +575,7 @@ const addSessionEffortColumn = (db: Database): void => {
   const columnNames = sessionsTableInfo.map((column) => column.name);
 
   addColumnToTableIfNotExists(db, 'sessions', columnNames, 'effort', 'TEXT');
+  addColumnToTableIfNotExists(db, 'sessions', columnNames, 'codex_speed', 'TEXT');
 };
 
 /**

@@ -1,3 +1,4 @@
+import type { CodexSpeed } from '@shared/codexSpeed';
 import { useTranslation } from 'react-i18next';
 import { useUiPreferenceOr } from '@/shared/context/UiPreferencesContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -82,6 +83,8 @@ type ChatComposerProps = {
   onSelectPermissionMode: (mode: PermissionMode) => void;
   providerLabel: string;
   effort: string;
+  codexSpeed?: CodexSpeed;
+  onSelectCodexSpeed?: (speed: CodexSpeed) => void;
   availableEffortOptions: NonNullable<ProviderModelOption['effort']>['values'];
   onSelectEffort: (effort: string) => void;
   model: string;
@@ -193,6 +196,8 @@ export default function ChatComposer({
   onSelectPermissionMode,
   providerLabel,
   effort,
+  codexSpeed,
+  onSelectCodexSpeed,
   availableEffortOptions,
   onSelectEffort,
   model,
@@ -824,6 +829,9 @@ export default function ChatComposer({
             <ComposerModelMenu
               provider={activeProvider}
               effort={effort}
+              codexSpeed={codexSpeed}
+              onSelectCodexSpeed={onSelectCodexSpeed}
+              planLabel={planUsage?.planLabel}
               effortOptions={availableEffortOptions}
               onSelectEffort={onSelectEffort}
               model={model}

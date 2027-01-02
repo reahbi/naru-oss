@@ -6,6 +6,7 @@ import express from 'express';
 import { projectsDb, sessionsDb } from '@/modules/database/index.js';
 
 import { createProject, updateProjectDisplayName } from '@/modules/projects/services/project-management.service.js';
+import { discoverImportableHistory, importHistoryProjects } from '@/modules/projects/services/history-import.service.js';
 import { createProjectCloneRouter } from '@/modules/projects/project-clone.routes.js';
 import { createPendingCloneRequests } from '@/modules/projects/services/project-clone-request.service.js';
 import { startCloneProject } from '@/modules/projects/services/project-clone.service.js';
@@ -227,6 +228,28 @@ router.get('/discovered', asyncHandler(async (_req, res) => {
     return { ...project, isGitRepo, recommended };
   }));
   res.json({ projects: checked.filter(Boolean) });
+}));
+
+// naru (onboarding-history-import): read-only discovery of existing local AI CLI
+// conversations grouped by real project folder and by provider (Claude · Codex · Gemini · Cursor · OpenCode).
+router.get('/import-candidates', asyncHandler(async (req, res) => {
+  const includeRegistered = readQueryStringValue(req.query.includeRegistered).trim() === '1';
+  const result = await discoverImportableHistory({ includeRegistered });
+  res.json(result);
+}));
+
+router.post('/import-history', asyncHandler(async (req, res) => {
+  const body = (req.body ?? {}) as {
+    providers?: unknown;
+    projectPaths?: unknown;
+    mode?: unknown;
+  };
+  const result = await importHistoryProjects({
+    providers: body.providers,
+    projectPaths: body.projectPaths,
+    mode: body.mode === 'replace' ? 'replace' : 'merge',
+  });
+  res.json({ success: true, ...result });
 }));
 
 // naru (M3): sidebar section, order, icon and colour; (M4) whether Claude may auto-complete cards.

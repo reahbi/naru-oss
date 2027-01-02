@@ -62,7 +62,7 @@ test('a turn: opens a thread, sends the input, yields exec-style events and ends
   });
   const run = await startCodexAppServerRun({
     env: {}, threadId: null, thread: { ...thread, developerInstructions: 'naru', config: { mcp_servers: {} } },
-    action: { type: 'turn', input: toAppServerInput('hi'), model: 'm' },
+    action: { type: 'turn', input: toAppServerInput('hi'), model: 'm', serviceTierForTurn: 'ultrafast' },
     onApproval: async () => 'decline', spawnServer,
   });
   const events = await collect(run.events);
@@ -80,6 +80,8 @@ test('a turn: opens a thread, sends the input, yields exec-style events and ends
   assert.deepEqual(events[4].usage, { input_tokens: 10, cached_input_tokens: 0, output_tokens: 2, total_tokens: 12, model_context_window: 1000 });
   const start = written.find((line) => line.method === 'thread/start');
   assert.equal(start?.params.developerInstructions, 'naru');
+  assert.equal(start?.params.serviceTier, undefined);
+  assert.equal(written.find((line) => line.method === 'turn/start')?.params.serviceTierForTurn, 'ultrafast');
   assert.deepEqual(written.find((line) => line.method === 'turn/start')?.params.input, [{ type: 'text', text: 'hi', text_elements: [] }]);
 });
 

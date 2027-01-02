@@ -7,6 +7,7 @@ import LoginForm from '@/modules/auth/LoginForm';
 import SetupForm from '@/modules/auth/SetupForm';
 import { WelcomeTour, markWelcomeTourPending } from '@/modules/welcome-tour';
 import { useSetUiPreference } from '@/shared/context/UiPreferencesContext';
+import { PREFER_INSTALL_PROJECT_ONCE_KEY } from '@/shared/naruEvents';
 
 type ProtectedRouteProps = {
   children: ReactNode;
@@ -14,7 +15,7 @@ type ProtectedRouteProps = {
 
 /** Used by App to gate the routed application behind setup, login and onboarding. */
 export default function ProtectedRoute({ children }: ProtectedRouteProps) {
-  const { user, isLoading, needsSetup, hasCompletedOnboarding, refreshOnboardingStatus } = useAuth();
+  const { user, isLoading, needsSetup, hasCompletedOnboarding, hasInstallProject, refreshOnboardingStatus } = useAuth();
   const setUiPreference = useSetUiPreference();
 
   if (isLoading) {
@@ -36,8 +37,14 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
     // (2026-12-16, user: on by default); Settings › 화면 can still hide them.
     return (
       <Onboarding
+        hasInstallProject={hasInstallProject}
         onComplete={async () => {
           markWelcomeTourPending();
+          try {
+            sessionStorage.setItem(PREFER_INSTALL_PROJECT_ONCE_KEY, '1');
+          } catch {
+            // sessionStorage unavailable
+          }
           setUiPreference('showThinking', false);
           await refreshOnboardingStatus();
         }}
@@ -48,7 +55,7 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
   return (
     <>
       {children}
-      <WelcomeTour />
+      <WelcomeTour hasInstallProject={hasInstallProject} />
     </>
   );
 }

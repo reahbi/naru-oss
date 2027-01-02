@@ -101,6 +101,20 @@ test('a refresh that renames the selected project updates the selected copy', as
   assert.equal(result.current.projects[0].displayName, 'Renamed');
 });
 
+test('right after onboarding, auto-selects the seeded naru install project even when other projects were imported', async () => {
+  sessionStorage.setItem('naru:prefer-install-project-once', '1');
+  respondWith([
+    buildProject({ projectId: 'imported-1', displayName: 'alpha', fullPath: '/Users/alice/alpha' }),
+    buildProject({ projectId: 'naru-1', displayName: 'naru', fullPath: '/Users/alice/naru', isInstallProject: true }),
+  ]);
+  const { result } = await renderProjectsState();
+
+  await waitFor(() => {
+    assert.equal(result.current.selectedProject?.projectId, 'naru-1');
+  });
+  assert.equal(sessionStorage.getItem('naru:prefer-install-project-once'), null);
+});
+
 test('a refresh that changes nothing workspace-visible keeps the selected object identity', async () => {
   respondWith([buildProject()]);
   const { result } = await renderProjectsState();

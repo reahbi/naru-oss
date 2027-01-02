@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Pencil, Plus, RefreshCw, Save, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { api } from '@/shared/api';
 import { buildUsageRows, formatResetText, formatUpdatedAgo, leftOf, toneFor } from '@/modules/chat/composer/planUsageFormat';
-import { ProviderLoginModal } from '@/modules/provider-auth';
+import { LOGIN_STATUS_POLL_MS, ProviderLoginModal } from '@/modules/provider-auth';
 import {
   useProviderAccountPool,
   type ManagedAccountSummary,
@@ -145,9 +146,12 @@ export default function MultiAccountPoolSection({
     ? new Date(autoSwitchBlockedUntilMs).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
     : null;
 
+  const finishingAddRef = useRef(false);
+
   const handleStartAddAnother = async () => {
     const prepared = await prepareAdd();
     if (!prepared) return;
+    finishingAddRef.current = false;
     setAddModalState({
       open: true,
       backedUpAccountId: prepared.backedUpAccountId,
@@ -155,11 +159,39 @@ export default function MultiAccountPoolSection({
     });
   };
 
-  const handleFinishAddAnother = async () => {
+  const handleFinishAddAnother = useCallback(async () => {
+    if (finishingAddRef.current) return;
+    finishingAddRef.current = true;
     const previousId = addModalState.backedUpAccountId;
-    await finishAdd(previousId);
-    setAddModalState({ open: false, backedUpAccountId: null, backedUpLabel: null });
-  };
+    try {
+      await finishAdd(previousId);
+      setAddModalState({ open: false, backedUpAccountId: null, backedUpLabel: null });
+    } finally {
+      finishingAddRef.current = false;
+    }
+  }, [addModalState.backedUpAccountId, finishAdd]);
+
+  const checkAddModalLoginSucceeded = useCallback(async () => {
+    if (finishingAddRef.current) return;
+    try {
+      const response = await api.providers.authStatus(provider);
+      if (!response.ok) return;
+      const payload = (await response.json()) as { data?: { authenticated?: boolean } };
+      if (payload.data?.authenticated) {
+        await handleFinishAddAnother();
+      }
+    } catch {
+      // Ignore transient polling failures; user can still click Confirm.
+    }
+  }, [handleFinishAddAnother, provider]);
+
+  useEffect(() => {
+    if (!addModalState.open) return undefined;
+    const timer = window.setInterval(() => {
+      void checkAddModalLoginSucceeded();
+    }, LOGIN_STATUS_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [addModalState.open, checkAddModalLoginSucceeded]);
 
   const accounts = pool?.accounts ?? [];
   const policy = pool?.policy;
@@ -576,6 +608,11 @@ export default function MultiAccountPoolSection({
         key={`add-account-${provider}-${addModalState.open ? 'open' : 'closed'}`}
         isOpen={addModalState.open}
         onClose={() => void handleFinishAddAnother()}
+        onComplete={(exitCode) => {
+          if (exitCode === 0) {
+            void checkAddModalLoginSucceeded();
+          }
+        }}
         provider={provider}
         isAuthenticated={false}
         titleOverride={t('multiAccount.addModalTitle', { provider: providerName })}

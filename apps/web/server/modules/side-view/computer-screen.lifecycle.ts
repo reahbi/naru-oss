@@ -36,9 +36,44 @@ import {
 
 /** TailRemote's macOS bundle id (from its Info.plist, 2.0.0). */
 export const SCREEN_HOST_MAC_BUNDLE = 'com.reddawn.tailremote';
+/** TailRemote's Windows Remote Unlock service name (runs --host as SYSTEM, no tray icon). */
+export const WINDOWS_SCREEN_SERVICE = 'TailRemote';
 const WINDOWS_RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const WINDOWS_APP_KEY = 'HKCU\\Software\\TailRemote';
 const START_TRIES = 20;
+const SERVICE_STOP_TRIES = 10;
+
+export type WindowsServiceState = 'absent' | 'stopped' | 'stopping' | 'running';
+
+/** Parses `sc.exe query TailRemote` output across Windows locales (English/Korean/etc.). */
+export function parseWindowsServiceState(code: number, out: string): WindowsServiceState {
+  if (code !== 0) return 'absent';
+  if (/\b(?:RUNNING|START_PENDING)\b/i.test(out) || /:\s*[24]\s+\S/.test(out)) return 'running';
+  if (/\bSTOP_PENDING\b/i.test(out) || /:\s*3\s+\S/.test(out)) return 'stopping';
+  if (/\bSTOPPED\b/i.test(out) || /:\s*1\s+\S/.test(out)) return 'stopped';
+  return 'absent';
+}
+
+async function windowsServiceState(deps: Pick<ScreenHostDeps, 'run'>): Promise<WindowsServiceState> {
+  const result = await deps.run('sc.exe', ['query', WINDOWS_SCREEN_SERVICE]);
+  return parseWindowsServiceState(result.code, result.out);
+}
+
+async function waitWindowsServiceStopped(deps: Pick<ScreenHostDeps, 'run'> & { wait?: ScreenHostDeps['wait'] }): Promise<void> {
+  for (let attempt = 0; attempt < SERVICE_STOP_TRIES; attempt += 1) {
+    const state = await windowsServiceState(deps);
+    if (state === 'stopped' || state === 'absent') return;
+    if (deps.wait) await deps.wait(300);
+  }
+}
+
+async function stopWindowsUserCopies(deps: Pick<ScreenHostDeps, 'run'> & { wait?: ScreenHostDeps['wait'] }): Promise<void> {
+  // Ask a tray copy to close politely first so WM_DESTROY removes its bottom-right taskbar
+  // icon (Shell_NotifyIconW NIM_DELETE) without leaving a ghost icon behind.
+  const polite = await deps.run('taskkill.exe', ['/IM', 'TailRemote.exe']);
+  if (polite.code === 0 && deps.wait) await deps.wait(300);
+  await deps.run('taskkill.exe', ['/IM', 'TailRemote.exe', '/F']);
+}
 
 type RunResult = { code: number; out: string };
 export type ScreenHostDeps = {
@@ -85,7 +120,7 @@ export async function stopSelfStart(deps: Pick<ScreenHostDeps, 'platform' | 'run
   }
 }
 
-/** Stops every copy of the program this account may stop (one started some other way included). */
+/** Stops every copy of the program this account may stop (service-managed or user-mode). */
 export async function stopScreenHost(deps: Pick<ScreenHostDeps, 'platform' | 'run'> & { wait?: ScreenHostDeps['wait'] }): Promise<void> {
   if (deps.platform === 'darwin') {
     // A plain stop signal, not an Apple Event ("quit"): that would make macOS ask the person to let naru control TailRemote.
@@ -93,29 +128,33 @@ export async function stopScreenHost(deps: Pick<ScreenHostDeps, 'platform' | 'ru
     return;
   }
   if (deps.platform === 'win32') {
-    // Ask a tray copy to close politely first so WM_DESTROY removes its bottom-right taskbar
-    // icon (Shell_NotifyIconW NIM_DELETE) without leaving a ghost icon behind.
-    const polite = await deps.run('taskkill.exe', ['/IM', 'TailRemote.exe']);
-    if (polite.code === 0 && deps.wait) await deps.wait(300);
-    await deps.run('taskkill.exe', ['/IM', 'TailRemote.exe', '/F']);
+    const svc = await windowsServiceState(deps);
+    if (svc === 'running' || svc === 'stopping') {
+      if (svc === 'running') await deps.run('sc.exe', ['stop', WINDOWS_SCREEN_SERVICE]);
+      await waitWindowsServiceStopped(deps);
+    }
+    await stopWindowsUserCopies(deps);
   }
 }
 
 /**
- * Windows: checks whether any running TailRemote.exe is NOT in headless `--host` mode
- * (such as a `--tray` copy started before naru took over or after TailRemote updated itself).
+ * Windows: checks whether any user-owned TailRemote.exe is NOT in headless `--host` or `--service`
+ * mode (such as a `--tray` copy started before naru took over or after TailRemote updated itself).
+ * SYSTEM-owned service processes have an empty CommandLine from non-elevated WMI and are ignored.
  */
 async function isWindowsTrayRunning(deps: Pick<ScreenHostDeps, 'run'>): Promise<boolean> {
   const result = await deps.run('powershell.exe', [
     '-NoProfile', '-NonInteractive', '-Command',
-    '$p = @(Get-CimInstance Win32_Process -Filter "Name=\'TailRemote.exe\'"); if ($p.Count -eq 0) { "none" } elseif ($p | Where-Object { $_.CommandLine -notmatch "(^|\\s)--host(\\s|$)" }) { "tray" } else { "host" }',
+    '$p = @(Get-CimInstance Win32_Process -Filter "Name=\'TailRemote.exe\'"); if ($p.Count -eq 0) { "none" } elseif ($p | Where-Object { $_.CommandLine -and $_.CommandLine -notmatch "(^|\\s)--(host|service)(\\s|$)" }) { "tray" } else { "host" }',
   ]);
   return result.code === 0 && result.out.trim().toLowerCase() === 'tray';
 }
 
 /**
  * Starts the program naru's way (no window, no tray icon) unless it already answers, and
- * waits until it does. Returns false when it is not installed or did not answer in time.
+ * waits until it does. On Windows, prefers the installed manual-start SYSTEM service (`TailRemote`)
+ * so elevated apps, UAC prompts and the lock screen respond without UIPI blocking, falling back
+ * to user-mode `--host` when the service is absent or cannot be started.
  */
 export async function startScreenHost(deps: ScreenHostDeps, options: { showWindow?: boolean } = {}): Promise<boolean> {
   if (!isSupportedScreenHost(deps.platform, deps.arch)) return false;
@@ -124,16 +163,36 @@ export async function startScreenHost(deps: ScreenHostDeps, options: { showWindo
   await stopSelfStart(deps);
   deps.watchOwner();
   let status = await deps.status();
-  if (answering(status) && (deps.platform !== 'win32' || !(await isWindowsTrayRunning(deps)))) return true;
+  const svc = deps.platform === 'win32' ? await windowsServiceState(deps) : 'absent';
+  if (answering(status)) {
+    if (deps.platform !== 'win32') return true;
+    if (svc === 'running') {
+      if (await isWindowsTrayRunning(deps)) {
+        // Politely close any stray user-owned tray copy; the SYSTEM service host stays untouched.
+        await deps.run('taskkill.exe', ['/IM', 'TailRemote.exe']);
+      }
+      return true;
+    }
+    if (svc === 'absent' && !(await isWindowsTrayRunning(deps))) return true;
+  }
 
   if (deps.platform === 'darwin') {
     // By its full path, never through a link: TailRemote 2.0.0's updater removes the folder a link sits in.
     // Its window only right after [켜기] installed it: macOS lists TailRemote for the two permissions
     // only once its own [Grant] buttons are pressed, and the person is at that Mac then anyway.
     await deps.run('/usr/bin/open', options.showWindow ? ['-a', program] : ['-g', '-a', program, '--args', '--headless']);
+  } else if (svc !== 'absent') {
+    // Clear any stray user-mode copy holding port 17581, wait if the service is stopping, then start it.
+    await stopWindowsUserCopies(deps);
+    if (svc === 'stopping') await waitWindowsServiceStopped(deps);
+    const started = await deps.run('sc.exe', ['start', WINDOWS_SCREEN_SERVICE]);
+    if (started.code !== 0 && started.code !== 1056) {
+      // Service exists but non-elevated start was refused (e.g. DACL not configured yet): fall back to --host.
+      deps.launchHidden(program, ['--host']);
+    }
   } else {
     // A copy with a tray icon (left by its setup or an older naru) would hold the port: end it first.
-    await stopScreenHost(deps);
+    await stopWindowsUserCopies(deps);
     deps.launchHidden(program, ['--host']);
   }
   for (let attempt = 0; attempt < START_TRIES; attempt += 1) {
@@ -246,10 +305,12 @@ const stop = () => {
   let current = '';
   try { current = readFileSync(owner, 'utf8').trim(); } catch {}
   if (current !== naruPid) return;
-  try {
-    if (platform === 'win32') execFileSync('taskkill.exe', ['/IM', 'TailRemote.exe', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 10000 });
-    else execFileSync('/usr/bin/pkill', ['-x', 'TailRemote'], { stdio: 'ignore', windowsHide: true, timeout: 10000 });
-  } catch {}
+  if (platform === 'win32') {
+    try { execFileSync('sc.exe', ['stop', 'TailRemote'], { stdio: 'ignore', windowsHide: true, timeout: 10000 }); } catch {}
+    try { execFileSync('taskkill.exe', ['/IM', 'TailRemote.exe', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 10000 }); } catch {}
+  } else {
+    try { execFileSync('/usr/bin/pkill', ['-x', 'TailRemote'], { stdio: 'ignore', windowsHide: true, timeout: 10000 }); } catch {}
+  }
 };
 const timer = setInterval(() => { if (!alive(naruPid)) { clearInterval(timer); stop(); } }, 2000);
 `;

@@ -1,9 +1,9 @@
-import { Check, GitBranch, LogIn, Mic, Monitor } from 'lucide-react';
+import { Check, FolderInput, GitBranch, LogIn, Mic, Monitor } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { useScenes } from '@/shared/context/UiStyleContext';
 
-export type OnboardingStepKey = 'agents' | 'voice' | 'screen' | 'git';
+export type OnboardingStepKey = 'agents' | 'voice' | 'screen' | 'projects' | 'git';
 
 type OnboardingStepProgressProps = {
   currentStep: number;
@@ -16,6 +16,8 @@ const stepDefinitions = {
   voice: { titleKey: 'onboarding.stepVoice', icon: Mic, required: false },
   // naru (specs/computer-screen.md §9): only when this computer can share its screen with one press.
   screen: { titleKey: 'onboarding.stepScreen', icon: Monitor, required: false },
+  // naru (onboarding-history-import): only when existing local AI CLI conversations are found.
+  projects: { titleKey: 'onboarding.stepImportProjects', icon: FolderInput, required: false },
   // Optional: a non-developer may not know or need a git name/email.
   git: { titleKey: 'onboarding.stepGit', icon: GitBranch, required: false },
 } as const;

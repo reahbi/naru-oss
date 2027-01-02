@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 import '@/modules/i18n';
 import DefaultModelSection from '@/modules/settings/tabs/naru/DefaultModelSection';
-import { PROVIDER_DEFAULT_MODEL_CHANGED_EVENT } from '@/shared/constants';
+import { notifyProviderModelsChanged, PROVIDER_DEFAULT_MODEL_CHANGED_EVENT } from '@/shared/constants';
 
 /**
  * naru: Settings > Work owns the model a new session starts on.
@@ -17,6 +17,7 @@ import { PROVIDER_DEFAULT_MODEL_CHANGED_EVENT } from '@/shared/constants';
  */
 
 const saved: { provider: string; model: string }[] = [];
+let codexCatalog: { OPTIONS: { value: string; label: string }[]; DEFAULT: string } = { OPTIONS: [], DEFAULT: '' };
 
 const jsonResponse = (body: unknown) => new Response(JSON.stringify(body), {
   status: 200,
@@ -46,7 +47,9 @@ vi.mock('@/shared/api', () => ({
       models: async (provider: string) => jsonResponse(
         provider === 'claude'
           ? claudeCatalog(saved.at(-1)?.model ?? 'default')
-          : { success: true, data: { models: { OPTIONS: [], DEFAULT: '' } } },
+          : provider === 'codex'
+            ? { success: true, data: { models: codexCatalog } }
+            : { success: true, data: { models: { OPTIONS: [], DEFAULT: '' } } },
       ),
       setDefaultModel: async (provider: string, model: string) => {
         saved.push({ provider, model });
@@ -90,4 +93,27 @@ test('The top card shows the AI new chats start on with only that AI\'s model; a
   // The AI new chats start on is chosen once, above the tabs.
   assert.equal(screen.queryByLabelText('AI new chats start on'), null);
   assert.equal(screen.queryByLabelText('Claude default model'), null);
+});
+
+test('reloads the model catalog immediately when provider models change after login', async () => {
+  cleanup();
+  codexCatalog = {
+    OPTIONS: [{ value: 'gpt-6-luna', label: 'GPT-6 Luna' }],
+    DEFAULT: 'gpt-6-luna',
+  };
+  render(<DefaultModelSection providers={['codex']} />);
+  const codexRow = await screen.findByLabelText('Codex default model');
+  await waitFor(() => assert.equal((codexRow as HTMLSelectElement).value, 'gpt-6-luna'));
+
+  codexCatalog = {
+    OPTIONS: [
+      { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+      { value: 'gpt-6-luna', label: 'GPT-6 Luna' },
+    ],
+    DEFAULT: 'gpt-6.3-astra',
+  };
+  notifyProviderModelsChanged('codex');
+
+  await waitFor(() => assert.equal((codexRow as HTMLSelectElement).value, 'gpt-6.3-astra'));
+  assert.ok(screen.getByText('GPT-6.3 Astra'));
 });

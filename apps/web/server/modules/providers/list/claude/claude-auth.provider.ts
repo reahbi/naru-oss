@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,9 +14,12 @@ type ClaudeCredentialsStatus = {
   authenticated: boolean;
   email: string | null;
   method: string | null;
+  authRevision?: string;
   error?: string;
   subscriptionOverride?: ProviderAuthSubscriptionOverride;
 };
+
+const shortRevision = (raw: string): string => createHash('sha256').update(raw).digest('hex').slice(0, 16);
 
 /**
  * An API-key style credential found in the env or settings.json, plus the
@@ -94,6 +98,7 @@ export class ClaudeProviderAuth implements IProviderAuth {
       authenticated: credentials.authenticated,
       email: credentials.authenticated ? credentials.email || 'Authenticated' : credentials.email,
       method: credentials.method,
+      ...(credentials.authRevision ? { authRevision: credentials.authRevision } : {}),
       error: credentials.authenticated ? undefined : credentials.error || 'Not authenticated',
       ...(credentials.subscriptionOverride ? { subscriptionOverride: credentials.subscriptionOverride } : {}),
     };
@@ -123,7 +128,14 @@ export class ClaudeProviderAuth implements IProviderAuth {
         stdout += chunk.toString('utf8');
       });
       child.on('error', () => resolve(null));
-      child.on('close', () => resolve(parseCliAuthStatus(stdout)));
+      child.on('close', () => {
+        const parsed = parseCliAuthStatus(stdout);
+        if (parsed && stdout.trim()) {
+          resolve({ ...parsed, authRevision: shortRevision(stdout.trim()) });
+          return;
+        }
+        resolve(parsed);
+      });
     });
   }
 
@@ -221,11 +233,13 @@ export class ClaudeProviderAuth implements IProviderAuth {
       if (accessToken) {
         const expiresAt = typeof oauth?.expiresAt === 'number' ? oauth.expiresAt : undefined;
         const email = readOptionalString(creds.email) ?? readOptionalString(creds.user) ?? null;
+        const authRevision = shortRevision(content);
         if (!expiresAt || Date.now() < expiresAt) {
           return {
             authenticated: true,
             email,
             method: 'credentials_file',
+            authRevision,
           };
         }
 
@@ -244,6 +258,7 @@ export class ClaudeProviderAuth implements IProviderAuth {
             authenticated: true,
             email,
             method: 'credentials_file',
+            authRevision,
           };
         }
 

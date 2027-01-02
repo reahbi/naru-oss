@@ -1,5 +1,5 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 
 import { codexHomePath } from '@/modules/providers/list/codex/codex-home.js';
 import { resolveCodexAppServerLauncher } from '@/modules/providers/list/codex/codex-app-server.run.js';
@@ -11,8 +11,11 @@ type CodexCredentialsStatus = {
   authenticated: boolean;
   email: string | null;
   method: string | null;
+  authRevision?: string;
   error?: string;
 };
+
+const shortRevision = (raw: string): string => createHash('sha256').update(raw).digest('hex').slice(0, 16);
 
 export class CodexProviderAuth implements IProviderAuth {
   /**
@@ -44,6 +47,7 @@ export class CodexProviderAuth implements IProviderAuth {
       authenticated: credentials.authenticated,
       email: credentials.email,
       method: credentials.method,
+      ...(credentials.authRevision ? { authRevision: credentials.authRevision } : {}),
       error: credentials.authenticated ? undefined : credentials.error || 'Not authenticated',
     };
   }
@@ -59,17 +63,19 @@ export class CodexProviderAuth implements IProviderAuth {
       const tokens = readObjectRecord(auth.tokens) ?? {};
       const idToken = readOptionalString(tokens.id_token);
       const accessToken = readOptionalString(tokens.access_token);
+      const authRevision = shortRevision(content);
 
       if (idToken || accessToken) {
         return {
           authenticated: true,
           email: idToken ? this.readEmailFromIdToken(idToken) : 'Authenticated',
           method: 'credentials_file',
+          authRevision,
         };
       }
 
       if (readOptionalString(auth.OPENAI_API_KEY)) {
-        return { authenticated: true, email: 'API Key Auth', method: 'api_key' };
+        return { authenticated: true, email: 'API Key Auth', method: 'api_key', authRevision };
       }
 
       return { authenticated: false, email: null, method: null, error: 'No valid tokens found' };

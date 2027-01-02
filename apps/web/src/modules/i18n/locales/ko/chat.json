@@ -188,6 +188,14 @@
     "effortDefault": "기본값",
     "effortDefaultWithLevel": "기본값 ({{level}})",
     "loadingModels": "모델 불러오는 중…",
+    "modelSpeedMenu": "모델, 응답 속도와 추론 강도 선택",
+    "speed": {
+      "heading": "응답 속도",
+      "default": "표준",
+      "priority": "Fast",
+      "ultrafast": "Ultrafast",
+      "usage": "속도를 높이면 사용량이 더 빨리 차감돼요."
+    },
     "modelMenu": "모델과 추론 강도 선택",
     "permissionHeading": "{{provider}} 작업을 어떻게 승인할까요?",
     "permissionCycleHint": "입력창에서 Shift+Tab을 누르면 모드를 전환할 수 있습니다",
@@ -234,7 +242,15 @@
     "favorites": "자주 찾는 모델",
     "favoritesHint": "아래 모델의 ☆를 눌러 여기에 모아 두세요",
     "favoriteAdd": "자주 찾는 모델에 넣기",
-    "favoriteRemove": "자주 찾는 모델에서 빼기"
+    "favoriteRemove": "자주 찾는 모델에서 빼기",
+    "installProjectStarter": {
+      "description": "이 컴퓨터에 설치된 나루 폴더가 바로 열려 있어요. 여기서 나루 코드를 살펴보거나 직접 고쳐 볼 수 있어요.",
+      "prompts": {
+        "explore": "이 폴더 구조가 어떻게 돼 있는지 쉽게 설명해 줘",
+        "customize": "나루 화면에서 하나를 직접 바꿔 보고 싶어",
+        "doctor": "이 컴퓨터의 나루 상태를 점검해 줘"
+      }
+    }
   },
   "session": {
     "continue": {
@@ -1215,12 +1231,12 @@
       "heading": "원격 단축키 · 사용 안내",
       "returnNaru": "나루 ↔ 원격 창 왕복",
       "keyLock": "바깥 단축키 차단 (키 고정)",
-      "hangulSwitch": "원격 한/영 전환 (한/영 · 오른쪽 Alt 가능)",
-      "helpWindow": "원격 창에서 안내 열기",
+      "hangulSwitch": "원격 한/영 전환",
+      "helpWindow": "원격 창 안내 열기",
       "keyLockHint": "키 고정을 켜면 Alt+Space·창 닫기 등이 내 PC에 먹지 않고 원격으로 넘어가요.",
-      "browserNote": "브라우저에서는 팝업 창으로 열립니다. 데스크톱 앱에서는 상단 막대·키 고정·한/영 자동 중계를 쓸 수 있어요."
+      "browserNote": "브라우저에서는 팝업 창으로 열립니다. 데스크톱 앱에서는 Win/Mac 키보드 방식 전환과 한/영 중계를 쓸 수 있어요."
     },
-    "typingTip": "데스크톱 앱에서는 기존 한/영 키·오른쪽 Alt(Option)만으로 Mac·Windows 양방향 한/영이 바로 전환됩니다. 내 기기는 영문으로 두세요.",
+    "typingTip": "원격 창 상단에서 Win / Mac 키보드 방식과 한/영 전환을 바로 바꿀 수 있어요.",
     "settings": "화면 공유 켜고 끄기는 설정 › 컴퓨터",
     "windowTitle": "{{name}} — 원격"
   },

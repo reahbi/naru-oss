@@ -7,6 +7,8 @@ export type ProjectSelectionMetadata = Pick<
   | 'computerId' | 'computerName' | 'autoCompleteCards'
   // naru: whether it is a git checkout and whose worktree it is (the strip above a worktree's chat).
   | 'isGitRoot' | 'worktreeOf'
+  // naru (oss): true for the auto-seeded naru install folder project.
+  | 'isInstallProject'
 >;
 
 const valuesMatch = (left: unknown, right: unknown): boolean => (
@@ -34,6 +36,7 @@ export function mergeProjectSelectionMetadata(
   // `null` is an answer ("not a worktree"); only a payload that does not say keeps what was known.
   const nextIsGitRoot = incoming.isGitRoot ?? current.isGitRoot;
   const nextWorktreeOf = incoming.worktreeOf !== undefined ? incoming.worktreeOf : current.worktreeOf;
+  const nextIsInstallProject = incoming.isInstallProject ?? current.isInstallProject;
 
   if (
     current.displayName === incoming.displayName
@@ -44,6 +47,7 @@ export function mergeProjectSelectionMetadata(
     && current.computerName === nextComputerName
     && current.autoCompleteCards === nextAutoComplete
     && current.isGitRoot === nextIsGitRoot
+    && current.isInstallProject === nextIsInstallProject
     && valuesMatch(current.worktreeOf, nextWorktreeOf)
   ) {
     return current;
@@ -59,6 +63,7 @@ export function mergeProjectSelectionMetadata(
     computerName: nextComputerName,
     autoCompleteCards: nextAutoComplete,
     isGitRoot: nextIsGitRoot,
+    isInstallProject: nextIsInstallProject,
     worktreeOf: nextWorktreeOf,
   };
 }

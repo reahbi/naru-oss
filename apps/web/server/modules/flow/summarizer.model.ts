@@ -28,8 +28,8 @@ import { SUMMARY_SCHEMA, summarySystemPrompt } from './summarizer.prompt.js';
 
 export const SUMMARY_MODEL = 'claude-haiku-5-5';
 export const FLOW_SUMMARY_GEMINI_MODEL = 'gemini-4-neon-low';
-/** Codex for summaries (handoff-summary.md §5): the light model every plan has. `FLOW_SUMMARY_CODEX_MODEL` overrides. */
-export const FLOW_SUMMARY_CODEX_MODEL = 'gpt-6-luna';
+/** Codex for summaries (handoff-summary.md §5): GPT-6.2 Sol (low · fast). `FLOW_SUMMARY_CODEX_MODEL` overrides. */
+export const FLOW_SUMMARY_CODEX_MODEL = 'gpt-6.2-sol';
 const TIMEOUT_MS = 120_000;
 
 /** `subscription` · gateway are Claude; `gemini` · `codex` the other AIs. Only the first three are a setting; `codex` is a run's route. */

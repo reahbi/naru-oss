@@ -1,3 +1,4 @@
+import { resolveCodexSpeed, type CodexSpeed } from '@shared/codexSpeed';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api } from '@/shared/api';
@@ -9,7 +10,12 @@ import type { PendingPermissionRequest, PermissionMode,
   ProviderModelActions,
   ProviderModelOption,
   ProviderModelsDefinition } from '@/shared/types';
-import { DEFAULT_EFFORT_VALUE, PROVIDER_DEFAULT_MODEL_CHANGED_EVENT } from '@/shared/constants';
+import {
+  DEFAULT_EFFORT_VALUE,
+  PROVIDER_DEFAULT_MODEL_CHANGED_EVENT,
+  PROVIDER_MODELS_CHANGED_EVENT,
+} from '@/shared/constants';
+import { PROVIDER_ACCOUNTS_CHANGED_EVENT, type ProviderAccountsChangedDetail } from '@/modules/provider-auth/hooks/useProviderAccounts';
 import { readNewChatProvider, readSelectedProvider, writeSelectedProvider } from '@/shared/selectedProvider';
 import { readEffortDefault, readPermissionModeDefault, writeEffortDefault, writePermissionModeDefault } from '@/shared/composerDefaults';
 import { subscribeToUserPreferences } from '@/shared/userSettings';
@@ -49,9 +55,9 @@ const PROVIDERS: LLMProvider[] = ['claude', 'cursor', 'codex', 'opencode', 'gemi
 const FALLBACK_PERMISSION_MODES: Record<LLMProvider, PermissionMode[]> = {
   claude: ['default', 'auto', 'acceptEdits', 'bypassPermissions', 'plan'],
   cursor: ['default', 'acceptEdits', 'bypassPermissions', 'plan'],
-  codex: ['default', 'acceptEdits', 'bypassPermissions', 'plan'],
+  codex: ['default', 'auto', 'acceptEdits', 'bypassPermissions', 'plan'],
   opencode: ['default', 'acceptEdits', 'bypassPermissions', 'plan'],
-  gemini: ['default', 'acceptEdits', 'bypassPermissions', 'plan'],
+  gemini: ['default', 'auto', 'acceptEdits', 'bypassPermissions', 'plan'],
 };
 
 type ProviderCapabilities = {
@@ -76,6 +82,7 @@ type ProviderCapabilitiesApiResponse = {
 };
 
 type UseChatProviderStateArgs = {
+  newSessionTrigger?: number;
   selectedSession: ProjectSession | null;
   selectedProject: Project | null;
 };
@@ -105,6 +112,7 @@ type SessionSelectionApiResponse = {
     sessionId?: string | null;
     model?: string | null;
     effort?: string | null;
+    codexSpeed?: CodexSpeed;
     /**
      * `session` and `provider` are real answers for this session; `default`
      * means the backend had nothing recorded and returned the catalog default,
@@ -119,13 +127,14 @@ type SessionProviderSelection = {
   sessionId: string;
   model: string | null;
   effort: string | null;
+  codexSpeed?: CodexSpeed;
 };
 
 const getSessionSelectionKey = (provider: LLMProvider, sessionId: string): string => (
   `${provider}:${sessionId}`
 );
 
-export function useChatProviderState({ selectedSession, selectedProject: _selectedProject }: UseChatProviderStateArgs) {
+export function useChatProviderState({ selectedSession, selectedProject, newSessionTrigger }: UseChatProviderStateArgs) {
   const [permissionMode, setPermissionMode] = useState<PermissionMode>('default');
   const [pendingPermissionRequests, setPendingPermissionRequests] = useState<PendingPermissionRequest[]>([]);
   // The provider the composer sends under. Held here rather than read from
@@ -264,13 +273,41 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
 
   // Settings stores the default on the server, so the open screen has to read
   // it again; a default just chosen there also outranks a pick made in a chat.
+  // A fresh provider login or account switch can also unlock a different set
+  // of models (e.g. ChatGPT Free -> Pro), so reload the catalog immediately
+  // without requiring a manual page refresh.
   useEffect(() => {
-    const reload = () => {
+    const reloadDefault = () => {
       pickedInChatRef.current.clear();
       void loadProviderModels();
     };
-    window.addEventListener(PROVIDER_DEFAULT_MODEL_CHANGED_EVENT, reload);
-    return () => window.removeEventListener(PROVIDER_DEFAULT_MODEL_CHANGED_EVENT, reload);
+    const reloadModels = (event: Event) => {
+      const target = (event as CustomEvent<{ provider?: LLMProvider }>).detail?.provider;
+      if (target) {
+        pickedInChatRef.current.delete(target);
+      } else {
+        pickedInChatRef.current.clear();
+      }
+      void loadProviderModels();
+    };
+    const reloadOnAccountChange = (event: Event) => {
+      const detail = (event as CustomEvent<ProviderAccountsChangedDetail>).detail;
+      if (detail?.queued) {
+        return;
+      }
+      if (detail?.provider) {
+        pickedInChatRef.current.delete(detail.provider);
+      }
+      void loadProviderModels();
+    };
+    window.addEventListener(PROVIDER_DEFAULT_MODEL_CHANGED_EVENT, reloadDefault);
+    window.addEventListener(PROVIDER_MODELS_CHANGED_EVENT, reloadModels);
+    window.addEventListener(PROVIDER_ACCOUNTS_CHANGED_EVENT, reloadOnAccountChange);
+    return () => {
+      window.removeEventListener(PROVIDER_DEFAULT_MODEL_CHANGED_EVENT, reloadDefault);
+      window.removeEventListener(PROVIDER_MODELS_CHANGED_EVENT, reloadModels);
+      window.removeEventListener(PROVIDER_ACCOUNTS_CHANGED_EVENT, reloadOnAccountChange);
+    };
   }, [loadProviderModels]);
 
   useEffect(() => {
@@ -516,7 +553,8 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
       : getDefaultPermissionModeForProvider(targetProvider);
   }, [getDefaultPermissionModeForProvider, getPermissionModesForProvider]);
 
-  /** Model and reasoning effort recorded for the open session by the backend. */
+  /** A new chat holds the speed until its first send creates the session row. */
+  const [draftSpeed, setDraftSpeed] = useState<{ model: string; speed: CodexSpeed }>();
   const [sessionSelection, setSessionSelection] = useState<SessionProviderSelection | null>(null);
   const selectedSessionId = selectedSession?.id?.trim() || null;
   const selectedSessionProvider = selectedSession?.__provider ?? provider;
@@ -616,6 +654,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
           sessionId: selectedSessionId,
           model: body.success && resolvedModel && body.data?.source !== 'default' ? resolvedModel : null,
           effort: body.success ? resolvedEffort : null,
+          codexSpeed: body.success ? body.data?.codexSpeed : undefined,
         });
       } catch (error) {
         if (
@@ -651,11 +690,13 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
     targetProvider: LLMProvider,
     model: string,
     sessionId?: string | null,
+    speed?: CodexSpeed,
   ) => {
-    setStoredProviderModel(targetProvider, model);
+    if (!speed) setStoredProviderModel(targetProvider, model);
 
     const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
     if (!normalizedSessionId) {
+      if (speed) setDraftSpeed({ model, speed });
       return { scope: 'default' as const, model };
     }
 
@@ -666,15 +707,26 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
     sessionModelMutationIdRef.current = mutationId;
     const targetSessionKey = getSessionSelectionKey(targetProvider, normalizedSessionId);
 
-    const response = await api.providers.setSessionActiveModel(
-      targetProvider,
-      normalizedSessionId,
-      model,
-    );
-
-    const body = (await response.json()) as SessionSelectionApiResponse;
-    if (!response.ok || !body.success) {
-      throw new Error('Unable to change the active model for this session.');
+    // If the user sends immediately after choosing a speed, use the new speed even
+    // while the computer running the session is still acknowledging this request.
+    const previousSpeed = activeSessionSelection?.codexSpeed;
+    if (speed) {
+      setSessionSelection((current) => current?.sessionId === normalizedSessionId
+        ? { ...current, codexSpeed: speed } : current);
+    }
+    let body: SessionSelectionApiResponse;
+    try {
+      const response = await api.providers.setSessionActiveModel(targetProvider, normalizedSessionId, model, speed);
+      body = (await response.json()) as SessionSelectionApiResponse;
+      if (!response.ok || !body.success) {
+        throw new Error('Unable to change the active model for this session.');
+      }
+    } catch (error) {
+      if (speed && sessionModelMutationIdRef.current === mutationId && selectedSessionKeyRef.current === targetSessionKey) {
+        setSessionSelection((current) => current?.sessionId === normalizedSessionId
+          ? { ...current, codexSpeed: previousSpeed } : current);
+      }
+      throw error;
     }
 
     const storedModel = body.data?.model?.trim() || model;
@@ -686,13 +738,14 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
         provider: targetProvider,
         sessionId: normalizedSessionId,
         model: storedModel,
+        codexSpeed: body.data?.codexSpeed ?? speed,
         effort: current?.provider === targetProvider && current.sessionId === normalizedSessionId
           ? current.effort
           : body.data?.effort?.trim() || null,
       }));
     }
     return { scope: 'session' as const, model: storedModel };
-  }, [setStoredProviderModel]);
+  }, [activeSessionSelection?.codexSpeed, setStoredProviderModel]);
 
   /**
    * Applies an effort choice optimistically and persists it for the open
@@ -724,6 +777,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
       provider: targetProvider,
       sessionId: normalizedSessionId,
       model: previousSelection?.model ?? null,
+      codexSpeed: previousSelection?.codexSpeed,
       effort,
     });
 
@@ -749,6 +803,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
           model: current?.provider === targetProvider && current.sessionId === normalizedSessionId
             ? current.model
             : previousSelection?.model ?? null,
+          codexSpeed: current?.sessionId === normalizedSessionId ? current.codexSpeed : previousSelection?.codexSpeed,
           effort: storedEffort,
         }));
       }
@@ -774,6 +829,9 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
   // The open session's model wins over the per-provider default, so switching
   // sessions shows (and sends) what each session actually runs with.
   const currentProviderModel = sessionModel ?? providerModels[provider];
+  useEffect(() => {
+    setDraftSpeed(undefined);
+  }, [selectedSessionId, selectedProject?.fullPath, newSessionTrigger, provider, currentProviderModel]);
   /**
    * naru: the model a send carries, or undefined while the screen does not know
    * it yet — before the catalog (which holds the Settings default) has loaded,
@@ -806,6 +864,14 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
     () => providerModelCatalog[provider]?.OPTIONS ?? [],
     [provider, providerModelCatalog],
   );
+
+  const speedOptions = provider === 'codex'
+    ? currentProviderModelOptions.find((option) => option.value === currentProviderModel)?.codexSpeed
+    : undefined;
+  const requestedSpeed = selectedSessionId ? activeSessionSelection?.codexSpeed
+    : draftSpeed?.model === currentProviderModel ? draftSpeed.speed : undefined;
+  const currentCodexSpeed = provider === 'codex' && sendProviderModel
+    ? resolveCodexSpeed(requestedSpeed, speedOptions) : undefined;
 
   const applyProviderCatalog = useCallback((
     targetProvider: LLMProvider,
@@ -932,6 +998,7 @@ export function useChatProviderState({ selectedSession, selectedProject: _select
     providerModels,
     setStoredProviderModel,
     currentProviderEffort,
+    currentCodexSpeed,
     currentProviderEffortOptions,
     currentProviderModel,
     sendProviderModel,

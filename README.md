@@ -85,6 +85,7 @@ Install naru on this computer following https://github.com/reahbi/naru-oss/blob/
 > 1. Your AI downloads a naru release (built in advance, with its own Node: no git, Node or build tools needed) and starts it as a background service with the desktop app.
 > 2. It stops only when your own click or sign-in is needed (an AI login, optionally Tailscale).
 > 3. naru opens on **Check your AI**. For an AI that is not there yet, press **Install**: naru runs its official installer and signs you in right after. On your own computer there is no username or password by default; you can turn on a password lock in **Settings › Security**.
+> 4. Once setup finishes, naru opens directly inside its own installed `naru` folder as your first project, so you can ask about it or try editing code right away.
 >
 > Later, **Settings › Update** swaps in each new version whole, and goes back to the previous one by itself if a new one does not start.
 

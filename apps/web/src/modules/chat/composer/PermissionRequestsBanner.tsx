@@ -26,6 +26,18 @@ type PermissionRequestsBannerProps = {
   handleGrantToolPermission: (suggestion: { entry: string; toolName: string }) => { success: boolean };
 };
 
+function extractPermissionReason(input: unknown): string {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
+  const record = input as Record<string, unknown>;
+  for (const key of ['reason', 'description']) {
+    const val = record[key];
+    if (typeof val === 'string' && val.trim()) {
+      return val.trim();
+    }
+  }
+  return '';
+}
+
 /**
  * Rendered by chat's ChatComposer above the input to surface pending tool
  * permission requests and their allow/deny/remember actions.
@@ -60,6 +72,7 @@ export default function PermissionRequestsBanner({
         }
 
         const rawInput = formatToolInputForDisplay(request.input);
+        const permissionReason = extractPermissionReason(request.input);
         const permissionEntry = buildClaudeToolPermissionEntry(request.toolName, rawInput);
         const settings = getClaudeSettings();
         const alreadyAllowed = permissionEntry ? settings.allowedTools.includes(permissionEntry) : false;
@@ -87,6 +100,11 @@ export default function PermissionRequestsBanner({
                 {permissionEntry && (
                   <div className="mt-1 text-xs text-muted-foreground">
                     Allow rule: <code className="rounded bg-muted px-1 py-0.5 text-xs">{permissionEntry}</code>
+                  </div>
+                )}
+                {permissionReason && (
+                  <div className="mt-1 text-xs text-foreground/85" data-testid="permission-reason">
+                    {permissionReason}
                   </div>
                 )}
               </ConfirmationRequest>

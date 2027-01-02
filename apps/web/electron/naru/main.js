@@ -21,7 +21,7 @@ import { HostsStore, LOCAL_ID, normalizeHostUrl, parseSeal, planHubMirror, compu
 import { LOCAL_HTTP_URL, fetchJson, isServerUp, resolveLocalUrl } from './localServer.js';
 import { DeckLink } from './deck.js';
 import { BrowserPanes } from './browser-pane.js';
-import { RemoteScreens, createBoundsStore, matchRemoteShortcut, remoteScreenWindowMaker } from './remote-screen.js';
+import { RemoteScreens, createBoundsStore, createRemotePrefsStore, matchRemoteShortcut, remoteScreenWindowMaker } from './remote-screen.js';
 import { installPrefsIdentity } from './prefsIdentity.js';
 import { DesktopNotifications } from './notifications.js';
 import { ComputerStatusPoller } from './status.js';
@@ -72,6 +72,7 @@ let deck = null;
 let panes = null;
 let remoteScreens = null;
 let remoteBoundsStore = null;
+let remotePrefsStore = null;
 let remoteCaptureSuspended = false;
 /** The open page's colours, kept in look.json so the next start opens in them (no white or wrong-theme flash). */
 let look = { dark: false, colors: null };
@@ -991,6 +992,8 @@ function pushRemoteScreenState(open) {
 function registerRemoteScreenIpc() {
   remoteBoundsStore = createBoundsStore(path.join(userData, 'remote-screen-bounds.json'));
   void remoteBoundsStore.preload().catch(() => undefined);
+  remotePrefsStore = createRemotePrefsStore(path.join(userData, 'remote-screen-prefs.json'));
+  void remotePrefsStore.preload().catch(() => undefined);
   remoteScreens = new RemoteScreens({
     createWindow: remoteScreenWindowMaker({
       BrowserWindow,
@@ -1001,6 +1004,8 @@ function registerRemoteScreenIpc() {
       frameHtmlPath: path.join(__dirname, 'remote-screen-frame.html'),
       getLanguage: () => currentLanguage,
       localPlatform: process.platform,
+      savedPrefs: (key) => remotePrefsStore?.getSync(key) ?? null,
+      onPrefsChange: (key, patch) => { void remotePrefsStore?.save(key, patch); },
       onReturnToNaru: () => bringToFront(),
       onStateChange: () => remoteScreens?.notify(),
       onBoundsChange: (key, bounds) => { void remoteBoundsStore?.save(key, bounds); },

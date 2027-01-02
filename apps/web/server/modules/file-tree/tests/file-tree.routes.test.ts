@@ -20,6 +20,8 @@ function createFakeServices(overrides: Partial<FileTreeServices> = {}): FileTree
     openFile: unexpectedOperation,
     saveTextFile: unexpectedOperation,
     listProjectFiles: unexpectedOperation,
+    listProjectDirectory: unexpectedOperation,
+    searchProjectFiles: unexpectedOperation,
     createEntry: unexpectedOperation,
     renameEntry: unexpectedOperation,
     deleteEntry: unexpectedOperation,
@@ -93,6 +95,70 @@ test('project files route requests gitignore filtering when explicitly enabled',
   });
 
   assert.deepEqual(inputs, [['project-1', { respectGitignore: true }]]);
+});
+
+test('directory route forwards path, pagination, and respectGitignore options', async () => {
+  const inputs: Parameters<FileTreeServices['listProjectDirectory']>[] = [];
+  const services = createFakeServices({
+    listProjectDirectory: async (...input) => {
+      inputs.push(input);
+      return {
+        path: '/workspace/project/src',
+        entries: [],
+        total: 0,
+        hasMore: false,
+        truncated: false,
+      };
+    },
+  });
+
+  await withFileTreeServer(services, async (baseUrl) => {
+    const response = await fetch(
+      `${baseUrl}/api/file-tree/projects/project-1/directory?path=src&limit=50&offset=100&respectGitignore=false`,
+    );
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      path: '/workspace/project/src',
+      entries: [],
+      total: 0,
+      hasMore: false,
+      truncated: false,
+    });
+  });
+
+  assert.deepEqual(inputs, [['project-1', {
+    directoryPath: 'src',
+    respectGitignore: false,
+    limit: 50,
+    offset: 100,
+  }]]);
+});
+
+test('search route forwards query, type, limit, and default respectGitignore', async () => {
+  const inputs: Parameters<FileTreeServices['searchProjectFiles']>[] = [];
+  const services = createFakeServices({
+    searchProjectFiles: async (...input) => {
+      inputs.push(input);
+      return { query: 'video', results: [], truncated: false };
+    },
+  });
+
+  await withFileTreeServer(services, async (baseUrl) => {
+    const response = await fetch(
+      `${baseUrl}/api/file-tree/projects/project-1/search?q=video&type=file&limit=25`,
+    );
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { query: 'video', results: [], truncated: false });
+  });
+
+  assert.deepEqual(inputs, [['project-1', {
+    query: 'video',
+    type: 'file',
+    limit: 25,
+    respectGitignore: true,
+  }]]);
 });
 
 test('create route parses the transport payload before invoking the service', async () => {

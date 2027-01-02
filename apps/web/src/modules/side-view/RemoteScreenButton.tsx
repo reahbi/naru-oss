@@ -206,8 +206,8 @@ function RemoteMenu({ sessionId, openItems, place, menuRef, onClose }: {
         </div>
       )}
 
-      {/* Shortcut & Key Lock guide shown right when choosing a computer (§14) */}
-      <div className="mt-1.5 rounded-md border border-border/70 bg-muted/40 px-2.5 py-2" data-naru="remote-shortcuts-guide">
+      {/* Compact shortcut reference right under the computer list (§14, §15) */}
+      <div className="mt-1.5 rounded-md border border-border/60 bg-muted/30 px-2.5 py-2" data-naru="remote-shortcuts-guide">
         <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-foreground">
           <Keyboard className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
           <span>{t('naruRemote.guide.heading')}</span>
@@ -230,15 +230,14 @@ function RemoteMenu({ sessionId, openItems, place, menuRef, onClose }: {
               <span className="text-muted-foreground">{t('naruRemote.guide.helpWindow')}</span>
               <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground">{keys.guide}</kbd>
             </div>
-            <p className="pt-1 text-[10.5px] leading-relaxed text-muted-foreground">{t('naruRemote.guide.keyLockHint')}</p>
           </div>
         ) : (
           <p className="text-[11px] leading-relaxed text-muted-foreground">{t('naruRemote.guide.browserNote')}</p>
         )}
       </div>
 
-      <div className="mt-1 border-t border-border px-2 pb-1 pt-2">
-        <p className="text-[11px] leading-relaxed text-muted-foreground" data-naru="remote-typing-tip">{t('naruRemote.typingTip')}</p>
+      <div className="mt-1.5 border-t border-border/70 px-1.5 pt-1.5">
+        <p className="px-1 text-[11px] leading-snug text-muted-foreground" data-naru="remote-typing-tip">{t('naruRemote.typingTip')}</p>
         <button
           type="button"
           role="menuitem"
@@ -246,7 +245,7 @@ function RemoteMenu({ sessionId, openItems, place, menuRef, onClose }: {
             toSettings();
             onClose();
           }}
-          className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+          className="mt-1 flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           data-naru="remote-settings"
         >
           <Settings className="h-3 w-3" aria-hidden />

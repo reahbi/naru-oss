@@ -12,7 +12,13 @@ import {
   readUserPreference,
   writeUserPreferences,
 } from '@/shared/userSettings';
+import { notifyProviderModelsChanged } from '@/shared/constants';
 import { useLoginWindowRecheck, useProviderAuthStatus } from '@/modules/provider-auth';
+import {
+  isFreshLogin,
+  snapshotLoginBaseline,
+  type LoginBaseline,
+} from '@/modules/provider-auth/hooks/useLoginWindowRecheck';
 import { resolveSettingsTarget, writeLastSettingsTab } from '@/modules/settings/settingsNavigation';
 import type { AgentProvider, ClaudePermissionsState, CodeEditorSettingsState, CodexPermissionMode, CursorPermissionsState, NotificationPreferencesState, ProjectSortOrder, SettingsMainTab } from '@/shared/types';
 
@@ -245,23 +251,37 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
     }
   }, []);
 
+  const loginBaselineRef = useRef<LoginBaseline | null>(null);
+
   const openLoginForProvider = useCallback((provider: AgentProvider) => {
+    loginBaselineRef.current = snapshotLoginBaseline(providerAuthStatus[provider]);
     setLoginProvider(provider);
     setShowLoginModal(true);
-  }, []);
+  }, [providerAuthStatus]);
 
   // naru (2026-12-08): `claude /login` stays open after a successful sign-in, so
   // the shell never exits and handleLoginComplete never runs; closing the window
   // with X then left Settings saying "not connected". Re-check while the login
-  // window is open (useLoginWindowRecheck), and once more when it closes.
+  // window is open (useLoginWindowRecheck), auto-close once a fresh login is
+  // detected, and re-check once more if the user closes it manually.
   const closeLoginModal = useCallback(() => {
     setShowLoginModal(false);
     if (loginProvider) {
       void checkProviderAuthStatus(loginProvider, { quiet: true });
+      notifyProviderModelsChanged(loginProvider);
     }
   }, [checkProviderAuthStatus, loginProvider]);
 
-  useLoginWindowRecheck(showLoginModal ? loginProvider : null, checkProviderAuthStatus);
+  const handleDetectedLogin = useCallback((provider: AgentProvider | string) => {
+    setShowLoginModal(false);
+    setSaveStatus('success');
+    notifyProviderModelsChanged(provider);
+  }, []);
+
+  useLoginWindowRecheck(showLoginModal ? loginProvider : null, checkProviderAuthStatus, {
+    baseline: loginBaselineRef.current,
+    onLoginDetected: handleDetectedLogin,
+  });
 
   // naru (ai-cli-install): install or update an AI in the in-app terminal (CliSetupModal).
   const [setupTarget, setSetupTarget] = useState<{ provider: AgentProvider; mode: 'install' | 'update' } | null>(null);
@@ -273,6 +293,7 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
     setSetupTarget(null);
     if (provider) {
       void checkProviderAuthStatus(provider, { quiet: true });
+      notifyProviderModelsChanged(provider);
     }
   }, [checkProviderAuthStatus, setupTarget]);
   useLoginWindowRecheck(setupTarget?.provider ?? null, checkProviderAuthStatus);
@@ -301,11 +322,19 @@ export function useSettingsController({ isOpen, initialTab }: UseSettingsControl
       return;
     }
 
+    const provider = loginProvider;
     void (async () => {
-      const authStatus = await checkProviderAuthStatus(loginProvider);
+      const authStatus = await checkProviderAuthStatus(provider);
 
       if (exitCode !== 0) {
         console.warn(`Login process exited with code ${exitCode}; refreshing auth status before setting save status.`);
+      }
+
+      const succeeded = (exitCode === 0 && authStatus.authenticated)
+        || isFreshLogin(loginBaselineRef.current, authStatus);
+      if (succeeded) {
+        setShowLoginModal(false);
+        notifyProviderModelsChanged(provider);
       }
 
       setSaveStatus(authStatus.authenticated ? 'success' : 'error');

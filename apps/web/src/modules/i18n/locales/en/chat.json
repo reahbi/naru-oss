@@ -194,6 +194,14 @@
     "effortDefault": "Default",
     "effortDefaultWithLevel": "Default ({{level}})",
     "loadingModels": "Loading models…",
+    "modelSpeedMenu": "Select model, speed and reasoning effort",
+    "speed": {
+      "heading": "Response speed",
+      "default": "Standard",
+      "priority": "Fast",
+      "ultrafast": "Ultrafast",
+      "usage": "Faster responses use more of your allowance."
+    },
     "modelMenu": "Select model and reasoning effort",
     "permissionHeading": "How should {{provider}} actions be approved?",
     "permissionCycleHint": "Press Shift+Tab in the message box to switch modes",
@@ -240,7 +248,15 @@
     "favorites": "Favorites",
     "favoritesHint": "Star a model below to keep it here",
     "favoriteAdd": "Add to favorites",
-    "favoriteRemove": "Remove from favorites"
+    "favoriteRemove": "Remove from favorites",
+    "installProjectStarter": {
+      "description": "This is the naru folder installed on this computer. Explore its files or ask your AI to tweak naru right here.",
+      "prompts": {
+        "explore": "Explain how this naru folder is organized",
+        "customize": "Help me tweak something in naru's UI",
+        "doctor": "Check the health of naru on this computer"
+      }
+    }
   },
   "session": {
     "continue": {
@@ -1243,11 +1259,11 @@
       "returnNaru": "Switch naru ↔ Remote",
       "keyLock": "Block outside shortcuts (Key Lock)",
       "hangulSwitch": "Switch remote input language",
-      "helpWindow": "Open guide in remote window",
+      "helpWindow": "Open remote guide",
       "keyLockHint": "When Key Lock is ON, Alt+Space, close window, and app shortcuts go to the remote computer.",
-      "browserNote": "In a browser this opens a popup window. Use the desktop app for the top bar, Key Lock, and input-key relay."
+      "browserNote": "In a browser this opens a popup window. Use the desktop app for Win/Mac keyboard mode switching and input-key relay."
     },
-    "typingTip": "In the desktop app, the Hangul key and Right Alt/Option switch input language across both Mac and Windows. Keep your local device in English.",
+    "typingTip": "Switch between Windows and Mac keyboard modes anytime from the top bar of the remote window.",
     "settings": "Turn screen sharing on or off in Settings › Computers",
     "windowTitle": "{{name}} — Remote"
   },

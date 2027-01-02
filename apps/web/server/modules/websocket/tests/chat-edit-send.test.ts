@@ -104,6 +104,7 @@ async function withGateway(
       {
         runtime: {
           hasRuntime: () => true,
+          hasBackgroundWork: () => false,
           run: async (runProvider: string, command: string, options: Record<string, unknown>) => {
             runs.push({ provider: runProvider, command, options });
             if (holdRun) {
@@ -307,5 +308,22 @@ test('a provider that has to branch to rewind is rewound before the run, not dur
     // replaced message on screen for about a second.
     assert.ok(socket.frames.some((frame) => frame.kind === 'history_truncated'));
     assert.equal(truncatedBeforeRewind, true);
+  }, CODEX_TRANSCRIPT_ROWS);
+});
+
+test('Codex sends keep the chosen speed on the session and older clients respect it', async () => {
+  await withGateway('codex', async ({ socket, runs }) => {
+    const send = async (options: Record<string, unknown>) => {
+      socket.emit('message', JSON.stringify({ type: 'chat.send', sessionId: SESSION_ID, content: 'test speed', options }));
+      await settle();
+    };
+    await send({ model: 'sol', effort: 'low', codexSpeed: 'ultrafast' });
+    assert.equal(runs[0]?.options.codexSpeed, 'ultrafast');
+    assert.equal(sessionsDb.getSessionById(SESSION_ID)?.codex_speed, 'ultrafast');
+    await send({ model: 'sol' });
+    assert.equal(runs[1]?.options.codexSpeed, 'ultrafast');
+    await send({ model: 'astra' });
+    assert.equal(runs[2]?.options.codexSpeed, undefined);
+    assert.equal(sessionsDb.getSessionById(SESSION_ID)?.codex_speed, null);
   }, CODEX_TRANSCRIPT_ROWS);
 });

@@ -52,13 +52,44 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory 
     }
   }, [toast]);
 
-  const { files, loading, error, refreshFiles } = useFileTreeData(selectedProject);
+  const {
+    files,
+    loading,
+    error,
+    errorKind,
+    loadingDirs,
+    directoryPagination,
+    isLazyMode,
+    loadDirectory,
+    loadMoreDirectory,
+    ensurePathLoaded,
+    refreshFiles,
+  } = useFileTreeData(selectedProject);
   const { viewMode, changeViewMode } = useFileTreeViewMode();
   const { expandedDirs, toggleDirectory, expandDirectories, collapseAll } = useExpandedDirectories();
-  const { searchQuery, setSearchQuery, filteredFiles } = useFileTreeSearch({
+  const projectRoot = selectedProject?.path || selectedProject?.fullPath;
+  const {
+    searchQuery,
+    setSearchQuery,
+    filteredFiles,
+    searching,
+    searchTruncated,
+    searchResultCount,
+  } = useFileTreeSearch({
+    projectId: selectedProject?.projectId,
+    projectRoot,
     files,
     expandDirectories,
   });
+
+  // Reset expanded folders when switching projects.
+  useEffect(() => {
+    collapseAll();
+  }, [selectedProject?.projectId, collapseAll]);
+
+  const handleRefresh = useCallback(() => {
+    refreshFiles(expandedDirs);
+  }, [refreshFiles, expandedDirs]);
 
   // The reveal request already served, so a later tree refresh does not fold
   // the folders open again over a collapse the user has since made.
@@ -68,22 +99,36 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory 
   // A request that arrives before the tree finds nothing to expand and is
   // retried when `files` lands.
   useEffect(() => {
-    const projectRoot = selectedProject?.path || selectedProject?.fullPath;
-    if (!revealDirectory || !projectRoot || revealedRef.current === revealDirectory) {
+    if (!revealDirectory || !projectRoot || revealedRef.current === revealDirectory || files.length === 0) {
       return;
     }
+
+    if (isLazyMode) {
+      let cancelled = false;
+      void ensurePathLoaded(revealDirectory.path, projectRoot).then((paths) => {
+        if (cancelled || paths.length === 0) {
+          return;
+        }
+        revealedRef.current = revealDirectory;
+        expandDirectories(paths);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const paths = directoryRevealPaths(files, projectRoot, revealDirectory.path);
     if (paths.length === 0) {
       return;
     }
     revealedRef.current = revealDirectory;
     expandDirectories(paths);
-  }, [revealDirectory, selectedProject?.path, selectedProject?.fullPath, expandDirectories, files]);
+  }, [revealDirectory, projectRoot, expandDirectories, files, isLazyMode, ensurePathLoaded]);
 
   // File operations
   const operations = useFileTreeOperations({
     selectedProject,
-    onRefresh: refreshFiles,
+    onRefresh: handleRefresh,
     showToast,
   });
 
@@ -91,7 +136,7 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory 
   // so the remaining plain values are not treated as render-time ref reads.
   const { treeRef, ...upload } = useFileTreeUpload({
     selectedProject,
-    onRefresh: refreshFiles,
+    onRefresh: handleRefresh,
     showToast,
   });
   const operationLoading = operations.operationLoading || upload.operationLoading;
@@ -143,7 +188,11 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory 
   const handleItemClick = useCallback(
     (item: FileTreeNode) => {
       if (item.type === 'directory') {
+        const isOpening = !expandedDirs.has(item.path);
         toggleDirectory(item.path);
+        if (isOpening && isLazyMode && !searchQuery.trim() && item.children === undefined) {
+          void loadDirectory(item.path);
+        }
         return;
       }
 
@@ -161,7 +210,7 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory 
 
       onFileOpen?.(item.path);
     },
-    [onFileOpen, selectedProject, toggleDirectory],
+    [expandedDirs, isLazyMode, loadDirectory, onFileOpen, searchQuery, selectedProject, toggleDirectory],
   );
 
   const formatRelativeTimeLabel = useCallback(
@@ -217,7 +266,7 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory 
         onUploadFiles={upload.handleFileSelect}
         onNewFile={() => operations.handleStartCreate('', 'file')}
         onNewFolder={() => operations.handleStartCreate('', 'directory')}
-        onRefresh={refreshFiles}
+        onRefresh={handleRefresh}
         onCollapseAll={collapseAll}
         loading={loading}
         operationLoading={operationLoading}
@@ -266,9 +315,16 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory 
           files={files}
           filteredFiles={filteredFiles}
           error={error}
+          errorKind={errorKind}
           searchQuery={searchQuery}
+          searching={searching}
+          searchTruncated={searchTruncated}
+          searchResultCount={searchResultCount}
           viewMode={viewMode}
           expandedDirs={expandedDirs}
+          loadingDirs={loadingDirs}
+          directoryPagination={directoryPagination}
+          onLoadMore={loadMoreDirectory}
           onItemClick={handleItemClick}
           renderFileIcon={renderFileIcon}
           formatFileSize={formatFileSize}
@@ -280,7 +336,7 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory 
           onCopyPath={operations.handleCopyPath}
           onDownload={operations.handleDownload}
           onUpload={handleUploadToFolder}
-          onRefresh={refreshFiles}
+          onRefresh={handleRefresh}
           dropTarget={upload.dropTarget}
           onItemDragOver={upload.handleItemDragOver}
           // Pass rename state and handlers for inline editing

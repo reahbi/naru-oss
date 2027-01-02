@@ -3,6 +3,7 @@ import { constants as fsConstants, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import type { SharedFile } from '../../../shared/sendFileResult.js';
 import { getGlobalImageAssetsDir } from '@/shared/image-attachments.js';
 import { mediaTypeFor } from '@/shared/media-type.js';
 
@@ -15,14 +16,7 @@ import { mediaTypeFor } from '@/shared/media-type.js';
 export const SEND_FILE_TOOL = 'mcp__naru__send_file';
 export const SEND_FILE_MAX_BYTES = 10 * 1024 * 1024 * 1024;
 
-export type SharedFile = {
-  sent: true;
-  name: string;
-  asset: string;
-  size: number;
-  mimeType: string;
-  caption: string | null;
-};
+export type { SharedFile };
 
 export class SendFileError extends Error {}
 

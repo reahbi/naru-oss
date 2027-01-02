@@ -139,3 +139,57 @@ test('missing and invalid inherited history fail visibly instead of returning an
     await assert.rejects(provider.fetchHistory('cycle'), { code: 'CODEX_HISTORY_SOURCE_INVALID' });
   });
 });
+
+test('a single exec can complete two separate naru file cards, including in a fork', async () => {
+  await withRollouts(async (root) => {
+    const sent = (name: string) => ({ sent: true, name, asset: 'id-' + name, size: 12, mimeType: 'image/png', caption: null });
+    const card = (id: string, name: string) => ({ type: 'event_msg', payload: { type: 'item_completed', item: {
+      type: 'McpToolCall', id, server: 'naru', tool: 'send_file', arguments: { path: name }, status: 'completed',
+      result: { content: [{ type: 'text', text: JSON.stringify(sent(name)) }] },
+    } } });
+    const file = await rollout(root, 'source', [
+      { type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id: 'wrapper', input: 'for (const path of names) await tools.mcp__naru__send_file({path})' } },
+      card('a', 'one.png'), card('b', 'two.png'), card('a', 'one.png'),
+      { type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: 'wrapper', output: 'Script completed' } },
+      { type: 'event_msg', payload: { type: 'item_completed', item: { type: 'McpToolCall', id: 'err', server: 'naru', tool: 'send_file', arguments: { path: 'bad' }, status: 'failed', error: { message: 'File missing' } } } },
+    ]);
+    await rollout(root, 'fork', [], await reference('source', file));
+    for (const id of ['source', 'fork']) {
+      const history = await new CodexSessionsProvider().fetchHistory(id);
+      const files = history.messages.filter((m) => m.toolName === 'mcp__naru__send_file');
+      assert.deepEqual(files.map((m) => m.toolId), ['a', 'b', 'err']);
+      assert.deepEqual(JSON.parse(String(files[0].toolResult?.content)), sent('one.png'));
+      assert.deepEqual(JSON.parse(String(files[1].toolResult?.content)), sent('two.png'));
+      assert.equal(files[2].toolResult?.content, 'File missing');
+      assert.equal(files[2].toolResult?.isError, true);
+    }
+  });
+});
+
+test('direct send_file output is readable with or without a separate completion event', async () => {
+  await withRollouts(async (root) => {
+    const file = { sent: true, name: 'a.txt', asset: 'id-a.txt', size: 0, mimeType: 'text/plain', caption: null };
+    const result = { content: [{ type: 'text', text: JSON.stringify(file) }], structuredContent: null, _meta: null };
+    const call = (id: string) => ({ type: 'response_item', payload: {
+      type: 'function_call', call_id: id, name: 'mcp__naru__send_file', arguments: '{"path":"a.txt"}',
+    } });
+    const output = (id: string) => ({ type: 'response_item', payload: {
+      type: 'function_call_output', call_id: id, output: JSON.stringify(result),
+    } });
+    const complete = (id: string) => ({ type: 'event_msg', payload: { type: 'item_completed', item: {
+      type: 'McpToolCall', id, server: 'naru', tool: 'send_file', arguments: { path: 'a.txt' }, status: 'completed', result,
+    } } });
+    await rollout(root, 'direct', [
+      call('a'), output('a'), call('b'), complete('b'), output('b'), complete('c'), call('c'), output('c'),
+      { type: 'event_msg', payload: { type: 'item_completed', item: {
+        type: 'McpToolCall', id: 'other', server: 'other', tool: 'send_file', status: 'completed', result,
+      } } },
+    ]);
+    const history = await new CodexSessionsProvider().fetchHistory('direct');
+    assert.deepEqual(history.messages.map((row) => row.toolId), ['a', 'b', 'c']);
+    for (const row of history.messages) {
+      assert.deepEqual(JSON.parse(String(row.toolResult?.content)), file);
+      assert.equal(row.toolResult?.isError, false);
+    }
+  });
+});

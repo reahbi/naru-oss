@@ -575,3 +575,168 @@ test('a file in another folder of the workspace can be read, but never written t
     await fsPromises.rm(outsideDirectory, { recursive: true, force: true });
   }
 });
+
+test('listProjectDirectory paginates huge directories without failing or lstat-ing off-page items', async () => {
+  const projectRoot = path.resolve('file-tree-huge-project');
+  const lstatPaths: string[] = [];
+  const fileSystem = createFakeFileSystem({
+    access: async () => undefined,
+    readTextFile: async () => {
+      throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+    },
+    openDirectory: createDirectoryReader((directoryPath) => directoryPath === projectRoot
+      ? [
+          createDirectoryEntry('clips', true),
+          ...Array.from({ length: 12_000 }, (_, index) =>
+            createDirectoryEntry(`item-${String(index).padStart(5, '0')}.mp4`, false),
+          ),
+        ]
+      : []),
+    lstat: async (candidatePath) => {
+      lstatPaths.push(candidatePath);
+      return createStats(candidatePath === path.join(projectRoot, 'clips'), 0o644);
+    },
+  });
+  const service = createFileTreeService(createDependencies(fileSystem, projectRoot));
+
+  const firstPage = await service.listProjectDirectory('project-1', { limit: 50, offset: 0 });
+  assert.equal(firstPage.total, 12_001);
+  assert.equal(firstPage.hasMore, true);
+  assert.equal(firstPage.truncated, false);
+  assert.equal(firstPage.entries.length, 50);
+  assert.equal(firstPage.entries[0]?.name, 'clips');
+  assert.equal(firstPage.entries[0]?.type, 'directory');
+  assert.equal(firstPage.entries[0]?.children, undefined);
+  assert.equal(firstPage.entries[1]?.name, 'item-00000.mp4');
+  // Only the sliced 50 items should be stat-ed, not all 12,001 entries.
+  assert.equal(lstatPaths.length, 50);
+
+  const secondPage = await service.listProjectDirectory('project-1', { limit: 50, offset: 50 });
+  assert.equal(secondPage.entries.length, 50);
+  assert.equal(secondPage.entries[0]?.name, 'item-00049.mp4');
+  assert.equal(secondPage.hasMore, true);
+});
+
+test('listProjectDirectory applies nested .gitignore rules and blocks traversal or symlinks', async () => {
+  const projectRoot = path.resolve('file-tree-nested-ignore');
+  const subDir = path.join(projectRoot, 'packages', 'media');
+  const fileSystem = createFakeFileSystem({
+    access: async () => undefined,
+    lstat: async (candidatePath) => {
+      if (candidatePath === path.join(projectRoot, 'link-out')) {
+        return {
+          size: 0,
+          mtime: new Date('2026-01-02T03:04:05.000Z'),
+          mode: 0o777,
+          isDirectory: () => false,
+          isSymbolicLink: () => true,
+        };
+      }
+      return createStats(candidatePath === subDir || candidatePath === path.join(projectRoot, 'packages'), 0o755);
+    },
+    readTextFile: async (filePath) => {
+      if (filePath === path.join(projectRoot, '.gitignore')) {
+        return '*.log\n';
+      }
+      if (filePath === path.join(subDir, '.gitignore')) {
+        return 'rendered/\n*.tmp\n!keep.log\n';
+      }
+      throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+    },
+    openDirectory: createDirectoryReader((directoryPath) => {
+      if (directoryPath === subDir) {
+        return [
+          createDirectoryEntry('rendered', true),
+          createDirectoryEntry('clip.tmp', false),
+          createDirectoryEntry('drop.log', false),
+          createDirectoryEntry('keep.log', false),
+          createDirectoryEntry('script.py', false),
+        ];
+      }
+      return [];
+    }),
+  });
+  const service = createFileTreeService(createDependencies(fileSystem, projectRoot));
+
+  const page = await service.listProjectDirectory('project-1', { directoryPath: 'packages/media' });
+  assert.deepEqual(page.entries.map((entry) => entry.name), ['keep.log', 'script.py']);
+
+  await assert.rejects(
+    service.listProjectDirectory('project-1', { directoryPath: '../outside' }),
+    (error: unknown) => error instanceof AppError && error.code === 'PATH_OUTSIDE_PROJECT',
+  );
+  await assert.rejects(
+    service.listProjectDirectory('project-1', { directoryPath: 'link-out' }),
+    (error: unknown) => error instanceof AppError && error.code === 'PATH_OUTSIDE_PROJECT',
+  );
+});
+
+test('searchProjectFiles finds files across huge folders via BFS and respects nested .gitignore', async () => {
+  const projectRoot = path.resolve('file-tree-search-project');
+  const dumpDir = path.join(projectRoot, 'dump');
+  const appDir = path.join(projectRoot, 'src');
+  const ignoredNested = path.join(appDir, 'generated');
+  const fileSystem = createFakeFileSystem({
+    access: async () => undefined,
+    readTextFile: async (filePath) => {
+      if (filePath === path.join(projectRoot, '.gitignore')) {
+        return '*.log\n';
+      }
+      if (filePath === path.join(appDir, '.gitignore')) {
+        return 'generated/\n';
+      }
+      throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+    },
+    openDirectory: createDirectoryReader((directoryPath) => {
+      if (directoryPath === projectRoot) {
+        return [
+          createDirectoryEntry('dump', true),
+          createDirectoryEntry('src', true),
+          createDirectoryEntry('README.md', false),
+        ];
+      }
+      if (directoryPath === dumpDir) {
+        // Huge sibling folder with 15,000 items should not starve `src`.
+        return Array.from({ length: 15_000 }, (_, index) =>
+          createDirectoryEntry(`frame-${index}.png`, false),
+        );
+      }
+      if (directoryPath === appDir) {
+        return [
+          createDirectoryEntry('.gitignore', false),
+          createDirectoryEntry('generated', true),
+          createDirectoryEntry('uploader.ts', false),
+          createDirectoryEntry('app.ts', false),
+        ];
+      }
+      if (directoryPath === ignoredNested) {
+        return [createDirectoryEntry('uploader.generated.ts', false)];
+      }
+      return [];
+    }),
+    lstat: async (candidatePath) => createStats(
+      candidatePath === dumpDir || candidatePath === appDir || candidatePath === ignoredNested,
+      0o644,
+    ),
+  });
+  const service = createFileTreeService(createDependencies(fileSystem, projectRoot));
+
+  const search = await service.searchProjectFiles('project-1', {
+    query: 'uploader',
+    type: 'file',
+    limit: 20,
+  });
+
+  assert.deepEqual(search.results.map((entry) => entry.relativePath), ['src/uploader.ts']);
+  assert.equal(search.truncated, true);
+
+  // Empty query returns shallow files quickly without failing on the huge dump folder.
+  const shallow = await service.searchProjectFiles('project-1', {
+    query: '',
+    type: 'file',
+    limit: 5,
+  });
+  assert.equal(shallow.results.length, 5);
+  assert.equal(shallow.results[0]?.relativePath, 'README.md');
+  assert.equal(shallow.truncated, true);
+});

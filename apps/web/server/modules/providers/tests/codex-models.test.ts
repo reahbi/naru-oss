@@ -49,14 +49,16 @@ test('bundles a Codex CLI new enough to know the GPT-6 Sol and Luna models', () 
 });
 
 // naru (provider-parity 단계 0): the catalog follows what the ChatGPT account may use.
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 import {
   catalogForAccount,
   parseCodexAccountModels,
+  parseCodexAppServerModels,
   readCodexAccountModels,
+  resetCodexAccountModelsMemo,
 } from '@/modules/providers/list/codex/codex-models.provider.js';
 import { explainCodexError } from '@/modules/providers/list/codex/codex-runtime.provider.js';
 
@@ -108,9 +110,150 @@ test('reads the account list from a cache file, and null without one', async () 
   assert.equal(await readCodexAccountModels(path.join(dir, 'missing.json')), null);
 });
 
+test('parses live codex app-server model/list entries and drops hidden models and unknown efforts', () => {
+  const models = parseCodexAppServerModels({
+    data: [
+      {
+        id: 'gpt-6.3-astra',
+        model: 'gpt-6.3-astra',
+        displayName: 'GPT-6.3-Astra',
+        hidden: false,
+        supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'ultra' }, { reasoningEffort: 'persistent' }],
+        defaultReasoningEffort: 'ultra',
+      },
+      {
+        id: 'gpt-reserve',
+        model: 'gpt-reserve',
+        displayName: 'GPT-Reserve',
+        hidden: true,
+        supportedReasoningEfforts: [{ reasoningEffort: 'low' }],
+      },
+    ],
+  });
+  assert.deepEqual(models, [
+    { slug: 'gpt-6.3-astra', displayName: 'GPT-6.3-Astra', efforts: ['low', 'ultra'], defaultEffort: 'ultra' },
+  ]);
+});
+
+test('refreshes Codex account models live when auth.json is newer than models_cache.json (e.g. Free -> Pro login)', async () => {
+  resetCodexAccountModelsMemo();
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'naru-codex-refresh-'));
+  const cacheFile = path.join(dir, 'models_cache.json');
+  const authFile = path.join(dir, 'auth.json');
+  writeFileSync(cacheFile, ACCOUNT_CACHE);
+  writeFileSync(authFile, JSON.stringify({ auth_mode: 'chatgpt' }));
+
+  // Make auth.json newer than models_cache.json (simulating a fresh `codex login`).
+  const older = new Date(Date.now() - 60_000);
+  const newer = new Date(Date.now());
+  utimesSync(cacheFile, older, older);
+  utimesSync(authFile, newer, newer);
+
+  let fetchCalls = 0;
+  const proModels = [
+    { slug: 'gpt-6.3-astra', displayName: 'GPT-6.3-Astra', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium' },
+    { slug: 'gpt-6.2-sol', displayName: 'GPT-6.2-Sol', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium' },
+  ];
+  const fetchLiveModels = async () => {
+    fetchCalls += 1;
+    return proModels;
+  };
+
+  const first = await readCodexAccountModels(cacheFile, { authPath: authFile, fetchLiveModels });
+  assert.deepEqual(first?.map((m) => m.slug), ['gpt-6.3-astra', 'gpt-6.2-sol']);
+  assert.equal(fetchCalls, 1);
+
+  // Subsequent reads for the same auth.json mtime reuse the memo without spawning app-server again.
+  const second = await readCodexAccountModels(cacheFile, { authPath: authFile, fetchLiveModels });
+  assert.deepEqual(second?.map((m) => m.slug), ['gpt-6.3-astra', 'gpt-6.2-sol']);
+  assert.equal(fetchCalls, 1);
+});
+
+test('falls back to models_cache.json when live refresh fails and skips refresh when cache is already newer', async () => {
+  resetCodexAccountModelsMemo();
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'naru-codex-fallback-'));
+  const cacheFile = path.join(dir, 'models_cache.json');
+  const authFile = path.join(dir, 'auth.json');
+  writeFileSync(cacheFile, ACCOUNT_CACHE);
+  writeFileSync(authFile, JSON.stringify({ auth_mode: 'chatgpt' }));
+
+  const older = new Date(Date.now() - 60_000);
+  const newer = new Date(Date.now());
+  utimesSync(cacheFile, older, older);
+  utimesSync(authFile, newer, newer);
+
+  let fetchCalls = 0;
+  const fallback = await readCodexAccountModels(cacheFile, {
+    authPath: authFile,
+    fetchLiveModels: async () => {
+      fetchCalls += 1;
+      throw new Error('offline');
+    },
+  });
+  assert.equal(fetchCalls, 1);
+  assert.deepEqual(fallback?.map((m) => m.slug), ['gpt-6-luna', 'gpt-5.6-terra', 'gpt-7-nova']);
+
+  // Once models_cache.json is newer than auth.json, live refresh is skipped completely.
+  const newest = new Date(Date.now() + 10_000);
+  utimesSync(cacheFile, newest, newest);
+  const fresh = await readCodexAccountModels(cacheFile, {
+    authPath: authFile,
+    fetchLiveModels: async () => {
+      fetchCalls += 1;
+      return null;
+    },
+  });
+  assert.equal(fetchCalls, 1);
+  assert.deepEqual(fresh?.map((m) => m.slug), ['gpt-6-luna', 'gpt-5.6-terra', 'gpt-7-nova']);
+});
+
 test('explains a refused model in Korean with the models that work, and leaves other errors alone', async () => {
   const refused = '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The \'gpt-5.6-sol\' model is not supported when using Codex with a ChatGPT account.","code":"model_not_found","subreason":"model_not_in_accessible_catalog"}}';
   const text = await explainCodexError(refused, async () => parseCodexAccountModels(ACCOUNT_CACHE));
   assert.equal(text, '이 ChatGPT 계정에서는 gpt-5.6-sol 모델을 쓸 수 없어요. 입력칸의 모델 고르기에서 GPT-6 Luna · GPT-5.6 Terra · GPT-7 Nova 중 하나로 바꿔 보내 주세요.');
   assert.equal(await explainCodexError('Codex Exec exited with code 1', async () => null), 'Codex Exec exited with code 1');
+});
+
+test('speeds follow the signed-in model catalog, for both known and new models', () => {
+  const account = parseCodexAccountModels(JSON.stringify({ models: [
+    { slug: 'gpt-6.2-sol', visibility: 'list', service_tiers: [{ id: 'ultrafast' }, { id: 'priority' }, { id: 'unknown' }] },
+    { slug: 'gpt-6.3-astra', visibility: 'list', service_tiers: [{ id: 'priority' }], additional_speed_tiers: ['ultrafast'] },
+    { slug: 'future', visibility: 'list', service_tiers: [], additional_speed_tiers: ['fast'] },
+  ] }));
+  const config = { tier: 'priority', fast: true, ultrafast: true };
+  const catalog = catalogForAccount(CODEX_PREDEFINED_MODELS, account, config);
+  const speeds = (model: string) => catalog.OPTIONS.find((o) => o.value === model)?.codexSpeed;
+  assert.deepEqual(speeds('gpt-6.2-sol'), { values: ['default', 'priority', 'ultrafast'], default: 'priority' });
+  assert.deepEqual(speeds('gpt-6.3-astra'), { values: ['default', 'priority'], default: 'priority' });
+  assert.deepEqual(speeds('future'), { values: ['default'], default: 'default' });
+  assert.equal(findCodexModel('gpt-6.2-sol')?.codexSpeed, undefined);
+  const restricted = catalogForAccount(CODEX_PREDEFINED_MODELS, account, { ...config, fast: false, ultrafast: false });
+  assert.deepEqual(restricted.OPTIONS[0].codexSpeed, { values: ['default'], default: 'default' });
+});
+
+test('live tiers, legacy fast alias, catalog default and account changes are respected', () => {
+  const models = parseCodexAppServerModels({ data: [
+    { id: 'new', serviceTiers: [{ id: 'ultrafast' }], defaultServiceTier: 'ultrafast' },
+    { id: 'old', additionalSpeedTiers: ['fast', 'fast', 'other'] },
+    { id: 'empty', serviceTiers: [] },
+    { id: 'unknown' },
+  ] });
+  assert.deepEqual(models?.map((model) => model.codexSpeed), [
+    { values: ['default', 'ultrafast'], default: 'ultrafast' },
+    { values: ['default', 'priority'], default: 'default' },
+    { values: ['default'], default: 'default' }, undefined,
+  ]);
+});
+
+test('a failed refresh never advertises the previous account’s accelerators', async () => {
+  resetCodexAccountModelsMemo();
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'naru-speed-refresh-'));
+  const file = path.join(dir, 'models_cache.json');
+  const authPath = path.join(dir, 'auth.json');
+  writeFileSync(file, JSON.stringify({ models: [{ slug: 'test', visibility: 'list', service_tiers: [{ id: 'ultrafast' }] }] }));
+  writeFileSync(authPath, '{}');
+  utimesSync(file, 1, 1);
+  const models = await readCodexAccountModels(file, { authPath, fetchLiveModels: async () => null });
+  assert.equal(models?.[0]?.slug, 'test');
+  assert.equal(models?.[0]?.codexSpeed, undefined);
 });

@@ -72,6 +72,7 @@ import { settingsRoutes } from './modules/settings/index.js';
 import { createSystemModule } from './modules/system/index.js';
 import { createAgentModule } from './modules/agent/index.js';
 import projectModuleRoutes from './modules/projects/projects.routes.js';
+import { ensureDefaultInstallProject } from './modules/projects/index.js';
 import notificationRoutes from './modules/notifications/notifications.routes.js';
 import { userRoutes } from './modules/user/index.js';
 import { hubOrigin, learnHubOrigin } from './modules/user/preferences.sync.js';
@@ -360,7 +361,7 @@ const flowModel = createSummaryModel({
     auxMode: secretaryAuxMode,
     geminiRun: runFlowSummaryWithGemini,
     // handoff-summary.md §5: Codex as a third summary AI (a one-off `codex exec`), and each AI's failures recorded.
-    codexRun: (input) => runOneShot({ provider: 'codex', model: input.model, system: input.system, prompt: input.prompt, timeoutMs: input.timeoutMs }).then((answer) => ({ text: answer.text, usage: null })),
+    codexRun: (input) => runOneShot({ provider: 'codex', model: input.model, effort: 'low', serviceTier: 'fast', system: input.system, prompt: input.prompt, timeoutMs: input.timeoutMs }).then((answer) => ({ text: answer.text, usage: null })),
     health: { failure: noteAuxFailure, success: noteAuxSuccess },
 });
 // Background work follows Settings › 새 대화 기본 AI (aux-health): the owner's choice, read when asked.
@@ -1043,6 +1044,18 @@ async function startServer() {
     try {
         // Initialize authentication database
         await initializeDatabase();
+
+        // naru (oss): register naru's own install folder on a fresh open-source
+        // install so the user lands directly inside it and can explore or edit
+        // code right away.
+        try {
+            const seededInstall = await ensureDefaultInstallProject({ appRoot: APP_ROOT });
+            if (seededInstall.outcome === 'seeded') {
+                console.log(`${terminalTextStyles.info('[INFO]')} Registered default naru project: ${seededInstall.project.project_path}`);
+            }
+        } catch (error) {
+            console.warn('[WARN] Could not register default naru project:', getErrorMessage(error));
+        }
 
         // Configure Web Push (VAPID keys)
         configureWebPush();

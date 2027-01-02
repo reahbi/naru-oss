@@ -37,6 +37,21 @@ function readOptionalString(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+function readOptionalInteger(value: unknown): number | undefined {
+  if (typeof value !== 'string' || !value.trim()) {
+    return undefined;
+  }
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function readSearchEntryType(value: unknown): 'all' | 'file' | 'directory' {
+  if (value === 'file' || value === 'directory') {
+    return value;
+  }
+  return 'all';
+}
+
 function readProjectId(request: Request): string {
   return readRequiredString(request.params.projectId, 'projectId');
 }
@@ -164,6 +179,24 @@ export function createFileTreeRouter(
   router.get('/projects/:projectId/files', createRouteHandler(async (request, response) => {
     response.json(await services.listProjectFiles(readProjectId(request), {
       respectGitignore: request.query.respectGitignore === 'true',
+    }));
+  }, logger));
+
+  router.get('/projects/:projectId/directory', createRouteHandler(async (request, response) => {
+    response.json(await services.listProjectDirectory(readProjectId(request), {
+      directoryPath: readOptionalString(request.query.path),
+      respectGitignore: request.query.respectGitignore !== 'false',
+      limit: readOptionalInteger(request.query.limit),
+      offset: readOptionalInteger(request.query.offset),
+    }));
+  }, logger));
+
+  router.get('/projects/:projectId/search', createRouteHandler(async (request, response) => {
+    response.json(await services.searchProjectFiles(readProjectId(request), {
+      query: readOptionalString(request.query.q) ?? '',
+      type: readSearchEntryType(request.query.type),
+      limit: readOptionalInteger(request.query.limit),
+      respectGitignore: request.query.respectGitignore !== 'false',
     }));
   }, logger));
 

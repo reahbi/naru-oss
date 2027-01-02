@@ -1,3 +1,4 @@
+import { resolveCodexSpeed } from '../../../shared/codexSpeed.js';
 import express, { type Request, type Response } from 'express';
 
 import { providerAuthService } from '@/modules/providers/services/provider-auth.service.js';
@@ -775,7 +776,11 @@ router.post(
     const provider = parseProvider(req.params.provider);
     const sessionId = parseSessionId(req.params.sessionId);
     const model = parseSessionModelPayload(req.body);
-    const stored = providerModelsService.setSessionModel(provider, sessionId, model);
+    const speed = provider === 'codex' && req.body?.codexSpeed !== undefined
+      ? resolveCodexSpeed(req.body.codexSpeed, (await providerModelsService.getProviderModels(provider))
+        .OPTIONS.find((option) => option.value === model)?.codexSpeed)
+      : undefined;
+    const stored = providerModelsService.setSessionModel(provider, sessionId, model, speed);
     // A session row only exists once the gateway has allocated one. Report the
     // selection back either way so the client can hold it until the first send.
     res.json(createApiSuccessResponse(

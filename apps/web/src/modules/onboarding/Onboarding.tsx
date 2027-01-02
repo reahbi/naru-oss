@@ -4,9 +4,19 @@ import { useTranslation } from 'react-i18next';
 
 import type { GithubAccountInfo, GithubConnectionStatus, LLMProvider } from '@/shared/types';
 import { api, readApiErrorMessage } from '@/shared/api';
+import { notifyProviderModelsChanged } from '@/shared/constants';
 import { CliSetupModal, ProviderLoginModal, useLoginWindowRecheck, useProviderAuthStatus } from '@/modules/provider-auth';
+import {
+  isFreshLogin,
+  snapshotLoginBaseline,
+  type LoginBaseline,
+} from '@/modules/provider-auth/hooks/useLoginWindowRecheck';
 import AgentConnectionsStep from '@/modules/onboarding/AgentConnectionsStep';
 import GitConfigurationStep from '@/modules/onboarding/GitConfigurationStep';
+import ImportProjectsStep, {
+  countProjectSessionsForProviders,
+  type ImportCandidatesPayload,
+} from '@/modules/onboarding/ImportProjectsStep';
 import OnboardingStepProgress, { type OnboardingStepKey } from '@/modules/onboarding/OnboardingStepProgress';
 import ScreenShareStep, { useScreenShareOffer } from '@/modules/onboarding/ScreenShareStep';
 import VoiceSetupStep from '@/modules/onboarding/VoiceSetupStep';
@@ -27,10 +37,12 @@ const readErrorMessageFromResponse = async (response: Response, fallback: string
 
 type OnboardingProps = {
   onComplete?: () => void | Promise<void>;
+  /** True when naru's own install folder was pre-registered on this fresh install. */
+  hasInstallProject?: boolean;
 };
 
 /** Used by the auth module's ProtectedRoute to run first-time git and agent setup before the app loads. */
-export default function Onboarding({ onComplete }: OnboardingProps) {
+export default function Onboarding({ onComplete, hasInstallProject = false }: OnboardingProps) {
   const { t, i18n } = useTranslation('auth');
   const isSumuk = useScenes().firstScreen === 'landscape';
   const ko = (i18n?.resolvedLanguage ?? i18n?.language ?? 'ko').startsWith('ko');
@@ -63,13 +75,39 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   useEffect(() => {
     if (currentStep === 0 && screenOffer) setOfferScreen(true);
   }, [currentStep, screenOffer]);
-  const steps: OnboardingStepKey[] = ['agents', ...(offerVoice ? ['voice' as const] : []), ...(offerScreen ? ['screen' as const] : []), 'git'];
+  // naru (onboarding-history-import): offer importing existing local AI projects only when found.
+  const [importCandidates, setImportCandidates] = useState<ImportCandidatesPayload | null>(null);
+  const [offerImport, setOfferImport] = useState(false);
+  const [selectedImportProviders, setSelectedImportProviders] = useState<LLMProvider[]>([]);
+  const [selectedImportPaths, setSelectedImportPaths] = useState<string[]>([]);
+  useEffect(() => {
+    if (currentStep === 0 && importCandidates && importCandidates.projects.length > 0) {
+      setOfferImport(true);
+    }
+  }, [currentStep, importCandidates]);
+  const steps: OnboardingStepKey[] = [
+    'agents',
+    ...(offerVoice ? ['voice' as const] : []),
+    ...(offerScreen ? ['screen' as const] : []),
+    ...(offerImport ? ['projects' as const] : []),
+    'git',
+  ];
   const stepKey = steps[Math.min(currentStep, steps.length - 1)];
   const lastStep = steps.length - 1;
 
   const previousActiveLoginProviderRef = useRef<LLMProvider | null | undefined>(undefined);
-  // A finished login shows up while the window is still open (naru 2026-12-08).
-  useLoginWindowRecheck(activeLoginProvider ?? installProvider, checkProviderAuthStatus);
+  const loginBaselineRef = useRef<LoginBaseline | null>(null);
+  const handleDetectedLogin = useCallback((provider: LLMProvider) => {
+    setActiveLoginProvider((current) => (current === provider ? null : current));
+    notifyProviderModelsChanged(provider);
+  }, []);
+  // A finished login shows up while the window is still open (naru 2026-12-08)
+  // and closes the CLI login modal automatically once detected.
+  useLoginWindowRecheck(activeLoginProvider, checkProviderAuthStatus, {
+    baseline: loginBaselineRef.current,
+    onLoginDetected: handleDetectedLogin,
+  });
+  useLoginWindowRecheck(installProvider, checkProviderAuthStatus);
 
   const loadGitConfig = useCallback(async () => {
     try {
@@ -112,11 +150,51 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
     }
   }, [applyGithubAccountToIdentity]);
 
+  const loadImportCandidates = useCallback(async () => {
+    try {
+      if (typeof api.projectImportCandidates !== 'function') return;
+      const response = await api.projectImportCandidates();
+      if (!response.ok) return;
+      const payload = (await response.json()) as ImportCandidatesPayload;
+      if (!Array.isArray(payload?.projects) || !Array.isArray(payload?.providers)) return;
+      setImportCandidates(payload);
+      setSelectedImportProviders(payload.providers.map((entry) => entry.provider));
+    } catch {
+      // Optional during onboarding — older servers simply skip this step.
+    }
+  }, []);
+
   useEffect(() => {
     void loadGitConfig();
     void loadGithubStatus();
+    void loadImportCandidates();
     void refreshProviderAuthStatuses();
-  }, [loadGitConfig, loadGithubStatus, refreshProviderAuthStatuses]);
+  }, [loadGitConfig, loadGithubStatus, loadImportCandidates, refreshProviderAuthStatuses]);
+
+  const handleToggleImportProvider = useCallback((provider: LLMProvider) => {
+    setSelectedImportProviders((previous) => {
+      const next = previous.includes(provider)
+        ? previous.filter((item) => item !== provider)
+        : [...previous, provider];
+      if (importCandidates) {
+        const stillVisible = new Set(
+          importCandidates.projects
+            .filter((project) => countProjectSessionsForProviders(project, next) > 0)
+            .map((project) => project.path),
+        );
+        setSelectedImportPaths((paths) => paths.filter((item) => stillVisible.has(item)));
+      }
+      return next;
+    });
+  }, [importCandidates]);
+
+  const handleToggleImportPath = useCallback((projectPath: string) => {
+    setSelectedImportPaths((previous) => (
+      previous.includes(projectPath)
+        ? previous.filter((item) => item !== projectPath)
+        : [...previous, projectPath]
+    ));
+  }, []);
 
   useEffect(() => {
     const previousProvider = previousActiveLoginProviderRef.current;
@@ -133,18 +211,31 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   }, [activeLoginProvider, refreshProviderAuthStatuses]);
 
   const handleProviderLoginOpen = (provider: LLMProvider) => {
+    loginBaselineRef.current = snapshotLoginBaseline(providerAuthStatus[provider]);
     setActiveLoginProvider(provider);
   };
 
   const closeInstall = () => {
+    const provider = installProvider;
     setInstallProvider(null);
     void refreshProviderAuthStatuses();
+    if (provider) {
+      notifyProviderModelsChanged(provider);
+    }
   };
 
   const handleLoginComplete = (exitCode: number) => {
-    if (exitCode === 0 && activeLoginProvider) {
-      void checkProviderAuthStatus(activeLoginProvider);
+    const provider = activeLoginProvider;
+    if (!provider) {
+      return;
     }
+    void (async () => {
+      const authStatus = await checkProviderAuthStatus(provider);
+      if ((exitCode === 0 && authStatus.authenticated) || isFreshLogin(loginBaselineRef.current, authStatus)) {
+        setActiveLoginProvider((current) => (current === provider ? null : current));
+        notifyProviderModelsChanged(provider);
+      }
+    })();
   };
 
   const handleNextStep = () => {
@@ -158,6 +249,18 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   };
 
   const completeAndFinish = async () => {
+    if (offerImport && selectedImportPaths.length > 0 && selectedImportProviders.length > 0 && typeof api.importProjectHistory === 'function') {
+      const importResponse = await api.importProjectHistory({
+        providers: selectedImportProviders,
+        projectPaths: selectedImportPaths,
+        mode: 'replace',
+      });
+      if (!importResponse.ok) {
+        const message = await readErrorMessageFromResponse(importResponse, t('onboarding.errorCompleteOnboarding'));
+        throw new Error(message);
+      }
+    }
+
     const response = await api.user.completeOnboarding();
     if (!response.ok) {
       const message = await readErrorMessageFromResponse(response, t('onboarding.errorCompleteOnboarding'));
@@ -253,6 +356,17 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
               <VoiceSetupStep />
             ) : stepKey === 'screen' ? (
               <ScreenShareStep />
+            ) : stepKey === 'projects' && importCandidates ? (
+              <ImportProjectsStep
+                candidates={importCandidates}
+                selectedProviders={selectedImportProviders}
+                onToggleProvider={handleToggleImportProvider}
+                selectedPaths={selectedImportPaths}
+                onTogglePath={handleToggleImportPath}
+                onSelectPaths={setSelectedImportPaths}
+                hasInstallProject={hasInstallProject}
+                disabled={isSubmitting}
+              />
             ) : (
               <GitConfigurationStep
                 gitName={gitName}

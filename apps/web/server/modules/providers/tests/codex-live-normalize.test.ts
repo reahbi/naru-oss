@@ -22,3 +22,21 @@ test('a live answer keeps its item id and drops the memory-citation block', () =
   assert.equal(message.id, 'm1');
   assert.equal(String((message as any).content).trim(), 'Done.');
 });
+
+test('send_file delivers a plain file payload to all clients and distinguishes progress and failure', () => {
+  const sessions = providerRegistry.resolveProvider('codex').sessions;
+  const base = { type: 'item', itemType: 'mcp_tool_call', itemId: 'm', server: 'naru', tool: 'send_file', status: 'completed' };
+  const file = { sent: true, name: 'sample.png', asset: 'id-sample.png', size: 33153, mimeType: 'image/png', caption: 'sample' };
+  const result = { content: [{ type: 'text', text: JSON.stringify(file) }], structuredContent: null, _meta: null };
+  const [call, done] = sessions.normalizeMessage({ ...base, result }, 's');
+  assert.equal(call.toolName, 'mcp__naru__send_file');
+  assert.equal(done.toolId, call.toolId);
+  assert.deepEqual(JSON.parse(String(done.content)), file);
+  assert.equal(done.isError, false);
+  assert.equal(sessions.normalizeMessage({ ...base, status: 'in_progress', progress: 'Copying' }, 's').length, 1);
+  const [, failed] = sessions.normalizeMessage({ ...base, result: { isError: true, content: [{ type: 'text', text: 'File not found' }] } }, 's');
+  assert.equal(failed.isError, true);
+  assert.equal(failed.content, 'File not found');
+  const [, other] = sessions.normalizeMessage({ ...base, server: 'another', result }, 's');
+  assert.equal(other.content, JSON.stringify(result));
+});

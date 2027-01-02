@@ -1,3 +1,4 @@
+import type { CodexSpeed } from '@shared/codexSpeed';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ChangeEvent,
@@ -73,6 +74,7 @@ type UseChatComposerStateArgs = {
    */
   currentProviderModel: string | undefined;
   currentProviderEffort: string;
+  currentCodexSpeed?: CodexSpeed;
   isLoading: boolean;
   canAbortSession: boolean;
   tokenBudget: Record<string, unknown> | null;
@@ -248,6 +250,7 @@ export function useChatComposerState({
   resolvePermissionModeForProvider,
   currentProviderModel,
   currentProviderEffort,
+  currentCodexSpeed,
   isLoading,
   canAbortSession,
   tokenBudget,
@@ -866,6 +869,7 @@ export function useChatComposerState({
     return {
       model: currentProviderModel,
       effort: currentProviderEffort,
+      ...(provider === 'codex' && currentCodexSpeed ? { codexSpeed: currentCodexSpeed } : {}),
       // naru (2026-12-07): where this model compacts, picked in the context meter's panel.
       autoCompactAt: autoCompactSendOption(provider, currentProviderModel),
       permissionMode: resolvePermissionModeForProvider(provider, permissionModeOverrideRef.current ?? permissionMode),
@@ -875,6 +879,7 @@ export function useChatComposerState({
     };
   }, [
     currentProviderEffort,
+    currentCodexSpeed,
     currentProviderModel,
     permissionMode,
     provider,

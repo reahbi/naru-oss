@@ -272,4 +272,13 @@ export const codexAppServer = {
       };
     });
   },
+
+  /**
+   * Fetches the live model list for the signed-in Codex account via
+   * `codex app-server` (`model/list`), which also refreshes Codex's local
+   * `models_cache.json` after a fresh `codex login`.
+   */
+  async listModels(): Promise<unknown> {
+    return withAppServer(async (call) => call('model/list', {}));
+  },
 };

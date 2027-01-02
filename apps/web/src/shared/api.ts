@@ -1,3 +1,4 @@
+import type { CodexSpeed } from '@shared/codexSpeed';
 import {
   expireAuthSession,
   getStoredAuthToken,
@@ -289,6 +290,13 @@ export const api = {
   deleteProject: (projectId: string, hardDelete = false) =>
     del(`/api/projects/${projectId}${query({ force: hardDelete })}`),
   createProject: (projectData: unknown) => post('/api/projects/create-project', projectData),
+  projectImportCandidates: (options?: { includeRegistered?: boolean }) =>
+    get(`/api/projects/import-candidates${query({ includeRegistered: options?.includeRegistered ? 1 : undefined })}`),
+  importProjectHistory: (payload: {
+    providers: string[];
+    projectPaths: string[];
+    mode?: 'replace' | 'merge';
+  }) => post('/api/projects/import-history', payload),
   migrateLegacyProjectStars: (projectIds: string[]) =>
     post('/api/projects/migrate-legacy-stars', { projectIds }),
   toggleProjectStar: (projectId: string) =>
@@ -420,6 +428,34 @@ export const api = {
     put(`/api/file-tree/projects/${projectId}/file`, { filePath, content }),
   getFiles: (projectId: string, options: ApiRequestOptions = {}) =>
     get(`/api/file-tree/projects/${projectId}/files${query({ respectGitignore: true })}`, options),
+  getDirectory: (
+    projectId: string,
+    params: { path?: string; limit?: number; offset?: number; respectGitignore?: boolean } = {},
+    options: ApiRequestOptions = {},
+  ) =>
+    get(
+      `/api/file-tree/projects/${projectId}/directory${query({
+        path: params.path,
+        limit: params.limit,
+        offset: params.offset,
+        respectGitignore: params.respectGitignore ?? true,
+      })}`,
+      options,
+    ),
+  searchFiles: (
+    projectId: string,
+    params: { q?: string; type?: 'all' | 'file' | 'directory'; limit?: number; respectGitignore?: boolean } = {},
+    options: ApiRequestOptions = {},
+  ) =>
+    get(
+      `/api/file-tree/projects/${projectId}/search${query({
+        q: params.q,
+        type: params.type,
+        limit: params.limit,
+        respectGitignore: params.respectGitignore ?? true,
+      })}`,
+      options,
+    ),
 
   // File operations
   createFile: (
@@ -621,9 +657,10 @@ export const api = {
       get(`/api/providers/sessions/${encodeURIComponent(sessionId)}/workspace`),
     sessionActiveModel: (provider: string, sessionId: string) =>
       get(`/api/providers/${provider}/sessions/${encodeURIComponent(sessionId)}/active-model`),
-    setSessionActiveModel: (provider: string, sessionId: string, model: string) =>
+    setSessionActiveModel: (provider: string, sessionId: string, model: string, codexSpeed?: CodexSpeed) =>
       post(`/api/providers/${provider}/sessions/${encodeURIComponent(sessionId)}/active-model`, {
         model,
+        ...(codexSpeed ? { codexSpeed } : {}),
       }),
     setSessionActiveEffort: (provider: string, sessionId: string, effort: string) =>
       post(`/api/providers/${provider}/sessions/${encodeURIComponent(sessionId)}/active-effort`, {

@@ -53,6 +53,7 @@ test('gemini: new chats start in edition default permission mode and expose 1M t
   const gemini = providerCapabilitiesService.getProviderCapabilities('gemini');
   assert.equal(gemini.defaultPermissionMode, EDITION_DEFAULT_PERMISSION_MODE);
   assert.ok(gemini.permissionModes.includes('default'));
+  assert.ok(gemini.permissionModes.includes('auto'));
   assert.ok(gemini.permissionModes.includes('acceptEdits'));
   assert.ok(gemini.permissionModes.includes('plan'));
   assert.equal(gemini.supportsTokenUsage, true);
@@ -63,8 +64,8 @@ test('gemini: new chats start in edition default permission mode and expose 1M t
 test('codex: new chats start in edition default permission mode, every mode stays selectable', () => {
   const codex = providerCapabilitiesService.getProviderCapabilities('codex');
   assert.equal(codex.defaultPermissionMode, EDITION_DEFAULT_PERMISSION_MODE);
-  // codex-parity G6: plan = Codex's own plan mode in a read-only sandbox.
-  assert.deepEqual(codex.permissionModes, ['default', 'acceptEdits', 'bypassPermissions', 'plan']);
+  // codex-parity G6 + Codex 0.180+: auto = auto_review, plan = Codex's own plan mode in a read-only sandbox.
+  assert.deepEqual(codex.permissionModes, ['default', 'auto', 'acceptEdits', 'bypassPermissions', 'plan']);
 });
 
 test('resolveDefaultPermissionMode honors NARU_DEFAULT_PERMISSION_MODE and falls back safely', () => {

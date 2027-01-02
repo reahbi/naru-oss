@@ -1,7 +1,8 @@
-// naru desktop (docs/specs/computer-screen.md §12, §14): a computer's whole screen in a
-// window of its own, wrapped in naru's thin top bar + accent border + optional help side panel.
-// The TailRemote viewer lives in a separate sandboxed WebContentsView with NO preload and its
-// own session partition, so the conversation's AI and remote page stay strictly isolated.
+// naru desktop (docs/specs/computer-screen.md §12, §14, §15): a computer's whole screen in a
+// window of its own, wrapped in naru's thin top bar, subtle border, Win/Mac keyboard mode toggle,
+// Hangul auto-relay, and compact help side panel. The TailRemote viewer lives in a separate
+// sandboxed WebContentsView with NO preload and its own session partition, so the conversation's
+// AI and remote page stay strictly isolated.
 //
 // This file knows nothing of Electron globals: main.js passes BrowserWindow, WebContentsView,
 // session, ipcMain, and callbacks.
@@ -89,6 +90,57 @@ export function remoteScreenLayout({ width, height, fullscreen = false, barRevea
   };
 }
 
+/** Normalizes an OS/platform identifier to 'mac', 'windows', or null. */
+export function normalizeRemoteOs(platform) {
+  const value = String(platform || '').toLowerCase();
+  if (value === 'darwin' || value === 'mac' || value === 'macos') return 'mac';
+  if (value === 'win32' || value === 'windows' || value === 'win') return 'windows';
+  return null;
+}
+
+/** Normalizes a keyboard mode choice to 'windows', 'mac', or null. */
+export function normalizeKeyboardMode(value) {
+  const v = String(value || '').toLowerCase();
+  if (v === 'windows' || v === 'win') return 'windows';
+  if (v === 'mac' || v === 'macos' || v === 'darwin') return 'mac';
+  return null;
+}
+
+/** True only when local and remote computers are a Windows <-> Mac pair. */
+export function isCrossOsPair(localPlatform, remotePlatform) {
+  const localOs = normalizeRemoteOs(localPlatform);
+  const remoteOs = normalizeRemoteOs(remotePlatform);
+  return Boolean(localOs && remoteOs && localOs !== remoteOs);
+}
+
+/** Default keyboard mode: match the computer the user is sitting at (Windows -> 'windows', Mac -> 'mac'). */
+export function defaultKeyboardMode(localPlatform, remotePlatform) {
+  return normalizeRemoteOs(localPlatform) || normalizeRemoteOs(remotePlatform) || 'windows';
+}
+
+/**
+ * True when TailRemote's native Swap Ctrl / Cmd toggle should be enabled so that copy/paste and
+ * standard modifier shortcuts match the user's chosen keyboard mode across Windows <-> Mac.
+ */
+export function shouldSwapCtrlCmd({ localPlatform, remotePlatform, keyboardMode }) {
+  if (!isCrossOsPair(localPlatform, remotePlatform)) return false;
+  const localOs = normalizeRemoteOs(localPlatform);
+  const mode = normalizeKeyboardMode(keyboardMode) || defaultKeyboardMode(localPlatform, remotePlatform);
+  return mode === localOs;
+}
+
+/**
+ * True when Control+Space should be relayed as a remote Hangul toggle:
+ * on Mac -> Windows in Mac keyboard mode, Mac users naturally press Ctrl+Space to switch input
+ * language, while Windows does not map Ctrl+Space to IME toggle by default.
+ */
+export function shouldRelayCtrlSpaceAsHangul({ localPlatform, remotePlatform, keyboardMode }) {
+  const localOs = normalizeRemoteOs(localPlatform);
+  const remoteOs = normalizeRemoteOs(remotePlatform);
+  const mode = normalizeKeyboardMode(keyboardMode) || defaultKeyboardMode(localPlatform, remotePlatform);
+  return localOs === 'mac' && remoteOs === 'windows' && mode === 'mac';
+}
+
 /**
  * Matches naru's reserved remote-control shortcuts on Electron's before-input-event.
  * Uses physical key codes so shortcuts work identically even under Korean/CJK IMEs.
@@ -107,17 +159,21 @@ export function matchRemoteShortcut(input) {
 }
 
 /**
- * Matches dedicated Hangul keys (always) and Right Alt / Right Option (when hangulRelay is on)
- * so both Windows→Mac and Mac→Windows switch input language with the familiar single key.
+ * Matches dedicated Hangul keys (always), Right Alt / Right Option (when hangulRelay is on),
+ * and optionally Ctrl+Space (Mac -> Windows in Mac keyboard mode) so both Windows->Mac and
+ * Mac->Windows switch input language with the familiar key.
  * Returns 'trigger' on keyDown, 'swallow' on keyUp (to prevent stray modifier up events), or null.
  */
-export function matchRemoteHangulKey(input, { hangulRelay = true } = {}) {
+export function matchRemoteHangulKey(input, { hangulRelay = true, ctrlSpaceAsHangul = false } = {}) {
   if (!input || input.isAutoRepeat) return null;
   const type = input.type;
   if (type !== 'keyDown' && type !== 'keyUp') return null;
-  if (input.control || input.meta || input.shift) return null;
   const code = String(input.code || '');
   const key = String(input.key || '');
+  if (ctrlSpaceAsHangul && input.control && !input.alt && !input.meta && !input.shift && (code === 'Space' || key === ' ')) {
+    return type === 'keyDown' ? 'trigger' : 'swallow';
+  }
+  if (input.control || input.meta || input.shift) return null;
   if (key === 'HangulMode' || code === 'Lang1') {
     return type === 'keyDown' ? 'trigger' : 'swallow';
   }
@@ -127,7 +183,7 @@ export function matchRemoteHangulKey(input, { hangulRelay = true } = {}) {
   return null;
 }
 
-/** Default state for Right Alt/Option → Hangul auto-relay (on for Korean UI, opt-in elsewhere). */
+/** Default state for Right Alt/Option -> Hangul auto-relay (on for Korean UI, opt-in elsewhere). */
 export function defaultHangulRelayForLanguage(language = 'en') {
   return normalizeLanguage(language) === 'ko';
 }
@@ -163,17 +219,54 @@ export const REMOTE_HANGUL_DISPATCH_JS = `(() => {
   return true;
 })()`;
 
+/**
+ * Synchronizes TailRemote 2.5+'s native Swap Ctrl / Cmd preference without modifying TailRemote
+ * itself: writes localStorage (for initial boot) and silently toggles the panel's segmented
+ * control (for live sessions) without flashing the dialog or stealing focus from #stage.
+ */
+export function buildSwapCtrlCmdSyncJs(enabled) {
+  const flag = enabled ? '1' : '0';
+  const idx = enabled ? 1 : 0;
+  return `(() => {
+    try { localStorage.setItem('tailremote.swapCtrlCmd', '${flag}'); } catch {}
+    const panel = document.getElementById('panel');
+    const qualityBtn = document.getElementById('qualityButton');
+    if (!panel || !qualityBtn) return { stored: '${flag}', live: false };
+    const wasOpen = Boolean(panel.open);
+    const prevVis = panel.style.visibility;
+    let live = false;
+    try {
+      if (!wasOpen) {
+        panel.style.visibility = 'hidden';
+        qualityBtn.click();
+      }
+      const fieldBtns = panel.querySelectorAll('details .field .segmented button');
+      const target = fieldBtns && fieldBtns.length >= 2 ? fieldBtns[${idx}] : null;
+      if (target) {
+        if (target.getAttribute('aria-pressed') !== 'true') {
+          target.click();
+        }
+        live = true;
+      }
+    } catch {} finally {
+      if (!wasOpen) {
+        try { if (panel.open && typeof panel.close === 'function') panel.close(); } catch {}
+        panel.style.visibility = prevVis;
+        const stage = document.getElementById('stage');
+        if (stage && typeof stage.focus === 'function') {
+          try { stage.focus({ preventScroll: true }); } catch {}
+        }
+      }
+    }
+    return { stored: '${flag}', live };
+  })()`;
+}
+
 export function remoteShortcutLabels(localPlatform = process.platform) {
   if (localPlatform === 'darwin') {
     return { returnNaru: '⌃⌥N', capture: '⌃⌥K', guide: '⌃⌥H', hangul: '⌃⌥Space' };
   }
   return { returnNaru: 'Ctrl+Alt+N', capture: 'Ctrl+Alt+K', guide: 'Ctrl+Alt+H', hangul: 'Ctrl+Alt+Space' };
-}
-
-function normalizeRemoteOs(platform) {
-  if (platform === 'darwin' || platform === 'mac') return 'mac';
-  if (platform === 'win32' || platform === 'windows') return 'windows';
-  return null;
 }
 
 /** Builds the localized state payload sent to remote-screen-frame.html. */
@@ -183,6 +276,7 @@ export function buildRemoteFrameState({
   captureMode,
   hangulRelay = true,
   hangulPulseSeq = 0,
+  keyboardMode = null,
   fullscreen,
   barRevealed,
   bannerVisible,
@@ -193,37 +287,65 @@ export function buildRemoteFrameState({
 }) {
   const shortcuts = remoteShortcutLabels(localPlatform);
   const remoteOs = normalizeRemoteOs(platform);
-  const localOs = localPlatform === 'darwin' ? 'mac' : localPlatform === 'win32' ? 'windows' : null;
+  const localOs = normalizeRemoteOs(localPlatform);
+  const crossOs = isCrossOsPair(localPlatform, platform);
+  const resolvedMode = normalizeKeyboardMode(keyboardMode) || defaultKeyboardMode(localPlatform, platform);
+  const swapCtrlCmd = shouldSwapCtrlCmd({ localPlatform, remotePlatform: platform, keyboardMode: resolvedMode });
   const t = (key, vars) => tr(language, key, vars);
+
+  const keyboardSummaryKey = !crossOs
+    ? null
+    : localOs === 'windows' && remoteOs === 'mac'
+      ? (resolvedMode === 'windows' ? 'remote.kbSummaryWinToMacAsWin' : 'remote.kbSummaryWinToMacAsMac')
+      : (resolvedMode === 'mac' ? 'remote.kbSummaryMacToWinAsMac' : 'remote.kbSummaryMacToWinAsWin');
+  const keyboardSummary = keyboardSummaryKey ? t(keyboardSummaryKey) : '';
 
   const bannerKey = bannerKind === 'capture-on'
     ? 'remote.bannerCaptureOn'
     : bannerKind === 'capture-off'
       ? 'remote.bannerCaptureOff'
-      : bannerKind === 'fullscreen'
-        ? 'remote.bannerFullscreen'
-        : 'remote.bannerNormal';
+      : bannerKind === 'keyboard-mode'
+        ? (resolvedMode === 'windows' ? 'remote.bannerKbWindows' : 'remote.bannerKbMac')
+        : bannerKind === 'fullscreen'
+          ? 'remote.bannerFullscreen'
+          : 'remote.bannerNormal';
 
-  const hangulTip = remoteOs === 'windows'
-    ? (localOs === 'mac' ? t('remote.tipHangulWinFromMac', { key: shortcuts.hangul }) : t('remote.tipHangulWin', { key: shortcuts.hangul }))
-    : remoteOs === 'mac'
-      ? (localOs === 'windows' ? t('remote.tipHangulMacFromWin', { key: shortcuts.hangul }) : t('remote.tipHangulMac', { key: shortcuts.hangul }))
-      : t('remote.tipHangulGeneric', { key: shortcuts.hangul });
+  let hangulTip;
+  if (crossOs && localOs === 'windows' && remoteOs === 'mac') {
+    hangulTip = resolvedMode === 'windows'
+      ? t('remote.tipHangulWinToMacAsWin', { key: shortcuts.hangul })
+      : t('remote.tipHangulWinToMacAsMac', { key: shortcuts.hangul });
+  } else if (crossOs && localOs === 'mac' && remoteOs === 'windows') {
+    hangulTip = resolvedMode === 'mac'
+      ? t('remote.tipHangulMacToWinAsMac', { key: shortcuts.hangul })
+      : t('remote.tipHangulMacToWinAsWin', { key: shortcuts.hangul });
+  } else if (remoteOs === 'windows') {
+    hangulTip = t('remote.tipHangulWin', { key: shortcuts.hangul });
+  } else if (remoteOs === 'mac') {
+    hangulTip = t('remote.tipHangulMac', { key: shortcuts.hangul });
+  } else {
+    hangulTip = t('remote.tipHangulGeneric', { key: shortcuts.hangul });
+  }
 
-  const typingTips = [
-    hangulTip,
-    localOs === 'mac' && remoteOs === 'windows'
-      ? t('remote.tipCopyMacToWin')
-      : localOs === 'windows' && remoteOs === 'mac'
-        ? t('remote.tipCopyWinToMac')
-        : t('remote.tipCopySame'),
-    t('remote.tipFullscreen'),
-  ];
+  let copyTip;
+  if (crossOs && localOs === 'windows' && remoteOs === 'mac') {
+    copyTip = resolvedMode === 'windows' ? t('remote.tipCopyWinToMacAsWin') : t('remote.tipCopyWinToMacAsMac');
+  } else if (crossOs && localOs === 'mac' && remoteOs === 'windows') {
+    copyTip = resolvedMode === 'mac' ? t('remote.tipCopyMacToWinAsMac') : t('remote.tipCopyMacToWinAsWin');
+  } else {
+    copyTip = t('remote.tipCopySame');
+  }
+
+  const typingTips = [hangulTip, copyTip, t('remote.tipFullscreen')];
 
   return {
     language,
     name: name || '',
     remoteOsLabel: remoteOs === 'mac' ? 'Mac' : remoteOs === 'windows' ? 'Windows' : '',
+    isCrossOs: crossOs,
+    keyboardMode: resolvedMode,
+    swapCtrlCmd,
+    keyboardSummary,
     captureMode: Boolean(captureMode),
     hangulRelay: Boolean(hangulRelay),
     hangulPulseSeq: Number(hangulPulseSeq) || 0,
@@ -232,6 +354,7 @@ export function buildRemoteFrameState({
     bannerVisible: Boolean(bannerVisible),
     bannerText: t(bannerKey, {
       name: name || '',
+      summary: keyboardSummary,
       returnKey: shortcuts.returnNaru,
       captureKey: shortcuts.capture,
       guideKey: shortcuts.guide,
@@ -242,6 +365,12 @@ export function buildRemoteFrameState({
     strings: {
       badgeNormal: t('remote.badgeNormal'),
       badgeCapture: t('remote.badgeCapture'),
+      kbWinShort: t('remote.kbWinShort'),
+      kbMacShort: t('remote.kbMacShort'),
+      kbWinLabel: t('remote.kbWinLabel'),
+      kbMacLabel: t('remote.kbMacLabel'),
+      kbModeTitle: t('remote.kbModeTitle'),
+      kbModeTooltip: t('remote.kbModeTooltip'),
       hangulBtn: t('remote.hangulBtn'),
       hangulTooltip: t('remote.hangulTooltip', { key: shortcuts.hangul }),
       hangulRelayTitle: t('remote.hangulRelayTitle'),
@@ -263,10 +392,10 @@ export function buildRemoteFrameState({
       typingHeading: t('remote.typingHeading'),
     },
     shortcutItems: [
-      { name: t('remote.shortcutReturnName'), desc: t('remote.shortcutReturnDesc'), key: shortcuts.returnNaru },
-      { name: t('remote.shortcutCaptureName'), desc: t('remote.shortcutCaptureDesc'), key: shortcuts.capture },
-      { name: t('remote.shortcutHangulName'), desc: t('remote.shortcutHangulDesc'), key: shortcuts.hangul },
-      { name: t('remote.shortcutGuideName'), desc: t('remote.shortcutGuideDesc'), key: shortcuts.guide },
+      { name: t('remote.shortcutReturnName'), key: shortcuts.returnNaru },
+      { name: t('remote.shortcutCaptureName'), key: shortcuts.capture },
+      { name: t('remote.shortcutHangulName'), key: shortcuts.hangul },
+      { name: t('remote.shortcutGuideName'), key: shortcuts.guide },
     ],
     typingTips,
     limitNote: localOs === 'mac' ? t('remote.limitNoteMac') : t('remote.limitNoteWin'),
@@ -302,9 +431,48 @@ export function createBoundsStore(filePath) {
   };
 }
 
+/** Tiny JSON store for per-computer remote keyboard mode & Hangul relay preferences. */
+export function createRemotePrefsStore(filePath) {
+  let cache = null;
+  async function load() {
+    if (cache) return cache;
+    try {
+      const raw = JSON.parse(await fs.readFile(filePath, 'utf8'));
+      cache = raw && typeof raw === 'object' ? raw : {};
+    } catch {
+      cache = {};
+    }
+    return cache;
+  }
+  return {
+    getSync(key) {
+      const entry = cache && typeof cache[key] === 'object' ? cache[key] : null;
+      return entry ? { ...entry } : null;
+    },
+    async preload() {
+      await load();
+    },
+    async save(key, patch) {
+      const map = await load();
+      const prev = map[key] && typeof map[key] === 'object' ? map[key] : {};
+      const next = { ...prev };
+      if (patch && 'keyboardMode' in patch) {
+        const normalized = normalizeKeyboardMode(patch.keyboardMode);
+        if (normalized) next.keyboardMode = normalized;
+      }
+      if (patch && typeof patch.hangulRelay === 'boolean') {
+        next.hangulRelay = patch.hangulRelay;
+      }
+      map[key] = next;
+      await fs.mkdir(path.dirname(filePath), { recursive: true }).catch(() => undefined);
+      await fs.writeFile(filePath, JSON.stringify(map, null, 2), 'utf8').catch(() => undefined);
+    },
+  };
+}
+
 /**
  * Makes a remote screen window (main.js passes Electron's BrowserWindow, WebContentsView, session,
- * ipcMain, and paths). Outer BrowserWindow renders naru's thin top bar, 2px border, brief toast,
+ * ipcMain, and paths). Outer BrowserWindow renders naru's thin top bar, subtle border, brief toast,
  * and right-side guide panel; inner WebContentsView runs TailRemote with NO preload and strict
  * origin/navigation confinement.
  */
@@ -317,6 +485,8 @@ export function remoteScreenWindowMaker({
   frameHtmlPath,
   getLanguage = () => 'en',
   localPlatform = process.platform,
+  savedPrefs = null,
+  onPrefsChange = () => {},
   onReturnToNaru = () => {},
   onStateChange = () => {},
   onBoundsChange = () => {},
@@ -359,7 +529,7 @@ export function remoteScreenWindowMaker({
       minWidth: 640,
       minHeight: 400,
       title,
-      backgroundColor: '#121418',
+      backgroundColor: '#111317',
       autoHideMenuBar: true,
       webPreferences: useLayered
         ? { preload: preloadPath, contextIsolation: true, sandbox: true, nodeIntegration: false }
@@ -395,12 +565,19 @@ export function remoteScreenWindowMaker({
     lockViewerWebContents(viewer.webContents);
     window.contentView.addChildView(viewer);
 
+    const stored = typeof savedPrefs === 'function' ? savedPrefs(key) : null;
+    const initialMode = normalizeKeyboardMode(stored?.keyboardMode) || defaultKeyboardMode(localPlatform, platform);
+    const initialRelay = typeof stored?.hangulRelay === 'boolean'
+      ? stored.hangulRelay
+      : (preferredHangulRelay === null ? defaultHangulRelayForLanguage(getLanguage()) : preferredHangulRelay);
+
     const state = {
       key,
       name: name || title || 'naru',
       platform: platform || '',
       captureMode: false,
-      hangulRelay: preferredHangulRelay === null ? defaultHangulRelayForLanguage(getLanguage()) : preferredHangulRelay,
+      keyboardMode: initialMode,
+      hangulRelay: initialRelay,
       hangulPulseSeq: 0,
       fullscreen: false,
       barRevealed: true,
@@ -414,6 +591,7 @@ export function remoteScreenWindowMaker({
     let bannerTimer = null;
     let hideBarTimer = null;
     let boundsTimer = null;
+    let swapRetryTimer = null;
 
     const clearTimer = (timer) => { if (timer) clearTimeout(timer); return null; };
 
@@ -436,6 +614,7 @@ export function remoteScreenWindowMaker({
       captureMode: state.captureMode,
       hangulRelay: state.hangulRelay,
       hangulPulseSeq: state.hangulPulseSeq,
+      keyboardMode: state.keyboardMode,
       fullscreen: state.fullscreen,
       barRevealed: state.barRevealed,
       bannerVisible: state.bannerVisible,
@@ -457,6 +636,27 @@ export function remoteScreenWindowMaker({
         ? 'navigator.keyboard?.lock?.()?.catch?.(() => {})'
         : 'navigator.keyboard?.unlock?.()';
       void viewer.webContents.executeJavaScript(code, false).catch(() => undefined);
+    };
+
+    const syncViewerSwapCtrlCmd = ({ retry = false } = {}) => {
+      if (window.isDestroyed() || viewer.webContents.isDestroyed()) return;
+      if (!isCrossOsPair(localPlatform, state.platform)) return;
+      const swap = shouldSwapCtrlCmd({
+        localPlatform,
+        remotePlatform: state.platform,
+        keyboardMode: state.keyboardMode,
+      });
+      void viewer.webContents.executeJavaScript(buildSwapCtrlCmdSyncJs(swap), false)
+        .then((res) => {
+          if (retry && (!res || !res.live) && !window.isDestroyed() && !viewer.webContents.isDestroyed()) {
+            swapRetryTimer = clearTimer(swapRetryTimer);
+            swapRetryTimer = setTimeout(() => {
+              swapRetryTimer = null;
+              syncViewerSwapCtrlCmd({ retry: false });
+            }, 1400);
+          }
+        })
+        .catch(() => undefined);
     };
 
     const showBanner = (kind, durationMs = 4200) => {
@@ -505,7 +705,19 @@ export function remoteScreenWindowMaker({
       preferredHangulRelay = value;
       if (state.hangulRelay === value) return;
       state.hangulRelay = value;
+      onPrefsChange(key, { hangulRelay: value });
       pushFrame();
+    };
+
+    const setKeyboardMode = (next, { announce = true } = {}) => {
+      const normalized = normalizeKeyboardMode(next);
+      if (!normalized || state.keyboardMode === normalized) return;
+      state.keyboardMode = normalized;
+      onPrefsChange(key, { keyboardMode: normalized });
+      syncViewerSwapCtrlCmd({ retry: true });
+      if (announce) showBanner('keyboard-mode', 2800);
+      else pushFrame();
+      onStateChange();
     };
 
     const setCaptureMode = (next, { announce = true } = {}) => {
@@ -556,6 +768,11 @@ export function remoteScreenWindowMaker({
         setHangulRelay(typeof arg === 'boolean' ? arg : !state.hangulRelay);
         return;
       }
+      if (action === 'set-keyboard-mode') {
+        setKeyboardMode(arg);
+        focusViewer();
+        return;
+      }
       if (action === 'toggle-guide') {
         setGuideOpen(typeof arg === 'boolean' ? arg : !state.guideOpen);
         return;
@@ -602,7 +819,12 @@ export function remoteScreenWindowMaker({
         handleAction(matched);
         return;
       }
-      const hangul = matchRemoteHangulKey(input, { hangulRelay: state.hangulRelay });
+      const ctrlSpaceAsHangul = shouldRelayCtrlSpaceAsHangul({
+        localPlatform,
+        remotePlatform: state.platform,
+        keyboardMode: state.keyboardMode,
+      });
+      const hangul = matchRemoteHangulKey(input, { hangulRelay: state.hangulRelay, ctrlSpaceAsHangul });
       if (hangul) {
         event.preventDefault();
         if (hangul === 'trigger') sendHangulToggle();
@@ -612,6 +834,8 @@ export function remoteScreenWindowMaker({
     const frameWc = window.webContents;
     const viewerWc = viewer.webContents;
     viewerWc.on('will-prevent-unload', (event) => event.preventDefault());
+    viewerWc.on('dom-ready', () => syncViewerSwapCtrlCmd({ retry: false }));
+    viewerWc.on('did-finish-load', () => syncViewerSwapCtrlCmd({ retry: true }));
     frameWc.on('before-input-event', onFrameInput);
     viewerWc.on('before-input-event', onViewerInput);
 
@@ -671,6 +895,7 @@ export function remoteScreenWindowMaker({
       bannerTimer = clearTimer(bannerTimer);
       hideBarTimer = clearTimer(hideBarTimer);
       boundsTimer = clearTimer(boundsTimer);
+      swapRetryTimer = clearTimer(swapRetryTimer);
       state.focused = false;
       frameControllers.delete(frameWc);
       if (!viewerWc.isDestroyed()) viewerWc.close();
@@ -684,13 +909,15 @@ export function remoteScreenWindowMaker({
         name: state.name,
         platform: state.platform,
         captureMode: state.captureMode,
+        keyboardMode: state.keyboardMode,
         focused: state.focused,
       }),
       setCaptureMode,
+      setKeyboardMode,
       setHangulRelay,
       sendHangulToggle,
       refreshLanguage: () => {
-        if (preferredHangulRelay === null) {
+        if (preferredHangulRelay === null && typeof stored?.hangulRelay !== 'boolean') {
           state.hangulRelay = defaultHangulRelayForLanguage(getLanguage());
         }
         pushFrame();

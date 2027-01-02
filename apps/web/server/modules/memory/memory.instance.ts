@@ -177,12 +177,12 @@ export async function runTidyWithCodex(prompt: string, job: { system: string; sc
     const schemaFile = pathMod.join(dir, 'schema.json');
     const outFile = pathMod.join(dir, 'last.txt');
     fsMod.writeFileSync(schemaFile, JSON.stringify(strictSchema(job.schema)));
-    const model = process.env.NARU_MEMORY_TIDY_CODEX_MODEL || 'gpt-6-luna';
+    const model = process.env.NARU_MEMORY_TIDY_CODEX_MODEL || 'gpt-6.2-sol';
     // stdin closed: `codex exec` reads a piped stdin as more prompt and then writes no answer.
     await new Promise<void>((resolve, reject) => {
       // codex-parity G25: the Codex bundled with naru, as conversations use — PATH may have
       // none, and on Windows a bare `codex` (a .cmd shim) does not start without a shell.
-      const spec = resolveCodexSpawnSpec(['exec', '-m', model, '-s', 'read-only', '--skip-git-repo-check', '--ephemeral', '--output-schema', schemaFile, '-o', outFile, `${job.system}\n\n${prompt}`], process.env);
+      const spec = resolveCodexSpawnSpec(['exec', '-m', model, '-c', 'model_reasoning_effort="low"', '-c', 'service_tier="fast"', '-s', 'read-only', '--skip-git-repo-check', '--ephemeral', '--output-schema', schemaFile, '-o', outFile, `${job.system}\n\n${prompt}`], process.env);
       const child = spawn(spec.command, spec.args,
         { cwd: dir, env: spec.env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
       let stderr = '';

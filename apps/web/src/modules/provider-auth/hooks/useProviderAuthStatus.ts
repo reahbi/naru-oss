@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { api } from '@/shared/api';
+import { notifyProviderModelsChanged } from '@/shared/constants';
 import type {
   LLMProvider,
   ProviderAuthStatus,
@@ -24,6 +25,7 @@ type ProviderAuthStatusPayload = {
   email?: string | null;
   method?: string | null;
   error?: string | null;
+  authRevision?: string | null;
   subscriptionOverride?: ProviderAuthSubscriptionOverride | null;
 };
 
@@ -49,6 +51,7 @@ const toProviderAuthStatus = (
   method: payload.method ?? null,
   error: payload.error ?? fallbackError,
   loading: false,
+  ...(payload.authRevision ? { authRevision: payload.authRevision } : {}),
   // Only the Claude provider ever sends this, and only while a key is bypassing
   // a valid subscription login; keep the key absent otherwise so the shape
   // matches the initial/error statuses above.
@@ -75,6 +78,7 @@ export function useProviderAuthStatus(
   const [providerAuthStatus, setProviderAuthStatus] = useState<ProviderAuthStatusMap>(() => (
     createInitialProviderAuthStatusMap(initialLoading)
   ));
+  const lastSettledSignatureRef = useRef<Partial<Record<LLMProvider, string>>>({});
 
   const setProviderLoading = useCallback((provider: LLMProvider) => {
     setProviderAuthStatus((previous) => ({
@@ -123,7 +127,13 @@ export function useProviderAuthStatus(
 
       const payload = (await response.json()) as ProviderAuthStatusApiResponse;
       const status = toProviderAuthStatus(payload.data);
+      const nextSignature = `${status.authenticated}|${status.email ?? ''}|${status.method ?? ''}|${status.authRevision ?? ''}`;
+      const prevSignature = lastSettledSignatureRef.current[provider];
+      lastSettledSignatureRef.current[provider] = nextSignature;
       setProviderStatus(provider, status);
+      if (prevSignature !== undefined && prevSignature !== nextSignature) {
+        notifyProviderModelsChanged(provider);
+      }
       return status;
     } catch (caughtError) {
       if (quiet) {

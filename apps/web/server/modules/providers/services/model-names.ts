@@ -17,7 +17,7 @@ export const PROVIDER_SAY: Record<ModelProvider, string> = { claude: 'Claude', c
 /** Words for an AI family. naru runs the Antigravity CLI (agy) under the family name `gemini` (docs/specs/gemini-agy.md). */
 export const PROVIDER_WORDS: Array<{ provider: ModelProvider; words: string[] }> = [
   { provider: 'gemini', words: ['안티\\s?그레이비티', '안티\\s?그래비티', '앤티\\s?그레이비티', '앤티\\s?그래비티', 'anti\\s?gravity', 'agy', '제미나이', '제미니', 'gemini'] },
-  { provider: 'codex', words: ['코덱스', 'codex', '지피티', 'gpt'] },
+  { provider: 'codex', words: ['코덱스', 'codex', '챗\\s?지피티', '챗\\s?gpt', 'chat\\s?gpt', '지피티', 'gpt'] },
   { provider: 'claude', words: ['클로드', 'claude'] },
   { provider: 'cursor', words: ['커서', 'cursor'] },
   { provider: 'opencode', words: ['오픈\\s?코드', 'open\\s?code'] },
@@ -34,6 +34,9 @@ export const MODEL_WORDS: Array<{ token: string; provider: ModelProvider; say: s
   { token: 'haiku', provider: 'claude', say: 'Haiku', words: ['하이쿠', 'haiku'] },
   { token: 'fable', provider: 'claude', say: 'Fable', words: ['페이블', 'fable'] },
   { token: 'mythos', provider: 'claude', say: 'Mythos', words: ['미토스', '미소스', '미쏘스', 'mythos'] },
+  { token: 'astra', provider: 'codex', say: 'Astra', words: ['아스트라', 'astra'] },
+  { token: 'sol', provider: 'codex', say: 'Sol', words: ['sol'] },
+  { token: 'terra', provider: 'codex', say: 'Terra', words: ['테라', 'terra'] },
   { token: 'luna', provider: 'codex', say: 'Luna', words: ['루나', 'luna'] },
   { token: 'composer', provider: 'cursor', say: 'Composer', words: ['컴포저', 'composer'] },
   { token: 'grok', provider: 'cursor', say: 'Grok', words: ['그록', 'grok'] },
@@ -52,9 +55,13 @@ export function providerOf(text: string): ModelProvider | null {
   return null;
 }
 
+/** Korean “솔” only counts as Codex Sol when a Codex/GPT family word was already named (“솔로” alone is music/solo). */
+const CODEX_SOL_KO: (typeof MODEL_WORDS)[number] = { token: 'sol', provider: 'codex', say: 'Sol', words: ['솔'] };
+
 /** The first model word anywhere in a text. */
-export function modelWordOf(text: string): (typeof MODEL_WORDS)[number] | null {
+export function modelWordOf(text: string, provider?: ModelProvider | null): (typeof MODEL_WORDS)[number] | null {
   for (const m of MODEL_WORDS) if (new RegExp(`(?:${alternation(m.words)})`, 'i').test(text)) return m;
+  if (provider === 'codex' && /(?:^|\s|[0-9])솔(?![가-힣])/.test(text.trim())) return CODEX_SOL_KO;
   return null;
 }
 
@@ -81,7 +88,7 @@ export function namedModel(text: string | null | undefined): NamedModel | null {
   const family = raw.match(FAMILY_RE);
   const named = family ? providerOf(family[0]) : null;
   const rest = family ? `${raw.slice(0, family.index)} ${raw.slice((family.index ?? 0) + family[0].length)}` : raw;
-  const model = modelWordOf(rest);
+  const model = modelWordOf(rest, named);
   const provider = named ?? model?.provider ?? null;
   if (!provider) return null;
   const say = model ? `${PROVIDER_SAY[named ?? model.provider]} ${model.say}` : PROVIDER_SAY[provider];

@@ -111,3 +111,61 @@ test('coming back to the window re-checks every provider quietly', async () => {
 
   assert.deepEqual(refreshProviderAuthStatuses.mock.calls.at(-1), [undefined, { quiet: true }]);
 });
+
+test('auto-closes the login modal and reloads models when CLI login exits cleanly, and keeps it open on failure', async () => {
+  const { PROVIDER_MODELS_CHANGED_EVENT } = await import('@/shared/constants');
+  const modelEvents: string[] = [];
+  const onModelsChanged = (event: Event) => {
+    modelEvents.push(String((event as CustomEvent<{ provider?: string }>).detail?.provider ?? ''));
+  };
+  window.addEventListener(PROVIDER_MODELS_CHANGED_EVENT, onModelsChanged);
+
+  try {
+    const { result } = await renderSettings();
+
+    // Non-zero exit with unauthenticated status keeps the modal open so the user sees the error.
+    checkProviderAuthStatus.mockResolvedValueOnce({ authenticated: false } as never);
+    act(() => result.current.openLoginForProvider('codex'));
+    await act(async () => {
+      result.current.handleLoginComplete(1);
+    });
+    assert.equal(result.current.showLoginModal, true);
+    assert.equal(modelEvents.length, 0);
+
+    // Clean exit with authenticated status closes the modal and notifies model catalogs to reload.
+    checkProviderAuthStatus.mockResolvedValueOnce({ authenticated: true } as never);
+    await act(async () => {
+      result.current.handleLoginComplete(0);
+    });
+    assert.equal(result.current.showLoginModal, false);
+    assert.deepEqual(modelEvents, ['codex']);
+  } finally {
+    window.removeEventListener(PROVIDER_MODELS_CHANGED_EVENT, onModelsChanged);
+  }
+});
+
+test('auto-closes the login modal and notifies models when polling detects a completed sign-in', async () => {
+  const { PROVIDER_MODELS_CHANGED_EVENT } = await import('@/shared/constants');
+  const modelEvents: string[] = [];
+  const onModelsChanged = (event: Event) => {
+    modelEvents.push(String((event as CustomEvent<{ provider?: string }>).detail?.provider ?? ''));
+  };
+  window.addEventListener(PROVIDER_MODELS_CHANGED_EVENT, onModelsChanged);
+
+  try {
+    const { result } = await renderSettings();
+    vi.useFakeTimers();
+
+    act(() => result.current.openLoginForProvider('claude'));
+    assert.equal(result.current.showLoginModal, true);
+
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+    });
+
+    assert.equal(result.current.showLoginModal, false);
+    assert.deepEqual(modelEvents, ['claude']);
+  } finally {
+    window.removeEventListener(PROVIDER_MODELS_CHANGED_EVENT, onModelsChanged);
+  }
+});

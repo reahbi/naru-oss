@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import fsSync from 'node:fs';
 import { readFile } from 'node:fs/promises';
 
+import { resolveCodexSpeed } from '../../../../../shared/codexSpeed.js';
 import TOML from '@iarna/toml';
 
 import {
@@ -27,9 +28,11 @@ import {
 import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index.js';
 import { codexPlanUsage } from '@/modules/plan-usage/index.js';
 import { codexHomePath } from '@/modules/providers/list/codex/codex-home.js';
+import { importCodexGeneratedImageSync } from '@/modules/providers/list/codex/codex-image-asset.js';
 import { catalogForAccount, CODEX_PREDEFINED_MODELS, CodexProviderModels, readCodexAccountModels } from '@/modules/providers/list/codex/codex-models.provider.js';
 import type { AnyRecord, ProviderRuntimeContext, ProviderRuntimeWriter } from '@/shared/index.js';
-import type { NaruKitBag, ProviderPermissionDecision } from '@/shared/types.js';
+import type { BackgroundTaskSummary, NaruKitBag, ProviderPermissionDecision } from '@/shared/types.js';
+import { naruKitBridge } from '@/modules/naru-kit/index.js';
 import { resolveUserLanguage } from '@/modules/user/user-language.js';
 import { tr } from '@/shared/i18n/index.js';
 import { getLocaleMeta } from '../../../../../shared/locales.js';
@@ -41,7 +44,7 @@ import {
   toAppServerInput,
   withCodexAppServer,
 } from '@/modules/providers/list/codex/codex-app-server.run.js';
-import type { CodexAppServerAction, CodexAppServerRun, CodexApprovalAnswer, CodexApprovalRequest } from '@/modules/providers/list/codex/codex-app-server.run.js';
+import type { CodexAppServerAction, CodexAppServerRun, CodexApprovalAnswer, CodexApprovalRequest, CodexBackgroundTerminal } from '@/modules/providers/list/codex/codex-app-server.run.js';
 import { createCodexStreamGate } from '@/modules/providers/list/codex/codex-stream-gate.js';
 import {
   buildCodexMcpFormResponse,
@@ -57,7 +60,135 @@ type ActiveCodexSession = {
   startedAt: string;
   /** Files steered into the run are resolved against this. */
   cwd: string;
+  /** Background terminals carried into this turn from a held app-server. */
+  backgroundTasks?: Map<string, BackgroundTaskSummary>;
 };
+
+type HeldCodexRun = {
+  sessionKey: string;
+  threadId: string;
+  run: CodexAppServerRun;
+  cwd: string;
+  permissionMode: string;
+  /** The naru-kit token owned by this app-server's spawned MCP children. */
+  bridgeToken: string | null;
+  tasks: Map<string, BackgroundTaskSummary>;
+  holdTimer: NodeJS.Timeout;
+  unsubscribeEnd: () => void;
+  heldAt: number;
+};
+
+const CODEX_BG_HOLD_CEILING_MS = 30 * 60 * 1000;
+const MAX_HELD_CODEX_RUNS = 6;
+const heldCodexRuns = new Map<string, HeldCodexRun>();
+
+function toCodexBackgroundTaskSummary(terminal: CodexBackgroundTerminal, existing?: BackgroundTaskSummary): BackgroundTaskSummary {
+  return {
+    taskId: terminal.processId,
+    toolUseId: terminal.itemId || terminal.processId,
+    taskType: 'local_bash',
+    description: terminal.command || 'Background command',
+    startedAt: existing?.startedAt ?? Date.now(),
+  };
+}
+
+function releaseHeldCodexRun(sessionKey: string): boolean {
+  const held = heldCodexRuns.get(sessionKey);
+  if (!held) return false;
+  heldCodexRuns.delete(sessionKey);
+  clearTimeout(held.holdTimer);
+  held.unsubscribeEnd();
+  held.tasks.clear();
+  if (held.bridgeToken) {
+    naruKitBridge.release(held.bridgeToken);
+  }
+  try {
+    held.run.close();
+  } catch {
+    // Ignore close errors during cleanup.
+  }
+  return true;
+}
+
+function evictOldestHeldCodexRunIfFull(exceptKey: string): void {
+  if (heldCodexRuns.size < MAX_HELD_CODEX_RUNS) return;
+  let oldestKey: string | null = null;
+  let oldestAt = Infinity;
+  for (const [key, entry] of heldCodexRuns) {
+    if (key === exceptKey) continue;
+    if (entry.heldAt < oldestAt) {
+      oldestAt = entry.heldAt;
+      oldestKey = key;
+    }
+  }
+  if (oldestKey) releaseHeldCodexRun(oldestKey);
+}
+
+function holdCodexRun(params: {
+  sessionKey: string;
+  threadId: string;
+  run: CodexAppServerRun;
+  cwd: string;
+  permissionMode: string;
+  bridgeToken: string | null;
+  terminals: CodexBackgroundTerminal[];
+  previousTasks?: Map<string, BackgroundTaskSummary>;
+}): void {
+  releaseHeldCodexRun(params.sessionKey);
+  evictOldestHeldCodexRunIfFull(params.sessionKey);
+  const tasks = new Map<string, BackgroundTaskSummary>();
+  for (const terminal of params.terminals) {
+    tasks.set(terminal.processId, toCodexBackgroundTaskSummary(terminal, params.previousTasks?.get(terminal.processId)));
+  }
+  if (params.bridgeToken) {
+    naruKitBridge.retain(params.bridgeToken);
+  }
+  const holdTimer = setTimeout(() => {
+    releaseHeldCodexRun(params.sessionKey);
+  }, CODEX_BG_HOLD_CEILING_MS);
+  holdTimer.unref?.();
+
+  const unsubscribeEnd = params.run.onBackgroundTerminalEnded?.((endedItemId) => {
+    const current = heldCodexRuns.get(params.sessionKey);
+    if (!current || current.run !== params.run) return;
+    if (endedItemId === null) {
+      releaseHeldCodexRun(params.sessionKey);
+      return;
+    }
+    for (const [taskId, task] of [...current.tasks.entries()]) {
+      if (task.toolUseId === endedItemId) {
+        current.tasks.delete(taskId);
+      }
+    }
+    void params.run.listBackgroundTerminals?.().then((remaining) => {
+      const stillHeld = heldCodexRuns.get(params.sessionKey);
+      if (!stillHeld || stillHeld.run !== params.run) return;
+      const next = new Map<string, BackgroundTaskSummary>();
+      for (const terminal of remaining) {
+        next.set(terminal.processId, toCodexBackgroundTaskSummary(terminal, stillHeld.tasks.get(terminal.processId)));
+      }
+      stillHeld.tasks = next;
+      if (next.size === 0) {
+        releaseHeldCodexRun(params.sessionKey);
+      }
+    }).catch(() => {
+      releaseHeldCodexRun(params.sessionKey);
+    });
+  }) ?? (() => {});
+
+  heldCodexRuns.set(params.sessionKey, {
+    sessionKey: params.sessionKey,
+    threadId: params.threadId,
+    run: params.run,
+    cwd: params.cwd,
+    permissionMode: params.permissionMode,
+    bridgeToken: params.bridgeToken,
+    tasks,
+    holdTimer,
+    unsubscribeEnd,
+    heldAt: Date.now(),
+  });
+}
 
 type PendingCodexApproval = {
   sessionId: string | null;
@@ -86,9 +217,9 @@ const CODEX_IMAGE_ONLY_PROMPT = 'Please analyze the attached image(s).';
 
 /**
  * Item types whose in-flight updates are worth showing. These are the ones a
- * user waits on — a shell command's output, an MCP call, and the running plan.
+ * user waits on — a shell command's output, an MCP call, reasoning, and the running plan.
  */
-const PROGRESSIVE_CODEX_ITEM_TYPES = new Set(['command_execution', 'mcp_tool_call', 'todo_list', 'context_compaction']);
+const PROGRESSIVE_CODEX_ITEM_TYPES = new Set(['command_execution', 'mcp_tool_call', 'todo_list', 'context_compaction', 'reasoning', 'image_generation']);
 
 function readUsageNumber(value: unknown) {
   const parsed = Number(value);
@@ -127,7 +258,7 @@ function extractCodexTokenBudget(event: AnyRecord, model: string | null = null) 
  * @param {object} event - SDK event
  * @returns {object} - Transformed event for WebSocket
  */
-function transformCodexEvent(event: AnyRecord): AnyRecord {
+function transformCodexEvent(event: AnyRecord, threadId: string | null = null): AnyRecord {
   // Map SDK event types to a consistent format
   switch (event.type) {
     case 'item.started':
@@ -194,6 +325,7 @@ function transformCodexEvent(event: AnyRecord): AnyRecord {
             server: item.server,
             tool: item.tool,
             arguments: item.arguments,
+            progress: typeof item.progress === 'string' ? item.progress : undefined,
             result: item.result,
             error: item.error,
             status: item.status
@@ -206,6 +338,28 @@ function transformCodexEvent(event: AnyRecord): AnyRecord {
             itemId: item.id,
             query: item.query
           };
+
+        case 'image_generation': {
+          const isCompleted = item.status === 'completed';
+          const asset = isCompleted
+            ? importCodexGeneratedImageSync({
+              itemId: String(item.id || ''),
+              threadId,
+              savedPath: typeof item.saved_path === 'string' ? item.saved_path : null,
+              base64Result: typeof item.result === 'string' ? item.result : null,
+            })
+            : null;
+          return {
+            type: 'item',
+            itemType: 'image_generation',
+            itemId: item.id,
+            status: item.status,
+            revisedPrompt: typeof item.revised_prompt === 'string' ? item.revised_prompt : undefined,
+            imagePath: asset?.path,
+            imageName: asset?.name,
+            failure: item.failure ?? undefined,
+          };
+        }
 
         case 'todo_list':
           return {
@@ -289,8 +443,16 @@ function transformCodexEvent(event: AnyRecord): AnyRecord {
  * @param {string} permissionMode - 'default', 'acceptEdits', or 'bypassPermissions'
  * @returns {object} - { sandboxMode, approvalPolicy }
  */
-export function mapPermissionModeToCodexOptions(permissionMode: string): { sandboxMode: string; approvalPolicy: string } {
+export function mapPermissionModeToCodexOptions(
+  permissionMode: string,
+): { sandboxMode: string; approvalPolicy: string; approvalsReviewer?: 'user' | 'auto_review' } {
   switch (permissionMode) {
+    case 'auto':
+      return {
+        sandboxMode: 'workspace-write',
+        approvalPolicy: 'on-request',
+        approvalsReviewer: 'auto_review',
+      };
     case 'acceptEdits':
       return {
         sandboxMode: 'workspace-write',
@@ -315,7 +477,9 @@ export function mapPermissionModeToCodexOptions(permissionMode: string): { sandb
         sandboxMode: 'workspace-write',
         // Current Codex CLI versions reject the retired `untrusted` policy.
         // naru (step B): through the app-server Codex can ask, and the user answers on a card.
-        approvalPolicy: 'on-request'
+        // Codex 0.180+: workspace-write defaults to `auto_review`, so pin `user` in ask mode.
+        approvalPolicy: 'on-request',
+        approvalsReviewer: 'user',
       };
   }
 }
@@ -365,15 +529,21 @@ async function queryCodex(
     || undefined;
 
   const workingDirectory = cwd || projectPath || process.cwd();
-  const { sandboxMode, approvalPolicy } = mapPermissionModeToCodexOptions(permissionMode);
+  const { sandboxMode, approvalPolicy, approvalsReviewer } = mapPermissionModeToCodexOptions(permissionMode);
   const catalog = await context.getProviderModels();
   const selectedModel = catalog.OPTIONS.find((option) => option.value === resolvedModel) || null;
+  // Resolve on the executing machine on every turn (including queued turns) after a plan/model change.
+  const speed = resolveCodexSpeed(options.codexSpeed, selectedModel?.codexSpeed);
   const allowedEfforts = selectedModel?.effort?.values?.map((value) => value.value) || [];
   const resolvedEffort = typeof effort === 'string' && effort !== 'default' && allowedEfforts.includes(effort)
     ? effort
     : undefined;
 
   let run: CodexAppServerRun | null = null;
+  let heldForBackground = false;
+  let activeBridgeToken: string | null = null;
+  let carriedBackgroundTasks: Map<string, BackgroundTaskSummary> | undefined;
+  let activeEventStream: AsyncIterable<AnyRecord> | null = null;
   // Provider-native thread id (starts as the resume id, or is captured from
   // the stream for brand-new sessions).
   let capturedSessionId = providerSessionId;
@@ -456,6 +626,7 @@ async function queryCodex(
         input: toAppServerInput(turnInput as string | AnyRecord[]),
         ...(resolvedModel ? { model: resolvedModel } : {}),
         ...(resolvedEffort ? { effort: resolvedEffort } : {}),
+        ...(speed ? { serviceTierForTurn: speed } : {}),
         // codex-parity G6: Codex's own plan mode on top of the read-only sandbox.
         ...(permissionMode === 'plan' ? { plan: true } : {}),
       };
@@ -465,34 +636,81 @@ async function queryCodex(
     const writableRootsConfig = sandboxMode === 'workspace-write'
       ? codexWorktreeWritableRootsConfigSync(workingDirectory)
       : undefined;
-    run = await startRun({
-      env: kitOptions?.env ?? process.env,
-      threadId: providerSessionId || null,
-      thread: {
-        cwd: workingDirectory,
-        model: resolvedModel,
-        approvalPolicy,
-        sandbox: sandboxMode,
-        ...(kitOptions ? { developerInstructions: kitOptions.config.developer_instructions } : {}),
-        config: {
-          ...(kitOptions ? { mcp_servers: kitOptions.config.mcp_servers } : {}),
-          // naru (2026-12-07): where the user set this model to compact, from the context meter's panel.
-          ...(compactAt ? { model_auto_compact_token_limit: compactAt } : {}),
-          ...(writableRootsConfig ?? {}),
-          ...CODEX_NATIVE_MEMORY_OFF,
+    const turnHandlers = {
+      onApproval: (request: CodexApprovalRequest) => askCodexApproval(request, ws, appSessionId()),
+      onUserInput: (params: AnyRecord) => answerCodexUserInput(params, ws, appSessionId()),
+      onMcpElicitation: (params: AnyRecord) => answerCodexMcpElicitation(params, ws, appSessionId(), userLang),
+    };
+    const nextBridgeToken = kitOptions?.env?.NARU_MCP_TOKEN ?? null;
+
+    // Reuse an already-held app-server for this conversation when background terminals
+    // kept it alive and the thread/workspace/permission contract still matches.
+    const reuseKey = sessionKey();
+    const existingHeld = reuseKey ? heldCodexRuns.get(reuseKey) : undefined;
+    const canReuseHeld = Boolean(
+      existingHeld
+      && existingHeld.run.isAlive?.()
+      && existingHeld.run.startNextTurn
+      && providerSessionId
+      && existingHeld.threadId === providerSessionId
+      && existingHeld.cwd === workingDirectory
+      && existingHeld.permissionMode === permissionMode,
+    );
+
+    if (existingHeld && canReuseHeld && reuseKey) {
+      heldCodexRuns.delete(reuseKey);
+      clearTimeout(existingHeld.holdTimer);
+      existingHeld.unsubscribeEnd();
+      carriedBackgroundTasks = existingHeld.tasks;
+      activeBridgeToken = existingHeld.bridgeToken;
+      if (existingHeld.bridgeToken && nextBridgeToken) {
+        const nextKitRun = naruKitBridge.find(nextBridgeToken);
+        if (nextKitRun) {
+          naruKitBridge.rebind(existingHeld.bridgeToken, nextKitRun);
+        }
+      }
+      run = existingHeld.run;
+      activeEventStream = await run.startNextTurn!(action, turnHandlers);
+    } else {
+      if (reuseKey && existingHeld) {
+        releaseHeldCodexRun(reuseKey);
+      }
+      activeBridgeToken = nextBridgeToken;
+      run = await startRun({
+        env: kitOptions?.env ?? process.env,
+        threadId: providerSessionId || null,
+        thread: {
+          cwd: workingDirectory,
+          model: resolvedModel,
+          approvalPolicy,
+          ...(approvalsReviewer ? { approvalsReviewer } : {}),
+          sandbox: sandboxMode,
+          ...(kitOptions ? { developerInstructions: kitOptions.config.developer_instructions } : {}),
+          config: {
+            ...(kitOptions ? { mcp_servers: kitOptions.config.mcp_servers } : {}),
+            // naru (2026-12-07): where the user set this model to compact, from the context meter's panel.
+            ...(compactAt ? { model_auto_compact_token_limit: compactAt } : {}),
+            ...(writableRootsConfig ?? {}),
+            ...CODEX_NATIVE_MEMORY_OFF,
+          },
         },
-      },
-      action,
-      onApproval: (request) => askCodexApproval(request, ws, appSessionId()),
-      onUserInput: (params) => answerCodexUserInput(params, ws, appSessionId()),
-      onMcpElicitation: (params) => answerCodexMcpElicitation(params, ws, appSessionId(), userLang),
-    });
+        action,
+        holdForBackgroundTerminals: true,
+        ...turnHandlers,
+      });
+      activeEventStream = run.events;
+    }
+
     registerSession(sessionKey());
+    if (sessionKey() && carriedBackgroundTasks) {
+      const currentSession = activeCodexSessions.get(sessionKey()!);
+      if (currentSession) currentSession.backgroundTasks = carriedBackgroundTasks;
+    }
     if (abortController.signal.aborted) {
       await run.interrupt();
     }
 
-    for await (const event of run.events) {
+    for await (const event of activeEventStream!) {
       // Capture thread/session id from the stream for brand-new sessions.
       if (event.type === 'thread.started') {
         const discoveredSessionId: string | null = typeof event.thread_id === 'string' ? event.thread_id : null;
@@ -566,7 +784,7 @@ async function queryCodex(
         continue;
       }
 
-      const transformed = transformCodexEvent(event);
+      const transformed = transformCodexEvent(event, capturedSessionId || run?.threadId || null);
       if (transformed.type === 'error' || transformed.itemType === 'error') {
         errorSurfaced = true;
       }
@@ -614,6 +832,24 @@ async function queryCodex(
     // terminal `complete` (aborted: true) was already sent by abort-session.
     const runSession = activeCodexSessions.get(sessionKey() || '');
     const runAborted = runSession?.status === 'aborted' || abortController.signal.aborted;
+    const holdKey = sessionKey();
+    const holdThreadId = capturedSessionId || run?.threadId || null;
+    if (!runAborted && run && holdKey && holdThreadId && run.isAlive?.() && run.listBackgroundTerminals) {
+      const remaining = await run.listBackgroundTerminals().catch(() => []);
+      if (remaining.length > 0) {
+        heldForBackground = true;
+        holdCodexRun({
+          sessionKey: holdKey,
+          threadId: holdThreadId,
+          run,
+          cwd: workingDirectory,
+          permissionMode,
+          bridgeToken: activeBridgeToken,
+          terminals: remaining,
+          previousTasks: carriedBackgroundTasks,
+        });
+      }
+    }
     if (!runAborted) {
       if (usageLimitStopped) {
         // The skeleton schedules "이어서" from Codex's usage reading (no reset time here).
@@ -676,12 +912,18 @@ async function queryCodex(
     }
 
   } finally {
-    run?.close();
+    if (!heldForBackground) {
+      run?.close();
+      if (activeBridgeToken) {
+        naruKitBridge.release(activeBridgeToken);
+      }
+    }
     // Update session status
     if (sessionKey()) {
       const session = activeCodexSessions.get(sessionKey() || '');
       if (session) {
         session.status = session.status === 'aborted' ? 'aborted' : 'completed';
+        session.backgroundTasks = undefined;
       }
     }
   }
@@ -693,10 +935,11 @@ async function queryCodex(
  * @returns {boolean} - Whether abort was successful
  */
 function abortCodexSession(sessionId: string) {
+  const releasedHeld = releaseHeldCodexRun(sessionId);
   const session = activeCodexSessions.get(sessionId);
 
   if (!session) {
-    return false;
+    return releasedHeld;
   }
 
   session.status = 'aborted';
@@ -712,6 +955,62 @@ function abortCodexSession(sessionId: string) {
   }
 
   return true;
+}
+
+function listCodexBackgroundWork(): Array<{ sessionId: string; tasks: BackgroundTaskSummary[] }> {
+  const bySession = new Map<string, Map<string, BackgroundTaskSummary>>();
+  for (const [sessionId, held] of heldCodexRuns) {
+    if (held.tasks.size === 0) continue;
+    bySession.set(sessionId, new Map(held.tasks));
+  }
+  for (const [sessionId, session] of activeCodexSessions) {
+    if (session.status !== 'running' || !session.backgroundTasks?.size) continue;
+    const target = bySession.get(sessionId) ?? new Map<string, BackgroundTaskSummary>();
+    for (const [taskId, task] of session.backgroundTasks) target.set(taskId, task);
+    bySession.set(sessionId, target);
+  }
+  return [...bySession.entries()].map(([sessionId, tasks]) => ({ sessionId, tasks: [...tasks.values()] }));
+}
+
+async function stopCodexBackgroundTask(sessionId: string, taskId: string): Promise<boolean> {
+  const held = heldCodexRuns.get(sessionId);
+  if (held) {
+    if (!held.tasks.has(taskId)) return false;
+    const stopped = Boolean(await held.run.terminateBackgroundTerminal?.(taskId));
+    if (stopped) {
+      held.tasks.delete(taskId);
+      if (held.tasks.size === 0) {
+        releaseHeldCodexRun(sessionId);
+      }
+    }
+    return stopped;
+  }
+  const active = activeCodexSessions.get(sessionId);
+  if (active && active.status === 'running' && active.run?.terminateBackgroundTerminal) {
+    const stopped = Boolean(await active.run.terminateBackgroundTerminal(taskId));
+    if (stopped) active.backgroundTasks?.delete(taskId);
+    return stopped;
+  }
+  return false;
+}
+
+async function stopCodexBackgroundWork(sessionId: string): Promise<boolean> {
+  const held = heldCodexRuns.get(sessionId);
+  if (held) {
+    for (const taskId of [...held.tasks.keys()]) {
+      await held.run.terminateBackgroundTerminal?.(taskId).catch(() => {});
+    }
+    return releaseHeldCodexRun(sessionId);
+  }
+  const active = activeCodexSessions.get(sessionId);
+  if (active && active.status === 'running' && active.backgroundTasks?.size && active.run?.terminateBackgroundTerminal) {
+    for (const taskId of [...active.backgroundTasks.keys()]) {
+      await active.run.terminateBackgroundTerminal(taskId).catch(() => {});
+      active.backgroundTasks.delete(taskId);
+    }
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -749,16 +1048,21 @@ async function askCodexApproval(
       files: (request.changes ?? []).map((change) => `${change.kind} ${change.path}`),
       description: request.reason ?? '',
     };
-  const remembered = sessionId ? codexSessionAllows.get(sessionId) : null;
+  // Codex 0.179+: sandbox-escape retries and elevated/subcommand approvals carry a
+  // distinct `approvalId` or `additionalPermissions` on the same command text. Never
+  // reuse or populate the session-wide allow cache for these escalations.
+  const isEscalatedApproval = Boolean(request.approvalId || request.additionalPermissions);
+  const remembered = !isEscalatedApproval && sessionId ? codexSessionAllows.get(sessionId) : null;
   const key = codexAllowKey(request);
   if (remembered?.has(key)) return 'acceptForSession';
   const decision = await askCodexCard(toolName, input, ws, sessionId);
-  if (decision?.allow && decision.rememberEntry && sessionId) {
+  if (!isEscalatedApproval && decision?.allow && decision.rememberEntry && sessionId) {
     const allows = codexSessionAllows.get(sessionId) ?? new Set<string>();
     allows.add(key);
     codexSessionAllows.set(sessionId, allows);
   }
-  return !decision?.allow ? 'decline' : decision.rememberEntry ? 'acceptForSession' : 'accept';
+  if (!decision?.allow) return 'decline';
+  return !isEscalatedApproval && decision.rememberEntry ? 'acceptForSession' : 'accept';
 }
 
 /**
@@ -1029,13 +1333,22 @@ export async function codexOptionsForKit(kit: NaruKitBag | null, configPath: str
           // A call can wait on the user (an approval card, a held browser tab).
           tool_timeout_sec: 1800,
         },
-        // provider-parity step 4: Aside for this run, unless the user set up their own.
-        ...(kit.aside && !userHasAside
-          ? { aside: { command: kit.aside.command, args: kit.aside.args, default_tools_approval_mode: 'approve', tool_timeout_sec: 1800 } }
+        // provider-parity step 4 + Aside gate: wrap Aside with naru's hold-waiting proxy when gated,
+        // or supply raw Aside when the user did not set up their own.
+        ...(kit.aside && (kit.aside.gated || !userHasAside)
+          ? {
+            aside: {
+              command: kit.aside.command,
+              args: kit.aside.args,
+              ...(kit.aside.env && Object.keys(kit.aside.env).length > 0 ? { env_vars: Object.keys(kit.aside.env) } : {}),
+              default_tools_approval_mode: 'approve',
+              tool_timeout_sec: 1800,
+            },
+          }
           : {}),
       },
     },
-    env: { ...env, ...kit.bridge.env },
+    env: { ...env, ...kit.bridge.env, ...(kit.aside?.env ?? {}) },
   };
 }
 
@@ -1044,6 +1357,12 @@ export const codexRuntime = {
   run: queryCodex,
   abort: abortCodexSession,
   steer: steerCodexSession,
+  listBackgroundWork: listCodexBackgroundWork,
+  hasWarmHold(sessionId: string): boolean {
+    return heldCodexRuns.has(sessionId);
+  },
+  stopBackgroundTask: stopCodexBackgroundTask,
+  stopBackgroundWork: stopCodexBackgroundWork,
   permissions: {
     resolve(requestId: string, decision: ProviderPermissionDecision): void {
       pendingCodexApprovals.get(requestId)?.resolve(decision);
@@ -1058,6 +1377,7 @@ export const codexRuntime = {
     },
   },
   stopAllForShutdown(): void {
+    for (const sessionId of [...heldCodexRuns.keys()]) releaseHeldCodexRun(sessionId);
     for (const sessionId of [...activeCodexSessions.keys()]) abortCodexSession(sessionId);
   },
 };

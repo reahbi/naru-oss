@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { projectsDb, sessionsDb } from '@/modules/database/index.js';
+import { readSeededInstallProjectId } from '@/modules/projects/services/default-install-project.service.js';
 import { readSessionFlows, type SessionFlow } from '@/modules/flow/session-flow.js';
 import {
   sessionSynchronizerService,
@@ -93,6 +94,8 @@ export type ProjectListItem = {
   color?: string | null;
   /** naru (M4): Claude may close a card it finished with evidence. */
   autoCompleteCards?: boolean;
+  /** naru: true for the auto-seeded naru install folder project on a fresh open-source install. */
+  isInstallProject?: boolean;
   /** naru: the project folder is the root of a git checkout, so a worktree can be made from it. */
   isGitRoot?: boolean;
   /**
@@ -438,6 +441,7 @@ export async function getProjectsWithSessions(
     autoCompleteCards?: number;
   }>;
   const totalProjects = projectRows.length;
+  const seededInstallProjectId = readSeededInstallProjectId();
   const projects: ProjectListItem[] = [];
   let processedProjects = 0;
 
@@ -478,6 +482,7 @@ export async function getProjectsWithSessions(
       icon: row.icon ?? null,
       color: row.color ?? null,
       autoCompleteCards: Number(row.autoCompleteCards ?? 0) === 1,
+      ...(seededInstallProjectId && projectId === seededInstallProjectId ? { isInstallProject: true } : {}),
       sessions: sessionsPage.sessions,
       sessionMeta: {
         hasMore: sessionsPage.hasMore,

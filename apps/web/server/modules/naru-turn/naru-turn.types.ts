@@ -33,6 +33,8 @@ export type TurnContext = {
   cwd: string | null;
   /** The session's project is registered: the secretary hears about its turns. */
   projectRegistered: boolean;
+  /** True when Aside MCP tool calls for this run pass through naru's hold-waiting gate proxy. */
+  asideGated?: boolean;
   runOptions: AnyRecord;
 };
 

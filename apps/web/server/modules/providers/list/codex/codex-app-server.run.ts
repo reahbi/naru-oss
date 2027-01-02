@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import readline from 'node:readline';
 
+import type { CodexSpeed } from '../../../../../shared/codexSpeed.js';
 import { resolveOwnerLanguage } from '@/modules/user/user-language.js';
 import { tr } from '@/shared/i18n/index.js';
 import type { AnyRecord } from '@/shared/index.js';
@@ -39,18 +40,34 @@ export type CodexRunEvent = AnyRecord & { type: string };
 export type CodexApprovalRequest = {
   kind: 'command' | 'fileChange';
   itemId: string;
+  /** Non-null on sandbox-escape retries, subcommand approvals, or stdin approvals (Codex 0.179+). */
+  approvalId?: string | null;
   command?: string;
   cwd?: string;
   reason?: string;
+  additionalPermissions?: AnyRecord | null;
   changes?: Array<{ path: string; kind: string }>;
 };
 export type CodexApprovalAnswer = 'accept' | 'acceptForSession' | 'decline';
 
 export type CodexAppServerAction =
-  | { type: 'turn'; input: AnyRecord[]; model?: string; effort?: string; plan?: boolean }
+  | { type: 'turn'; input: AnyRecord[]; model?: string; effort?: string; serviceTierForTurn?: CodexSpeed; plan?: boolean }
   | { type: 'goal'; objective: string }
   | { type: 'compact' }
   | { type: 'review'; target: AnyRecord };
+
+export type CodexBackgroundTerminal = {
+  itemId: string;
+  processId: string;
+  command: string;
+  cwd: string;
+};
+
+export type CodexTurnHandlers = {
+  onApproval(request: CodexApprovalRequest): Promise<CodexApprovalAnswer>;
+  onUserInput?(params: AnyRecord): Promise<AnyRecord>;
+  onMcpElicitation?(params: AnyRecord): Promise<AnyRecord>;
+};
 
 export type CodexAppServerRunOptions = {
   env: NodeJS.ProcessEnv;
@@ -60,6 +77,8 @@ export type CodexAppServerRunOptions = {
     cwd: string;
     model?: string;
     approvalPolicy: string;
+    /** Explicit approval reviewer ('user' preserves manual prompts on Codex 0.180+ workspace-write). */
+    approvalsReviewer?: 'user' | 'auto_review' | 'guardian_subagent';
     sandbox: string;
     config?: AnyRecord;
     developerInstructions?: string;
@@ -70,6 +89,12 @@ export type CodexAppServerRunOptions = {
   onUserInput?(params: AnyRecord): Promise<AnyRecord>;
   /** codex-parity G7: an MCP server's form or sign-in page (`mcpServer/elicitation/request`). */
   onMcpElicitation?(params: AnyRecord): Promise<AnyRecord>;
+  /**
+   * When true, ending a turn does not immediately kill the app-server process
+   * so the caller can inspect `listBackgroundTerminals()` and hold the process
+   * alive while background terminals remain running.
+   */
+  holdForBackgroundTerminals?: boolean;
   /** Spawns the app-server; tests pass a fake. */
   spawnServer?: () => ChildProcess;
 };
@@ -78,6 +103,16 @@ export type CodexAppServerRun = {
   events: AsyncIterable<CodexRunEvent>;
   readonly threadId: string | null;
   readonly turnId: string | null;
+  /** True while the underlying app-server process and thread are still alive. */
+  isAlive?(): boolean;
+  /** Lists background terminals still running in this thread (`thread/backgroundTerminals/list`). */
+  listBackgroundTerminals?(): Promise<CodexBackgroundTerminal[]>;
+  /** Terminates one background terminal by `processId` (`thread/backgroundTerminals/terminate`). */
+  terminateBackgroundTerminal?(processId: string): Promise<boolean>;
+  /** Registers a listener invoked when a background command completes or the process exits. */
+  onBackgroundTerminalEnded?(handler: (itemId: string | null) => void): () => void;
+  /** Starts another turn on the already-open thread and returns its event stream. */
+  startNextTurn?(action: CodexAppServerAction, handlers: CodexTurnHandlers): Promise<AsyncIterable<CodexRunEvent>>;
   /** Adds a message to the turn that is running (`turn/steer`); false when none is. */
   steer(input: AnyRecord[]): Promise<boolean>;
   /** Stops the running turn and ends the run. */
@@ -85,6 +120,26 @@ export type CodexAppServerRun = {
   /** Ends the process (a run that ended or failed). */
   close(): void;
 };
+
+function killCodexChild(child: ChildProcess): void {
+  if (process.platform === 'win32' && typeof child.pid === 'number' && child.pid > 0) {
+    try {
+      const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      killer.on('error', () => {
+        try { child.kill(); } catch { /* ignore */ }
+      });
+      killer.unref?.();
+      return;
+    } catch {
+      // Fall through to child.kill().
+    }
+  }
+  try {
+    child.kill();
+  } catch {
+    // Ignore already-exited child.
+  }
+}
 
 const REQUEST_TIMEOUT_MS = 60_000;
 /** After a turn ends with a goal still active, how long to wait for Codex to start the next one. */
@@ -236,6 +291,16 @@ export function toExecItem(item: AnyRecord | null | undefined): AnyRecord | null
       };
     case 'webSearch':
       return { id: item.id, type: 'web_search', query: String(item.query ?? '') };
+    case 'imageGeneration':
+      return {
+        id: item.id,
+        type: 'image_generation',
+        status: status || 'completed',
+        ...(typeof item.revisedPrompt === 'string' && item.revisedPrompt ? { revised_prompt: item.revisedPrompt } : {}),
+        ...(typeof item.savedPath === 'string' && item.savedPath ? { saved_path: item.savedPath } : {}),
+        ...(typeof item.result === 'string' && item.result ? { result: item.result } : {}),
+        ...(item.failure ? { failure: item.failure } : {}),
+      };
     case 'plan':
       // A proposed plan: the chat draws it as a plan card, as it does from history.
       return typeof item.text === 'string' && item.text.trim()
@@ -341,15 +406,37 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
   // ---- run state ----
   let threadId: string | null = options.threadId;
   let turnId: string | null = null;
-  let goalActive = options.action.type === 'goal';
+  let currentAction: CodexAppServerAction = options.action;
+  let activeHandlers: CodexTurnHandlers = {
+    onApproval: options.onApproval,
+    onUserInput: options.onUserInput,
+    onMcpElicitation: options.onMcpElicitation,
+  };
+  let goalActive = currentAction.type === 'goal';
   let lastUsage: AnyRecord | null = null;
   let preCompactTokens: number | null = null;
   let lastFailure: string | null = null;
   let finishTimer: NodeJS.Timeout | null = null;
   let interrupted = false;
   let errorCount = 0;
+  const bgEndHandlers = new Set<(itemId: string | null) => void>();
+  const notifyBgEnd = (itemId: string | null) => {
+    for (const handler of [...bgEndHandlers]) {
+      try {
+        handler(itemId);
+      } catch {
+        // Never break notification dispatch.
+      }
+    }
+  };
   // A file change asks for approval by item id; its files came with the item.
   const fileChanges = new Map<string, Array<{ path: string; kind: string }>>();
+  // Live state for progressive items (command output, MCP progress, reasoning deltas).
+  const activeCommands = new Map<string, { command: string; output: string; lastEmitAt: number }>();
+  const activeMcpCalls = new Map<string, { server: unknown; tool: unknown; arguments: unknown }>();
+  const activeReasoning = new Map<string, { summary: string; content: string; lastEmitAt: number }>();
+  const STREAM_DELTA_THROTTLE_MS = 120;
+  const MAX_LIVE_CMD_OUTPUT_CHARS = 64_000;
 
   const finishRun = (event: CodexRunEvent) => {
     if (finishTimer) clearTimeout(finishTimer);
@@ -404,9 +491,26 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
       case 'item/started':
       case 'item/completed': {
         const item = toExecItem(params?.item);
+        const rawItemId = String(params?.item?.id ?? '');
         if (item?.type === 'file_change') fileChanges.set(String(item.id), item.changes);
+        if (method === 'item/started' && rawItemId) {
+          if (item?.type === 'command_execution') {
+            activeCommands.set(rawItemId, { command: String(item.command ?? ''), output: String(item.aggregated_output ?? ''), lastEmitAt: 0 });
+          } else if (item?.type === 'mcp_tool_call') {
+            activeMcpCalls.set(rawItemId, { server: item.server, tool: item.tool, arguments: item.arguments });
+          } else if (params?.item?.type === 'reasoning') {
+            activeReasoning.set(rawItemId, { summary: '', content: '', lastEmitAt: 0 });
+          }
+        } else if (method === 'item/completed' && rawItemId) {
+          activeCommands.delete(rawItemId);
+          activeMcpCalls.delete(rawItemId);
+          activeReasoning.delete(rawItemId);
+          if (item?.type === 'command_execution') {
+            notifyBgEnd(rawItemId);
+          }
+        }
         if (item?.type === 'context_compaction') {
-          const trigger = options.action.type === 'compact' ? 'manual' : 'auto';
+          const trigger = currentAction.type === 'compact' ? 'manual' : 'auto';
           if (method === 'item/started') {
             preCompactTokens = Number(lastUsage?.last?.totalTokens ?? lastUsage?.total?.totalTokens) || null;
             push({
@@ -444,6 +548,77 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
           push({ type: 'agent.delta', itemId: String(params?.itemId ?? ''), delta: params.delta });
         }
         return;
+      case 'item/commandExecution/outputDelta': {
+        // Codex 0.180+: stream live shell output into the in-progress Bash card.
+        const itemId = String(params?.itemId ?? '');
+        const delta = typeof params?.delta === 'string' ? params.delta : '';
+        if (!itemId || !delta) return;
+        const entry = activeCommands.get(itemId) ?? { command: '', output: '', lastEmitAt: 0 };
+        entry.output = (entry.output + delta).slice(-MAX_LIVE_CMD_OUTPUT_CHARS);
+        activeCommands.set(itemId, entry);
+        const now = Date.now();
+        if (now - entry.lastEmitAt >= STREAM_DELTA_THROTTLE_MS) {
+          entry.lastEmitAt = now;
+          push({
+            type: 'item.updated',
+            item: {
+              id: itemId,
+              type: 'command_execution',
+              command: entry.command,
+              aggregated_output: entry.output,
+              status: 'in_progress',
+            },
+          });
+        }
+        return;
+      }
+      case 'item/mcpToolCall/progress': {
+        // Codex 0.180+: long-running MCP tasks stream live progress messages.
+        const itemId = String(params?.itemId ?? '');
+        const message = typeof params?.message === 'string' ? params.message.trim() : '';
+        if (!itemId || !message) return;
+        const meta = activeMcpCalls.get(itemId);
+        push({
+          type: 'item.updated',
+          item: {
+            id: itemId,
+            type: 'mcp_tool_call',
+            server: meta?.server,
+            tool: meta?.tool,
+            arguments: meta?.arguments,
+            progress: message,
+            status: 'in_progress',
+          },
+        });
+        return;
+      }
+      case 'item/reasoning/summaryPartAdded': {
+        const itemId = String(params?.itemId ?? '');
+        if (!itemId) return;
+        const entry = activeReasoning.get(itemId) ?? { summary: '', content: '', lastEmitAt: 0 };
+        if (entry.summary && !entry.summary.endsWith('\n\n')) entry.summary += '\n\n';
+        activeReasoning.set(itemId, entry);
+        return;
+      }
+      case 'item/reasoning/summaryTextDelta':
+      case 'item/reasoning/textDelta': {
+        const itemId = String(params?.itemId ?? '');
+        const delta = typeof params?.delta === 'string' ? params.delta : '';
+        if (!itemId || !delta) return;
+        const entry = activeReasoning.get(itemId) ?? { summary: '', content: '', lastEmitAt: 0 };
+        if (method === 'item/reasoning/summaryTextDelta') entry.summary += delta;
+        else entry.content += delta;
+        activeReasoning.set(itemId, entry);
+        const now = Date.now();
+        if (now - entry.lastEmitAt >= STREAM_DELTA_THROTTLE_MS) {
+          entry.lastEmitAt = now;
+          const combined = [entry.summary.trim(), entry.content.trim()].filter(Boolean).join('\n\n');
+          if (combined) {
+            push({ type: 'item.updated', item: { id: itemId, type: 'reasoning', text: combined } });
+          }
+        }
+        return;
+      }
       case 'turn/plan/updated': {
         const plan = Array.isArray(params?.plan) ? params.plan : [];
         if (plan.length) {
@@ -495,18 +670,22 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
     const respond = (result: unknown) => write({ id, result });
     try {
       if (method === 'item/commandExecution/requestApproval') {
-        const decision = await options.onApproval({
+        const decision = await activeHandlers.onApproval({
           kind: 'command',
           itemId: String(params?.itemId ?? ''),
+          approvalId: typeof params?.approvalId === 'string' && params.approvalId ? params.approvalId : null,
           command: typeof params?.command === 'string' ? params.command : undefined,
           cwd: typeof params?.cwd === 'string' ? params.cwd : undefined,
           reason: typeof params?.reason === 'string' ? params.reason : undefined,
+          additionalPermissions: params?.additionalPermissions && typeof params.additionalPermissions === 'object'
+            ? (params.additionalPermissions as AnyRecord)
+            : null,
         });
         respond({ decision });
         return;
       }
       if (method === 'item/fileChange/requestApproval') {
-        const decision = await options.onApproval({
+        const decision = await activeHandlers.onApproval({
           kind: 'fileChange',
           itemId: String(params?.itemId ?? ''),
           reason: typeof params?.reason === 'string' ? params.reason : undefined,
@@ -516,11 +695,11 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
         return;
       }
       if (method === 'item/tool/requestUserInput') {
-        respond(options.onUserInput ? await options.onUserInput(params) : { answers: {} });
+        respond(activeHandlers.onUserInput ? await activeHandlers.onUserInput(params) : { answers: {} });
         return;
       }
       if (method === 'mcpServer/elicitation/request') {
-        respond(options.onMcpElicitation ? await options.onMcpElicitation(params) : { action: 'decline', content: null });
+        respond(activeHandlers.onMcpElicitation ? await activeHandlers.onMcpElicitation(params) : { action: 'decline', content: null });
         return;
       }
       // Anything else naru cannot answer here is refused rather than left hanging.
@@ -562,6 +741,7 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
       const detail = stderr.trim().split('\n').slice(-1)[0];
       push({ type: 'item.completed', item: { id: `error_${++errorCount}`, type: 'error', message: `Codex stopped unexpectedly (${reason})${detail ? `: ${detail}` : ''}` } });
     }
+    notifyBgEnd(null);
     end();
   };
   child.on('error', (error) => onExit(error.message));
@@ -574,39 +754,27 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
     reader.close();
     if (!exitReason) {
       exitReason = 'closed';
-      child.kill();
+      killCodexChild(child);
     }
+    bgEndHandlers.clear();
     end();
   };
 
-  try {
-    // codex-parity step 2: the experimental API carries plan mode (`collaborationMode`) and
-    // the question tool. The bundled Codex is pinned, so these do not shift under naru.
-    await call('initialize', { clientInfo: { name: 'naru', title: 'naru', version: '1' }, capabilities: { experimentalApi: true } });
-    write({ method: 'initialized', params: {} });
-
-    const threadParams: AnyRecord = {
-      cwd: options.thread.cwd,
-      approvalPolicy: options.thread.approvalPolicy,
-      sandbox: options.thread.sandbox,
-      ...(options.thread.model ? { model: options.thread.model } : {}),
-      ...(options.thread.config ? { config: options.thread.config } : {}),
-      ...(options.thread.developerInstructions ? { developerInstructions: options.thread.developerInstructions } : {}),
-    };
-    const opened = options.threadId
-      ? await call('thread/resume', { threadId: options.threadId, ...threadParams })
-      : await call('thread/start', threadParams);
-    threadId = String(opened?.thread?.id ?? options.threadId ?? '') || null;
-    if (!options.threadId && threadId) push({ type: 'thread.started', thread_id: threadId });
-    if (!threadId) throw new Error('Codex did not open a thread.');
-
-    const action = options.action;
+  const dispatchAction = async (action: CodexAppServerAction): Promise<void> => {
+    if (!threadId) throw new Error('Codex thread is not open.');
+    currentAction = action;
+    goalActive = action.type === 'goal';
+    lastFailure = null;
+    interrupted = false;
+    turnId = null;
     if (action.type === 'turn') {
       const started = await call('turn/start', {
         threadId,
         input: action.input,
         ...(action.model ? { model: action.model } : {}),
         ...(action.effort ? { effort: action.effort } : {}),
+        // Per turn only. Never change the CLI profile or other conversations.
+        ...(action.serviceTierForTurn ? { serviceTierForTurn: action.serviceTierForTurn } : {}),
         // codex-parity G6: Codex's own plan mode. `developer_instructions: null` keeps the
         // thread's (naru's kit) instructions — measured 2026-12-17; the model is required.
         ...(action.plan && action.model
@@ -621,12 +789,37 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
     } else {
       await call('review/start', { threadId, target: action.target });
     }
+  };
+
+  try {
+    // codex-parity step 2: the experimental API carries plan mode (`collaborationMode`) and
+    // the question tool. The bundled Codex is pinned, so these do not shift under naru.
+    await call('initialize', { clientInfo: { name: 'naru', title: 'naru', version: '1' }, capabilities: { experimentalApi: true } });
+    write({ method: 'initialized', params: {} });
+
+    const threadParams: AnyRecord = {
+      cwd: options.thread.cwd,
+      approvalPolicy: options.thread.approvalPolicy,
+      ...(options.thread.approvalsReviewer ? { approvalsReviewer: options.thread.approvalsReviewer } : {}),
+      sandbox: options.thread.sandbox,
+      ...(options.thread.model ? { model: options.thread.model } : {}),
+      ...(options.thread.config ? { config: options.thread.config } : {}),
+      ...(options.thread.developerInstructions ? { developerInstructions: options.thread.developerInstructions } : {}),
+    };
+    const opened = options.threadId
+      ? await call('thread/resume', { threadId: options.threadId, ...threadParams })
+      : await call('thread/start', threadParams);
+    threadId = String(opened?.thread?.id ?? options.threadId ?? '') || null;
+    if (!options.threadId && threadId) push({ type: 'thread.started', thread_id: threadId });
+    if (!threadId) throw new Error('Codex did not open a thread.');
+
+    await dispatchAction(options.action);
   } catch (error) {
     close();
     throw new Error(`${(error as Error)?.message || error}${stderr.trim() ? ` — ${stderr.trim().split('\n').slice(-1)[0]}` : ''}`);
   }
 
-  async function* events(): AsyncGenerator<CodexRunEvent> {
+  async function* createTurnEvents(): AsyncGenerator<CodexRunEvent> {
     try {
       for (;;) {
         while (queue.length) yield queue.shift()!;
@@ -635,14 +828,64 @@ export async function startCodexAppServerRun(options: CodexAppServerRunOptions):
         wake = null;
       }
     } finally {
-      close();
+      if (!options.holdForBackgroundTerminals) {
+        close();
+      }
     }
   }
 
   return {
-    events: events(),
+    events: createTurnEvents(),
     get threadId() { return threadId; },
     get turnId() { return turnId; },
+    isAlive(): boolean {
+      return !exitReason && Boolean(threadId);
+    },
+    async listBackgroundTerminals(): Promise<CodexBackgroundTerminal[]> {
+      if (exitReason || !threadId) return [];
+      try {
+        const res = await call('thread/backgroundTerminals/list', { threadId });
+        const rows = Array.isArray(res?.data) ? res.data : [];
+        return rows
+          .filter((row: AnyRecord) => row && typeof row.processId === 'string' && row.processId)
+          .map((row: AnyRecord) => ({
+            itemId: String(row.itemId ?? ''),
+            processId: String(row.processId),
+            command: String(row.command ?? ''),
+            cwd: String(row.cwd ?? ''),
+          }));
+      } catch {
+        return [];
+      }
+    },
+    async terminateBackgroundTerminal(processId: string): Promise<boolean> {
+      if (exitReason || !threadId || !processId) return false;
+      try {
+        const res = await call('thread/backgroundTerminals/terminate', { threadId, processId });
+        return Boolean(res?.terminated ?? true);
+      } catch {
+        return false;
+      }
+    },
+    onBackgroundTerminalEnded(handler: (itemId: string | null) => void): () => void {
+      bgEndHandlers.add(handler);
+      return () => { bgEndHandlers.delete(handler); };
+    },
+    async startNextTurn(nextAction: CodexAppServerAction, handlers: CodexTurnHandlers): Promise<AsyncIterable<CodexRunEvent>> {
+      if (exitReason || !threadId) {
+        throw new Error('Codex app-server is not running.');
+      }
+      if (finishTimer) {
+        clearTimeout(finishTimer);
+        finishTimer = null;
+      }
+      queue.length = 0;
+      ended = false;
+      wake = null;
+      activeHandlers = handlers;
+      await dispatchAction(nextAction);
+      return createTurnEvents();
+    },
     async steer(input: AnyRecord[]): Promise<boolean> {
       if (!threadId || !turnId || ended) return false;
       try {
@@ -731,5 +974,209 @@ export async function withCodexAppServer<T>(
   } finally {
     reader.close();
     child.kill();
+  }
+}
+
+export type CodexEphemeralForkOptions = {
+  threadId: string;
+  cwd: string;
+  prompt: string;
+  effort?: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  env?: NodeJS.ProcessEnv;
+  spawnServer?: () => ChildProcess;
+};
+
+export type CodexEphemeralForkResult =
+  | { ok: true; forkId: string; text: string; usage: { input: number; cacheRead: number; cacheWrite: number; output: number }; ms: number }
+  | { ok: false; why: string };
+
+/**
+ * Runs a read-only, non-persisted side-question against an existing Codex
+ * thread via `thread/fork` (`ephemeral: true, excludeTurns: true`) + a single
+ * `turn/start`. Writes zero rollout files and refuses every approval/tool
+ * prompt so the parent conversation is never touched.
+ */
+export async function askCodexEphemeralFork(options: CodexEphemeralForkOptions): Promise<CodexEphemeralForkResult> {
+  const t0 = Date.now();
+  const timeoutMs = options.timeoutMs ?? 60_000;
+  const child = options.spawnServer
+    ? options.spawnServer()
+    : (() => {
+      const spec = resolveCodexSpawnSpec(['app-server'], options.env ?? process.env);
+      return spawn(spec.command, spec.args, { env: spec.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    })();
+  child.stderr?.on('data', () => {});
+  child.stderr?.on('error', () => {});
+
+  let nextId = 1;
+  const pending = new Map<number, (message: JsonRpcMessage) => void>();
+  let dead: string | null = null;
+  let forkId: string | null = null;
+  let turnId: string | null = null;
+  let answerText = '';
+  let streamedDelta = '';
+  let lastUsage: AnyRecord | null = null;
+  let turnResolve: ((status: { status: string; error?: string }) => void) | null = null;
+
+  const write = (message: AnyRecord) => {
+    if (dead) return;
+    try {
+      child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+    } catch {
+      // Exit handler settles pending calls.
+    }
+  };
+
+  const reader = readline.createInterface({ input: child.stdout! });
+  reader.on('line', (line) => {
+    if (!line.trim()) return;
+    let message: JsonRpcMessage;
+    try {
+      message = JSON.parse(line) as JsonRpcMessage;
+    } catch {
+      return;
+    }
+    if (message.method && message.id !== undefined) {
+      if (message.method === 'item/commandExecution/requestApproval' || message.method === 'item/fileChange/requestApproval') {
+        write({ id: message.id, result: { decision: 'decline' } });
+      } else {
+        write({ id: message.id, error: { code: -32601, message: 'ephemeral fork is read-only' } });
+      }
+      return;
+    }
+    if (message.method) {
+      const params = message.params ?? {};
+      if (forkId && params.threadId && params.threadId !== forkId) return;
+      if (message.method === 'turn/started' && params.turn?.id) {
+        turnId = String(params.turn.id);
+      } else if (message.method === 'item/agentMessage/delta' && typeof params.delta === 'string') {
+        streamedDelta += params.delta;
+      } else if (message.method === 'item/completed' && params.item?.type === 'agentMessage') {
+        const text = String(params.item.text ?? '').trim();
+        if (text) answerText = text;
+      } else if (message.method === 'thread/tokenUsage/updated' && params.tokenUsage) {
+        lastUsage = params.tokenUsage as AnyRecord;
+      } else if (message.method === 'turn/completed') {
+        const turn = (params.turn ?? {}) as AnyRecord;
+        turnResolve?.({
+          status: String(turn.status ?? 'completed'),
+          error: turn.error?.message ? readableCodexError(turn.error.message) : undefined,
+        });
+      }
+      return;
+    }
+    if (typeof message.id === 'number') {
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+    }
+  });
+
+  const failAll = (reason: string) => {
+    if (dead) return;
+    dead = reason;
+    for (const resolve of pending.values()) resolve({ error: { message: reason } });
+    pending.clear();
+    turnResolve?.({ status: 'failed', error: reason });
+  };
+  child.on('error', (error) => failAll(error.message));
+  child.on('exit', (code, signal) => failAll(`exited (${code ?? 'null'}/${signal ?? 'null'})`));
+  child.stdin?.on('error', (error) => failAll(error.message));
+
+  const call = (method: string, params: unknown): Promise<AnyRecord> => new Promise((resolve, reject) => {
+    if (dead) {
+      reject(new Error(dead));
+      return;
+    }
+    const id = nextId++;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(`"${method}" timed out`));
+    }, timeoutMs);
+    timer.unref?.();
+    pending.set(id, (message) => {
+      clearTimeout(timer);
+      if (message.error) reject(new Error(message.error.message || method));
+      else resolve((message.result ?? {}) as AnyRecord);
+    });
+    write({ id, method, params });
+  });
+
+  const onAbort = () => {
+    if (forkId && turnId && !dead) {
+      write({ id: nextId++, method: 'turn/interrupt', params: { threadId: forkId, turnId } });
+    }
+    failAll('aborted');
+  };
+  options.signal?.addEventListener('abort', onAbort);
+  const overallTimer = setTimeout(() => failAll('timed out'), timeoutMs);
+  overallTimer.unref?.();
+
+  try {
+    if (options.signal?.aborted) return { ok: false, why: 'aborted' };
+    await call('initialize', {
+      clientInfo: { name: 'naru', title: 'naru', version: '1' },
+      capabilities: { experimentalApi: true },
+    });
+    write({ method: 'initialized', params: {} });
+
+    const forked = await call('thread/fork', {
+      threadId: options.threadId,
+      ephemeral: true,
+      excludeTurns: true,
+      sandbox: 'read-only',
+      approvalPolicy: 'never',
+      cwd: options.cwd,
+      config: {
+        mcp_servers: {},
+        'features.memories': false,
+        'memories.use_memories': false,
+        'memories.generate_memories': false,
+      },
+    });
+    forkId = String(forked?.thread?.id ?? '') || null;
+    if (!forkId) return { ok: false, why: 'Codex ephemeral fork returned no thread id' };
+
+    const turnDone = new Promise<{ status: string; error?: string }>((resolve) => {
+      turnResolve = resolve;
+    });
+    const started = await call('turn/start', {
+      threadId: forkId,
+      input: [{ type: 'text', text: options.prompt, text_elements: [] }],
+      effort: options.effort ?? 'low',
+    });
+    turnId = started?.turn?.id ? String(started.turn.id) : turnId;
+    const outcome = await turnDone;
+    if (options.signal?.aborted) return { ok: false, why: 'aborted' };
+    if (outcome.status !== 'completed') {
+      return { ok: false, why: outcome.error || `Codex fork turn ${outcome.status}` };
+    }
+    const finalText = (answerText || streamedDelta).trim();
+    if (!finalText) return { ok: false, why: 'Codex fork returned empty answer' };
+    const usageObj = lastUsage as AnyRecord | null;
+    const u = (usageObj?.last ?? usageObj?.total ?? {}) as AnyRecord;
+    return {
+      ok: true,
+      forkId,
+      text: finalText,
+      usage: {
+        input: Number(u.inputTokens ?? 0),
+        cacheRead: Number(u.cachedInputTokens ?? 0),
+        cacheWrite: 0,
+        output: Number(u.outputTokens ?? 0),
+      },
+      ms: Date.now() - t0,
+    };
+  } catch (error) {
+    return { ok: false, why: error instanceof Error ? error.message : String(error) };
+  } finally {
+    clearTimeout(overallTimer);
+    options.signal?.removeEventListener('abort', onAbort);
+    reader.close();
+    if (!dead) {
+      dead = 'closed';
+      child.kill();
+    }
   }
 }

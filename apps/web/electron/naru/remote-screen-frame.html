@@ -7,12 +7,12 @@
   <link rel="stylesheet" href="remote-screen-frame.css" />
 </head>
 <body>
-  <!-- Fullscreen 6px top handle: always shows remote status and reveals the bar on hover. -->
+  <!-- Fullscreen 6px top handle: reveals the bar on hover. -->
   <div id="fs-handle" class="fs-handle" hidden aria-hidden="true">
     <span class="fs-pill" id="fs-pill"></span>
   </div>
 
-  <!-- Fixed 36px top bar: clearly marks remote mode and offers direct controls. -->
+  <!-- Fixed 36px top bar: calm native chrome with grouped controls. -->
   <header id="topbar" class="topbar" role="toolbar">
     <div class="topbar-left">
       <span class="status-badge" id="status-badge">
@@ -22,35 +22,49 @@
       <span class="computer-name" id="computer-name"></span>
       <span class="os-tag" id="os-tag" hidden></span>
     </div>
+
     <div class="topbar-actions">
+      <!-- Cross-OS Win | Mac keyboard mode segmented switch (hidden on same-OS pairs). -->
+      <div id="kb-mode-group" class="seg-group" role="group" hidden>
+        <button type="button" id="btn-kb-win" class="seg-btn" aria-pressed="false"></button>
+        <button type="button" id="btn-kb-mac" class="seg-btn" aria-pressed="false"></button>
+      </div>
+
       <button type="button" id="btn-hangul" class="bar-btn hangul-btn">
         <span id="hangul-label"></span>
       </button>
+
+      <span class="bar-divider" aria-hidden="true"></span>
+
       <button type="button" id="btn-capture" class="bar-btn capture-btn" aria-pressed="false">
         <span class="capture-dot" aria-hidden="true"></span>
         <span id="capture-label"></span>
         <kbd id="capture-kbd"></kbd>
       </button>
+
       <button type="button" id="btn-return" class="bar-btn return-btn">
         <span id="return-label"></span>
         <kbd id="return-kbd"></kbd>
       </button>
-      <button type="button" id="btn-guide" class="bar-btn icon-btn" aria-expanded="false">
+
+      <span class="bar-divider" aria-hidden="true"></span>
+
+      <button type="button" id="btn-guide" class="bar-btn ghost-btn icon-btn" aria-expanded="false">
         <span aria-hidden="true">?</span>
       </button>
-      <button type="button" id="btn-close" class="bar-btn close-btn">
+      <button type="button" id="btn-close" class="bar-btn ghost-btn close-btn">
         <span id="close-label"></span>
       </button>
     </div>
   </header>
 
-  <!-- 30px brief entry banner right under the top bar; auto-hides after a few seconds. -->
+  <!-- 30px brief entry/feedback banner right under the top bar; auto-hides. -->
   <div id="entry-banner" class="entry-banner" role="status" hidden>
     <span id="entry-banner-text"></span>
     <button type="button" id="btn-banner-close" class="banner-close" aria-label="Close">×</button>
   </div>
 
-  <!-- Slide-in guide panel on the right; reserves its own width so it never gets hidden behind the viewer view. -->
+  <!-- Compact right-side guide panel; fits cleanly at 800px height without clutter. -->
   <aside id="guide-panel" class="guide-panel" role="complementary" hidden>
     <div class="guide-header">
       <div>
@@ -61,9 +75,20 @@
     </div>
 
     <div class="guide-body">
+      <section class="guide-card kb-card" id="guide-kb-card" hidden>
+        <div class="kb-card-head">
+          <div class="guide-card-title" id="guide-kb-title"></div>
+          <div class="seg-group seg-group-panel" role="group">
+            <button type="button" id="btn-guide-kb-win" class="seg-btn" aria-pressed="false"></button>
+            <button type="button" id="btn-guide-kb-mac" class="seg-btn" aria-pressed="false"></button>
+          </div>
+        </div>
+        <p class="guide-card-desc kb-summary" id="guide-kb-summary"></p>
+      </section>
+
       <section class="guide-card mode-card" id="guide-mode-card">
         <div class="mode-card-row">
-          <div>
+          <div class="mode-card-copy">
             <div class="guide-card-title" id="guide-mode-title"></div>
             <p class="guide-card-desc" id="guide-mode-desc"></p>
           </div>
@@ -75,7 +100,7 @@
 
       <section class="guide-card relay-card" id="guide-hangul-card">
         <div class="mode-card-row">
-          <div>
+          <div class="mode-card-copy">
             <div class="guide-card-title" id="guide-hangul-title"></div>
             <p class="guide-card-desc" id="guide-hangul-desc"></p>
           </div>
@@ -95,9 +120,7 @@
         <ul class="tip-list" id="typing-list"></ul>
       </section>
 
-      <section class="guide-section guide-note">
-        <p id="guide-limit-note"></p>
-      </section>
+      <p class="guide-note" id="guide-limit-note"></p>
     </div>
   </aside>
 

@@ -11,6 +11,7 @@ import type { ServerEvent,
 import { mergeProjectSelectionMetadata } from '@/modules/project-workspace/utils/projectSelectionMetadata';
 import { readSelectedProvider } from '@/shared/selectedProvider';
 import { PROJECTS_CHANGED_EVENT } from '@/shared/naruComputer';
+import { PREFER_INSTALL_PROJECT_ONCE_KEY } from '@/shared/naruEvents';
 import { resetStartInWorktree } from '@/shared/startInWorktree';
 
 type UseProjectsStateArgs = {
@@ -655,9 +656,33 @@ export function useProjectsState({
   }, [fetchProjects]);
 
   // Auto-select the project when there is only one, so the user lands on the new session page.
+  // Right after completing onboarding, prefer the seeded naru install project even when
+  // additional existing projects were imported alongside it.
   // Not after the wordmark was clicked: that asks for the first screen itself.
   useEffect(() => {
-    if (!isLoadingProjects && projects.length === 1 && !selectedProject && !sessionId && !homeRequestedRef.current) {
+    if (isLoadingProjects || selectedProject || sessionId || homeRequestedRef.current) {
+      return;
+    }
+
+    let preferInstallOnce = false;
+    try {
+      if (sessionStorage.getItem(PREFER_INSTALL_PROJECT_ONCE_KEY) === '1') {
+        sessionStorage.removeItem(PREFER_INSTALL_PROJECT_ONCE_KEY);
+        preferInstallOnce = true;
+      }
+    } catch {
+      // sessionStorage unavailable
+    }
+
+    if (preferInstallOnce) {
+      const installProject = projects.find((project) => project.isInstallProject);
+      if (installProject) {
+        setSelectedProject(installProject);
+        return;
+      }
+    }
+
+    if (projects.length === 1) {
       setSelectedProject(projects[0]);
     }
   }, [isLoadingProjects, projects, selectedProject, sessionId]);

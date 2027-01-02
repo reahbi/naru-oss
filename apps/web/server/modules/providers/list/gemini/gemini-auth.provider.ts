@@ -1,4 +1,5 @@
-import { readFile, access } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -24,7 +25,10 @@ export type GeminiProviderAuthDependencies = {
 type AgySignIn = {
   method: 'adc' | 'agy_cli';
   email: string | null;
+  authRevision?: string;
 };
+
+const shortRevision = (raw: string): string => createHash('sha256').update(raw).digest('hex').slice(0, 16);
 
 export class GeminiProviderAuth implements IProviderAuth {
   private readonly dependencies: GeminiProviderAuthDependencies;
@@ -95,15 +99,20 @@ export class GeminiProviderAuth implements IProviderAuth {
 
     // Prefer the live `agy` OS keychain login (`id_token_email`) over legacy
     // `~/.gemini/google_accounts.json`, which `agy` does not update on account switch.
+    let keychainRaw: string | null = null;
     let keychainEmail: string | null = null;
     if (!this.dependencies.homedir) {
-      const keychainRaw = createOsKeychainAdapter().read('gemini', 'antigravity');
+      keychainRaw = createOsKeychainAdapter().read('gemini', 'antigravity');
       if (keychainRaw) {
         keychainEmail = extractEmailFromGeminiPayload(keychainRaw) ?? 'Antigravity Account';
       }
     }
     if (keychainEmail) {
-      return { method: 'agy_cli', email: keychainEmail };
+      return {
+        method: 'agy_cli',
+        email: keychainEmail,
+        ...(keychainRaw ? { authRevision: shortRevision(keychainRaw) } : {}),
+      };
     }
 
     if (!selectedType) {
@@ -115,20 +124,57 @@ export class GeminiProviderAuth implements IProviderAuth {
       ? accounts.active.trim()
       : null;
 
-    const hasToken = await access(path.join(geminiDir, 'oauth_creds.json'))
-      .then(() => true)
-      .catch(() => false);
-    if (!hasToken && !activeAccount) {
+    const oauthRaw = await readFile(path.join(geminiDir, 'oauth_creds.json'), 'utf8').catch(() => null);
+    if (oauthRaw === null && !activeAccount) {
       return null;
     }
 
-    return { method: 'agy_cli', email: activeAccount ?? 'Antigravity Account' };
+    return {
+      method: 'agy_cli',
+      email: activeAccount ?? 'Antigravity Account',
+      ...(oauthRaw !== null ? { authRevision: shortRevision(`${activeAccount ?? ''}:${oauthRaw}`) } : {}),
+    };
+  }
+
+  /**
+   * Queries `agy login --status` (added in agy 1.5.28, ~70ms local check) as a
+   * fast native fallback before falling back to the network `agy models` probe.
+   * Returns null when the CLI is older and does not produce a recognized status line.
+   */
+  private queryLoginStatus(cliPath: string): { authenticated: boolean; email: string | null } | null {
+    try {
+      const result = spawn.sync(cliPath, ['login', '--status'], {
+        encoding: 'utf8',
+        timeout: 5_000,
+        windowsHide: true,
+        env: withCliDirOnPath(process.env, cliPath),
+      });
+      if (result.error) return null;
+      const combined = stripAnsiSequences(`${result.stdout ?? ''}\n${result.stderr ?? ''}`).trim();
+      if (!combined) return null;
+      if (result.status === 0) {
+        const signedInMatch = /signed\s+in\s+as\s+([^\s(]+)/i.exec(combined);
+        if (signedInMatch) {
+          return { authenticated: true, email: signedInMatch[1] };
+        }
+        if (/signed\s+in/i.test(combined)) {
+          return { authenticated: true, email: 'Antigravity Account' };
+        }
+        return null;
+      }
+      if (/not\s+signed\s+in/i.test(combined)) {
+        return { authenticated: false, email: null };
+      }
+      return null;
+    } catch {
+      return null;
+    }
   }
 
   /**
    * Returns Antigravity CLI (`agy`) installation and authentication status from
-   * agy's own login files, falling back to asking the CLI (`agy models`) when
-   * those files say nothing.
+   * agy's own login files, falling back to `agy login --status` (1.5.28+) and
+   * finally `agy models` for older CLI builds.
    */
   async getStatus(): Promise<ProviderAuthStatus> {
     const cliPath = resolveGeminiCliPath(process.env.AGY_PATH);
@@ -153,6 +199,28 @@ export class GeminiProviderAuth implements IProviderAuth {
         authenticated: true,
         email: signIn.email,
         method: signIn.method,
+        ...(signIn.authRevision ? { authRevision: signIn.authRevision } : {}),
+      };
+    }
+
+    const nativeStatus = this.queryLoginStatus(cliPath);
+    if (nativeStatus) {
+      if (nativeStatus.authenticated) {
+        return {
+          installed: true,
+          provider: 'gemini',
+          authenticated: true,
+          email: nativeStatus.email ?? 'Antigravity Account',
+          method: 'agy_cli',
+        };
+      }
+      return {
+        installed: true,
+        provider: 'gemini',
+        authenticated: false,
+        email: null,
+        method: null,
+        error: 'Not signed in. Click Login (runs `agy`) to sign in with Google.',
       };
     }
 

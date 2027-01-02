@@ -245,3 +245,28 @@ test('migrations add effort columns to an existing provider model table and keep
     await rm(tempDirectory, { recursive: true, force: true });
   }
 });
+
+test('Codex speed is scoped to the conversation and cleared on model change', async () => {
+  const previous = process.env.DATABASE_PATH;
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'codex-speed-'));
+  closeConnection();
+  process.env.DATABASE_PATH = path.join(directory, 'test.db');
+  try {
+    await initializeDatabase();
+    getConnection().exec("INSERT INTO sessions (session_id, provider, model) VALUES ('a', 'codex', 'sol'), ('b', 'codex', 'sol')");
+    sessionsDb.setSessionModel('a', 'sol', 'ultrafast');
+    sessionsDb.setSessionEffort('a', 'low');
+    sessionsDb.setSessionModel('a', 'sol');
+    assert.equal(sessionsDb.getSessionById('a')?.codex_speed, 'ultrafast');
+    assert.equal(sessionsDb.getSessionById('b')?.codex_speed, null);
+    sessionsDb.setSessionModel('a', 'astra');
+    assert.equal(sessionsDb.getSessionById('a')?.codex_speed, null);
+    sessionsDb.setSessionModel('a', 'astra', 'default');
+    assert.equal(sessionsDb.getSessionById('a')?.codex_speed, 'default');
+  } finally {
+    closeConnection();
+    if (previous === undefined) delete process.env.DATABASE_PATH;
+    else process.env.DATABASE_PATH = previous;
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,8 +14,11 @@ type OpenCodeCredentialsStatus = {
   authenticated: boolean;
   email: string | null;
   method: string | null;
+  authRevision?: string;
   error?: string;
 };
+
+const shortRevision = (raw: string): string => createHash('sha256').update(raw).digest('hex').slice(0, 16);
 
 const OPENCODE_ENV_CREDENTIAL_KEYS = [
   'ANTHROPIC_API_KEY',
@@ -50,6 +54,7 @@ export class OpenCodeProviderAuth implements IProviderAuth {
       authenticated: credentials.authenticated,
       email: credentials.email,
       method: credentials.method,
+      ...(credentials.authRevision ? { authRevision: credentials.authRevision } : {}),
       error: credentials.authenticated ? undefined : credentials.error || 'Not authenticated',
     };
   }
@@ -66,9 +71,16 @@ export class OpenCodeProviderAuth implements IProviderAuth {
       if (!hasTable) {
         return null;
       }
-      const rows = db.prepare('SELECT integration_id AS integrationId, active FROM credential ORDER BY active DESC, time_updated DESC').all() as { integrationId: string | null; active: number | null }[];
+      const rows = db.prepare('SELECT integration_id AS integrationId, active, time_updated AS timeUpdated FROM credential ORDER BY active DESC, time_updated DESC').all() as { integrationId: string | null; active: number | null; timeUpdated: number | string | null }[];
       const first = rows.find((row) => readOptionalString(row.integrationId));
-      return first ? { authenticated: true, email: `${first.integrationId} credentials`, method: 'credentials_store' } : null;
+      return first
+        ? {
+          authenticated: true,
+          email: `${first.integrationId} credentials`,
+          method: 'credentials_store',
+          authRevision: shortRevision(`${first.integrationId}:${first.timeUpdated ?? ''}:${rows.length}`),
+        }
+        : null;
     } catch {
       return null;
     } finally {
@@ -103,6 +115,7 @@ export class OpenCodeProviderAuth implements IProviderAuth {
             authenticated: true,
             email: `${providerId} credentials`,
             method: 'credentials_file',
+            authRevision: shortRevision(content),
           };
         }
       }

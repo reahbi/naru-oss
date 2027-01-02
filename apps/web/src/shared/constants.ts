@@ -104,6 +104,19 @@ export const DEFAULT_EFFORT_VALUE = 'default';
  */
 export const PROVIDER_DEFAULT_MODEL_CHANGED_EVENT = 'naru:provider-default-model-changed';
 
+/**
+ * naru: fired on `window` when a provider's available model catalog may have
+ * changed (e.g. after signing into a different account or upgrading a plan).
+ */
+export const PROVIDER_MODELS_CHANGED_EVENT = 'naru:provider-models-changed';
+
+export function notifyProviderModelsChanged(provider?: string): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  window.dispatchEvent(new CustomEvent(PROVIDER_MODELS_CHANGED_EVENT, { detail: { provider } }));
+}
+
 // ---------------------------
 
 //----------------- FILE UPLOAD LIMITS ------------

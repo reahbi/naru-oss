@@ -1,6 +1,7 @@
 import spawn from 'cross-spawn';
 
 import { sessionDraftsDb, userDb, userPreferencesDb } from '@/modules/database/index.js';
+import { hasActiveSeededInstallProject } from '@/modules/projects/index.js';
 
 import { createPreferenceSync } from './preferences.sync.js';
 import { createUserRouter } from './user.routes.js';
@@ -63,6 +64,7 @@ const userService = createUserService({
     await runGit(['config', '--global', 'user.name', gitName]);
     await runGit(['config', '--global', 'user.email', gitEmail]);
   },
+  hasInstallProject: () => hasActiveSeededInstallProject(),
   logInfo: (message) => console.log(message),
   logError: (message, error) => console.error(message, error),
 });

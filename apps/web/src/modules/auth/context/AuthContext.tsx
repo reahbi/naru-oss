@@ -70,6 +70,7 @@ type AuthUserPayload = {
 
 type OnboardingStatusPayload = {
   hasCompletedOnboarding?: boolean;
+  hasInstallProject?: boolean;
 };
 
 type AuthContextValue = {
@@ -78,6 +79,7 @@ type AuthContextValue = {
   isLoading: boolean;
   needsSetup: boolean;
   hasCompletedOnboarding: boolean;
+  hasInstallProject: boolean;
   passwordOnly: boolean;
   secretaryEnabled: boolean;
   lockPolicy: LockPolicyState;
@@ -193,6 +195,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(true);
+  const [hasInstallProject, setHasInstallProject] = useState(false);
   const [passwordOnly, setPasswordOnly] = useState(false);
   const [secretaryEnabled, setSecretaryEnabled] = useState(true);
   const [lockPolicy, setLockPolicy] = useState<LockPolicyState>(DEFAULT_LOCK_POLICY);
@@ -246,10 +249,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
       const payload = await parseJsonSafely<OnboardingStatusPayload>(response);
       setHasCompletedOnboarding(Boolean(payload?.hasCompletedOnboarding));
+      setHasInstallProject(Boolean(payload?.hasInstallProject));
     } catch (caughtError) {
       console.error('Error checking onboarding status:', caughtError);
       // Fail open to avoid blocking access on transient onboarding status errors.
       setHasCompletedOnboarding(true);
+      setHasInstallProject(false);
     }
   }, []);
 
@@ -653,6 +658,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       isLoading,
       needsSetup,
       hasCompletedOnboarding,
+      hasInstallProject,
       passwordOnly,
       secretaryEnabled,
       lockPolicy,
@@ -669,6 +675,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       applyLockPolicy,
       error,
       hasCompletedOnboarding,
+      hasInstallProject,
       isLoading,
       lockNow,
       lockPolicy,

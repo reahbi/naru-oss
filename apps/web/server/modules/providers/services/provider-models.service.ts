@@ -1,3 +1,4 @@
+import { isCodexSpeed, type CodexSpeed } from '../../../../shared/codexSpeed.js';
 import { appConfigDb, providerModelsDb, sessionsDb } from '@/modules/database/index.js';
 import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { providerCapabilitiesService } from '@/modules/providers/services/provider-capabilities.service.js';
@@ -15,8 +16,8 @@ import { AppError } from '@/shared/utils.js';
 
 /** Session-row access the service needs, narrowed so tests can stub it. */
 type ProviderModelsSessionStore = {
-  getSessionById(sessionId: string): { model: string | null; effort: string | null } | null;
-  setSessionModel(sessionId: string, model: string): void;
+  getSessionById(sessionId: string): { model: string | null; effort: string | null; codex_speed?: string | null } | null;
+  setSessionModel(sessionId: string, model: string, codexSpeed?: CodexSpeed): void;
   setSessionEffort(sessionId: string, effort: string): void;
 };
 
@@ -475,7 +476,7 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
 
   const readRecordedSessionSelection = (
     sessionId: string,
-  ): { model: string | null; effort: string | null } | null => {
+  ): { model: string | null; effort: string | null; codexSpeed?: CodexSpeed } | null => {
     const session = sessions.getSessionById(sessionId);
     if (!session) {
       return null;
@@ -484,6 +485,7 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
     return {
       model: session.model?.trim() || null,
       effort: session.effort?.trim() || null,
+      ...(isCodexSpeed(session.codex_speed) ? { codexSpeed: session.codex_speed } : {}),
     };
   };
 
@@ -500,6 +502,7 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
     provider: LLMProvider,
     sessionId: string,
     model: string,
+    speed?: unknown,
   ): ProviderSessionModel | null => {
     const normalizedSessionId = sessionId.trim();
     const normalizedModel = model.trim();
@@ -512,12 +515,15 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
       return null;
     }
 
-    sessions.setSessionModel(normalizedSessionId, normalizedModel);
+    const codexSpeed = provider === 'codex' && isCodexSpeed(speed) ? speed : undefined;
+    sessions.setSessionModel(normalizedSessionId, normalizedModel, codexSpeed);
+    const selected = codexSpeed ?? (normalizedModel === recordedSelection.model ? recordedSelection.codexSpeed : undefined);
     return {
       provider,
       sessionId: normalizedSessionId,
       model: normalizedModel,
       effort: recordedSelection.effort,
+      ...(selected ? { codexSpeed: selected } : {}),
       source: 'session',
     };
   };
@@ -579,6 +585,7 @@ export const createProviderModelsService = (dependencies: ProviderModelsServiceD
           sessionId: normalizedSessionId,
           model: recordedSelection.model,
           effort: recordedSelection.effort,
+          ...(recordedSelection.codexSpeed ? { codexSpeed: recordedSelection.codexSpeed } : {}),
           source: 'session',
         };
       }

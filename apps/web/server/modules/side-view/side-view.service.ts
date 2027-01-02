@@ -433,6 +433,30 @@ export async function beforeChromeCall(sessionId: string): Promise<void> {
   broadcast({ sessionId, reason: 'work', turnStart: false, focus: null, agent: false, browser: CHROME });
 }
 
+/**
+ * naru-kit (Aside MCP gate): before an Aside MCP tool call from Codex or Gemini —
+ * classifies the call, waits while a person holds one of this conversation's Aside tabs,
+ * and records the pre-call tab list, matching Claude's PreToolUse hook.
+ */
+export async function beforeAsideCall(
+  sessionId: string,
+  toolUseId: string,
+  toolName: string,
+  toolInput: unknown,
+  cwd: string | null,
+  turn: { announced: boolean },
+): Promise<boolean> {
+  const call = classifyToolCall(toolName, toolInput, cwd);
+  if (!call) return false;
+  await getTracker().before(toolUseId, sessionId, call, turn);
+  return true;
+}
+
+/** After an Aside MCP tool call finishes, matching Claude's PostToolUse hook. */
+export async function afterAsideCall(toolUseId: string, response: unknown): Promise<void> {
+  await getTracker().after(toolUseId, response);
+}
+
 /** After a naru Chrome call: take its tabs, open the side view on the first page worked this turn. */
 export function afterChromeCall(
   sessionId: string,

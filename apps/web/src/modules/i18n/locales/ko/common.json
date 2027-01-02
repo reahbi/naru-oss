@@ -138,6 +138,14 @@
     "noFilesFound": "파일을 찾을 수 없음",
     "checkProjectPath": "프로젝트 경로가 접근 가능한지 확인하세요",
     "loadFailed": "파일을 불러올 수 없습니다",
+    "loadFailedTooLarge": "프로젝트에 파일이 너무 많아 한 번에 불러올 수 없어요. 이 컴퓨터의 나루를 업데이트하면 큰 폴더도 바로 열 수 있어요.",
+    "loadMore": "더 불러오기 ({{loaded}} / {{total}})",
+    "loadMorePartial": "더 불러오기 ({{loaded}} / {{total}}+)",
+    "loadingMore": "불러오는 중...",
+    "searching": "검색 중...",
+    "searchTruncated": "상위 {{count}}개만 표시했어요. 검색어를 더 입력하면 좁혀서 찾을 수 있어요.",
+    "searchPartiallyScanned": "매우 큰 폴더는 일부만 훑어 검색했어요. 찾는 파일이 안 보이면 해당 폴더를 직접 열어 보세요.",
+    "directoryTruncated": "항목이 매우 많은 폴더예요(최대 {{total}}개 표시). 특정 파일은 위 검색창에서 찾아보세요.",
     "noMatchesFound": "일치하는 항목 없음",
     "tryDifferentSearch": "다른 검색어를 시도하거나 검색을 지우세요",
     "justNow": "방금 전",
@@ -332,10 +340,11 @@
       "noPermission": "그 폴더에 들어갈 권한이 없어요. 다른 폴더를 골라 주세요."
     },
     "discovered": {
-      "title": "최근 Claude가 일한 폴더",
+      "title": "기존 AI 대화 기록 폴더",
+      "selectProvider": "위에서 AI를 하나 이상 고르면 해당 폴더가 표시됩니다.",
       "noMatch": "위 경로와 맞는 폴더가 없습니다.",
       "sessions_other": "세션 {{count}}개",
-      "help": "고르면 그 폴더를 추가하고, 그동안의 대화도 함께 보여요.",
+      "help": "위에서 AI와 폴더를 고르면 프로젝트로 추가하고 선택한 AI의 기존 대화도 함께 가져와요.",
       "recommended": "추천",
       "selectRecommended": "추천 {{count}}개 선택",
       "addSelected": "선택한 {{count}}개 추가"
@@ -939,6 +948,10 @@
     "firstStep": {
       "title": "첫 걸음",
       "body": "첫 화면의 [일할 폴더 고르기]로 일할 폴더(프로젝트)를 하나 고르세요.\n그다음 새 대화에서 하고 싶은 일을 말하면 됩니다. 처음이면 \"이 폴더에 뭐가 있는지 알려 줘\"부터 해 보세요."
+    },
+    "firstStepReady": {
+      "title": "바로 시작해 보세요",
+      "body": "지금 열려 있는 naru 폴더는 이 컴퓨터에 설치된 나루예요.\n이 창을 닫고 바로 \"이 폴더에 뭐가 있는지 알려 줘\"처럼 말을 걸거나 코드를 고쳐 볼 수 있어요. 다른 프로젝트는 왼쪽의 [+] 단추로 언제든 추가하면 됩니다."
     }
   },
   "firstSteps": {

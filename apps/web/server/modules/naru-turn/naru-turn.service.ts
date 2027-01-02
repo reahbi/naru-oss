@@ -383,9 +383,14 @@ const naruKit: NaruTurnKit = {
     const command = resolveAgySendFileCommand();
     if (!command) return null;
     const voiceExtra = voiceFeature.extraFor(ctx);
-    // Aside: Codex gets it per run; agy reads the `aside` entry naru keeps in its config.
-    const { asideCliPath } = await import('@/modules/browser-live/aside-cli.js');
+    // Aside: wrap `aside mcp` with naru's hold-waiting gate proxy when available so Codex & Gemini
+    // pause while a person holds one of this conversation's Aside tabs (matching Claude's PreToolUse hook).
+    const [{ asideCliPath }, { resolveAsideMcpProxyCommand }] = await Promise.all([
+      import('@/modules/browser-live/aside-cli.js'),
+      import('@/modules/browser-live/aside-mcp-proxy.js'),
+    ]);
     const asidePath = asideCliPath();
+    const asideProxy = asidePath ? resolveAsideMcpProxyCommand() : null;
     const kit = await buildNaruKit({
       provider: ctx.provider,
       cwd: ctx.cwd,
@@ -404,6 +409,7 @@ const naruKit: NaruTurnKit = {
     const token = naruKitBridge.open({
       provider: ctx.provider,
       appSessionId: ctx.appSessionId,
+      cwd: ctx.cwd,
       tools: kit.tools,
       autoAllowNames: kit.autoAllowNames,
       alwaysAskNames: kit.alwaysAskNames,
@@ -415,15 +421,32 @@ const naruKit: NaruTurnKit = {
         && Boolean((options.toolsSettings as { skipPermissions?: boolean } | undefined)?.skipPermissions),
     });
     const port = process.env.SERVER_PORT || process.env.PORT || '3001';
+    const bridgeUrl = `http://127.0.0.1:${port}/api/naru-mcp`;
+    const asideBag = asidePath
+      ? (asideProxy
+        ? {
+          command: asideProxy.command,
+          args: asideProxy.args,
+          env: {
+            NARU_ASIDE_BIN: asidePath,
+            NARU_ASIDE_ARGS: JSON.stringify(['mcp']),
+            NARU_MCP_URL: bridgeUrl,
+            NARU_MCP_TOKEN: token,
+          },
+          gated: true,
+        }
+        : { command: asidePath, args: ['mcp'] })
+      : null;
+    ctx.asideGated = Boolean(asideBag?.gated);
     return {
       bag: {
         instructions: kit.instructions.join('\n\n'),
         bridge: {
           command: command.command,
           args: command.args,
-          env: { NARU_MCP_URL: `http://127.0.0.1:${port}/api/naru-mcp`, NARU_MCP_TOKEN: token },
+          env: { NARU_MCP_URL: bridgeUrl, NARU_MCP_TOKEN: token },
         },
-        aside: asidePath ? { command: asidePath, args: ['mcp'] } : null,
+        aside: asideBag,
       },
       close: () => naruKitBridge.close(token),
     };

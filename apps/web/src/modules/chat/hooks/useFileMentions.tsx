@@ -3,7 +3,11 @@ import type { Dispatch, KeyboardEvent, RefObject, SetStateAction } from 'react';
 
 import { api } from '@/shared/api';
 import { escapeRegExp } from '@/modules/chat/utils/chatFormatting';
-import type { Project } from '@/shared/types';
+import type { FileTreeSearchResult, Project } from '@/shared/types';
+
+const INITIAL_SEARCH_LIMIT = 500;
+const QUERY_SEARCH_LIMIT = 20;
+const QUERY_SEARCH_DEBOUNCE_MS = 120;
 
 type ProjectFileNode = {
   name: string;
@@ -57,15 +61,23 @@ const haveSameFiles = (left: MentionableFile[], right: MentionableFile[]) =>
 export function useFileMentions({ selectedProject, input, setInput, textareaRef }: UseFileMentionsOptions) {
   const projectId = selectedProject?.projectId;
   const [fileList, setFileList] = useState<MentionableFile[]>([]);
+  const [remoteSearchState, setRemoteSearchState] = useState<{
+    query: string;
+    files: MentionableFile[];
+  } | null>(null);
   const [fileMentions, setFileMentions] = useState<string[]>([]);
   const [filteredFiles, setFilteredFiles] = useState<MentionableFile[]>([]);
   const [showFileDropdown, setShowFileDropdown] = useState(false);
   const [selectedFileIndex, setSelectedFileIndex] = useState(-1);
   const [cursorPosition, setCursorPosition] = useState(0);
   const [atSymbolPosition, setAtSymbolPosition] = useState(-1);
+  const [activeAtQuery, setActiveAtQuery] = useState('');
   // The file-list request still in flight. Starting a new one aborts it, so an
   // older response can never overwrite a newer list.
   const fileListRequestRef = useRef<AbortController | null>(null);
+  const querySearchRequestRef = useRef<AbortController | null>(null);
+  const isTruncatedRef = useRef(false);
+  const serverSearchUnsupportedRef = useRef(false);
 
   const loadProjectFiles = useCallback(async (targetProjectId: string) => {
     fileListRequestRef.current?.abort();
@@ -73,8 +85,38 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
     fileListRequestRef.current = abortController;
 
     try {
-      // File list is keyed by DB projectId now; the backend resolves it to
-      // the project's path before reading.
+      if (typeof api.searchFiles === 'function' && !serverSearchUnsupportedRef.current) {
+        const searchResponse = await api.searchFiles(
+          targetProjectId,
+          { q: '', type: 'file', limit: INITIAL_SEARCH_LIMIT, respectGitignore: true },
+          { signal: abortController.signal },
+        );
+        if (abortController.signal.aborted) {
+          return;
+        }
+        if (searchResponse.status === 404) {
+          serverSearchUnsupportedRef.current = true;
+        } else if (searchResponse.ok) {
+          const payload = (await searchResponse.json()) as FileTreeSearchResult;
+          if (abortController.signal.aborted) {
+            return;
+          }
+          isTruncatedRef.current = Boolean(payload.truncated);
+          const nextFileList: MentionableFile[] = payload.results.map((entry) => ({
+            name: entry.name,
+            path: entry.relativePath,
+            relativePath: entry.path,
+          }));
+          setFileList((previousFileList) =>
+            haveSameFiles(previousFileList, nextFileList) ? previousFileList : nextFileList,
+          );
+          return;
+        } else {
+          return;
+        }
+      }
+
+      // Fallback for older remote servers without `/search` (or legacy test mocks).
       const response = await api.getFiles(targetProjectId, {
         signal: abortController.signal,
       });
@@ -86,6 +128,7 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
       if (abortController.signal.aborted) {
         return;
       }
+      isTruncatedRef.current = false;
       const nextFileList = flattenFileTree(files);
       // Keeping the same array when nothing changed stops the filter effect
       // below from re-running and resetting the highlighted row.
@@ -104,7 +147,10 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
   useEffect(() => {
     const fetchProjectFiles = async () => {
       setFileList([]);
+      setRemoteSearchState(null);
       setFilteredFiles([]);
+      isTruncatedRef.current = false;
+      serverSearchUnsupportedRef.current = false;
       if (!projectId) {
         return;
       }
@@ -115,6 +161,7 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
     fetchProjectFiles();
     return () => {
       fileListRequestRef.current?.abort();
+      querySearchRequestRef.current?.abort();
     };
   }, [projectId, loadProjectFiles]);
 
@@ -135,6 +182,65 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
     refreshProjectFiles();
   }, [showFileDropdown, projectId, loadProjectFiles]);
 
+  // For huge projects whose initial shallow list was truncated, query the server
+  // as the user narrows `@query` so deeper files are still reachable.
+  useEffect(() => {
+    const trimmed = activeAtQuery.trim();
+    if (
+      !showFileDropdown
+      || !projectId
+      || !trimmed
+      || !isTruncatedRef.current
+      || serverSearchUnsupportedRef.current
+      || typeof api.searchFiles !== 'function'
+    ) {
+      querySearchRequestRef.current?.abort();
+      setRemoteSearchState(null);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      querySearchRequestRef.current?.abort();
+      const controller = new AbortController();
+      querySearchRequestRef.current = controller;
+
+      void (async () => {
+        try {
+          const response = await api.searchFiles(
+            projectId,
+            { q: trimmed, type: 'file', limit: QUERY_SEARCH_LIMIT, respectGitignore: true },
+            { signal: controller.signal },
+          );
+          if (cancelled || controller.signal.aborted || !response.ok) {
+            return;
+          }
+          const payload = (await response.json()) as FileTreeSearchResult;
+          if (cancelled || controller.signal.aborted) {
+            return;
+          }
+          setRemoteSearchState({
+            query: trimmed,
+            files: payload.results.map((entry) => ({
+              name: entry.name,
+              path: entry.relativePath,
+              relativePath: entry.path,
+            })),
+          });
+        } catch (error) {
+          if ((error as { name?: string })?.name === 'AbortError') return;
+          console.error('Error searching mentionable files:', error);
+        }
+      })();
+    }, QUERY_SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      querySearchRequestRef.current?.abort();
+    };
+  }, [showFileDropdown, projectId, activeAtQuery]);
+
   useEffect(() => {
     const textBeforeCursor = input.slice(0, cursorPosition);
     const lastAtIndex = textBeforeCursor.lastIndexOf('@');
@@ -142,6 +248,7 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
     if (lastAtIndex === -1) {
       setShowFileDropdown(false);
       setAtSymbolPosition(-1);
+      setActiveAtQuery('');
       return;
     }
 
@@ -149,14 +256,21 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
     if (textAfterAt.includes(' ')) {
       setShowFileDropdown(false);
       setAtSymbolPosition(-1);
+      setActiveAtQuery('');
       return;
     }
 
     setAtSymbolPosition(lastAtIndex);
+    setActiveAtQuery(textAfterAt);
     setShowFileDropdown(true);
     setSelectedFileIndex(-1);
 
-    const matchingFiles = fileList
+    const trimmedQuery = textAfterAt.trim();
+    const source = trimmedQuery && remoteSearchState?.query === trimmedQuery
+      ? remoteSearchState.files
+      : fileList;
+
+    const matchingFiles = source
       .filter(
         (file) =>
           file.name.toLowerCase().includes(textAfterAt.toLowerCase()) ||
@@ -165,7 +279,7 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
       .slice(0, 10);
 
     setFilteredFiles(matchingFiles);
-  }, [input, cursorPosition, fileList]);
+  }, [input, cursorPosition, fileList, remoteSearchState]);
 
   const activeFileMentions = useMemo(() => {
     if (!input || fileMentions.length === 0) {
@@ -271,6 +385,7 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
         // matched yet) and take the next Enter. Drop it; re-opening the
         // dropdown fetches again.
         fileListRequestRef.current?.abort();
+        querySearchRequestRef.current?.abort();
         setShowFileDropdown(false);
         return true;
       }

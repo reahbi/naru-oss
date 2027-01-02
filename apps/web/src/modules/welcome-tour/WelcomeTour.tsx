@@ -33,7 +33,12 @@ const SLIDES: Slide[] = [
   { key: 'firstStep', icon: FolderPlus },
 ];
 
-export default function WelcomeTour() {
+type WelcomeTourProps = {
+  /** True when naru's own install folder was pre-registered and opened as the first project. */
+  hasInstallProject?: boolean;
+};
+
+export default function WelcomeTour({ hasInstallProject = false }: WelcomeTourProps) {
   const { t } = useTranslation('common');
   const [open, setOpen] = useState(() => readUserPreference<string>('welcomeTour', '') === 'pending');
   const [index, setIndex] = useState(0);
@@ -72,6 +77,7 @@ export default function WelcomeTour() {
 
   if (!open) return null;
   const slide = SLIDES[index];
+  const slideTranslationKey = slide.key === 'firstStep' && hasInstallProject ? 'firstStepReady' : slide.key;
   const last = index === SLIDES.length - 1;
   const Icon = slide.icon;
   const sideBrowserShortcut = isMacPlatform() ? '⌘\\' : 'Ctrl+\\';
@@ -96,10 +102,10 @@ export default function WelcomeTour() {
           )}
         </div>
         <DialogTitle className="not-sr-only font-brush text-[24px] leading-snug text-foreground">
-          {t(`welcomeTour.${slide.key}.title`)}
+          {t(`welcomeTour.${slideTranslationKey}.title`)}
         </DialogTitle>
         <p id="welcome-tour-body" className="mt-3 whitespace-pre-line text-[15px] leading-relaxed text-muted-foreground">
-          {t(`welcomeTour.${slide.key}.body`, { shortcut: sideBrowserShortcut, voiceShortcut })}
+          {t(`welcomeTour.${slideTranslationKey}.body`, { shortcut: sideBrowserShortcut, voiceShortcut })}
         </p>
 
         <div className="mt-7 flex items-center justify-between">

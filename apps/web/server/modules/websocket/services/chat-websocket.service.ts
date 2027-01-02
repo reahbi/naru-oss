@@ -805,7 +805,7 @@ async function dispatchRun(
   // naru (2026-12-10): not a schedule's model for this run only — the conversation keeps its own.
   const runModelOnly = clientOptions.naruRunModelOnly === true;
   if (!runModelOnly && typeof clientOptions.model === 'string' && clientOptions.model.trim()) {
-    providerModelsService.setSessionModel(provider, sessionId, clientOptions.model);
+    providerModelsService.setSessionModel(provider, sessionId, clientOptions.model, clientOptions.codexSpeed);
   }
   if (!runModelOnly && typeof clientOptions.effort === 'string' && clientOptions.effort.trim()) {
     providerModelsService.setSessionEffort(provider, sessionId, clientOptions.effort);
@@ -833,6 +833,10 @@ async function dispatchRun(
   // app session id.
   const runtimeOptions: AnyRecord = {
     ...clientOptions,
+    // Older clients omit the choice. Reuse it only for the same conversation and model.
+    ...(provider === 'codex' && !runModelOnly && session.codex_speed && clientOptions.codexSpeed == null
+      && (!clientOptions.model || clientOptions.model === session.model)
+      ? { codexSpeed: session.codex_speed } : {}),
     ...extraRuntimeOptions,
     // Attachments are re-validated server-side: only direct children of the
     // global upload store may reach provider runtimes or their file tools.

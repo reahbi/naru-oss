@@ -1,3 +1,4 @@
+import type { CodexSpeed, CodexSpeedOptions } from '../../shared/codexSpeed.js';
 import type { IncomingMessage } from 'node:http';
 import type { SessionFlow } from '@/modules/flow/session-flow.js';
 import type { Readable } from 'node:stream';
@@ -74,6 +75,7 @@ export type LLMProvider = 'claude' | 'codex' | 'cursor' | 'opencode' | 'gemini';
  * One selectable model row in a provider model catalog.
  */
 export type ProviderModelOption = {
+  codexSpeed?: CodexSpeedOptions;
   value: string;
   label: string;
   description?: string;
@@ -212,6 +214,7 @@ export type ProviderSessionModel = {
   model: string;
   /** NULL means this session has not recorded an effort choice yet. */
   effort: string | null;
+  codexSpeed?: CodexSpeed;
   source: ProviderSessionModelSource;
 };
 
@@ -777,8 +780,8 @@ export type NaruKitBag = {
   instructions: string;
   /** The stdio MCP server the AI starts as `naru`, and the environment that points it at this run. */
   bridge: { command: string; args: string[]; env: Record<string, string> };
-  /** Aside's MCP server (`aside mcp`) when Aside is on this computer (provider-parity step 4). */
-  aside?: { command: string; args: string[] } | null;
+  /** Aside's MCP server (`aside mcp` or naru's hold-waiting gate proxy) when Aside is on this computer. */
+  aside?: { command: string; args: string[]; env?: Record<string, string>; gated?: boolean } | null;
 };
 
 /** naru (docs/specs/naru-turn.md): one feature piece of the turn skeleton. */
@@ -1058,6 +1061,12 @@ export type ProviderAuthStatus = {
   email: string | null;
   method: string | null;
   error?: string;
+  /**
+   * Opaque non-secret digest of the active credentials (e.g. short hash of the
+   * auth file or keychain entry). Changes whenever a fresh sign-in writes new
+   * tokens, even when the same email re-logs in after upgrading a plan.
+   */
+  authRevision?: string;
   /**
    * Present only when `method` is `api_key` and a valid subscription login is
    * being bypassed; see ProviderAuthSubscriptionOverride. Omitted otherwise so
@@ -1667,6 +1676,41 @@ export type FileTreeServiceDependencies = {
 };
 
 /**
+ * Paginated response for lazy-loading a single project directory.
+ */
+export type FileTreeDirectoryPage = {
+  path: string;
+  entries: FileTreeNode[];
+  total: number;
+  hasMore: boolean;
+  truncated: boolean;
+};
+
+/**
+ * One file or directory hit returned by server-side project search.
+ */
+export type FileTreeSearchEntry = {
+  name: string;
+  path: string;
+  relativePath: string;
+  type: 'file' | 'directory';
+  size: number;
+  modified: string | null;
+  permissions: string;
+  permissionsRwx: string;
+  isSymlink?: boolean;
+};
+
+/**
+ * Response payload for server-side project file search.
+ */
+export type FileTreeSearchResult = {
+  query: string;
+  results: FileTreeSearchEntry[];
+  truncated: boolean;
+};
+
+/**
  * Complete File Tree application-service surface consumed by HTTP routes.
  *
  * Routes parse transport inputs and call these methods; they never resolve
@@ -1697,6 +1741,24 @@ export type FileTreeServices = {
     projectId: string,
     options?: { respectGitignore: boolean },
   ): Promise<FileTreeNode[]>;
+  listProjectDirectory(
+    projectId: string,
+    options?: {
+      directoryPath?: string | null;
+      respectGitignore?: boolean;
+      limit?: number;
+      offset?: number;
+    },
+  ): Promise<FileTreeDirectoryPage>;
+  searchProjectFiles(
+    projectId: string,
+    options?: {
+      query?: string;
+      type?: 'all' | 'file' | 'directory';
+      limit?: number;
+      respectGitignore?: boolean;
+    },
+  ): Promise<FileTreeSearchResult>;
   createEntry(input: {
     projectId: string;
     parentPath: string;

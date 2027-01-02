@@ -2,7 +2,8 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { api } from '@/shared/api';
-import { PROVIDER_DEFAULT_MODEL_CHANGED_EVENT } from '@/shared/constants';
+import { PROVIDER_DEFAULT_MODEL_CHANGED_EVENT, PROVIDER_MODELS_CHANGED_EVENT } from '@/shared/constants';
+import { PROVIDER_ACCOUNTS_CHANGED_EVENT } from '@/modules/provider-auth/hooks/useProviderAccounts';
 import { readNewChatProvider, writeNewChatProvider } from '@/shared/selectedProvider';
 import { subscribeToUserPreferences } from '@/shared/userSettings';
 import type { LLMProvider, ProviderModelsDefinition } from '@/shared/types';
@@ -71,10 +72,17 @@ export default function DefaultModelSection({
   useEffect(() => {
     void loadCatalogs();
     // The top card and the AI tab below can show the same default: a pick in
-    // one reaches the other through the server.
+    // one reaches the other through the server. A fresh login or account switch
+    // also refreshes the model options shown here without reopening Settings.
     const reload = () => { void loadCatalogs(); };
     window.addEventListener(PROVIDER_DEFAULT_MODEL_CHANGED_EVENT, reload);
-    return () => window.removeEventListener(PROVIDER_DEFAULT_MODEL_CHANGED_EVENT, reload);
+    window.addEventListener(PROVIDER_MODELS_CHANGED_EVENT, reload);
+    window.addEventListener(PROVIDER_ACCOUNTS_CHANGED_EVENT, reload);
+    return () => {
+      window.removeEventListener(PROVIDER_DEFAULT_MODEL_CHANGED_EVENT, reload);
+      window.removeEventListener(PROVIDER_MODELS_CHANGED_EVENT, reload);
+      window.removeEventListener(PROVIDER_ACCOUNTS_CHANGED_EVENT, reload);
+    };
   }, [loadCatalogs]);
 
   const saveDefaultModel = async (provider: LLMProvider, model: string) => {

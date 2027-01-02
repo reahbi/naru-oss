@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { resolveCodexSpeed, type CodexSpeed } from '@shared/codexSpeed';
+import { ChevronDown, ChevronRight, Zap } from 'lucide-react';
 
 import type { LLMProvider, ProviderModelOption } from '@/shared/types';
 import { LLMProviderLogo } from '@/shared/ui';
@@ -30,6 +31,9 @@ type ComposerModelMenuProps = {
   /** The active provider, whose starred models ("자주 찾는 모델") are listed without opening the full list. */
   provider?: LLMProvider;
   effort: string;
+  codexSpeed?: CodexSpeed;
+  onSelectCodexSpeed?: (speed: CodexSpeed) => void;
+  planLabel?: string | null;
   /** Effort values the active provider/model actually accepts; empty hides the section. */
   effortOptions: EffortOption[];
   onSelectEffort: (effort: string) => void;
@@ -55,6 +59,9 @@ type ComposerModelMenuProps = {
 function ComposerModelMenu({
   provider,
   effort,
+  codexSpeed,
+  onSelectCodexSpeed,
+  planLabel,
   effortOptions,
   onSelectEffort,
   model,
@@ -111,6 +118,10 @@ function ComposerModelMenu({
     [favorites, modelOptions, provider],
   );
 
+  const speeds = provider === 'codex' && onSelectCodexSpeed ? selectedModelOption?.codexSpeed : undefined;
+  const showSpeed = speeds && speeds.values.length > 1;
+  const speed = resolveCodexSpeed(codexSpeed, speeds) ?? speeds?.default;
+  const speedLabel = (value: CodexSpeed) => t(`composer.speed.${value}`);
   const hasEffortSection = resolvedEffortOptions.length > 0;
   const hasModelSection = modelOptions.length > 0 || modelsLoading;
   const accounts = accountPool?.accounts ?? [];
@@ -125,7 +136,7 @@ function ComposerModelMenu({
   }
 
   const triggerLabel = hasModelSection ? modelLabel : effortLabel;
-  const ariaLabel = t('composer.modelMenu', {
+  const ariaLabel = showSpeed ? t('composer.modelSpeedMenu') : t('composer.modelMenu', {
     defaultValue: 'Select model and reasoning effort',
   });
 
@@ -147,6 +158,11 @@ function ComposerModelMenu({
         <span className="truncate" title={String(triggerLabel)}>{compactModelLabel(String(triggerLabel))}</span>
         {hasModelSection && hasEffortSection && effort !== DEFAULT_EFFORT_VALUE && (
           <span className="hidden shrink-0 capitalize text-muted-foreground sm:inline">· {effortLabel}</span>
+        )}
+        {showSpeed && speed && speed !== 'default' && (
+          <span className="inline-flex shrink-0 items-center gap-0.5 text-primary" title={speedLabel(speed)}>
+            <Zap className="size-3" aria-hidden="true" />{speedLabel(speed)}
+          </span>
         )}
         {hasAccountSection && activeAccount && (
           <span className="hidden shrink-0 text-primary/90 sm:inline" data-naru="composer-model-account">
@@ -190,6 +206,35 @@ function ComposerModelMenu({
                 );
               })}
               {(hasEffortSection || hasModelSection) && <ComposerMenuSeparator />}
+            </>
+          )}
+          {showSpeed && (
+            <>
+              <div className="px-1.5 py-1.5" data-naru="codex-speed">
+                <div className="mb-1.5 flex items-center justify-between gap-4 px-1 text-[11px] font-medium text-muted-foreground">
+                  <span>{t('composer.speed.heading')}</span>
+                  {planLabel && <span className="truncate">{planLabel}</span>}
+                </div>
+                <div role="group" aria-label={t('composer.speed.heading')} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+                  {speeds.values.map((value) => (
+                    <button
+                      type="button"
+                      key={value}
+                      role="menuitemradio"
+                      aria-checked={value === speed}
+                      className="min-h-7 flex-1 rounded-md px-2 text-xs font-medium text-muted-foreground hover:text-foreground aria-checked:bg-background aria-checked:text-foreground aria-checked:shadow-sm"
+                      onClick={() => {
+                        onSelectCodexSpeed?.(value);
+                        setIsOpen(false);
+                      }}
+                    >
+                      {speedLabel(value)}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 px-1 text-[11px] text-muted-foreground">{t('composer.speed.usage')}</p>
+              </div>
+              <ComposerMenuSeparator />
             </>
           )}
           {hasEffortSection && (

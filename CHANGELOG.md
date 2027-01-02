@@ -9,6 +9,19 @@ yet under a version number are listed under "Unreleased".
 
 ## [Unreleased]
 
+## [0.2.4] - 2027-01-02
+
+### Added
+- **First-run `naru` project:** fresh open-source installs automatically register and open naru's own install folder as the first project, with starter prompts to explore or tweak naru right away.
+- **Selective per-AI project & history import:** onboarding and the **Existing folder** project wizard let you filter by AI (Claude Code, Codex, Gemini, Cursor, OpenCode) and choose which existing project folders to add together with the selected AIs' conversations.
+- **Codex parity & capabilities:** upgraded bundled Codex to `0.180.0`, added per-chat response speed selection, native Auto permission mode (with approval reason banner for Codex and Gemini), Codex file attachment card recovery, native image generation, ephemeral side-fork, Aside hold gate, and held background terminals.
+- **Antigravity (`agy`) 1.6.x support:** native fork, eager MCP, and fallbacks.
+- **Lazy file tree:** paginated directory loading, server-side search, and nested `.gitignore` support.
+- **Remote screen improvements:** Windows TailRemote on-demand SYSTEM service, Win/Mac keyboard mode switch, and updated bundled **TailRemote 2.6.2** (TailVision quality engine, macOS Caps Lock IME switching, Windows NVIDIA/AMD fixes).
+
+### Fixed
+- Automatically refresh Codex models and close the CLI login modal right after sign-in.
+
 ### Changed
 - The README and the install guides (English and Korean) were checked against the
   code: the manual install steps work as written, and the supported platforms

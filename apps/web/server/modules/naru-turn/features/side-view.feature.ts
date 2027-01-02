@@ -32,8 +32,11 @@ export function createSideViewFeature(providers: Iterable<LLMProvider>, load: ()
       const toolId = typeof message.toolId === 'string' ? message.toolId : null;
       if (!entry || !toolId) return;
       if (message.kind === 'tool_use') {
+        const canonical = canonicalToolName(message.toolName);
+        // Aside MCP calls already went through naru's hold-waiting gate proxy (before/after).
+        if (ctx.asideGated && canonical.startsWith('mcp__aside__')) return;
         entry.running.set(toolId, (message as { status?: unknown }).status === 'in_progress');
-        entry.tracker.onToolUse(toolId, canonicalToolName(message.toolName), message.toolInput);
+        entry.tracker.onToolUse(toolId, canonical, message.toolInput);
       } else if (message.kind === 'tool_result' && entry.running.get(toolId) !== true) {
         entry.running.delete(toolId);
         void entry.tracker.onToolResult(toolId, message.toolResult ?? message.content);

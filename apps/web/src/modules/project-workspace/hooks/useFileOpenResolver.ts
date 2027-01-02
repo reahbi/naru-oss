@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
 
 import { api } from '@/shared/api';
-import type { Project } from '@/shared/types';
+import type { FileTreeSearchResult, Project } from '@/shared/types';
 
 type FileNode = {
   type: 'file' | 'directory';
@@ -59,25 +59,34 @@ const findBestMatch = (files: FlatFile[], ref: string): string | null => {
 
 /**
  * Wraps an `onFileOpen` handler so a possibly bare/partial file reference is
- * resolved against the project's file tree (cached per project) before the file
- * is opened in the in-app editor.
+ * resolved against the project's files before the file is opened in the in-app
+ * editor. Uses targeted server-side search when available so large projects
+ * never fail the 10,000-entry full-tree limit.
  */
 export function useFileOpenResolver(
   selectedProject: Project | null | undefined,
   onFileOpen: OnFileOpen,
 ): OnFileOpen {
   const projectId = selectedProject?.projectId;
-  const cacheRef = useRef<{ projectId?: string; files: Promise<FlatFile[]> | null }>({
+  const legacyCacheRef = useRef<{ projectId?: string; files: Promise<FlatFile[]> | null }>({
     projectId: undefined,
     files: null,
   });
+  const searchCacheRef = useRef<{ projectId?: string; byQuery: Map<string, Promise<FlatFile[] | null>> }>({
+    projectId: undefined,
+    byQuery: new Map(),
+  });
+  const serverSearchUnsupportedRef = useRef<{ projectId?: string; unsupported: boolean }>({
+    projectId: undefined,
+    unsupported: false,
+  });
 
-  const loadFiles = useCallback((): Promise<FlatFile[]> => {
+  const loadLegacyFiles = useCallback((): Promise<FlatFile[]> => {
     if (!projectId) {
       return Promise.resolve([]);
     }
-    if (cacheRef.current.projectId === projectId && cacheRef.current.files) {
-      return cacheRef.current.files;
+    if (legacyCacheRef.current.projectId === projectId && legacyCacheRef.current.files) {
+      return legacyCacheRef.current.files;
     }
 
     const filesPromise = (async () => {
@@ -96,9 +105,64 @@ export function useFileOpenResolver(
       }
     })();
 
-    cacheRef.current = { projectId, files: filesPromise };
+    legacyCacheRef.current = { projectId, files: filesPromise };
     return filesPromise;
   }, [projectId]);
+
+  const searchCandidateFiles = useCallback(
+    (ref: string): Promise<FlatFile[] | null> => {
+      if (!projectId || typeof api.searchFiles !== 'function') {
+        return Promise.resolve(null);
+      }
+      if (
+        serverSearchUnsupportedRef.current.projectId === projectId
+        && serverSearchUnsupportedRef.current.unsupported
+      ) {
+        return Promise.resolve(null);
+      }
+
+      const target = normalize(ref).replace(/^\.\//, '').replace(/^\/+/, '');
+      const base = target.split('/').pop() || target;
+      if (!base) {
+        return Promise.resolve([]);
+      }
+
+      if (searchCacheRef.current.projectId !== projectId) {
+        searchCacheRef.current = { projectId, byQuery: new Map() };
+      }
+
+      const cached = searchCacheRef.current.byQuery.get(base);
+      if (cached) {
+        return cached;
+      }
+
+      const request = (async (): Promise<FlatFile[] | null> => {
+        try {
+          const response = await api.searchFiles(projectId, {
+            q: base,
+            type: 'file',
+            limit: 50,
+            respectGitignore: true,
+          });
+          if (response.status === 404) {
+            serverSearchUnsupportedRef.current = { projectId, unsupported: true };
+            return null;
+          }
+          if (!response.ok) {
+            return [];
+          }
+          const payload = (await response.json()) as FileTreeSearchResult;
+          return payload.results.map((entry) => ({ name: entry.name, path: entry.path }));
+        } catch {
+          return [];
+        }
+      })();
+
+      searchCacheRef.current.byQuery.set(base, request);
+      return request;
+    },
+    [projectId],
+  );
 
   return useCallback(
     (filePath: string, diffInfo?: any, line?: number | null) => {
@@ -115,11 +179,13 @@ export function useFileOpenResolver(
         onFileOpen(ref, diffInfo, line);
         return;
       }
-      void loadFiles().then((files) => {
-        const match = findBestMatch(files, ref);
+      void (async () => {
+        const searched = await searchCandidateFiles(ref);
+        const candidates = searched !== null ? searched : await loadLegacyFiles();
+        const match = findBestMatch(candidates, ref);
         onFileOpen(match ?? ref, diffInfo, line);
-      });
+      })();
     },
-    [loadFiles, onFileOpen],
+    [searchCandidateFiles, loadLegacyFiles, onFileOpen],
   );
 }

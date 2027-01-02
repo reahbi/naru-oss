@@ -119,6 +119,15 @@ export default function ModelGroupList({
     })),
     [favorites, groups],
   );
+  // Make the account's available speeds discoverable before committing to a model.
+  const speedNames = (model: ProviderModelOption) => model.codexSpeed?.values
+    .filter((speed) => speed !== 'default')
+    .map((speed) => t(`composer.speed.${speed}`))
+    .join(' · ') ?? '';
+  const speedHint = (model: ProviderModelOption) => {
+    const names = speedNames(model);
+    return names ? <span className="shrink-0 text-[11px] text-muted-foreground">{names}</span> : null;
+  };
   const addLabel = t("providerSelection.favoriteAdd", { defaultValue: "Add to favorites" });
   const removeLabel = t("providerSelection.favoriteRemove", { defaultValue: "Remove from favorites" });
 
@@ -157,6 +166,7 @@ export default function ModelGroupList({
               >
                 <LLMProviderLogo provider={group.provider} className="h-3.5 w-3.5 shrink-0" />
                 <span className="min-w-0 flex-1 truncate">{model.label}</span>
+                {speedHint(model)}
                 {isSelected && <Check className="h-4 w-4 shrink-0 text-primary" />}
                 <FavoriteStar provider={group.provider} model={model.value} starred label={removeLabel} />
               </CommandItem>
@@ -224,7 +234,7 @@ export default function ModelGroupList({
               return (
                 <CommandItem
                   key={`${group.key}-${model.value}`}
-                  value={`${group.name} ${model.label} ${model.description || ""}`}
+                  value={`${group.name} ${model.label} ${model.description || ""} ${speedNames(model)}`}
                   onSelect={() => onSelect(group.provider, model.value)}
                   className="group/model ml-4 border-l border-border/40 pl-4"
                 >
@@ -241,6 +251,7 @@ export default function ModelGroupList({
                       </div>
                     )}
                   </div>
+                  {speedHint(model)}
                   {isSelected && <Check className="ml-auto h-4 w-4 shrink-0 text-primary" />}
                   <FavoriteStar
                     provider={group.provider}

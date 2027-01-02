@@ -2,6 +2,7 @@ import path from 'node:path';
 import { access, readdir } from 'node:fs/promises';
 
 import { scanStateDb, sessionsDb } from '@/modules/database/index.js';
+import { readExternalSyncProviders } from '@/modules/projects/services/history-import.service.js';
 import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { chatRunRegistry } from '@/modules/websocket/index.js';
 import type { LLMProvider } from '@/shared/types.js';
@@ -239,8 +240,17 @@ async function runSessionSynchronization(): Promise<SessionSynchronizeResult> {
   };
   const failures: string[] = [];
 
+  const allowedExternalProviders = readExternalSyncProviders();
+  const providersToSync = providerRegistry.listProviders().filter((provider) => (
+    // Gemini's background synchronizer already updates only naru-owned rows,
+    // never pulling in un-imported external agy conversations.
+    provider.id === 'gemini'
+    || allowedExternalProviders === null
+    || allowedExternalProviders.includes(provider.id)
+  ));
+
   const results = await Promise.allSettled(
-    providerRegistry.listProviders().map(async (provider) => ({
+    providersToSync.map(async (provider) => ({
       provider: provider.id,
       processed: await provider.sessionSynchronizer.synchronize(lastScanAt ?? undefined),
     }))

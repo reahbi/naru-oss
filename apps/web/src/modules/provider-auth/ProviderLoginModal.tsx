@@ -117,8 +117,9 @@ export default function ProviderLoginModal({
   const title = titleOverride || t('common:misc.providerLoginTitle', { provider: PROVIDER_LOGIN_NAME[provider] ?? 'Claude' });
 
   const handleComplete = (exitCode: number) => {
+    // Callers verify auth status and auto-close the modal on login success,
+    // keeping it open when the command fails so the user can read the error.
     onComplete?.(exitCode);
-    // Keep the modal open so users can read terminal output before closing.
   };
 
   return (

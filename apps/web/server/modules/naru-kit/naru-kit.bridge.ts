@@ -39,8 +39,12 @@ export type KitRun = {
   /** The run's permission mode; `bypassPermissions` (or the global skip switch) never asks. */
   permissionMode: string;
   skipPermissions: boolean;
+  /** Working directory of the conversation (for side-view Aside tab classification). */
+  cwd?: string | null;
   /** Whether this run's naru Chrome work already opened the side view (Claude's hooks keep the same per turn). */
   sideViewTurn?: { announced: boolean };
+  /** Whether this run's Aside work already opened the side view (Claude's hooks keep the same per turn). */
+  asideTurn?: { announced: boolean };
 };
 
 type Pending = {
@@ -57,6 +61,8 @@ const fail = (text: string): ToolResult => ({ content: [{ type: 'text', text }],
 
 export function createKitBridge(options: { now?: () => number; graceMs?: number; approvalTimeoutMs?: number } = {}) {
   const runs = new Map<string, KitRun>();
+  const retainedTokens = new Set<string>();
+  const closeTimers = new Map<string, NodeJS.Timeout>();
   const pending = new Map<string, Pending>();
   const graceMs = options.graceMs ?? TOKEN_GRACE_MS;
   const approvalTimeoutMs = options.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS;
@@ -105,9 +111,37 @@ export function createKitBridge(options: { now?: () => number; graceMs?: number;
       return token;
     },
 
+    /** Keeps a token alive across turns while a held app-server process reuses its MCP children. */
+    retain(token: string): void {
+      retainedTokens.add(token);
+      const timer = closeTimers.get(token);
+      if (timer) {
+        clearTimeout(timer);
+        closeTimers.delete(token);
+      }
+    },
+
+    /** Updates a retained token to serve the next turn's tools, writer, and permission mode. */
+    rebind(token: string, nextRun: KitRun): boolean {
+      if (!runs.has(token)) return false;
+      runs.set(token, nextRun);
+      return true;
+    },
+
+    /** Releases a retained token once its held process exits. */
+    release(token: string): void {
+      retainedTokens.delete(token);
+      this.close(token);
+    },
+
     /** The run ended: the token lives a little longer, then goes; its open approvals are cancelled. */
     close(token: string): void {
+      if (retainedTokens.has(token)) return;
+      const existing = closeTimers.get(token);
+      if (existing) clearTimeout(existing);
       const timer = setTimeout(() => {
+        closeTimers.delete(token);
+        if (retainedTokens.has(token)) return;
         const run = runs.get(token);
         runs.delete(token);
         if (!run) return;
@@ -118,6 +152,7 @@ export function createKitBridge(options: { now?: () => number; graceMs?: number;
         }
       }, graceMs);
       timer.unref?.();
+      closeTimers.set(token, timer);
     },
 
     /** Constant-time token lookup. */
@@ -177,6 +212,31 @@ export function createKitBridge(options: { now?: () => number; graceMs?: number;
             console.warn('[naru-kit] side view after call:', (error as Error)?.message || error);
           }
         }
+      }
+    },
+
+    async asideBefore(run: KitRun, input: { toolUseId: string; toolName: string; arguments?: unknown }): Promise<{ ok: boolean }> {
+      if (!input.toolUseId || !input.toolName) return { ok: false };
+      try {
+        const sideView = await import('@/modules/side-view/index.js');
+        run.asideTurn ??= { announced: false };
+        await sideView.beforeAsideCall(run.appSessionId, input.toolUseId, input.toolName, input.arguments, run.cwd ?? null, run.asideTurn);
+        return { ok: true };
+      } catch (error) {
+        console.warn('[naru-kit] aside before gate failed:', (error as Error)?.message || error);
+        return { ok: false };
+      }
+    },
+
+    async asideAfter(_run: KitRun, input: { toolUseId: string; response?: unknown }): Promise<{ ok: boolean }> {
+      if (!input.toolUseId) return { ok: false };
+      try {
+        const sideView = await import('@/modules/side-view/index.js');
+        await sideView.afterAsideCall(input.toolUseId, input.response);
+        return { ok: true };
+      } catch (error) {
+        console.warn('[naru-kit] aside after gate failed:', (error as Error)?.message || error);
+        return { ok: false };
       }
     },
 

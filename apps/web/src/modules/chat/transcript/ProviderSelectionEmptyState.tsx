@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Folder as FolderIcon, GitBranch, Plus, X } from "lucide-react";
+import { ChevronDown, Folder as FolderIcon, GitBranch, Plus, Sparkles, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -145,6 +145,10 @@ export default function ProviderSelectionEmptyState({
   const explicitWorktreeOpen = useStartInWorktreeExplicit();
   const worktreeName = useStartInWorktreeName();
   const offersWorktree = canStartInWorktree(selectedProject, provider);
+  const showInstallProjectStarter = Boolean(
+    selectedProject?.isInstallProject
+    && (selectedProject.sessionMeta?.total ?? selectedProject.sessions?.length ?? 0) === 0,
+  );
   const worktreeNameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -445,6 +449,41 @@ export default function ProviderSelectionEmptyState({
                     defaultValue: "It is shown under this name; the branch is named automatically (letters and digits only would name the branch too).",
                   })}
             </p>
+          )}
+
+          {showInstallProjectStarter && (
+            <div
+              data-naru="install-project-starter"
+              className="mt-4 rounded-xl border border-border/70 bg-card/75 px-3.5 py-3 text-left"
+            >
+              <div className="flex items-start gap-2">
+                <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {t("providerSelection.installProjectStarter.description", {
+                    defaultValue: "This is the naru folder installed on this computer. Explore its files or ask your AI to tweak naru right here.",
+                  })}
+                </p>
+              </div>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {(['explore', 'customize', 'doctor'] as const).map((key) => {
+                  const prompt = t(`providerSelection.installProjectStarter.prompts.${key}`);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      data-naru={`install-project-starter-${key}`}
+                      onClick={() => {
+                        setInput(prompt);
+                        setTimeout(() => textareaRef.current?.focus(), 0);
+                      }}
+                      className="rounded-full border border-border bg-background/80 px-3 py-1 text-xs text-foreground transition-colors hover:bg-accent"
+                    >
+                      {prompt}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
       </div>

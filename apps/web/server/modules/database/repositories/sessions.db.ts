@@ -15,6 +15,7 @@ type SessionRow = {
   model: string | null;
   /** Reasoning effort this session runs with; NULL until the app records one. */
   effort: string | null;
+  codex_speed?: string | null;
   /** The app session this one was branched from; NULL unless it is a fork. */
   forked_from_session_id: string | null;
   /** naru: 1 until the first message (a session opened before anything was typed); see schema. */
@@ -43,7 +44,7 @@ type RecentSessionsPage = {
 export type SessionNameSource = 'manual' | 'card' | 'auto';
 
 const SESSION_ROW_COLUMNS =
-  'session_id, provider, provider_session_id, project_path, jsonl_path, custom_name, name_source, model, effort, forked_from_session_id, is_draft, subagent_parent_session_id, prepared_worktree_path, prepared_worktree_branch, isArchived, created_at, updated_at';
+  'session_id, provider, provider_session_id, project_path, jsonl_path, custom_name, name_source, model, effort, codex_speed, forked_from_session_id, is_draft, subagent_parent_session_id, prepared_worktree_path, prepared_worktree_branch, isArchived, created_at, updated_at';
 
 const SQLITE_UTC_TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
@@ -490,13 +491,13 @@ export const sessionsDb = {
    * so the row always reflects what the session last ran with and reopening it
    * restores that model instead of a catalog default.
    */
-  setSessionModel(sessionId: string, model: string): void {
+  setSessionModel(sessionId: string, model: string, codexSpeed?: string): void {
     const db = getConnection();
     db.prepare(
       `UPDATE sessions
-       SET model = ?
+       SET model = ?, codex_speed = COALESCE(?, CASE WHEN model = ? THEN codex_speed END)
        WHERE session_id = ?`
-    ).run(model, sessionId);
+    ).run(model, codexSpeed ?? null, model, sessionId);
   },
 
   /**

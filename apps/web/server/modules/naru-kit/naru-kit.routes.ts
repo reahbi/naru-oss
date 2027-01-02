@@ -47,5 +47,14 @@ export function createNaruKitRouter(bridge = naruKitBridge): express.Router {
     const name = typeof req.body?.name === 'string' ? req.body.name : '';
     res.json(await bridge.call(res.locals.kitRun, name, req.body?.arguments));
   });
+  router.post('/aside/before', async (req, res) => {
+    const toolUseId = typeof req.body?.toolUseId === 'string' ? req.body.toolUseId : '';
+    const toolName = typeof req.body?.toolName === 'string' ? req.body.toolName : '';
+    res.json(await bridge.asideBefore(res.locals.kitRun, { toolUseId, toolName, arguments: req.body?.arguments }));
+  });
+  router.post('/aside/after', async (req, res) => {
+    const toolUseId = typeof req.body?.toolUseId === 'string' ? req.body.toolUseId : '';
+    res.json(await bridge.asideAfter(res.locals.kitRun, { toolUseId, response: req.body?.response }));
+  });
   return router;
 }

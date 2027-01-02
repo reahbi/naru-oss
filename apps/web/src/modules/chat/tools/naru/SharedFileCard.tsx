@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, ExternalLink, FileArchive, FileAudio, FileCode2, FileImage, FileVideo, FileText, File as FileIcon, Loader2 } from 'lucide-react';
 
+import { decodeSendFileResult, type SharedFile } from '@shared/sendFileResult';
 import { assetFetch } from '@/shared/api';
 import { loadCachedBlobUrl } from '@/modules/chat/utils/assetBlobCache';
 import { signedAssetUrl } from '@/modules/chat/utils/assetLinks';
@@ -11,37 +12,15 @@ import { Button } from '@/shared/ui';
 import { mediaKindOf } from '@/shared/media/mediaKind';
 import AssetMediaPlayer from '@/modules/chat/media/AssetMediaPlayer';
 
-/** What the server's send_file tool returns (server/modules/send-file). */
-export type SharedFile = { sent: true; name: string; asset: string; size: number; mimeType: string; caption: string | null };
+export type { SharedFile };
 
-const textOf = (value: unknown): string => (typeof value === 'string'
-  ? value
-  : Array.isArray(value) ? value.map((part) => (part as { text?: string })?.text ?? '').join('') : '');
-
-const tryJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-};
-
-/** The tool result reaches the chat as text, MCP content blocks, or those blocks serialized to a string. */
+/** Also accept older Codex results retained in a running chat or cached history. */
 export function parseSharedFile(toolResult: unknown): SharedFile | null {
-  let value: unknown = textOf((toolResult as { content?: unknown } | null)?.content);
-  for (let depth = 0; depth < 3 && typeof value === 'string'; depth += 1) {
-    const parsed = tryJson(value);
-    value = Array.isArray(parsed) ? textOf(parsed) : parsed;
-  }
-  const file = value as SharedFile | null;
-  return file && file.sent === true && typeof file.asset === 'string' ? file : null;
+  return decodeSendFileResult(toolResult).file;
 }
 
-/** Same unwrapping for an error result, so the card shows the message, not JSON. */
 export function sharedFileError(toolResult: unknown): string {
-  const text = textOf((toolResult as { content?: unknown } | null)?.content);
-  const parsed = tryJson(text);
-  return Array.isArray(parsed) ? textOf(parsed) : text;
+  return decodeSendFileResult(toolResult).error;
 }
 
 export function formatBytes(bytes: number): string {
@@ -100,7 +79,7 @@ function saveAs(url: string, name: string): void {
  */
 export default function SharedFileCard({ toolInput, toolResult }: { toolInput: unknown; toolResult: unknown }) {
   const { t } = useTranslation('chat');
-  const file = parseSharedFile(toolResult);
+  const { file, error: message } = decodeSendFileResult(toolResult);
   const requestedPath = String((toolInput as { path?: string } | null)?.path ?? '');
   const requestedName = requestedPath.split(/[\\/]/).pop() || 'file';
   const [preview, setPreview] = useState<string | null>(null);
@@ -169,7 +148,6 @@ export default function SharedFileCard({ toolInput, toolResult }: { toolInput: u
     );
   }
   if (!file) {
-    const message = sharedFileError(toolResult);
     return (
       <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300" data-naru="shared-file-error">
         {t('naruFile.failed', { defaultValue: 'Could not send {{name}}', name: requestedName })}{message ? `: ${message}` : ''}

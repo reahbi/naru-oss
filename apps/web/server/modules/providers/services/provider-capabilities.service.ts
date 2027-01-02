@@ -86,8 +86,9 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
   },
   codex: {
     provider: 'codex',
-    // codex-parity G6: plan = Codex's own plan mode in a read-only sandbox.
-    permissionModes: ['default', 'acceptEdits', 'bypassPermissions', 'plan'],
+    // codex-parity G6 + Codex 0.180+: auto = workspace-write with native auto_review,
+    // plan = Codex's own plan mode in a read-only sandbox.
+    permissionModes: ['default', 'auto', 'acceptEdits', 'bypassPermissions', 'plan'],
     // naru (provider-parity §6-1, 2026-11-30): like Claude and Gemini (PLAN D18).
     // `default` here is a workspace-write sandbox with no network that cannot
     // ask either (exec has no approval channel), so the same request failed
@@ -129,7 +130,8 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
   },
   gemini: {
     provider: 'gemini',
-    permissionModes: ['default', 'acceptEdits', 'bypassPermissions', 'plan'],
+    // agy 1.5.25+: auto runs agy's native auto-review and escalates risky calls to naru's card.
+    permissionModes: ['default', 'auto', 'acceptEdits', 'bypassPermissions', 'plan'],
     // naru: match Claude's default (PLAN D18).
     defaultPermissionMode: 'bypassPermissions',
     supportsImages: true,
@@ -140,8 +142,10 @@ const PROVIDER_CAPABILITIES: Record<LLMProvider, ProviderCapabilities> = {
     supportsTokenUsage: true,
     supportsEffort: true,
     effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
-    supportsMessageEditing: false,
-    supportsSessionForking: false,
+    // agy 1.5.28+: ACP `session/fork` branches conversations per turn, and editing
+    // rewinds onto the branch preceding the edited prompt (just like Codex).
+    supportsMessageEditing: true,
+    supportsSessionForking: true,
   },
 };
 

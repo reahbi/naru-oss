@@ -27,6 +27,8 @@ export type OneShotInput = {
   /** The model as naru's picker names it; null or 'default'/'auto' keeps the AI's own default. */
   model: string | null;
   effort?: string | null;
+  /** Codex service tier (`fast` / `ultrafast`), omitted when unset. */
+  serviceTier?: 'fast' | 'ultrafast' | null;
   system: string;
   prompt: string;
   timeoutMs: number;
@@ -140,6 +142,7 @@ async function runCodex(input: OneShotInput): Promise<string> {
     const args = ['exec', '-s', 'read-only', '--skip-git-repo-check', '--ephemeral', '-o', outFile];
     if (!isDefaultModel(input.model)) args.push('-m', input.model as string);
     if (input.effort) args.push('-c', `model_reasoning_effort="${input.effort}"`);
+    if (input.serviceTier) args.push('-c', `service_tier="${input.serviceTier}"`);
     args.push('-');
     await new Promise<void>((resolve, reject) => {
       // The Codex bundled with naru, as conversations run it (PATH may have none; Windows' codex.cmd needs a shell).

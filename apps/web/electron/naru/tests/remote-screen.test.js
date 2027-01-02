@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 import {
@@ -6,18 +9,25 @@ import {
   REMOTE_SCREEN_PERMISSIONS,
   RemoteScreens,
   buildRemoteFrameState,
+  buildSwapCtrlCmdSyncJs,
   clampRemoteBounds,
+  createRemotePrefsStore,
   defaultHangulRelayForLanguage,
+  defaultKeyboardMode,
+  isCrossOsPair,
   matchRemoteHangulKey,
   matchRemoteShortcut,
+  normalizeKeyboardMode,
   remoteScreenAllowsPermission,
   remoteScreenLayout,
   remoteScreenSize,
   remoteScreenUrl,
+  shouldRelayCtrlSpaceAsHangul,
+  shouldSwapCtrlCmd,
 } from '../remote-screen.js';
 
-// naru (docs/specs/computer-screen.md §12, §14): the [원격] screen's own window, top bar,
-// shortcut interception, Key Lock mode, and guide panel.
+// naru (docs/specs/computer-screen.md §12, §14, §15): the [원격] screen's own window, top bar,
+// shortcut interception, Win/Mac keyboard mode, Key Lock mode, and guide panel.
 
 test('only a tailnet viewer address is ever opened', () => {
   assert.equal(remoteScreenUrl('https://my-mac.tail1234.ts.net:7443'), 'https://my-mac.tail1234.ts.net:7443/');
@@ -60,6 +70,66 @@ test('the window takes most of the screen it opens on, and saved bounds are only
   assert.equal(clampRemoteBounds({ x: 100, y: 80, width: 300, height: 200 }, displays), null);
 });
 
+test('resolves Win/Mac keyboard mode, Swap Ctrl/Cmd, and Ctrl+Space relay across OS pairs', () => {
+  assert.equal(normalizeKeyboardMode('win'), 'windows');
+  assert.equal(normalizeKeyboardMode('darwin'), 'mac');
+  assert.equal(normalizeKeyboardMode('linux'), null);
+
+  assert.equal(isCrossOsPair('win32', 'darwin'), true);
+  assert.equal(isCrossOsPair('darwin', 'win32'), true);
+  assert.equal(isCrossOsPair('darwin', 'darwin'), false);
+  assert.equal(isCrossOsPair('win32', 'win32'), false);
+  assert.equal(isCrossOsPair('darwin', 'linux'), false);
+
+  // Defaults match the computer the user is sitting at.
+  assert.equal(defaultKeyboardMode('win32', 'darwin'), 'windows');
+  assert.equal(defaultKeyboardMode('darwin', 'win32'), 'mac');
+  assert.equal(defaultKeyboardMode('darwin', 'darwin'), 'mac');
+
+  // Win -> Mac: Windows mode swaps Ctrl<->Cmd; Mac mode keeps native Mac layout.
+  assert.equal(shouldSwapCtrlCmd({ localPlatform: 'win32', remotePlatform: 'darwin', keyboardMode: 'windows' }), true);
+  assert.equal(shouldSwapCtrlCmd({ localPlatform: 'win32', remotePlatform: 'darwin', keyboardMode: 'mac' }), false);
+
+  // Mac -> Win: Mac mode swaps Cmd<->Ctrl + relays Ctrl+Space; Windows mode uses native Windows keys.
+  assert.equal(shouldSwapCtrlCmd({ localPlatform: 'darwin', remotePlatform: 'win32', keyboardMode: 'mac' }), true);
+  assert.equal(shouldSwapCtrlCmd({ localPlatform: 'darwin', remotePlatform: 'win32', keyboardMode: 'windows' }), false);
+  assert.equal(shouldRelayCtrlSpaceAsHangul({ localPlatform: 'darwin', remotePlatform: 'win32', keyboardMode: 'mac' }), true);
+  assert.equal(shouldRelayCtrlSpaceAsHangul({ localPlatform: 'darwin', remotePlatform: 'win32', keyboardMode: 'windows' }), false);
+  assert.equal(shouldRelayCtrlSpaceAsHangul({ localPlatform: 'win32', remotePlatform: 'darwin', keyboardMode: 'mac' }), false);
+
+  // Same OS never swaps.
+  assert.equal(shouldSwapCtrlCmd({ localPlatform: 'darwin', remotePlatform: 'darwin', keyboardMode: 'mac' }), false);
+  assert.equal(shouldSwapCtrlCmd({ localPlatform: 'win32', remotePlatform: 'win32', keyboardMode: 'windows' }), false);
+
+  // Sync JS updates tailremote.swapCtrlCmd storage and targets TailRemote's panel buttons cleanly.
+  const onJs = buildSwapCtrlCmdSyncJs(true);
+  const offJs = buildSwapCtrlCmdSyncJs(false);
+  assert.ok(onJs.includes("localStorage.setItem('tailremote.swapCtrlCmd', '1')"));
+  assert.ok(onJs.includes('fieldBtns[1]'));
+  assert.ok(offJs.includes("localStorage.setItem('tailremote.swapCtrlCmd', '0')"));
+  assert.ok(offJs.includes('fieldBtns[0]'));
+});
+
+test('persists per-computer keyboard mode and Hangul relay preferences', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'naru-remote-prefs-'));
+  try {
+    const file = path.join(dir, 'prefs.json');
+    const store = createRemotePrefsStore(file);
+    await store.preload();
+    assert.equal(store.getSync('mac-studio'), null);
+
+    await store.save('mac-studio', { keyboardMode: 'windows' });
+    await store.save('mac-studio', { hangulRelay: false });
+    assert.deepEqual(store.getSync('mac-studio'), { keyboardMode: 'windows', hangulRelay: false });
+
+    const reloaded = createRemotePrefsStore(file);
+    await reloaded.preload();
+    assert.deepEqual(reloaded.getSync('mac-studio'), { keyboardMode: 'windows', hangulRelay: false });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('matches reserved Ctrl+Alt shortcuts even under CJK IME and ignores repeats or extra modifiers', () => {
   assert.equal(matchRemoteShortcut({ type: 'keyDown', control: true, alt: true, code: 'KeyN', key: 'ㅜ' }), 'return-naru');
   assert.equal(matchRemoteShortcut({ type: 'keyDown', control: true, alt: true, code: 'KeyK', key: 'ㅏ' }), 'toggle-capture');
@@ -74,7 +144,7 @@ test('matches reserved Ctrl+Alt shortcuts even under CJK IME and ignores repeats
   assert.equal(matchRemoteShortcut({ type: 'keyDown', alt: true, code: 'Space', key: ' ' }), null);
 });
 
-test('matches dedicated Hangul keys always and Right Alt/Option when hangulRelay is enabled', () => {
+test('matches dedicated Hangul keys, Right Alt/Option, and optional Ctrl+Space relay', () => {
   assert.equal(defaultHangulRelayForLanguage('ko'), true);
   assert.equal(defaultHangulRelayForLanguage('ko-KR'), true);
   assert.equal(defaultHangulRelayForLanguage('en'), false);
@@ -89,6 +159,12 @@ test('matches dedicated Hangul keys always and Right Alt/Option when hangulRelay
   assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: 'Alt', code: 'AltRight', alt: true }, { hangulRelay: true }), 'trigger');
   assert.equal(matchRemoteHangulKey({ type: 'keyUp', key: 'Alt', code: 'AltRight', alt: false }, { hangulRelay: true }), 'swallow');
   assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: 'Alt', code: 'AltRight', alt: true }, { hangulRelay: false }), null);
+
+  // Ctrl+Space relays only when ctrlSpaceAsHangul is enabled (Mac -> Windows in Mac mode).
+  assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: ' ', code: 'Space', control: true }, { ctrlSpaceAsHangul: true }), 'trigger');
+  assert.equal(matchRemoteHangulKey({ type: 'keyUp', key: ' ', code: 'Space', control: true }, { ctrlSpaceAsHangul: true }), 'swallow');
+  assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: ' ', code: 'Space', control: true }, { ctrlSpaceAsHangul: false }), null);
+  assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: ' ', code: 'Space', control: true, shift: true }, { ctrlSpaceAsHangul: true }), null);
 
   // Left Alt, repeats, and chorded combinations (Ctrl/Meta/Shift) never trigger.
   assert.equal(matchRemoteHangulKey({ type: 'keyDown', key: 'Alt', code: 'AltLeft', alt: true }, { hangulRelay: true }), null);
@@ -118,11 +194,12 @@ test('computes viewer bounds cleanly for bar, banner, guide panel, and fullscree
   });
 });
 
-test('builds OS-tailored localized guide state for Mac and Windows pairs', () => {
-  const ko = buildRemoteFrameState({
+test('builds OS-tailored localized guide state with Win/Mac keyboard mode awareness', () => {
+  const macToWinAsMac = buildRemoteFrameState({
     name: '집 Windows',
     platform: 'win32',
     captureMode: true,
+    keyboardMode: 'mac',
     fullscreen: false,
     barRevealed: true,
     bannerVisible: true,
@@ -131,35 +208,60 @@ test('builds OS-tailored localized guide state for Mac and Windows pairs', () =>
     language: 'ko',
     localPlatform: 'darwin',
   });
-  assert.equal(ko.remoteOsLabel, 'Windows');
-  assert.equal(ko.shortcuts.returnNaru, '⌃⌥N');
-  assert.equal(ko.shortcuts.capture, '⌃⌥K');
-  assert.equal(ko.shortcuts.hangul, '⌃⌥Space');
-  assert.equal(ko.shortcutItems.length, 4);
-  assert.equal(ko.strings.hangulBtn, '한/영');
-  assert.ok(ko.typingTips[0].includes('오른쪽 Option'));
-  assert.ok(ko.limitNote.includes('Cmd+Tab'));
+  assert.equal(macToWinAsMac.remoteOsLabel, 'Windows');
+  assert.equal(macToWinAsMac.isCrossOs, true);
+  assert.equal(macToWinAsMac.keyboardMode, 'mac');
+  assert.equal(macToWinAsMac.swapCtrlCmd, true);
+  assert.equal(macToWinAsMac.shortcuts.returnNaru, '⌃⌥N');
+  assert.equal(macToWinAsMac.shortcuts.capture, '⌃⌥K');
+  assert.equal(macToWinAsMac.shortcuts.hangul, '⌃⌥Space');
+  assert.equal(macToWinAsMac.shortcutItems.length, 4);
+  assert.equal(macToWinAsMac.strings.hangulBtn, '한/영');
+  assert.ok(macToWinAsMac.typingTips[0].includes('⌃Space'));
+  assert.ok(macToWinAsMac.typingTips[1].includes('⌘C / V'));
+  assert.ok(macToWinAsMac.limitNote.includes('Cmd+Tab'));
 
-  const en = buildRemoteFrameState({
+  const winToMacAsWin = buildRemoteFrameState({
     name: 'Office Mac',
     platform: 'darwin',
     captureMode: false,
-    hangulRelay: false,
+    hangulRelay: true,
+    keyboardMode: 'windows',
     fullscreen: false,
     barRevealed: true,
     bannerVisible: true,
-    bannerKind: 'normal',
+    bannerKind: 'keyboard-mode',
     guideOpen: false,
     language: 'en',
     localPlatform: 'win32',
   });
-  assert.equal(en.remoteOsLabel, 'Mac');
-  assert.equal(en.shortcuts.returnNaru, 'Ctrl+Alt+N');
-  assert.equal(en.shortcuts.hangul, 'Ctrl+Alt+Space');
-  assert.equal(en.hangulRelay, false);
-  assert.equal(en.strings.hangulBtn, 'IME');
-  assert.ok(en.typingTips[0].includes('Hangul key'));
-  assert.ok(en.limitNote.includes('Ctrl+Alt+Del'));
+  assert.equal(winToMacAsWin.remoteOsLabel, 'Mac');
+  assert.equal(winToMacAsWin.isCrossOs, true);
+  assert.equal(winToMacAsWin.keyboardMode, 'windows');
+  assert.equal(winToMacAsWin.swapCtrlCmd, true);
+  assert.equal(winToMacAsWin.shortcuts.returnNaru, 'Ctrl+Alt+N');
+  assert.equal(winToMacAsWin.shortcuts.hangul, 'Ctrl+Alt+Space');
+  assert.equal(winToMacAsWin.strings.hangulBtn, 'IME');
+  assert.ok(winToMacAsWin.bannerText.includes('Windows keyboard mode'));
+  assert.ok(winToMacAsWin.typingTips[0].includes('Hangul key'));
+  assert.ok(winToMacAsWin.typingTips[1].includes('Ctrl+C / V'));
+  assert.ok(winToMacAsWin.limitNote.includes('Ctrl+Alt+Del'));
+
+  const sameOs = buildRemoteFrameState({
+    name: 'MacBook Air',
+    platform: 'darwin',
+    captureMode: false,
+    fullscreen: false,
+    barRevealed: true,
+    bannerVisible: false,
+    bannerKind: 'normal',
+    guideOpen: false,
+    language: 'ko',
+    localPlatform: 'darwin',
+  });
+  assert.equal(sameOs.isCrossOs, false);
+  assert.equal(sameOs.swapCtrlCmd, false);
+  assert.equal(sameOs.keyboardSummary, '');
 });
 
 function fakeWindow(log) {

@@ -91,9 +91,8 @@ export function collectAttachmentDirs(images, files, cwd) {
 export function acpModeFor(permissionMode, bypassing) {
   // Plan mode stays plan even with "skip permissions" on, as Claude's does (codex-parity G23).
   if (permissionMode === 'plan') return 'plan';
-  if (bypassing || permissionMode === 'bypassPermissions') return 'auto';
+  if (bypassing || permissionMode === 'bypassPermissions' || permissionMode === 'auto') return 'auto';
   if (permissionMode === 'acceptEdits') return 'accept-edits';
-  if (permissionMode === 'plan') return 'plan';
   return 'default';
 }
 
@@ -122,7 +121,14 @@ export function buildAcpMcpServers(kit, localNaru = resolveAgySendFileCommand())
       args: kit.bridge.args,
       env: Object.entries(kit.bridge.env ?? {}).map(([name, value]) => ({ name, value: String(value) })),
     });
-    if (kit.aside) servers.push({ name: 'aside', command: kit.aside.command, args: kit.aside.args, env: [] });
+    if (kit.aside) {
+      servers.push({
+        name: 'aside',
+        command: kit.aside.command,
+        args: kit.aside.args,
+        env: Object.entries(kit.aside.env ?? {}).map(([name, value]) => ({ name, value: String(value) })),
+      });
+    }
   } else if (localNaru) {
     // A run outside a chat (no kit): naru's file card still works.
     servers.push({ name: 'naru', command: localNaru.command, args: localNaru.args, env: [] });
@@ -471,8 +477,25 @@ function askGeminiApproval(ws, sessionId, toolName, toolInput, appSessionId = nu
  * naru (security-hardening N1, 2026-12-11): Aside too, the user's signed-in browser,
  * which used to pass unasked in every mode — goes to naru's approval card (`ask`).
  */
+function readAgyAutoReviewReason(toolCall, meta) {
+  const autoReview = toolCall?._meta?.antigravity?.autoReview
+    ?? meta?.antigravity?.autoReview
+    ?? toolCall?.autoReview
+    ?? null;
+  if (!autoReview || typeof autoReview !== 'object') return '';
+  const parts = [
+    autoReview.reason,
+    autoReview.escalationReason,
+    autoReview.trigger,
+    autoReview.message,
+  ]
+    .filter((value) => typeof value === 'string' && value.trim())
+    .map((value) => value.trim());
+  return [...new Set(parts)].join(' — ');
+}
+
 export function createAgyPermissionHandler({ bypassing, ask }) {
-  return async ({ toolCall, options: choices }) => {
+  return async ({ toolCall, options: choices, meta = null }) => {
     const pick = (test) => choices.find((choice) => test(String(choice?.kind ?? ''), String(choice?.optionId ?? '')));
     const allowOnce = pick((kind, id) => kind === 'allow_once') ?? pick((kind, id) => /allow/.test(kind) || /allow/.test(id));
     const allowAlways = pick((kind) => kind === 'allow_always');
@@ -481,7 +504,16 @@ export function createAgyPermissionHandler({ bypassing, ask }) {
     const mcpServer = toolCall?.name === 'call_mcp_tool' ? String(args?.ServerName ?? '') : readAcpMcpToolName(toolCall?.name)?.server ?? '';
     if (bypassing || mcpServer === 'naru') return allowOnce?.optionId ?? null;
     const { toolName, toolInput } = mapAgyToolCall(toolCall?.name, args);
-    const decision = await ask(toolName, toolInput);
+    const autoReviewReason = readAgyAutoReviewReason(toolCall, meta);
+    const enrichedInput = autoReviewReason && toolInput && typeof toolInput === 'object' && !Array.isArray(toolInput)
+      ? {
+        ...toolInput,
+        description: toolInput.description
+          ? `${String(toolInput.description)} (${autoReviewReason})`
+          : autoReviewReason,
+      }
+      : toolInput;
+    const decision = await ask(toolName, enrichedInput);
     if (!decision?.allow) return reject?.optionId ?? null;
     return (decision.rememberEntry && allowAlways ? allowAlways : allowOnce)?.optionId ?? null;
   };
@@ -521,8 +553,13 @@ async function runGemini(command, options = {}, ws, context) {
   };
 
   // agy's information commands: asked in print mode (no model call), answered as text.
+  // agy 1.5.31+: `/usage` and `/quota` are native in ACP for existing sessions (returning
+  // live session context + cumulative tokens + refreshed quota without a model call).
+  // For brand-new chats with no sessionId yet, keep the print-mode shortcut so `/usage`
+  // does not create an empty conversation.
   const info = agyInfoCommand(command);
-  if (info && !normalizeAttachmentDescriptors(images).length && !normalizeAttachmentDescriptors(files).length) {
+  const useNativeAcpUsage = Boolean(capturedSessionId) && (info === 'usage' || info === 'quota');
+  if (info && !useNativeAcpUsage && !normalizeAttachmentDescriptors(images).length && !normalizeAttachmentDescriptors(files).length) {
     const answer = await readAgyInfoCommand(cliPath, env, workingDir, info);
     send(createNormalizedMessage({
       kind: answer.ok ? 'text' : 'error',
@@ -666,6 +703,10 @@ async function runGemini(command, options = {}, ws, context) {
           cwd: workingDir,
           resumeId: capturedSessionId || null,
           mcpServers: buildAcpMcpServers(kit),
+          // agy 1.5.26+ defaults client MCP servers to lazy loading via `call_mcp_tool`.
+          // Keep naru's slimmed gateway eagerly loaded so core tools avoid an extra schema round-trip,
+          // while larger servers like `aside` remain lazy.
+          eagerMcpServers: kit ? ['naru'] : undefined,
           systemAppend: kit?.instructions || null,
           additionalDirectories,
           modeId: acpModeFor(permissionMode, bypassing),

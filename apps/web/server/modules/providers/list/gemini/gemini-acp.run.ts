@@ -25,6 +25,7 @@ export type AcpMcpServer = { name: string; command: string; args: string[]; env:
 export type AcpPermissionRequest = {
   toolCall: AnyRecord;
   options: Array<{ optionId: string; name?: string; kind?: string }>;
+  meta?: AnyRecord | null;
 };
 
 export type AcpElicitationRequest = {
@@ -47,6 +48,8 @@ export type AcpRunOptions = {
   /** Resume this agy conversation, or start one when null. */
   resumeId: string | null;
   mcpServers: AcpMcpServer[];
+  /** MCP server names to load eagerly into the prompt instead of agy 1.5.26+ lazy loading. */
+  eagerMcpServers?: string[];
   /** Added to agy's system prompt for this conversation (naru's instructions). */
   systemAppend: string | null;
   additionalDirectories?: string[];
@@ -129,6 +132,7 @@ export async function startAcpRun(options: AcpRunOptions): Promise<AcpRun> {
         const optionId = await options.onPermission({
           toolCall: (params?.toolCall ?? {}) as AnyRecord,
           options: Array.isArray(params?.options) ? params.options : [],
+          meta: params?._meta && typeof params._meta === 'object' ? (params._meta as AnyRecord) : null,
         });
         write({ id, result: { outcome: optionId ? { outcome: 'selected', optionId } : { outcome: 'cancelled' } } });
       } catch {
@@ -287,16 +291,28 @@ export async function startAcpRun(options: AcpRunOptions): Promise<AcpRun> {
       mcpServers: options.mcpServers,
       ...(options.additionalDirectories?.length ? { additionalDirectories: options.additionalDirectories } : {}),
     };
+    const eagerMcpServers = Array.isArray(options.eagerMcpServers) && options.eagerMcpServers.length > 0
+      ? options.eagerMcpServers
+      : null;
     if (options.resumeId) {
       // agy appends `_meta.antigravity.systemPrompt.append` to the session's
       // persisted system prompt rather than replacing it, duplicating naru's
-      // full instruction block on resume. Send it on `session/new` only.
-      await call('session/resume', { sessionId: options.resumeId, ...baseSessionParams });
+      // full instruction block on resume. Send systemPrompt on `session/new` only,
+      // while per-run MCP loading preferences (`eagerMcpServers`) still apply on resume.
+      await call('session/resume', {
+        sessionId: options.resumeId,
+        ...baseSessionParams,
+        ...(eagerMcpServers ? { _meta: { antigravity: { eagerMcpServers } } } : {}),
+      });
       sessionId = options.resumeId;
     } else {
+      const antigravityMeta: AnyRecord = {
+        ...(options.systemAppend ? { systemPrompt: { append: options.systemAppend } } : {}),
+        ...(eagerMcpServers ? { eagerMcpServers } : {}),
+      };
       const created = await call('session/new', {
         ...baseSessionParams,
-        ...(options.systemAppend ? { _meta: { antigravity: { systemPrompt: { append: options.systemAppend } } } } : {}),
+        ...(Object.keys(antigravityMeta).length > 0 ? { _meta: { antigravity: antigravityMeta } } : {}),
       });
       sessionId = String(created?.sessionId ?? '');
       if (!sessionId) throw new Error('Antigravity CLI did not open a conversation.');
@@ -346,4 +362,121 @@ export function acpToolOutputText(update: AnyRecord): string {
     .filter((text: unknown): text is string => typeof text === 'string');
   if (parts.length) return parts.join('\n');
   return raw === undefined || raw === null ? '' : JSON.stringify(raw);
+}
+
+export type AcpForkOptions = {
+  cliPath: string;
+  env: NodeJS.ProcessEnv;
+  cwd: string;
+  /** Source agy conversation ID to branch from. */
+  sessionId: string;
+  /** Optional agy step-keyed messageId (`step-<N>`) to branch after that turn; omitted forks the full conversation. */
+  messageId?: string;
+  spawnServer?: () => ChildProcess;
+};
+
+/**
+ * Forks an existing agy conversation via ACP `session/fork` (agy 1.5.28+).
+ * Spawns one short-lived `agy acp` process, issues `initialize` + `session/fork`,
+ * and tears down the child immediately once the new conversation ID returns.
+ */
+export async function forkAcpSession(options: AcpForkOptions): Promise<{ sessionId: string }> {
+  const child = options.spawnServer
+    ? options.spawnServer()
+    : crossSpawn(options.cliPath, ['acp'], { cwd: options.cwd, env: options.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+
+  let stderr = '';
+  child.stderr?.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-4000); });
+  child.stderr?.on('error', () => {});
+
+  let nextId = 1;
+  const pending = new Map<number, (message: AnyRecord) => void>();
+  let exitReason: string | null = null;
+  const lastStderrLine = () => stderr.trim().split('\n').filter(Boolean).slice(-1)[0] ?? '';
+
+  const reader = readline.createInterface({ input: child.stdout! });
+  reader.on('line', (line) => {
+    if (!line.trim()) return;
+    let message: AnyRecord;
+    try {
+      message = JSON.parse(line) as AnyRecord;
+    } catch {
+      return;
+    }
+    if (typeof message.id === 'number' && !message.method) {
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+    }
+  });
+
+  const onExit = (reason: string) => {
+    if (exitReason) return;
+    exitReason = reason;
+    for (const resolve of pending.values()) {
+      resolve({ error: { message: `Antigravity CLI stopped (${reason})${lastStderrLine() ? `: ${lastStderrLine()}` : ''}` } });
+    }
+    pending.clear();
+  };
+  child.on('error', (error) => onExit(error.message));
+  child.on('exit', (code, signal) => onExit(`code ${code ?? 'null'}, signal ${signal ?? 'null'}`));
+  child.stdin?.on('error', (error) => onExit(error.message));
+  child.stdout?.on('error', (error) => onExit(error.message));
+
+  const call = (method: string, params: unknown): Promise<AnyRecord> =>
+    new Promise((resolve, reject) => {
+      if (exitReason) {
+        reject(new Error(`Antigravity CLI is not running: ${exitReason}${lastStderrLine() ? ` — ${lastStderrLine()}` : ''}`));
+        return;
+      }
+      const id = nextId++;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`Antigravity CLI did not answer "${method}" in time.`));
+      }, REQUEST_TIMEOUT_MS);
+      timer.unref?.();
+      pending.set(id, (message) => {
+        clearTimeout(timer);
+        if (message.error) reject(new Error(String(message.error.message || `Antigravity CLI refused "${method}".`)));
+        else resolve((message.result ?? {}) as AnyRecord);
+      });
+      try {
+        child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+      } catch (error) {
+        clearTimeout(timer);
+        pending.delete(id);
+        reject(error as Error);
+      }
+    });
+
+  try {
+    await call('initialize', {
+      protocolVersion: 1,
+      clientCapabilities: {
+        fs: { readTextFile: false, writeTextFile: false },
+        terminal: false,
+      },
+      clientInfo: { name: 'naru', version: '1' },
+    });
+    const forkParams: AnyRecord = {
+      sessionId: options.sessionId,
+      cwd: options.cwd,
+      mcpServers: [],
+      ...(options.messageId ? { _meta: { jetbrains: { air: { fork: { messageId: options.messageId } } } } } : {}),
+    };
+    const result = await call('session/fork', forkParams);
+    const forkedId = String(result?.sessionId ?? '').trim();
+    if (!forkedId) {
+      throw new Error('Antigravity CLI did not return a forked conversation ID.');
+    }
+    return { sessionId: forkedId };
+  } finally {
+    reader.close();
+    if (!exitReason) {
+      try {
+        child.kill();
+      } catch {
+        // Already exited.
+      }
+    }
+  }
 }

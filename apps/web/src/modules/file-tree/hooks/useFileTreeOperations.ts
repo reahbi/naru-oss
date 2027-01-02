@@ -282,7 +282,40 @@ export function useFileTreeOperations({
 
     const zip = new JSZip();
 
-    // Recursively get all files in the folder
+    const fetchAllChildren = async (dirNode: FileTreeNode): Promise<FileTreeNode[]> => {
+      if (typeof api.getDirectory !== 'function') {
+        return dirNode.children ?? [];
+      }
+
+      const collected: FileTreeNode[] = [];
+      let offset = 0;
+      const pageLimit = 1000;
+
+      while (true) {
+        const response = await api.getDirectory(selectedProject.projectId, {
+          path: dirNode.path,
+          limit: pageLimit,
+          offset,
+          respectGitignore: true,
+        });
+        if (response.status === 404) {
+          return dirNode.children ?? [];
+        }
+        if (!response.ok) {
+          throw new Error(`Failed to list folder "${dirNode.name}" for ZIP export`);
+        }
+        const page = (await response.json()) as { entries: FileTreeNode[]; hasMore: boolean };
+        collected.push(...page.entries);
+        if (!page.hasMore || page.entries.length === 0) {
+          break;
+        }
+        offset += page.entries.length;
+      }
+
+      return collected;
+    };
+
+    // Recursively get all files in the folder (fetches lazily unloaded subdirectories on demand).
     const collectFiles = async (node: FileTreeNode, currentPath: string) => {
       const fullPath = currentPath ? `${currentPath}/${node.name}` : node.name;
 
@@ -295,19 +328,17 @@ export function useFileTreeOperations({
         // Store raw bytes in the archive so binary files stay intact.
         const fileBytes = await response.arrayBuffer();
         zip.file(fullPath, fileBytes);
-      } else if (node.type === 'directory' && node.children) {
-        // Recursively process children
-        for (const child of node.children) {
+      } else if (node.type === 'directory') {
+        const children = await fetchAllChildren(node);
+        for (const child of children) {
           await collectFiles(child, fullPath);
         }
       }
     };
 
-    // If the folder has children, process them
-    if (folder.children && folder.children.length > 0) {
-      for (const child of folder.children) {
-        await collectFiles(child, '');
-      }
+    const topChildren = await fetchAllChildren(folder);
+    for (const child of topChildren) {
+      await collectFiles(child, '');
     }
 
     // Generate ZIP file

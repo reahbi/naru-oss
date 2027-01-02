@@ -3,8 +3,11 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
 
+import { decodeSendFileResult } from '../../../../../shared/sendFileResult.js';
+import { SEND_FILE_TOOL } from '@/modules/send-file/send-file.service.js';
 import { sessionsDb } from '@/modules/database/index.js';
 import { codexAppServer } from '@/modules/providers/list/codex/codex-app-server.client.js';
+import { importCodexGeneratedImageSync } from '@/modules/providers/list/codex/codex-image-asset.js';
 import { parseFilesInputTag, toImageAttachments } from '@/shared/image-attachments.js';
 import type { IProviderSessions } from '@/shared/interfaces.js';
 import { prepareTranscriptMessages } from '@/shared/message-unification.js';
@@ -418,6 +421,16 @@ export function readCodexMemoryCitations(text: string): { text: string; memoryCi
 
   const prose = text.slice(0, block.index).trimEnd();
   return memoryCitations.length > 0 ? { text: prose, memoryCitations } : { text: prose };
+}
+
+/** Send the same plain metadata as Claude to every client, including older ones. */
+function codexFileResult(item: AnyRecord): { content: string; isError: boolean } {
+  const { file, error } = decodeSendFileResult({
+    content: item.result,
+    error: item.error,
+    isError: item.status === 'failed',
+  });
+  return file ? { content: JSON.stringify(file), isError: false } : { content: error, isError: true };
 }
 
 function extractCodexToolOutput(output: unknown): string {
@@ -1317,6 +1330,14 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
     return { messages: [], total: 0, hasMore: false };
   }
 
+  return readCodexSessionMessagesFromFile(sessionFilePath);
+}
+
+export async function readCodexSessionMessagesFromFile(
+  sessionFilePath: string,
+  options: { assetsDir?: string } = {},
+): Promise<CodexHistoryResult> {
+
   const messages: AnyRecord[] = [];
   let tokenUsage: AnyRecord | null = null;
   // naru: the model the newest turn ran, which decides where Codex compacts.
@@ -1324,6 +1345,8 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
 
   /** Call ids whose orchestration wrapper must never reach the transcript. */
   const ignoredToolCallIds = new Set<string>();
+  // A direct MCP invocation may also be recorded as a completed item with the same id.
+  const fileCallIds = new Set<string>();
   /** Exec calls that own a shell row, so their output can be routed back. */
   const shellCallMessages = new Map<string, AnyRecord>();
   /**
@@ -1521,6 +1544,69 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
       // `UserMessage`; wire `response_item` user rows are internal, not prompts.
       if (payload.type === 'item_completed') {
         const item = readObjectRecord(payload.item);
+        // In code mode one exec can send multiple files. The exec output is arbitrary
+        // script text, while these completion events contain each real asset and call id.
+        if ((item?.type === 'McpToolCall' || item?.type === 'mcpToolCall')
+          && item.server === 'naru' && item.tool === 'send_file') {
+          const callId = readNonEmptyString(item.id);
+          if (!callId || completedExecCalls.has(callId)) continue;
+          if (!fileCallIds.has(callId)) {
+            fileCallIds.add(callId);
+            messages.push({ type: 'tool_use', timestamp, toolName: SEND_FILE_TOOL, toolCallId: callId, toolInput: item.arguments });
+          }
+          const result = codexFileResult(item);
+          pushToolResult(callId, timestamp, result.content, result.isError);
+          continue;
+        }
+        if (
+          (item?.type === 'Extension' && item.kind === 'image_gen.generation')
+          || item?.type === 'ImageGeneration'
+          || item?.type === 'imageGeneration'
+        ) {
+          const callId = readNonEmptyString(item.id) ?? generateMessageId('codex-img');
+          const threadId = readNonEmptyString(payload.thread_id) ?? null;
+          const revisedPrompt = readNonEmptyString(item.revisedPrompt) ?? readNonEmptyString(item.revised_prompt);
+          const status = readNonEmptyString(item.status) ?? 'completed';
+          const asset = status === 'completed'
+            ? importCodexGeneratedImageSync({
+              itemId: callId,
+              threadId,
+              savedPath: readNonEmptyString(item.savedPath) ?? readNonEmptyString(item.saved_path) ?? null,
+              base64Result: readNonEmptyString(item.result) ?? null,
+              assetsDir: options.assetsDir,
+            })
+            : null;
+          const failure = item.failure;
+          const errorText = failure
+            ? (typeof failure === 'string' ? failure : String((failure as AnyRecord)?.message ?? JSON.stringify(failure)))
+            : null;
+          messages.push({
+            type: 'tool_use',
+            uuid: callId,
+            timestamp,
+            toolName: 'ImageGeneration',
+            toolInput: revisedPrompt ? { prompt: revisedPrompt } : {},
+            toolCallId: callId,
+          });
+          messages.push({
+            type: 'tool_result',
+            uuid: `${callId}_result`,
+            timestamp,
+            toolCallId: callId,
+            output: errorText ?? (asset ? `Generated ${asset.name}` : status),
+            isError: Boolean(errorText) || status === 'failed',
+          });
+          if (asset) {
+            messages.push({
+              type: 'message',
+              uuid: `${callId}_media`,
+              timestamp,
+              message: { role: 'assistant', content: '' },
+              images: [{ path: asset.path, name: asset.name }],
+            });
+          }
+          continue;
+        }
         if (item?.type === 'ContextCompaction') {
           const startedAtMs = typeof payload.started_at_ms === 'number' ? payload.started_at_ms : null;
           const completedAtMs = typeof payload.completed_at_ms === 'number' ? payload.completed_at_ms : null;
@@ -1694,6 +1780,11 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
       const callId = readNonEmptyString(payload.call_id) ?? generateMessageId('codex-call');
       const name = readNonEmptyString(payload.name) ?? 'tool';
       const rawInput = payload.type === 'custom_tool_call' ? payload.input : payload.arguments;
+
+      if (name === SEND_FILE_TOOL) {
+        if (fileCallIds.has(callId)) continue;
+        fileCallIds.add(callId);
+      }
 
       if (name === 'spawn_agent') {
         let taskName = 'agent';
@@ -1903,6 +1994,11 @@ async function getCodexSessionMessages(sessionId: string): Promise<CodexHistoryR
     if (payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') {
       const callId = readNonEmptyString(payload.call_id) ?? '';
       const rawOutput = extractCodexToolOutput(payload.output);
+      if (fileCallIds.has(callId)) {
+        const result = codexFileResult({ result: rawOutput });
+        pushToolResult(callId, timestamp, result.content, result.isError);
+        continue;
+      }
 
       // A wait / stdin poll delivers the tail of an earlier command's output.
       const continuedCallId = waitCallToExecCall.get(callId);
@@ -2221,7 +2317,8 @@ export class CodexSessionsProvider implements IProviderSessions {
             .filter(Boolean)
             .join('\n')
           : '';
-      if (!content.trim()) {
+      const images = Array.isArray(raw.images) && raw.images.length > 0 ? raw.images : undefined;
+      if (!content.trim() && !images) {
         return [];
       }
       return [createNormalizedMessage({
@@ -2232,6 +2329,7 @@ export class CodexSessionsProvider implements IProviderSessions {
         kind: 'text',
         role: 'assistant',
         content,
+        ...(images ? { images } : {}),
         memoryCitations: raw.memoryCitations,
       })];
     }
@@ -2402,8 +2500,31 @@ export class CodexSessionsProvider implements IProviderSessions {
             toolId: itemId,
             status: raw.status,
           });
+          if (toolName === SEND_FILE_TOOL) {
+            if (raw.status === 'in_progress') return [toolUse];
+            return [toolUse, createNormalizedMessage({
+              id: `${itemId}_result`,
+              sessionId,
+              timestamp: ts,
+              provider: PROVIDER,
+              kind: 'tool_result',
+              toolId: itemId,
+              ...codexFileResult(raw),
+            })];
+          }
           if (raw.status === 'in_progress') {
-            return [toolUse];
+            const progress = typeof raw.progress === 'string' ? raw.progress.trim() : '';
+            if (!progress) return [toolUse];
+            return [toolUse, createNormalizedMessage({
+              id: `${itemId}_result`,
+              sessionId,
+              timestamp: ts,
+              provider: PROVIDER,
+              kind: 'tool_result',
+              toolId: itemId,
+              content: progress,
+              isError: false,
+            })];
           }
           return [toolUse, createNormalizedMessage({
             id: `${itemId}_result`,
@@ -2429,6 +2550,55 @@ export class CodexSessionsProvider implements IProviderSessions {
             toolInput: { query: raw.query },
             toolId: itemId,
           })];
+        case 'image_generation': {
+          const prompt = typeof raw.revisedPrompt === 'string' ? raw.revisedPrompt : '';
+          const toolUse = createNormalizedMessage({
+            id: itemId,
+            sessionId,
+            timestamp: ts,
+            provider: PROVIDER,
+            kind: 'tool_use',
+            toolName: 'ImageGeneration',
+            toolInput: prompt ? { prompt } : {},
+            toolId: itemId,
+            status: raw.status,
+          });
+          if (raw.status === 'in_progress') {
+            return [toolUse];
+          }
+          const failure = raw.failure;
+          const errorText = failure
+            ? (typeof failure === 'string' ? failure : String((failure as AnyRecord)?.message ?? JSON.stringify(failure)))
+            : null;
+          const imagePath = typeof raw.imagePath === 'string' && raw.imagePath ? raw.imagePath : null;
+          const imageName = typeof raw.imageName === 'string' && raw.imageName ? raw.imageName : 'generated.png';
+          const out: NormalizedMessage[] = [
+            toolUse,
+            createNormalizedMessage({
+              id: `${itemId}_result`,
+              sessionId,
+              timestamp: ts,
+              provider: PROVIDER,
+              kind: 'tool_result',
+              toolId: itemId,
+              content: errorText ?? (imagePath ? `Generated ${imageName}` : String(raw.status ?? 'completed')),
+              isError: Boolean(errorText) || raw.status === 'failed',
+            }),
+          ];
+          if (imagePath) {
+            out.push(createNormalizedMessage({
+              id: `${itemId}_media`,
+              sessionId,
+              timestamp: ts,
+              provider: PROVIDER,
+              kind: 'text',
+              role: 'assistant',
+              content: '',
+              images: [{ path: imagePath, name: imageName }],
+            }));
+          }
+          return out;
+        }
         case 'todo_list':
           // Codex's live plan uses `{text, completed}`; Claude's TodoWrite uses
           // `{content, status}`. Normalizing here means one renderer, not two.

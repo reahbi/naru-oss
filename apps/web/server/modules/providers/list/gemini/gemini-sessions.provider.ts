@@ -7,13 +7,17 @@ import { fileURLToPath } from 'node:url';
 
 import { sessionsDb } from '@/modules/database/index.js';
 import {
+  forkAgySessionWithTranscript,
+  resolveAgyEditAnchor,
+} from '@/modules/providers/list/gemini/gemini-fork.provider.js';
+import {
   extractGeminiCheckpointTokenUsage,
   extractGeminiEntryTokenUsage,
 } from '@/modules/providers/services/provider-token-usage.service.js';
 import { getGlobalImageAssetsDir, parseFilesInputTag, parseImagesInputTag } from '@/shared/image-attachments.js';
 import type { IProviderSessions } from '@/shared/interfaces.js';
 import type { AnyRecord, CompactionInfo, FetchHistoryOptions, FetchHistoryResult, NormalizedMessage } from '@/shared/types.js';
-import { createNormalizedMessage, generateMessageId, readObjectRecord, sliceTailPage } from '@/shared/utils.js';
+import { AppError, createNormalizedMessage, generateMessageId, readObjectRecord, sliceTailPage } from '@/shared/utils.js';
 import { stripNaruContext } from '@/shared/naru-context.js';
 import { prepareTranscriptMessages } from '@/shared/message-unification.js';
 
@@ -946,6 +950,68 @@ async function getGeminiCliSessionMessages(sessionId: string): Promise<GeminiHis
 }
 
 export class GeminiSessionsProvider implements IProviderSessions {
+  /**
+   * Resolves the last turn to keep when the Gemini prompt identified by
+   * `anchorId` (`agy_step_<N>`) is replaced. Editing the first prompt returns
+   * `resumeThroughId: null` so the session detaches and starts fresh.
+   */
+  async resolveEditAnchor(
+    sessionId: string,
+    anchorId: string,
+  ): Promise<{ found: boolean; resumeThroughId: string | null }> {
+    const session = sessionsDb.getSessionById(sessionId);
+    const jsonlPath = session?.jsonl_path;
+    if (!jsonlPath || !session?.provider_session_id) {
+      return { found: false, resumeThroughId: null };
+    }
+    return resolveAgyEditAnchor(jsonlPath, anchorId);
+  }
+
+  /**
+   * Branches the agy conversation at `keepThroughId` (`step-<N>`) via ACP
+   * `session/fork` and repoints the app session onto the branch. The pre-edit
+   * agy conversation is marked superseded so the synchronizer hides it.
+   */
+  async rewindSession(sessionId: string, keepThroughId: string | null): Promise<void> {
+    const session = sessionsDb.getSessionById(sessionId);
+    const supersededConversationId = session?.provider_session_id;
+    if (!session || !supersededConversationId) {
+      throw new AppError('This session has not produced a transcript yet.', {
+        code: 'EDIT_SOURCE_NOT_READY',
+        statusCode: 409,
+      });
+    }
+
+    if (keepThroughId === null) {
+      sessionsDb.markProviderSessionSuperseded({
+        providerSessionId: supersededConversationId,
+        provider: PROVIDER,
+        sessionId,
+        jsonlPath: session.jsonl_path ?? null,
+      });
+      sessionsDb.detachProviderSession(sessionId);
+      return;
+    }
+
+    const fork = await forkAgySessionWithTranscript({
+      providerSessionId: supersededConversationId,
+      jsonlPath: session.jsonl_path ?? agyTranscriptPathFor(supersededConversationId),
+      projectPath: session.project_path ?? '',
+      upToAnchorId: keepThroughId,
+    });
+
+    sessionsDb.markProviderSessionSuperseded({
+      providerSessionId: supersededConversationId,
+      provider: PROVIDER,
+      sessionId,
+      jsonlPath: session.jsonl_path ?? null,
+    });
+    sessionsDb.repointSessionToProviderSession(sessionId, {
+      providerSessionId: fork.providerSessionId,
+      jsonlPath: fork.jsonlPath,
+    });
+  }
+
   /**
    * Normalizes live Antigravity CLI (`agy`) and legacy Gemini `stream-json`
    * events into naru's shared NormalizedMessage shape.

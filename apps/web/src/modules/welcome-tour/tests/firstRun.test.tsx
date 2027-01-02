@@ -65,3 +65,13 @@ test('Settings › About can open the tour again after it was seen', () => {
   act(() => { window.dispatchEvent(new Event(OPEN_WELCOME_TOUR_EVENT)); });
   assert.ok(document.querySelector('[data-naru="welcome-tour"][data-slide="welcome"]'));
 });
+
+test('the last tour slide notes that the naru folder is already open when pre-seeded', () => {
+  markWelcomeTourPending();
+  render(<WelcomeTour hasInstallProject />);
+  for (let i = 0; i < 6; i += 1) fireEvent.click(screen.getByText(/^(Next|다음)$/));
+  const dialog = document.querySelector('[data-naru="welcome-tour"][data-slide="firstStep"]');
+  assert.ok(dialog);
+  assert.match(dialog.textContent ?? '', /naru/);
+  assert.doesNotMatch(dialog.textContent ?? '', /\[Pick a folder to work in\]|\[일할 폴더 고르기\]/);
+});

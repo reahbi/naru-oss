@@ -10,8 +10,10 @@ import {
   SCREEN_HOST_DIR,
   SCREEN_HOST_RELEASE,
   SCREEN_HOST_VERSION,
+  appendWindowsServiceUserAcl,
   computerScreenSetupState,
   macSignerOk,
+  parseWindowsUserSid,
   runScreenSetup,
   openScreenPermissionPane,
   screenPermissionPane,
@@ -69,6 +71,7 @@ function fake(platform: 'darwin' | 'win32', overrides: Partial<ScreenSetupDeps> 
       if (file.endsWith('codesign') && args[0] === '-dv') return { code: 0, out: overrides.signer ?? MAC_SIGNED };
       // The elevated batch file installs, then ends the tray copy the setup started.
       if (elevated) { installed = true; return { code: 0, out: '' }; }
+      if (file === 'whoami.exe') return { code: 0, out: '"RM\\kim","S-1-5-21-1308426796-16256704-4032449935-1002"\r\n' };
       if (file === 'powershell.exe') return { code: 0, out: overrides.signer ?? WIN_SIGNED };
       if (file.endsWith('ditto')) installed = true;
       return { code: 0, out: '' };
@@ -113,14 +116,14 @@ test('a Mac is installed from the verified image and started by its full path', 
   const mac = fake('darwin');
   assert.equal(await runScreenSetup(mac.deps), null);
   assert.deepEqual(mac.steps, ['verify', 'install', 'start']);
-  assert.deepEqual(mac.read, ['TailRemote-2.5.1-arm64.dmg']);
+  assert.deepEqual(mac.read, ['TailRemote-2.6.2-arm64.dmg']);
   const order = mac.runs.map((line) => line.split(' ')[0]);
   assert.deepEqual(order, ['hdiutil', 'codesign', 'spctl', 'codesign', 'ditto', 'hdiutil']);
   assert.deepEqual([mac.chosen, mac.started], [1, 1], 'the choice is kept, and naru starts it its own way');
   assert.deepEqual(mac.windows, [true], 'just installed: its window once, for the [Grant] buttons');
 });
 
-test('Windows runs the signed setup with one permission prompt, ends its tray copy, then naru starts it', async () => {
+test('Windows runs the signed setup with one permission prompt, configures the on-demand service, then naru starts it', async () => {
   const pc = fake('win32');
   assert.equal(await runScreenSetup(pc.deps), null);
   assert.deepEqual(pc.steps, ['verify', 'install', 'start']);
@@ -130,19 +133,31 @@ test('Windows runs the signed setup with one permission prompt, ends its tray co
     'reg.exe add HKCU\\Software\\TailRemote',
     'reg.exe query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run',
     'reg.exe delete HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run',
+    'whoami.exe /user /fo',
     'powershell.exe RunAs install.cmd',
   ]);
   assert.deepEqual([pc.chosen, pc.started, pc.windows], [1, 1, [false]]);
 
-  const script = windowsInstallScript('TailRemote-2.5.1-windows-x64-setup.exe').split('\r\n');
-  assert.deepEqual(script.slice(1, 7), [
-    '"%~dp0TailRemote-2.5.1-windows-x64-setup.exe" /VERYSILENT --no-remote-unlock',
-    'set naru_code=%ERRORLEVEL%',
-    'taskkill /IM TailRemote.exe >nul 2>&1',
-    'ping -n 2 127.0.0.1 >nul',
-    'taskkill /IM TailRemote.exe /F >nul 2>&1',
-    'exit /b %naru_code%',
-  ]);
+  const sid = 'S-1-5-21-1308426796-16256704-4032449935-1002';
+  assert.equal(parseWindowsUserSid(`"RM\\kim","${sid}"\r\n`), sid);
+  assert.equal(parseWindowsUserSid('invalid; calc.exe'), null);
+  const baseSddl = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)';
+  const withUser = appendWindowsServiceUserAcl(baseSddl, sid);
+  assert.equal(
+    withUser,
+    `D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPWPLORC;;;${sid})S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)`,
+  );
+  assert.equal(appendWindowsServiceUserAcl(withUser!, sid), withUser, 'idempotent when ACE already present');
+  assert.equal(appendWindowsServiceUserAcl(baseSddl, 'S-1-5-18'), null, 'rejects non-user SIDs');
+
+  const script = windowsInstallScript('TailRemote-2.6.2-windows-x64-setup.exe', sid);
+  assert.ok(script.includes('"%~dp0TailRemote-2.6.2-windows-x64-setup.exe" /VERYSILENT --no-remote-unlock'));
+  assert.ok(script.includes('start "" /wait "%tr_exe%" --install-service >nul 2>&1'));
+  assert.ok(script.includes('sc.exe config TailRemote start= demand >nul 2>&1'));
+  assert.ok(script.includes(`(A;;CCLCSWRPWPLORC;;;${sid})`));
+  assert.ok(script.includes('sc.exe stop TailRemote >nul 2>&1'));
+  // Rejects bad SID strings instead of interpolating them.
+  assert.ok(!windowsInstallScript('TailRemote-2.6.2-windows-x64-setup.exe', 'bad;whoami').includes('sdset'));
 });
 
 test('a changed or missing file, or a stranger\'s signature, installs nothing', async () => {
@@ -201,7 +216,7 @@ test('one setup runs at a time and its failure stays readable', async () => {
 });
 
 test('the permission pages are opened on a Mac that still misses one: accessibility, then screen recording', async () => {
-  const mac = (needs: ComputerScreenStatus['needs'], state: ComputerScreenStatus['state'] = 'needs-action'): ComputerScreenStatus => ({ state, platform: 'darwin', url: null, version: '2.5.1', needs, selfStarts: false });
+  const mac = (needs: ComputerScreenStatus['needs'], state: ComputerScreenStatus['state'] = 'needs-action'): ComputerScreenStatus => ({ state, platform: 'darwin', url: null, version: '2.6.2', needs, selfStarts: false });
   // Screen Recording is only noticed after the program reopens, so it is asked for last.
   assert.match(screenPermissionPane(mac(['screen-recording', 'accessibility'])) ?? '', /Privacy_Accessibility$/);
   assert.match(screenPermissionPane(mac(['screen-recording', 'network'])) ?? '', /Privacy_ScreenCapture$/);
@@ -235,7 +250,7 @@ test('the permission pages are opened on a Mac that still misses one: accessibil
 
 test('a Mac that was just installed gets the permission page without being asked', async () => {
   await settleComputerScreenSetupForTests();
-  const needs: ComputerScreenStatus = { state: 'needs-action', platform: 'darwin', url: null, version: '2.5.1', needs: ['screen-recording', 'accessibility'], selfStarts: false };
+  const needs: ComputerScreenStatus = { state: 'needs-action', platform: 'darwin', url: null, version: '2.6.2', needs: ['screen-recording', 'accessibility'], selfStarts: false };
   const answers: ComputerScreenStatus[] = [needs, needs, needs, { ...needs, state: 'ready', needs: [] }];
   const ran: string[] = [];
   startComputerScreenSetup({
